@@ -83,6 +83,15 @@ describe('display', () => {
     expect(under.getInt8(styleKey('DISPLAY_MODE'))).toBe(0);
   });
 
+  // The engine has no contents box; a block-level flex box sized to its children stands in.
+  it('contents lays out as a flex box', () => {
+    const { under, style } = masonHost();
+    under.style.display = 'inline';
+    (style as any).display = 'contents';
+    expect(under.getInt8(styleKey('DISPLAY'))).toBe(1);
+    expect(under.getInt8(styleKey('DISPLAY_MODE'))).toBe(0);
+  });
+
   it("unsetting it restores the element's own display", () => {
     const { under, style } = masonHost();
     under.style.display = 'inline';
