@@ -23,7 +23,7 @@ export type SizeLength = { width: Length; height: Length };
 
 export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
-export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid';
+export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'contents';
 
 export type BoxSizing = 'border-box' | 'content-box';
 

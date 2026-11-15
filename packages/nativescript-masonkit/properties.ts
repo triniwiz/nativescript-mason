@@ -194,6 +194,7 @@ export const displayProperty = new CssProperty<Style, Display>({
       case 'inline-block':
       case 'inline-flex':
       case 'inline-grid':
+      case 'contents':
         return value;
       // The legacy boxes `line-clamp` utilities ask for.
       case '-webkit-box':

@@ -3181,7 +3181,7 @@ export class Style {
     }
   }
 
-  set display(value: 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid') {
+  set display(value: 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'contents') {
     let display = -1;
     let displayMode = 0;
     switch (value) {
@@ -3214,6 +3214,11 @@ export class Style {
       case 'inline-grid':
         display = 2;
         displayMode = 2;
+        break;
+      case 'contents':
+        // The engine has no contents box. A flex box sized to its children stands in for the
+        // single-child wrappers that use it.
+        display = 1;
         break;
     }
     if (display != -1) {
