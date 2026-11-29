@@ -2899,51 +2899,105 @@ impl LayoutBlockContainer for Tree {
             // inject `known_dimensions` before the compute.  Instead we
             // save the viewport constraint and apply it *after* the compute,
             // clamping `size` while preserving `scrollable_overflow_rect`.
+            #[derive(Clone, Copy)]
+            struct ScrollConstraint {
+                limit: f32,
+                /// True when the constraint came from `inputs.known_dimensions`
+                /// (e.g. a flex-grown, stretched, or grid-allocated size) rather
+                /// than available space. Definite constraints must be restored
+                /// even when intrinsic content is smaller than `limit`.
+                definite: bool,
+            }
+
             let mut inputs = inputs;
             let is_scroll_container_y = matches!(
                 overflow.y,
                 crate::style::Overflow::Scroll | crate::style::Overflow::Auto
             );
-            let scroll_constraint_y: Option<f32> = if is_scroll_container_y && size.height.is_auto()
-            {
-                // Resolve the viewport constraint but do NOT apply it yet.
-                if let Some(h) = inputs.known_dimensions.height {
-                    // Already has a definite height from the caller — use it
-                    // but clear it so the layout runs unconstrained.
-                    inputs.known_dimensions.height = None;
-                    Some(h)
-                } else if let AvailableSpace::Definite(h) = inputs.available_space.height {
-                    Some(h)
-                } else if let Some(parent_h) = inputs.parent_size.height {
-                    inputs.available_space.height = AvailableSpace::Definite(parent_h);
-                    Some(parent_h)
+            let scroll_constraint_y: Option<ScrollConstraint> =
+                if is_scroll_container_y && size.height.is_auto() {
+                    // Resolve the viewport constraint but do NOT apply it yet.
+                    if let Some(h) = inputs.known_dimensions.height {
+                        // Already has a definite height from the caller — clear it
+                        // so children lay out unconstrained to discover scrollable
+                        // overflow, then restore it after layout.
+                        inputs.known_dimensions.height = None;
+                        Some(ScrollConstraint {
+                            limit: h,
+                            definite: true,
+                        })
+                    } else if let AvailableSpace::Definite(h) = inputs.available_space.height {
+                        Some(ScrollConstraint {
+                            limit: h,
+                            definite: false,
+                        })
+                    } else if let Some(parent_h) = inputs.parent_size.height {
+                        inputs.available_space.height = AvailableSpace::Definite(parent_h);
+                        Some(ScrollConstraint {
+                            limit: parent_h,
+                            definite: false,
+                        })
+                    } else {
+                        None
+                    }
                 } else {
                     None
-                }
-            } else {
-                None
-            };
+                };
 
             let is_scroll_container_x = matches!(
                 overflow.x,
                 crate::style::Overflow::Scroll | crate::style::Overflow::Auto
             );
-            let scroll_constraint_x: Option<f32> = if is_scroll_container_x && size.width.is_auto()
-            {
-                if let Some(w) = inputs.known_dimensions.width {
-                    inputs.known_dimensions.width = None;
-                    inputs.available_space.width = AvailableSpace::MaxContent;
-                    Some(w)
-                } else if let AvailableSpace::Definite(w) = inputs.available_space.width {
-                    inputs.available_space.width = AvailableSpace::MaxContent;
-                    Some(w)
-                } else if let Some(parent_w) = inputs.parent_size.width {
-                    Some(parent_w)
+            let scroll_constraint_x: Option<ScrollConstraint> =
+                if is_scroll_container_x && size.width.is_auto() {
+                    if let Some(w) = inputs.known_dimensions.width {
+                        inputs.known_dimensions.width = None;
+                        inputs.available_space.width = AvailableSpace::MaxContent;
+                        Some(ScrollConstraint {
+                            limit: w,
+                            definite: true,
+                        })
+                    } else if let AvailableSpace::Definite(w) = inputs.available_space.width {
+                        inputs.available_space.width = AvailableSpace::MaxContent;
+                        Some(ScrollConstraint {
+                            limit: w,
+                            definite: false,
+                        })
+                    } else if let Some(parent_w) = inputs.parent_size.width {
+                        Some(ScrollConstraint {
+                            limit: parent_w,
+                            definite: false,
+                        })
+                    } else {
+                        None
+                    }
                 } else {
                     None
+                };
+
+            let apply_scroll_constraints = |computed_layout: &mut LayoutOutput| {
+                if let Some(c) = scroll_constraint_y {
+                    if computed_layout.size.height > c.limit {
+                        computed_layout.scrollable_overflow_rect.bottom = computed_layout
+                            .scrollable_overflow_rect
+                            .bottom
+                            .max(computed_layout.size.height);
+                        computed_layout.size.height = c.limit;
+                    } else if c.definite {
+                        computed_layout.size.height = c.limit;
+                    }
                 }
-            } else {
-                None
+                if let Some(c) = scroll_constraint_x {
+                    if computed_layout.size.width > c.limit {
+                        computed_layout.scrollable_overflow_rect.right = computed_layout
+                            .scrollable_overflow_rect
+                            .right
+                            .max(computed_layout.size.width);
+                        computed_layout.size.width = c.limit;
+                    } else if c.definite {
+                        computed_layout.size.width = c.limit;
+                    }
+                }
             };
 
             let mut output = match display_mode {
@@ -2990,25 +3044,9 @@ impl LayoutBlockContainer for Tree {
                         }
 
                         // For scroll containers, clamp visible size to the
-                        // viewport while preserving full content extent.
-                        if let Some(constrained_h) = scroll_constraint_y {
-                            if computed_layout.size.height > constrained_h {
-                                computed_layout.scrollable_overflow_rect.bottom = computed_layout
-                                    .scrollable_overflow_rect
-                                    .bottom
-                                    .max(computed_layout.size.height);
-                                computed_layout.size.height = constrained_h;
-                            }
-                        }
-                        if let Some(constrained_w) = scroll_constraint_x {
-                            if computed_layout.size.width > constrained_w {
-                                computed_layout.scrollable_overflow_rect.right = computed_layout
-                                    .scrollable_overflow_rect
-                                    .right
-                                    .max(computed_layout.size.width);
-                                computed_layout.size.width = constrained_w;
-                            }
-                        }
+                        // viewport while preserving full content extent (and
+                        // restore definite caller-allocated sizes).
+                        apply_scroll_constraints(&mut computed_layout);
 
                         if is_text_container {
                             if let Some(resolved_height) = size
@@ -3034,24 +3072,7 @@ impl LayoutBlockContainer for Tree {
                             |t, i, _| compute_flexbox_layout(t, node_id, i),
                         );
                         // Clamp scroll container visible size, preserve content extent
-                        if let Some(constrained_h) = scroll_constraint_y {
-                            if computed_layout.size.height > constrained_h {
-                                computed_layout.scrollable_overflow_rect.bottom = computed_layout
-                                    .scrollable_overflow_rect
-                                    .bottom
-                                    .max(computed_layout.size.height);
-                                computed_layout.size.height = constrained_h;
-                            }
-                        }
-                        if let Some(constrained_w) = scroll_constraint_x {
-                            if computed_layout.size.width > constrained_w {
-                                computed_layout.scrollable_overflow_rect.right = computed_layout
-                                    .scrollable_overflow_rect
-                                    .right
-                                    .max(computed_layout.size.width);
-                                computed_layout.size.width = constrained_w;
-                            }
-                        }
+                        apply_scroll_constraints(&mut computed_layout);
                         computed_layout
                     }
                     (Display::Grid, true) => {
@@ -3073,24 +3094,7 @@ impl LayoutBlockContainer for Tree {
                             computed_layout.size, computed_layout.scrollable_overflow_rect
                         );
                         // Clamp scroll container visible size, preserve content extent
-                        if let Some(constrained_h) = scroll_constraint_y {
-                            if computed_layout.size.height > constrained_h {
-                                computed_layout.scrollable_overflow_rect.bottom = computed_layout
-                                    .scrollable_overflow_rect
-                                    .bottom
-                                    .max(computed_layout.size.height);
-                                computed_layout.size.height = constrained_h;
-                            }
-                        }
-                        if let Some(constrained_w) = scroll_constraint_x {
-                            if computed_layout.size.width > constrained_w {
-                                computed_layout.scrollable_overflow_rect.right = computed_layout
-                                    .scrollable_overflow_rect
-                                    .right
-                                    .max(computed_layout.size.width);
-                                computed_layout.size.width = constrained_w;
-                            }
-                        }
+                        apply_scroll_constraints(&mut computed_layout);
                         computed_layout
                     }
                     (_, false) => {
@@ -3145,7 +3149,7 @@ impl LayoutBlockContainer for Tree {
                         } else {
                             inputs
                         };
-                        compute_leaf_layout(
+                        let mut computed_layout = compute_leaf_layout(
                             inputs,
                             &style,
                             |_val, _basis| 0.0,
@@ -3349,7 +3353,20 @@ impl LayoutBlockContainer for Tree {
                                 }
                                 result
                             },
-                        )
+                        );
+                        // Restore definite caller-allocated scroll container sizes
+                        // when the scroll container has no children.
+                        if let Some(c) = scroll_constraint_y {
+                            if c.definite {
+                                computed_layout.size.height = c.limit;
+                            }
+                        }
+                        if let Some(c) = scroll_constraint_x {
+                            if c.definite {
+                                computed_layout.size.width = c.limit;
+                            }
+                        }
+                        computed_layout
                     }
                 },
                 DisplayMode::Inline => {
@@ -3369,15 +3386,7 @@ impl LayoutBlockContainer for Tree {
                             }
                         }
                     }
-                    if let Some(constrained_w) = scroll_constraint_x {
-                        if computed_layout.size.width > constrained_w {
-                            computed_layout.scrollable_overflow_rect.right = computed_layout
-                                .scrollable_overflow_rect
-                                .right
-                                .max(computed_layout.size.width);
-                            computed_layout.size.width = constrained_w;
-                        }
-                    }
+                    apply_scroll_constraints(&mut computed_layout);
                     computed_layout
                 }
                 DisplayMode::Box => {
@@ -3458,15 +3467,7 @@ impl LayoutBlockContainer for Tree {
                             }
                         }
                     }
-                    if let Some(constrained_w) = scroll_constraint_x {
-                        if computed_layout.size.width > constrained_w {
-                            computed_layout.scrollable_overflow_rect.right = computed_layout
-                                .scrollable_overflow_rect
-                                .right
-                                .max(computed_layout.size.width);
-                            computed_layout.size.width = constrained_w;
-                        }
-                    }
+                    apply_scroll_constraints(&mut computed_layout);
                     computed_layout
                 }
                 DisplayMode::ListItem => {
