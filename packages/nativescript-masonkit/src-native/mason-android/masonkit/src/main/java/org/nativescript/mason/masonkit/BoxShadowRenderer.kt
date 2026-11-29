@@ -424,6 +424,7 @@ class BoxShadowRenderer(private val style: Style) {
       val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
       val rect = RectF()
 
+      // The first CSS shadow is topmost. Store nodes in paint order.
       outsetShadowNodes = shadows.withIndex().reversed().map { (index, shadow) ->
         val spread = shadow.spreadRadius
         val shapeWidth = (width + spread * 2).toInt().coerceAtLeast(1)
@@ -463,7 +464,7 @@ class BoxShadowRenderer(private val style: Style) {
     canvas.withSave {
       val interior = borderRenderer.getOuterClipPath(width, height)
       if (interior.isEmpty) clipOutRect(0f, 0f, width, height) else clipOutPath(interior)
-      outsetShadowNodes?.asReversed()?.forEach(::drawRenderNode)
+      outsetShadowNodes?.forEach(::drawRenderNode)
     }
   }
 
@@ -573,10 +574,9 @@ class BoxShadowRenderer(private val style: Style) {
       outsetKey.store(width, height, shadowsHash, radiiHash)
     }
 
-    // Draw cached bitmaps (in reverse order so first shadow is on top)
+    // Entries are already in paint order, with the first CSS shadow on top.
     cachedOutsetShadows?.let { entries ->
-      for (i in entries.indices.reversed()) {
-        val entry = entries[i]
+      for (entry in entries) {
         tmpRect.set(
           entry.drawX,
           entry.drawY,

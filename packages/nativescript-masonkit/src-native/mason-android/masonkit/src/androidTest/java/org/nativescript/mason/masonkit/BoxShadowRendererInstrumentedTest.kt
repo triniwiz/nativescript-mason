@@ -2,6 +2,9 @@ package org.nativescript.mason.masonkit
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.RenderNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,6 +34,36 @@ class BoxShadowRendererInstrumentedTest {
   fun rasterScaleOverrideWins() {
     BoxShadowRenderer.softwareRasterScaleOverride = 1f
     assertEquals(1f, BoxShadowRenderer.rasterScale(24f))
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun firstOutsetShadowPaintsLastOnBothBackends() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    for (hardware in listOf(false, true)) {
+      val view = View(context, Mason.shared).apply {
+        style.boxShadow = "0 0 0 3px blue, 0 0 0 10px black"
+      }
+      val widths = mutableListOf<Float>()
+      val canvas = object : Canvas() {
+        override fun isHardwareAccelerated(): Boolean = hardware
+
+        override fun drawRenderNode(node: RenderNode) {
+          assertTrue(node.hasDisplayList())
+          widths.add(node.width.toFloat())
+        }
+
+        override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) {
+          widths.add(dst.width())
+        }
+      }
+      val border = view.style.mBorderRenderer
+      border.updateCache(120f, 80f)
+      view.style.mBoxShadowRenderer.drawOutsetShadows(view, canvas, 120f, 80f, border)
+
+      assertEquals(2, widths.size)
+      assertTrue("Expected the narrower first CSS shadow to draw on top, got $widths", widths[0] > widths[1])
+    }
   }
 
   @Test
