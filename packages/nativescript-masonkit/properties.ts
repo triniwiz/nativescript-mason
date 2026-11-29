@@ -911,7 +911,7 @@ function masonLengthPercentParse(value) {
 }
 
 /** Lengths in units core's parsers read as bare numbers. */
-const UNITS_CORE_MISREADS = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(r?em|pt|vw|vh|vmin|vmax|dppx)$/i;
+const UNITS_CORE_MISREADS = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(r?em|pt|[dsl]?(?:vw|vh|vmin|vmax)|dppx)$/i;
 
 /** CSS text for a length in a unit core can't parse (rem, em, vw), else undefined. */
 function masonLengthText(value: unknown): string | undefined {
