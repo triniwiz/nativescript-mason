@@ -67,9 +67,8 @@ pub(crate) fn trim_float(n: f32) -> String {
 
 const PX_PER_IN: f32 = 96.0;
 
-fn len_from_dimension(value: f32, unit: &str) -> Option<Len> {
-    let unit = unit.to_ascii_lowercase();
-    let (unit, value) = match unit.as_str() {
+pub(crate) fn len_from_dimension(value: f32, unit: &str) -> Option<Len> {
+    let (unit, value) = cssparser::match_ignore_ascii_case! { unit,
         "px" | "dip" => (LenUnit::Px, value),
         "dppx" => (LenUnit::Dppx, value),
         "em" => (LenUnit::Em, value),
@@ -89,17 +88,18 @@ fn len_from_dimension(value: f32, unit: &str) -> Option<Len> {
     Some(Len { unit, value })
 }
 
+pub(crate) fn len_from_token(token: &Token, percent: bool) -> Option<Len> {
+    match *token {
+        Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit),
+        Token::Percentage { unit_value, .. } if percent => Some(Len::percent(unit_value)),
+        Token::Number { value, .. } if value == 0.0 => Some(Len::ZERO),
+        _ => None,
+    }
+}
+
 pub fn parse_len<'i>(input: &mut Parser<'i, '_>, percent: bool) -> Result<Len, ParseError<'i, ()>> {
     let location = input.current_source_location();
-    let token = input.next()?.clone();
-    match token {
-        Token::Dimension { value, ref unit, .. } => {
-            len_from_dimension(value, unit).ok_or_else(|| location.new_custom_error(()))
-        }
-        Token::Percentage { unit_value, .. } if percent => Ok(Len::percent(unit_value)),
-        Token::Number { value, .. } if value == 0.0 => Ok(Len::ZERO),
-        _ => Err(location.new_custom_error(())),
-    }
+    len_from_token(input.next()?, percent).ok_or_else(|| location.new_custom_error(()))
 }
 
 pub fn parse_angle<'i>(input: &mut Parser<'i, '_>, allow_zero: bool) -> Result<f32, ParseError<'i, ()>> {
@@ -115,7 +115,7 @@ pub fn parse_angle<'i>(input: &mut Parser<'i, '_>, allow_zero: bool) -> Result<f
 }
 
 fn angle_degrees(value: f32, unit: &str) -> Option<f32> {
-    match unit.to_ascii_lowercase().as_str() {
+    cssparser::match_ignore_ascii_case! { unit,
         "deg" => Some(value),
         "grad" => Some(value * 0.9),
         "rad" => Some(value.to_degrees()),

@@ -1,5 +1,5 @@
 use super::color::{color_to_css, parse_color, CssColor};
-use super::length::{parse_angle, parse_len, trim_float, Len, LenUnit};
+use super::length::{len_from_token, parse_angle, parse_len, trim_float, Len, LenUnit};
 use cssparser::{ParseError, Parser, ParserInput, Token};
 use smallvec::SmallVec;
 
@@ -443,15 +443,13 @@ fn parse_image<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Image> {
     }
     let location = input.current_source_location();
     let name = input.expect_function()?.clone();
-    let lower = name.to_ascii_lowercase();
-    let (repeating, base) = match lower.strip_prefix("repeating-") {
-        Some(rest) => (true, rest),
-        None => (false, lower.as_str()),
-    };
-    let kind = match base {
-        "linear-gradient" | "-webkit-linear-gradient" => GradientKind::Linear,
-        "radial-gradient" => GradientKind::Radial,
-        "conic-gradient" => GradientKind::Conic,
+    let (repeating, kind) = cssparser::match_ignore_ascii_case! { &name,
+        "linear-gradient" | "-webkit-linear-gradient" => (false, GradientKind::Linear),
+        "radial-gradient" => (false, GradientKind::Radial),
+        "conic-gradient" => (false, GradientKind::Conic),
+        "repeating-linear-gradient" => (true, GradientKind::Linear),
+        "repeating-radial-gradient" => (true, GradientKind::Radial),
+        "repeating-conic-gradient" => (true, GradientKind::Conic),
         _ => return Err(location.new_custom_error(())),
     };
     let g = input.parse_nested_block(|i| parse_gradient(i, kind, repeating))?;
@@ -462,7 +460,7 @@ fn parse_interpolation<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Interpolat
     input.expect_ident_matching("in")?;
     let location = input.current_source_location();
     let ident = input.expect_ident()?.clone();
-    let space = match ident.to_ascii_lowercase().as_str() {
+    let space = cssparser::match_ignore_ascii_case! { &ident,
         "srgb" => InterpolationSpace::Srgb,
         "srgb-linear" => InterpolationSpace::SrgbLinear,
         "oklab" => InterpolationSpace::Oklab,
@@ -485,7 +483,7 @@ fn parse_interpolation<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Interpolat
         if let Ok(m) = input.try_parse(|i| -> PResult<'i, HueMethod> {
             let location = i.current_source_location();
             let ident = i.expect_ident()?.clone();
-            let m = match ident.to_ascii_lowercase().as_str() {
+            let m = cssparser::match_ignore_ascii_case! { &ident,
                 "shorter" => HueMethod::Shorter,
                 "longer" => HueMethod::Longer,
                 "increasing" => HueMethod::Increasing,
@@ -512,7 +510,7 @@ fn parse_linear_direction<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, LinearD
         let r = input.try_parse(|i| -> PResult<'i, ()> {
             let location = i.current_source_location();
             let ident = i.expect_ident()?.clone();
-            match ident.to_ascii_lowercase().as_str() {
+            cssparser::match_ignore_ascii_case! { &ident,
                 "left" if x == 0 => x = -1,
                 "right" if x == 0 => x = 1,
                 "top" if y == 0 => y = -1,
@@ -538,7 +536,7 @@ fn parse_linear_direction<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, LinearD
 fn parse_extent<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, RadialExtent> {
     let location = input.current_source_location();
     let ident = input.expect_ident()?.clone();
-    Ok(match ident.to_ascii_lowercase().as_str() {
+    Ok(cssparser::match_ignore_ascii_case! { &ident,
         "closest-side" => RadialExtent::ClosestSide,
         "closest-corner" => RadialExtent::ClosestCorner,
         "farthest-side" => RadialExtent::FarthestSide,
@@ -619,7 +617,7 @@ fn parse_prelude<'i>(input: &mut Parser<'i, '_>, g: &mut Gradient) -> PResult<'i
                         if let Ok(s) = input.try_parse(|i| -> PResult<'i, RadialShape> {
                             let location = i.current_source_location();
                             let ident = i.expect_ident()?.clone();
-                            match ident.to_ascii_lowercase().as_str() {
+                            cssparser::match_ignore_ascii_case! { &ident,
                                 "circle" => Ok(RadialShape::Circle),
                                 "ellipse" => Ok(RadialShape::Ellipse),
                                 _ => Err(location.new_custom_error(())),
@@ -775,12 +773,13 @@ enum PosComp {
 }
 
 fn parse_pos_comp<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, PosComp> {
-    if let Ok(len) = input.try_parse(|i| parse_len(i, true)) {
+    let location = input.current_source_location();
+    let token = input.next()?;
+    if let Some(len) = len_from_token(token, true) {
         return Ok(PosComp::Lp(len));
     }
-    let location = input.current_source_location();
-    let ident = input.expect_ident()?.clone();
-    Ok(PosComp::Kw(match ident.to_ascii_lowercase().as_str() {
+    let Token::Ident(ident) = token else { return Err(location.new_custom_error(())) };
+    Ok(PosComp::Kw(cssparser::match_ignore_ascii_case! { ident,
         "left" => PosKw::Left,
         "right" => PosKw::Right,
         "top" => PosKw::Top,
@@ -886,71 +885,97 @@ fn parse_axis<'i>(input: &mut Parser<'i, '_>, horizontal: bool) -> PResult<'i, P
     }
     let location = input.current_source_location();
     let ident = input.expect_ident()?.clone();
-    let kw = match (ident.to_ascii_lowercase().as_str(), horizontal) {
-        ("center", _) => return Ok(PosAxis::CENTER),
-        ("left", true) => PosKw::Left,
-        ("right", true) => PosKw::Right,
-        ("top", false) => PosKw::Top,
-        ("bottom", false) => PosKw::Bottom,
+    let kw = cssparser::match_ignore_ascii_case! { &ident,
+        "center" => return Ok(PosAxis::CENTER),
+        "left" if horizontal => PosKw::Left,
+        "right" if horizontal => PosKw::Right,
+        "top" if !horizontal => PosKw::Top,
+        "bottom" if !horizontal => PosKw::Bottom,
         _ => return Err(location.new_custom_error(())),
     };
     let offset = input.try_parse(|i| parse_len(i, true)).ok();
     Ok(edge_axis(kw, offset))
 }
 
+enum SizePart {
+    Cover,
+    Contain,
+    Auto,
+    Len(Len),
+}
+
+fn parse_size_part<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, SizePart> {
+    let location = input.current_source_location();
+    let token = input.next()?;
+    if let Some(len) = len_from_token(token, true) {
+        return if len.value < 0.0 { Err(location.new_custom_error(())) } else { Ok(SizePart::Len(len)) };
+    }
+    let Token::Ident(ident) = token else { return Err(location.new_custom_error(())) };
+    Ok(cssparser::match_ignore_ascii_case! { ident,
+        "cover" => SizePart::Cover,
+        "contain" => SizePart::Contain,
+        "auto" => SizePart::Auto,
+        _ => return Err(location.new_custom_error(())),
+    })
+}
+
 fn parse_size<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, BgSize> {
-    if input.try_parse(|i| i.expect_ident_matching("cover")).is_ok() {
-        return Ok(BgSize::Cover);
-    }
-    if input.try_parse(|i| i.expect_ident_matching("contain")).is_ok() {
-        return Ok(BgSize::Contain);
-    }
-    let one = |i: &mut Parser<'i, '_>| -> PResult<'i, Option<Len>> {
-        if i.try_parse(|i| i.expect_ident_matching("auto")).is_ok() {
-            return Ok(None);
-        }
-        let location = i.current_source_location();
-        let len = parse_len(i, true)?;
-        if len.value < 0.0 {
-            return Err(location.new_custom_error(()));
-        }
-        Ok(Some(len))
+    let w = match parse_size_part(input)? {
+        SizePart::Cover => return Ok(BgSize::Cover),
+        SizePart::Contain => return Ok(BgSize::Contain),
+        SizePart::Auto => None,
+        SizePart::Len(l) => Some(l),
     };
-    let w = one(input)?;
-    let h = input.try_parse(one).unwrap_or(None);
+    let h = match input.try_parse(parse_size_part) {
+        Ok(SizePart::Len(l)) => Some(l),
+        Ok(SizePart::Auto) => None,
+        Ok(_) => return Err(input.new_custom_error(())),
+        Err(_) => None,
+    };
     Ok(match (w, h) {
         (None, None) => BgSize::Auto,
         (w, h) => BgSize::Explicit(w, h),
     })
 }
 
+enum RepeatPart {
+    X,
+    Y,
+    Style(RepeatStyle),
+}
+
+fn parse_repeat_part<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, RepeatPart> {
+    let location = input.current_source_location();
+    let ident = input.expect_ident()?;
+    Ok(cssparser::match_ignore_ascii_case! { ident,
+        "repeat-x" => RepeatPart::X,
+        "repeat-y" => RepeatPart::Y,
+        "repeat" => RepeatPart::Style(RepeatStyle::Repeat),
+        "no-repeat" => RepeatPart::Style(RepeatStyle::NoRepeat),
+        "space" => RepeatPart::Style(RepeatStyle::Space),
+        "round" => RepeatPart::Style(RepeatStyle::Round),
+        _ => return Err(location.new_custom_error(())),
+    })
+}
+
 fn parse_repeat<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Repeat> {
-    let style = |i: &mut Parser<'i, '_>| -> PResult<'i, RepeatStyle> {
-        let location = i.current_source_location();
-        let ident = i.expect_ident()?.clone();
-        Ok(match ident.to_ascii_lowercase().as_str() {
-            "repeat" => RepeatStyle::Repeat,
-            "no-repeat" => RepeatStyle::NoRepeat,
-            "space" => RepeatStyle::Space,
-            "round" => RepeatStyle::Round,
-            _ => return Err(location.new_custom_error(())),
-        })
+    let x = match parse_repeat_part(input)? {
+        RepeatPart::X => return Ok(Repeat { x: RepeatStyle::Repeat, y: RepeatStyle::NoRepeat }),
+        RepeatPart::Y => return Ok(Repeat { x: RepeatStyle::NoRepeat, y: RepeatStyle::Repeat }),
+        RepeatPart::Style(s) => s,
     };
-    if input.try_parse(|i| i.expect_ident_matching("repeat-x")).is_ok() {
-        return Ok(Repeat { x: RepeatStyle::Repeat, y: RepeatStyle::NoRepeat });
-    }
-    if input.try_parse(|i| i.expect_ident_matching("repeat-y")).is_ok() {
-        return Ok(Repeat { x: RepeatStyle::NoRepeat, y: RepeatStyle::Repeat });
-    }
-    let x = style(input)?;
-    let y = input.try_parse(style).unwrap_or(x);
+    let y = match input.try_parse(parse_repeat_part) {
+        Ok(RepeatPart::Style(s)) => s,
+        Ok(_) => return Err(input.new_custom_error(())),
+        Err(_) => x,
+    };
     Ok(Repeat { x, y })
 }
 
 fn parse_attachment<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Attachment> {
     let location = input.current_source_location();
     let ident = input.expect_ident()?.clone();
-    Ok(match ident.to_ascii_lowercase().as_str() {
+    Ok(cssparser::match_ignore_ascii_case! { &ident,
         "scroll" => Attachment::Scroll,
         "fixed" => Attachment::Fixed,
         "local" => Attachment::Local,
@@ -961,7 +986,7 @@ fn parse_attachment<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Attachment> {
 fn parse_box<'i>(input: &mut Parser<'i, '_>, allow_text: bool) -> PResult<'i, BgBox> {
     let location = input.current_source_location();
     let ident = input.expect_ident()?.clone();
-    Ok(match ident.to_ascii_lowercase().as_str() {
+    Ok(cssparser::match_ignore_ascii_case! { &ident,
         "border-box" => BgBox::BorderBox,
         "padding-box" => BgBox::PaddingBox,
         "content-box" => BgBox::ContentBox,
@@ -973,10 +998,9 @@ fn parse_box<'i>(input: &mut Parser<'i, '_>, allow_text: bool) -> PResult<'i, Bg
 fn parse_blend<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, BlendMode> {
     let location = input.current_source_location();
     let ident = input.expect_ident()?.clone();
-    let lower = ident.to_ascii_lowercase();
     BLEND_MODES
         .iter()
-        .position(|m| *m == lower)
+        .position(|m| m.eq_ignore_ascii_case(&ident))
         .map(|i| i as u8)
         .ok_or_else(|| location.new_custom_error(()))
 }
