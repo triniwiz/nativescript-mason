@@ -1620,10 +1620,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   private _edgeChildren(): [any, any] {
     const children = this._children as any[];
-    let first = -1;
-    while (++first < children.length && !hasPseudoClasses(children[first]));
-    let last = children.length;
-    while (--last > first && !hasPseudoClasses(children[last]));
+    let first = 0;
+    while (first < children.length && !hasPseudoClasses(children[first])) first++;
+    let last = children.length - 1;
+    while (last > first && !hasPseudoClasses(children[last])) last--;
     return [children[first], children[last]];
   }
 
