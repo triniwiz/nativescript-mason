@@ -1076,8 +1076,20 @@ class MasonElementHelpers: NSObject {
     }.map { $0.element }
   }
 
+  /// True when overflowing, unclipped children of `view` may be hit at `point` outside its bounds.
+  internal static func overflowMayHit(_ view: UIView, _ point: CGPoint) -> Bool {
+    guard let element = view as? MasonElement, !view.isHidden, view.alpha > 0.01,
+          view.isUserInteractionEnabled, !view.clipsToBounds, !view.subviews.isEmpty else { return false }
+    let layout = element.node.computedLayout
+    let contentWidth = CGFloat(layout.contentWidth.isNaN ? 0 : layout.contentWidth / NSCMason.scale)
+    let contentHeight = CGFloat(layout.contentHeight.isNaN ? 0 : layout.contentHeight / NSCMason.scale)
+    guard contentWidth > view.bounds.width || contentHeight > view.bounds.height else { return false }
+    return !clippedOutside(view, point) && MasonStyle.clipPathAllows(view, point)
+  }
+
   private static func hitTest(_ view: UIView, _ point: CGPoint) -> UIView? {
-    if view.isHidden || view.bounds.width <= 0 || view.bounds.height <= 0 || view.alpha <= 0.01 {
+    // A 0x0 box can still have visible overflowing children; only it can't be hit itself.
+    if view.isHidden || view.alpha <= 0.01 {
       return nil
     }
     if clippedOutside(view, point) || !MasonStyle.clipPathAllows(view, point) {

@@ -729,7 +729,13 @@ extension UIView {
 // pointer-events: none elements aren't hit themselves; their subviews still are.
 extension MasonUIView {
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    masonPointerHit(super.hitTest(point, with: event))
+    if let hit = super.hitTest(point, with: event) { return masonPointerHit(hit) }
+    // UIKit stops at our bounds; overflow: visible children painted outside them still take touches.
+    guard MasonElementHelpers.overflowMayHit(self, point) else { return nil }
+    for child in subviews.reversed() {
+      if let hit = child.hitTest(child.convert(point, from: self), with: event) { return hit }
+    }
+    return nil
   }
 }
 
