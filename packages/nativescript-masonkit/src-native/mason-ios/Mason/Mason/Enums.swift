@@ -1643,6 +1643,8 @@ internal enum DisplayMode: Int, RawRepresentable {
   case None
   case Inline
   case Box
+  /// A list item node's mode, set by the core; its display is the stored inner one.
+  case ListItem
   
   public typealias RawValue = Int8
   
@@ -1654,6 +1656,8 @@ internal enum DisplayMode: Int, RawRepresentable {
       return 1
     case .Box:
       return 2
+    case .ListItem:
+      return 3
     }
   }
   
@@ -1666,6 +1670,8 @@ internal enum DisplayMode: Int, RawRepresentable {
       self = .Inline
     case 2:
       self = .Box
+    case 3:
+      self = .ListItem
     default:
       return nil
     }

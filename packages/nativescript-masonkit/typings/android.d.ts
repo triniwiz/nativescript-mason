@@ -2697,6 +2697,8 @@ declare module org {
 					public addChildAt(param0: string, param1: number): void;
 					public notifyItemRemoved(index: number): void;
 					public appendView(param0: globalAndroid.view.View): void;
+					public insertStaticView(view: globalAndroid.view.View, childIndex: number): void;
+					public removeStaticView(view: globalAndroid.view.View): void;
 					public reload(): void;
 					public syncStyle(low: number, high: number): void;
 					public computeAndLayout(width: number, height: number): org.nativescript.mason.masonkit.MasonLayoutTree;

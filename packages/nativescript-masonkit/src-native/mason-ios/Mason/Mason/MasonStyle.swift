@@ -2595,7 +2595,7 @@ public class MasonStyle: NSObject {
       if getUInt8(StyleKeys.VISIBILITY) == MasonStyle.visibilityCollapse { return .None }
       let mode = DisplayMode(rawValue: getInt8(StyleKeys.DISPLAY_MODE))!
       switch mode {
-      case .None:
+      case .None, .ListItem:
         return Display(rawValue: getInt8(StyleKeys.DISPLAY))!
       case .Inline:
         return .Inline

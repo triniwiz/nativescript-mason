@@ -1,5 +1,5 @@
 import { ChangedData, CSSType, ItemEventData, ProxyViewContainer, Screen, StackLayout, Utils, View } from '@nativescript/core';
-import { ListBase } from './common';
+import { ListBase, staticIndexOf } from './common';
 import { ViewBase, setMeasuredFromNative } from '../common';
 import { isMasonView_, native_, style_ } from '../symbols';
 import { Tree } from '../tree/index';
@@ -91,13 +91,6 @@ export class List extends ListBase {
   }
 
   createNativeView(): Object {
-    if (this._staticViews.length > 0) {
-      for (const staticView of this._staticViews) {
-        staticView._setupUI(this._context);
-        this._view.addView((staticView as any)._view);
-      }
-    }
-
     return this._view;
   }
 
@@ -139,19 +132,13 @@ export class List extends ListBase {
     }
   }
 
-  private _staticViews = [];
-
-  _addChildFromBuilder(name: string, value: any): void {
-    if (value instanceof View && !value.parent && !value.nativeView) {
-      this._staticViews.push(value);
-    }
-  }
-
   get _childrenCount(): number {
-    return this._map.size + this._staticViews.length;
+    return this._map.size + this.getChildrenCount();
   }
 
+  /** Static children (added like any container's), then the views of the cells on screen. */
   public eachChildView(callback: (child: View) => boolean): void {
+    super.eachChildView(callback as never);
     this._map.forEach((view) => {
       callback(view);
     });
@@ -165,7 +152,21 @@ export class List extends ListBase {
 
   // @ts-ignore
   public _addViewToNativeVisualTree(child: any): boolean {
+    // Cell views are placed by their cell.
+    if (this._preparingCell) return true;
+    const native = child.ios ?? child.nativeViewProtected;
+    if (!native) return false;
+    this._view.insertStaticViewAt(native, staticIndexOf(this, child));
     return true;
+  }
+
+  // @ts-ignore
+  public _removeViewFromNativeVisualTree(child: any): void {
+    if (!this._preparingCell) {
+      const native = child.ios ?? child.nativeViewProtected;
+      if (native) this._view.removeStaticView(native);
+    }
+    super._removeViewFromNativeVisualTree(child);
   }
 
   private _layoutCell(cellView: View): void {

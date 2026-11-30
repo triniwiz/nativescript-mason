@@ -3514,8 +3514,12 @@ impl LayoutBlockContainer for Tree {
                         .map(AvailableSpace::Definite)
                         .unwrap_or(inputs.available_space.width);
 
+                    // A known width already includes the marker, like the available one.
                     let adjusted_inputs = LayoutInput {
-                        known_dimensions: inputs.known_dimensions,
+                        known_dimensions: Size {
+                            width: inputs.known_dimensions.width.map(|w| (w - reserved).max(0.0)),
+                            height: inputs.known_dimensions.height,
+                        },
                         available_space: Size {
                             width: adjusted_available_width,
                             height: inputs.available_space.height,

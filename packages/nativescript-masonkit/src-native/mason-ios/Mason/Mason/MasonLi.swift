@@ -421,7 +421,9 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
         self.calculateMarkerMetrics()
       }
 
-      return CGSize(width: CGFloat(self.markerWidth), height: CGFloat(self.markerHeight))
+      // The core measures in device px; marker metrics are points.
+      let scale = CGFloat(NSCMason.scale)
+      return CGSize(width: CGFloat(self.markerWidth) * scale, height: CGFloat(self.markerHeight) * scale)
     }
 
     isOpaque = false

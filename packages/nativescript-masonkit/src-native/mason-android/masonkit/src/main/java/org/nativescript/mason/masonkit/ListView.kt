@@ -134,6 +134,27 @@ class ListView @JvmOverloads constructor(
   }
 
 
+  /** Inserts [view] as the [childIndex]-th static item, or after every item when past the last one. */
+  fun insertStaticView(view: View, childIndex: Int) {
+    val keys = staticItems.keys.sorted()
+    if (childIndex in keys.indices) {
+      addStaticView(view, keys[childIndex])
+    } else {
+      staticItems[count] = view
+    }
+    reload()
+  }
+
+  /** Removes a static item; the items after it move up one position. */
+  fun removeStaticView(view: View) {
+    val key = staticItems.entries.firstOrNull { it.value === view }?.key ?: return
+    staticItems.remove(key)
+    for (k in staticItems.keys.sorted()) {
+      if (k > key) staticItems[k - 1] = staticItems.remove(k)!!
+    }
+    reload()
+  }
+
   fun addStaticView(child: View, width: Int, height: Int) {
     val params = child.layoutParams?.let {
       it.width = width
@@ -323,13 +344,24 @@ class ListView @JvmOverloads constructor(
     recycler
   }
 
+  /** Lays the recycler out in place: Mason parents don't pass its layout requests on. */
+  private fun relayoutList() {
+    list.requestLayout()
+    if (list.width <= 0 || list.height <= 0) return
+    list.measure(
+      MeasureSpec.makeMeasureSpec(list.width, MeasureSpec.EXACTLY),
+      MeasureSpec.makeMeasureSpec(list.height, MeasureSpec.EXACTLY)
+    )
+    list.layout(list.left, list.top, list.right, list.bottom)
+  }
+
   fun reload() {
     // Ensure adapter notifications and layout requests run on the UI thread
     list.post {
       itemIds.clear()
       viewType.clear()
       adapter.notifyDataSetChanged()
-      list.requestLayout()
+      relayoutList()
       list.invalidate()
     }
   }
@@ -343,7 +375,7 @@ class ListView @JvmOverloads constructor(
     viewType.remove(index)
     list.post {
       adapter.notifyItemInserted(index)
-      list.requestLayout()
+      relayoutList()
     }
   }
 
@@ -351,6 +383,7 @@ class ListView @JvmOverloads constructor(
     viewType.remove(index)
     list.post {
       adapter.notifyItemChanged(index)
+      relayoutList()
     }
   }
 
@@ -358,7 +391,7 @@ class ListView @JvmOverloads constructor(
     viewType.remove(index)
     list.post {
       adapter.notifyItemRemoved(index)
-      list.requestLayout()
+      relayoutList()
     }
   }
 
@@ -367,7 +400,7 @@ class ListView @JvmOverloads constructor(
     for (i in index until index + count) viewType.remove(i)
     list.post {
       adapter.notifyItemRangeInserted(index, count)
-      list.requestLayout()
+      relayoutList()
     }
   }
 
@@ -376,6 +409,7 @@ class ListView @JvmOverloads constructor(
     for (i in index until index + count) viewType.remove(i)
     list.post {
       adapter.notifyItemRangeChanged(index, count)
+      relayoutList()
     }
   }
 
@@ -384,7 +418,7 @@ class ListView @JvmOverloads constructor(
     for (i in index until index + count) viewType.remove(i)
     list.post {
       adapter.notifyItemRangeRemoved(index, count)
-      list.requestLayout()
+      relayoutList()
     }
   }
 
@@ -394,7 +428,9 @@ class ListView @JvmOverloads constructor(
     viewType.remove(fromPosition)
     viewType.remove(toPosition)
     adapter.notifyItemMoved(fromPosition, toPosition)
+    list.post { relayoutList() }
   }
+
 
 
   override fun canScrollHorizontally(direction: Int): Boolean {

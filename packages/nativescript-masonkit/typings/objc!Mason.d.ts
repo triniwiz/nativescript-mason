@@ -1339,9 +1339,9 @@ declare class MasonList extends UIView implements MasonElementObjc, UICollection
 
 	readonly mason: NSCMason;
 
-	readonly staticItems: NSDictionary<number, MasonLi>;
+	readonly staticItems: NSDictionary<number, UIView>;
 
-	staticViews: NSArray<MasonLi>;
+	staticViews: NSArray<UIView>;
 
 	values: NSMutableData;
 
@@ -1363,9 +1363,13 @@ declare class MasonList extends UIView implements MasonElementObjc, UICollection
 
 	readonly  // inherited from NSObjectProtocol
 
-	addView(item: MasonLi): void;
+	addView(item: UIView): void;
 
-	addViewAt(item: MasonLi, index: number): void;
+	addViewAt(item: UIView, index: number): void;
+
+	insertStaticViewAt(view: UIView, childIndex: number): void;
+
+	removeStaticView(view: UIView): void;
 
 	class(): typeof NSObject;
 
