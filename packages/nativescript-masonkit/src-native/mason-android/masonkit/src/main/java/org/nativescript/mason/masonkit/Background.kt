@@ -1010,9 +1010,10 @@ private val gradientEndpoints = FloatArray(4)
 private fun linearGradientEndpoints(g: Gradient, width: Float, height: Float): FloatArray {
   val ep = gradientEndpoints
   if (g.cornerX != 0 && g.cornerY != 0) return cornerGradientEndpoints(ep, g.cornerX.toFloat(), g.cornerY.toFloat(), width, height)
+  val deg = ((g.angle % 360f) + 360f) % 360f
   val rad = Math.toRadians(g.angle.toDouble())
-  val sinA = kotlin.math.sin(rad).toFloat()
-  val cosA = kotlin.math.cos(rad).toFloat()
+  val sinA = when (deg) { 0f, 180f -> 0f; 90f -> 1f; 270f -> -1f; else -> kotlin.math.sin(rad).toFloat() }
+  val cosA = when (deg) { 90f, 270f -> 0f; 0f -> 1f; 180f -> -1f; else -> kotlin.math.cos(rad).toFloat() }
   val halfLen = (kotlin.math.abs(width * sinA) + kotlin.math.abs(height * cosA)) / 2f
   ep[0] = width / 2f - halfLen * sinA
   ep[1] = height / 2f + halfLen * cosA

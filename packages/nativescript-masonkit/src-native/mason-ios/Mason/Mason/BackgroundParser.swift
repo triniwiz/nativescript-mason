@@ -5,7 +5,6 @@
 //  Created by Osei Fortune on 20/11/2025.
 //
 
-
 #if canImport(UIKit)
 import UIKit
 #else
@@ -20,17 +19,6 @@ enum BackgroundClip: String {
   case paddingBox = "padding-box"
   case contentBox = "content-box"
   case text = "text"
-
-  static func parse(_ value: String) -> BackgroundClip? {
-    let clip = BackgroundClip(rawValue: value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-    if clip == .text { Background.textClipsInUse = true }
-    return clip
-  }
-
-  static func parseOrigin(_ value: String) -> BackgroundClip? {
-    let box = parse(value)
-    return box == .text ? nil : box
-  }
 }
 
 typealias BackgroundOrigin = BackgroundClip
@@ -40,10 +28,6 @@ enum BackgroundAttachment: String {
   case scroll
   case fixed
   case local
-
-  static func parse(_ value: String) -> BackgroundAttachment? {
-    BackgroundAttachment(rawValue: value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-  }
 }
 
 // MARK: - BackgroundBlendMode
@@ -64,10 +48,6 @@ enum BackgroundBlendMode: String {
   case saturation
   case color
   case luminosity
-
-  static func parse(_ value: String) -> BackgroundBlendMode? {
-    BackgroundBlendMode(rawValue: value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-  }
 
   var cgBlendMode: CGBlendMode {
     switch self {
@@ -138,13 +118,30 @@ struct BackgroundRepeat: Equatable {
 }
 
 // MARK: - Gradient
+struct GradientStop {
+  let color: UInt32
+  /// A fraction of the gradient line (conic: of a turn) plus device px; nil when omitted.
+  let position: BackgroundOffset?
+  var hint = false
+  var currentColor = false
+}
+
 struct Gradient {
-  let type: String       // "linear", "radial" or "conic"
-  let direction: String? // "to bottom" or angle like "0deg"
-  let stops: [String]    // color stops (unparsed strings)
-  var interpolation: ColorInterpolation? = nil
-  /// `repeating-*-gradient`: the stop list tiles along the gradient line.
+  let type: String
   var repeating = false
+  var interpolation: ColorInterpolation? = nil
+  /// Linear angle or conic start, CSS degrees.
+  var angle: CGFloat = 180
+  var cornerX = 0
+  var cornerY = 0
+  var circle = false
+  var radialSize: UInt8 = BackgroundBuffer.RadialSize.FARTHEST_CORNER
+  var radiusX: BackgroundOffset? = nil
+  var radiusY: BackgroundOffset? = nil
+  var center = BackgroundPosition(x: BackgroundOffset(fraction: 0.5), y: BackgroundOffset(fraction: 0.5))
+  var stops: [GradientStop] = []
+
+  var usesCurrentColor: Bool { stops.contains { $0.currentColor } }
 }
 
 // MARK: - Background position / size
@@ -205,6 +202,8 @@ class BackgroundLayer {
   /// The stops `shader` was built from; a conic gradient samples them itself.
   var shaderColors: [CGColor] = []
   var shaderLocations: [CGFloat] = []
+  /// The `currentColor` the shader used (0 when no stop uses it).
+  var shaderColor: UInt32 = 0
   var bitmap: UIImage? = nil
   /// A `data:image/svg+xml` image, parsed once; `bitmap` is its raster at the drawn size.
   var svg: SvgDocument? = nil
@@ -217,8 +216,6 @@ class BackgroundLayer {
   var origin: BackgroundOrigin = .paddingBox
   var attachment: BackgroundAttachment = .scroll
   var blendMode: BackgroundBlendMode = .normal
-  /// A color token seen in the shorthand; the last layer's becomes `Background.color`.
-  var backgroundColor: UIColor? = nil
 
   var isDefault: Bool {
     image == nil && gradient == nil && position == nil && size == nil &&
@@ -227,33 +224,8 @@ class BackgroundLayer {
   }
 }
 
-public class BackgroundCALayer: CALayer {
-  weak var background: Background?{
-    didSet {
-      setNeedsDisplay()
-    }
-  }
-  
-  public override func draw(in ctx: CGContext) {
-    super.draw(in: ctx)
-    guard let renderer = background else { return }
-    renderer.draw(on: self, in: ctx, rect: bounds)
-  }
-  
-  
-  public func invalidate() {
-    setNeedsDisplay()
-  }
-  
-  public override func layoutSublayers() {
-    super.layoutSublayers()
-    setNeedsDisplay()
-  }
-}
-
 // MARK: - Background
 class Background {
-  var css: String = ""
   var color: UIColor? {
     set {
       guard let color = newValue else {
@@ -280,56 +252,18 @@ class Background {
     }
   }
   var layers: [BackgroundLayer] = []
-  // Per-layer longhands in the order they were set. Layers come only from
-  // images/gradients, so a longhand set before the layers is kept and
-  // reapplied when they arrive. Core applies the `background` shorthand after
-  // the longhands whatever their declaration order, so it reapplies them too.
-  private var longhands: [(name: String, value: String)] = []
   unowned(unsafe) let style: MasonStyle
   init(style: MasonStyle) {
     self.style = style
   }
-  
-  
-  public func reset(){
+
+  public func reset() {
     let invalidate = color != nil || !layers.isEmpty
     color = nil
     layers.removeAll()
-    longhands.removeAll()
-    if(invalidate){
+    if invalidate {
       style.node.view?.setNeedsDisplay()
     }
-  }
-  
-  // MARK: - Parse Background
-  public func parseBackground(_ css: String) {
-    if css.isEmpty {
-      self.css = css
-      reset()
-      return
-    }
-    let parsed = splitBackgroundLayers(css).map { parseLayer($0) }
-
-    // The shorthand's color lives on its last layer; lift it off so the layer does not paint it too.
-    // Only the final layer may carry a color; the others never paint one.
-    let color = parsed.last?.backgroundColor
-    for layer in parsed { layer.backgroundColor = nil }
-
-    // `background: none` (or anything without a color) resets the color too.
-    self.color = color
-    self.layers = parsed.filter { !$0.isDefault }
-    for (name, value) in longhands { applyLonghand(name, value) }
-    self.css = css
-    
-    let newValue = color?.toUInt32() ?? 0
-    // Ensure we prepare this style for mutation before writing low-level fields.
-    style.prepareMut()
-    style.setUInt32(StyleKeys.BACKGROUND_COLOR, newValue)
-    style.setUInt8(StyleKeys.BACKGROUND_COLOR_STATE, StyleState.SET)
-    // change view as well ??
-    // style.node.view?.backgroundColor = UIColor.colorFromARGB(newValue)
-    
-    invalidateView()
   }
 
   private func invalidateView() {
@@ -338,122 +272,51 @@ class Background {
     }
   }
 
-  private func setLonghand(_ name: String, _ value: String) {
-    longhands.removeAll { $0.name == name }
-    // `background-position` resets both axes set by the -x/-y longhands.
-    if name == "background-position" {
-      longhands.removeAll { $0.name == "background-position-x" || $0.name == "background-position-y" }
-    }
-    longhands.append((name, value))
-    applyLonghand(name, value)
-    invalidateView()
-  }
-
-  /// Apply a comma-separated per-layer list, repeating it cyclically as CSS does.
-  private func applyLonghand(_ name: String, _ value: String) {
-    let parts = splitBackgroundLayers(value).filter { !$0.isEmpty }
-    if parts.isEmpty { return }
-    for (idx, layer) in layers.enumerated() {
-      let v = parts[idx % parts.count]
-      switch name {
-      case "background-repeat":
-        if let r = BackgroundRepeat.parse(v) { layer.repeatType = r }
-      case "background-position":
-        if let p = parsePosition(splitTopLevelWhitespace(v)) { layer.position = p }
-      case "background-position-x":
-        if let x = parseAxisPosition(splitTopLevelWhitespace(v), horizontal: true) {
-          var p = layer.position ?? BackgroundPosition()
-          p.x = x
-          layer.position = p
-        }
-      case "background-position-y":
-        if let y = parseAxisPosition(splitTopLevelWhitespace(v), horizontal: false) {
-          var p = layer.position ?? BackgroundPosition()
-          p.y = y
-          layer.position = p
-        }
-      case "background-size":
-        if let size = parseSize(v) { layer.size = size }
-      case "background-clip":
-        if let clip = BackgroundClip.parse(v) { layer.clip = clip }
-      case "background-origin":
-        if let origin = BackgroundOrigin.parseOrigin(v) { layer.origin = origin }
-      case "background-attachment":
-        if let attachment = BackgroundAttachment.parse(v) { layer.attachment = attachment }
-      case "background-blend-mode":
-        if let mode = BackgroundBlendMode.parse(v) { layer.blendMode = mode }
-      default:
-        break
+  /// Applies one background property through the shared parser; invalid values are ignored.
+  func set(_ property: UInt8, _ value: String) {
+    let node = style.node
+    guard let data = BackgroundBufferReader.take(mason_style_set_background(node.mason.nativePtr, node.nativePtr, property, value)) else { return }
+    let decoded = BackgroundBufferReader.decode(data)
+    layers = decoded.layers
+    if decoded.colorSet {
+      if property == BackgroundBuffer.Property.SHORTHAND && value.trimmingCharacters(in: .whitespaces).isEmpty {
+        reset()
+        return
       }
+      color = decoded.color ?? .clear
     }
+    invalidateView()
   }
 
-  private func applyBackgroundImage(_ value: String) {
-    // Filtered: a stray color never creates a color-only layer.
-    layers = parseBackgroundLayers(value)
-    for (name, value) in longhands { applyLonghand(name, value) }
-    invalidateView()
+  func css(_ property: UInt8) -> String {
+    let node = style.node
+    return NativeHelpers.toSwiftString { mason_style_get_background_css(node.mason.nativePtr, node.nativePtr, property) } ?? ""
   }
 
   public func applyBackgroundProperty(name: String, value: String) {
     let key = name.lowercased().trimmingCharacters(in: .whitespaces)
-    
+    let property: UInt8
     switch key {
-      
-    case "background":
-      parseBackground(value)
-      return
-      
     case "background-color":
       if let c = parseColor(value) {
         self.color = c
         style.node.view?.setNeedsDisplay()
       }
       return
-      
-    case "background-image":
-      applyBackgroundImage(value)
-      return
-      
-    case "background-repeat":
-      setLonghand(key, value)
-      return
-      
-    case "background-position":
-      setLonghand(key, value)
-      return
-
-    case "background-position-x":
-      setLonghand(key, value)
-      return
-
-    case "background-position-y":
-      setLonghand(key, value)
-      return
-      
-    case "background-size":
-      setLonghand(key, value)
-      return
-      
-    case "background-clip":
-      setLonghand(key, value)
-      return
-
-    case "background-origin":
-      setLonghand(key, value)
-      return
-
-    case "background-attachment":
-      setLonghand(key, value)
-      return
-
-    case "background-blend-mode":
-      setLonghand(key, value)
-      return
-      
-    default:
-      return
+    case "background": property = BackgroundBuffer.Property.SHORTHAND
+    case "background-image": property = BackgroundBuffer.Property.IMAGE
+    case "background-repeat": property = BackgroundBuffer.Property.REPEAT
+    case "background-position": property = BackgroundBuffer.Property.POSITION
+    case "background-position-x": property = BackgroundBuffer.Property.POSITION_X
+    case "background-position-y": property = BackgroundBuffer.Property.POSITION_Y
+    case "background-size": property = BackgroundBuffer.Property.SIZE
+    case "background-clip": property = BackgroundBuffer.Property.CLIP
+    case "background-origin": property = BackgroundBuffer.Property.ORIGIN
+    case "background-attachment": property = BackgroundBuffer.Property.ATTACHMENT
+    case "background-blend-mode": property = BackgroundBuffer.Property.BLEND_MODE
+    default: return
     }
+    set(property, value)
   }
 }
 
@@ -518,157 +381,6 @@ func splitBackgroundLayers(_ input: String) -> [String] {
   }
   
   return result
-}
-
-/// Split gradient contents by top-level commas (safe for rgba(), functions, etc.)
-func splitGradientParts(_ content: String) -> [String] {
-  var parts: [String] = []
-  var current = ""
-  var depth = 0
-  
-  for ch in content {
-    if ch == "(" { depth += 1 }
-    else if ch == ")" { depth = max(0, depth - 1) }
-    
-    if ch == "," && depth == 0 {
-      parts.append(current.trimmingCharacters(in: .whitespacesAndNewlines))
-      current = ""
-    } else {
-      current.append(ch)
-    }
-  }
-  
-  if !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-    parts.append(current.trimmingCharacters(in: .whitespacesAndNewlines))
-  }
-  
-  return parts
-}
-
-
-// MARK: - Parse Multiple Layers
-/// Layers of a `background`/`background-image` list, minus empty/default ones
-/// (a bare color like "#fff" lives on `Background.color`, not a layer).
-func parseBackgroundLayers(_ css: String) -> [BackgroundLayer] {
-  splitBackgroundLayers(css).map { parseLayer($0) }.filter { !$0.isDefault }
-}
-
-private let REPEAT_KEYS: Set<String> = ["repeat", "repeat-x", "repeat-y", "no-repeat", "space", "round"]
-private let POSITION_KEYS: Set<String> = ["top", "bottom", "left", "right", "center"]
-private let BOX_KEYWORDS: Set<String> = ["border-box", "padding-box", "content-box"]
-private let ATTACHMENT_KEYWORDS: Set<String> = ["scroll", "fixed", "local"]
-
-func parseRepeat(_ value: String) -> BackgroundRepeat {
-  BackgroundRepeat.parse(value) ?? .noRepeat
-}
-
-/// Cut the first `linear-`/`radial-`/`conic-gradient(...)` (or its `repeating-` form) out of
-/// `value`, balancing parentheses.
-private func extractGradient(from value: String) -> (gradient: String, rest: String)? {
-  let starts = ["linear-gradient(", "radial-gradient(", "conic-gradient("].compactMap { value.range(of: $0, options: .caseInsensitive)?.lowerBound }
-  guard var start = starts.min() else { return nil }
-  let prefix = "repeating-"
-  if value.distance(from: value.startIndex, to: start) >= prefix.count {
-    let prefixStart = value.index(start, offsetBy: -prefix.count)
-    if value[prefixStart..<start].lowercased() == prefix { start = prefixStart }
-  }
-  var depth = 0
-  var end = value.endIndex
-  var i = start
-  while i < value.endIndex {
-    let ch = value[i]
-    if ch == "(" {
-      depth += 1
-    } else if ch == ")" {
-      depth -= 1
-      if depth == 0 { end = value.index(after: i); break }
-    }
-    i = value.index(after: i)
-  }
-  let rest = String(value[..<start]) + " " + String(value[end...])
-  return (String(value[start..<end]), rest.trimmingCharacters(in: .whitespacesAndNewlines))
-}
-
-// MARK: - Parse Single Layer
-/// One comma-separated layer of the `background` shorthand: image, gradient,
-/// repeat, attachment, position [/ size] and up to two box keywords (origin,
-/// then clip). A color token is kept on `backgroundColor` for the final layer.
-func parseLayer(_ str: String) -> BackgroundLayer {
-  let layer = BackgroundLayer()
-  var value = str.trimmingCharacters(in: .whitespacesAndNewlines)
-  
-  if value.hasSuffix(";") {
-    value = String(value.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  // Image URL first: its contents must not be tokenized.
-  if let url = parseImage(value) {
-    layer.image = url
-    value = removeImageURL(from: value)
-  }
-
-  // Gradient: the function consumes its own parentheses, the rest are tokens.
-  if let (gradientText, rest) = extractGradient(from: value) {
-    layer.gradient = parseGradient(gradientText)
-    value = rest
-  }
-
-  var boxes: [BackgroundClip] = []
-  var clipsToText = false
-  var positionTokens: [String] = []
-  var sizeTokens: [String] = []
-  var repeatTokens: [String] = []
-  var afterSlash = false
-  for raw in splitTopLevelWhitespace(value) {
-    let t = raw.lowercased()
-    // A "/" inside parentheses belongs to a color function such as rgb(0 0 0 / 50%).
-    let bareSlash = !t.contains("(")
-    if bareSlash && t == "/" {
-      afterSlash = true
-    } else if bareSlash && t.hasPrefix("/") {
-      afterSlash = true
-      sizeTokens.append(String(t.dropFirst()))
-    } else if bareSlash && t.hasSuffix("/") {
-      positionTokens.append(String(t.dropLast()))
-      afterSlash = true
-    } else if bareSlash, let slash = t.firstIndex(of: "/") {
-      positionTokens.append(String(t[..<slash]))
-      sizeTokens.append(String(t[t.index(after: slash)...]))
-      afterSlash = true
-    } else if afterSlash && (t == "auto" || t == "cover" || t == "contain" || parseBackgroundLength(t) != nil) {
-      sizeTokens.append(t)
-    } else if REPEAT_KEYS.contains(t) {
-      repeatTokens.append(t)
-    } else if ATTACHMENT_KEYWORDS.contains(t), let attachment = BackgroundAttachment.parse(t) {
-      layer.attachment = attachment
-    } else if t == "text" {
-      clipsToText = true
-    } else if BOX_KEYWORDS.contains(t), let box = BackgroundClip.parse(t) {
-      boxes.append(box)
-    } else if POSITION_KEYS.contains(t) || parseBackgroundLength(t) != nil {
-      afterSlash = false
-      positionTokens.append(t)
-    } else if let col = parseColor(raw) {
-      layer.backgroundColor = col
-    }
-  }
-  if let r = BackgroundRepeat.parse(repeatTokens.joined(separator: " ")) { layer.repeatType = r }
-  if !positionTokens.isEmpty { layer.position = parsePosition(positionTokens) }
-  if !sizeTokens.isEmpty { layer.size = parseSize(sizeTokens.joined(separator: " ")) }
-  if boxes.count == 1 {
-    layer.origin = boxes[0]
-    layer.clip = boxes[0]
-  } else if boxes.count >= 2 {
-    layer.origin = boxes[0]
-    layer.clip = boxes[1]
-  }
-  // `text` is the clip; a box keyword beside it is only the origin.
-  if clipsToText {
-    layer.clip = .text
-    Background.textClipsInUse = true
-  }
-  
-  return layer
 }
 
 // MARK: - Parse Position
@@ -782,194 +494,6 @@ func parseSize(_ value: String) -> BackgroundSize? {
   }
 }
 
-func extractGradientContent(_ str: String) -> (type: String, content: String)? {
-  var lower = str.lowercased()
-  if lower.hasPrefix("repeating-") { lower.removeFirst("repeating-".count) }
-  if lower.hasPrefix("linear-gradient(") || lower.hasPrefix("radial-gradient(") || lower.hasPrefix("conic-gradient(") {
-    let typeEnd = str.firstIndex(of: "(")!
-    let type = String(str[..<typeEnd]).lowercased().replacingOccurrences(of: "-gradient", with: "")
-    var depth = 0
-    var content = ""
-    var started = false
-    
-    for ch in str[typeEnd...] {
-      if ch == "(" {
-        depth += 1
-        started = true
-        if depth == 1 { continue } // skip outer (
-      }
-      if ch == ")" {
-        depth -= 1
-        if depth == 0 { break } // stop at matching outer )
-      }
-      if started {
-        content.append(ch)
-      }
-    }
-    
-    return (type, content)
-  }
-  return nil
-}
-
-// MARK: - Parse Gradient (preserve full rgba/rgb)
-func parseGradient(_ str: String) -> Gradient? {
-  guard let (type, content) = extractGradientContent(str) else { return nil }
-  
-  var parts = splitGradientParts(content)
-  
-  var direction: String? = nil
-  var interpolation: ColorInterpolation? = nil
-  if let first = parts.first {
-    var t = first.trimmingCharacters(in: .whitespacesAndNewlines)
-    // `to right in oklab`: the method shares the first argument with the direction.
-    let extracted = ColorInterpolation.extract(t)
-    if let extracted = extracted {
-      interpolation = extracted.method
-      t = extracted.rest
-    }
-    if !t.isEmpty && (isAngleOrDirection(t) || (type.hasSuffix("radial") && isRadialPrelude(t))) {
-      direction = t
-    }
-    if direction != nil || extracted != nil {
-      parts = Array(parts.dropFirst())
-    }
-  }
-
-  var stops = expandColorStops(parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-  var kind = type
-  let repeating = kind.hasPrefix("repeating-")
-  if repeating { kind.removeFirst("repeating-".count) }
-  // Conic stops may be placed by angle; the stop parser reads fractions of a turn.
-  if kind == "conic" { stops = stops.map(conicStopAsPercent) }
-  return Gradient(type: kind, direction: direction, stops: stops, interpolation: interpolation, repeating: repeating)
-}
-
-/// `red 90deg` -> `red 25%`; anything else is returned unchanged.
-private func conicStopAsPercent(_ stop: String) -> String {
-  var parts = splitTopLevelWhitespace(stop)
-  guard parts.count == 2, let turns = cssAngleInTurns(parts[1]) else { return stop }
-  parts[1] = "\(turns * 100)%"
-  return parts.joined(separator: " ")
-}
-
-/// A CSS `<angle>` as a fraction of a full turn, or nil when `token` is not one.
-func cssAngleInTurns(_ token: String) -> Double? {
-  let t = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  let units: [(String, Double)] = [("grad", 400), ("turn", 1), ("deg", 360), ("rad", 2 * Double.pi)]
-  for (unit, perTurn) in units where t.hasSuffix(unit) {
-    guard let v = Double(t.dropLast(unit.count)) else { return nil }
-    return v / perTurn
-  }
-  return nil
-}
-
-/// A stop with two positions ("red 10% 30%") is two stops of the same colour.
-func expandColorStops(_ stops: [String]) -> [String] {
-  return stops.flatMap { stop -> [String] in
-    let parts = splitTopLevelWhitespace(stop)
-    return parts.count == 3 ? ["\(parts[0]) \(parts[1])", "\(parts[0]) \(parts[2])"] : [stop]
-  }
-}
-
-/// A radial shape and size with no `at`: `circle 50px`, `40px 20%`, `ellipse closest-side`.
-private func isRadialPrelude(_ value: String) -> Bool {
-  let tokens = value.lowercased().split(separator: " ").map(String.init)
-  return !tokens.isEmpty && tokens.allSatisfy { radialShapeKeywords.contains($0) || parseLengthPercentage($0) != nil }
-}
-
-let radialShapeKeywords: Set<String> = ["circle", "ellipse", "closest-side", "closest-corner", "farthest-side", "farthest-corner"]
-
-// MARK: - Helper to detect if a token is an angle, direction, or radial shape/position
-private func isAngleOrDirection(_ token: String) -> Bool {
-  let v = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  
-  // Check for angle: e.g., "180deg", "45deg"
-  if v.hasSuffix("deg") || v.hasSuffix("rad") || v.hasSuffix("turn") || v.hasSuffix("grad") {
-    return true
-  }
-  
-  // conic-gradient's `from <angle>` / `at <position>`, and radial's bare `at <position>`.
-  if v.hasPrefix("from ") || v.hasPrefix("at ") {
-    return true
-  }
-
-  // Check for linear-gradient direction: "to bottom", "to top left", etc.
-  if v.hasPrefix("to ") {
-    let parts = v.dropFirst(3).split(separator: " ")
-    let validDirections = Set(["top", "bottom", "left", "right"])
-    return parts.allSatisfy { validDirections.contains(String($0)) }
-  }
-  
-  // Check for radial-gradient shape/position: "ellipse at center", "circle at top left"
-  if v.contains(" at ") {
-    let beforeAt = v.components(separatedBy: " at ").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let shapeKeywords = Set(["circle", "ellipse"])
-    let sizeKeywords = Set(["closest-side", "closest-corner", "farthest-side", "farthest-corner"])
-    let parts = beforeAt.split(separator: " ").map { String($0) }
-    if parts.isEmpty || parts.contains(where: { shapeKeywords.contains($0) || sizeKeywords.contains($0) }) {
-      return true
-    }
-  }
-  
-  // Check for standalone shape keywords: "circle", "ellipse"
-  if v == "circle" || v == "ellipse" {
-    return true
-  }
-  
-  return false
-}
-
-// MARK: - Parse Image URL
-/// The first `url(...)` in `value`: its unquoted argument and the range of the whole call.
-/// A quoted argument ends at its closing quote, so an unencoded SVG data URL may hold
-/// parentheses, commas and the other quote; an unquoted one ends at the balancing `)`.
-private func findImageURL(_ value: String) -> (url: String, range: Range<String.Index>)? {
-  guard let open = value.range(of: "url(", options: .caseInsensitive) else { return nil }
-  var i = open.upperBound
-  while i < value.endIndex, value[i].isWhitespace { i = value.index(after: i) }
-  guard i < value.endIndex else { return nil }
-  if value[i] == "\"" || value[i] == "'" {
-    let q = value[i]
-    let start = value.index(after: i)
-    guard let close = value[start...].firstIndex(of: q) else {
-      // Unterminated: take the rest, minus a trailing `)`.
-      var url = String(value[start...])
-      if url.hasSuffix(")") { url.removeLast() }
-      return (url, open.lowerBound..<value.endIndex)
-    }
-    var end = value.index(after: close)
-    while end < value.endIndex, value[end].isWhitespace { end = value.index(after: end) }
-    if end < value.endIndex, value[end] == ")" { end = value.index(after: end) }
-    return (String(value[start..<close]), open.lowerBound..<end)
-  }
-  var depth = 1
-  var j = i
-  while j < value.endIndex {
-    if value[j] == "(" { depth += 1 }
-    else if value[j] == ")" {
-      depth -= 1
-      if depth == 0 { break }
-    }
-    j = value.index(after: j)
-  }
-  let url = String(value[i..<j]).trimmingCharacters(in: .whitespaces)
-  let end = j < value.endIndex ? value.index(after: j) : j
-  return (url, open.lowerBound..<end)
-}
-
-func parseImage(_ value: String) -> String? {
-  findImageURL(value)?.url
-}
-
-func removeImageURL(from value: String) -> String {
-  var result = value
-  while let found = findImageURL(result) {
-    result.replaceSubrange(found.range, with: " ")
-  }
-  return result.trimmingCharacters(in: .whitespacesAndNewlines)
-}
-
 // MARK: - Parse Color
 func parseColor(_ value: String) -> UIColor? {
   let v = value.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ";"))
@@ -977,7 +501,6 @@ func parseColor(_ value: String) -> UIColor? {
   if let mapped = colorMap[v.lowercased()] { return mapped }
   return UIColor(css: v)
 }
-
 
 extension UIColor {
   
@@ -1112,32 +635,12 @@ struct ColorInterpolation: Equatable {
       }
     }
 
-    static func parse(_ name: String) -> Space? {
-      let n = name.lowercased()
-      return n == "xyz" ? .xyzD65 : Space(rawValue: n)
-    }
   }
 
   enum HueMethod: String { case shorter, longer, increasing, decreasing }
 
   let space: Space
   var hue: HueMethod = .shorter
-
-  /// Splits the method from a gradient's first argument, or nil when there is none.
-  static func extract(_ first: String) -> (rest: String, method: ColorInterpolation)? {
-    var tokens = first.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    guard let at = tokens.firstIndex(where: { $0.lowercased() == "in" }), at + 1 < tokens.count else { return nil }
-    // Unknown spaces fall back to sRGB instead of dropping the gradient.
-    let space = Space.parse(tokens[at + 1]) ?? .srgb
-    var consumed = 2
-    var hue = HueMethod.shorter
-    if at + 3 < tokens.count, tokens[at + 3].lowercased() == "hue", let method = HueMethod(rawValue: tokens[at + 2].lowercased()) {
-      hue = method
-      consumed = 4
-    }
-    tokens.removeSubrange(at..<(at + consumed))
-    return (tokens.joined(separator: " "), ColorInterpolation(space: space, hue: hue))
-  }
 }
 
 // Keeps each channel within ~1/255 of the exact curve.

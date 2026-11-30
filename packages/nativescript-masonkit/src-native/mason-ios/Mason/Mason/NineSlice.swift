@@ -444,10 +444,8 @@ final class NineSliceSource {
   private var raster: (key: [CGFloat], image: CGImage)?
 
   init?(_ token: String) {
-    let layer = parseLayer(token)
-    guard layer.image != nil || layer.gradient != nil else { return nil }
+    guard let layer = BackgroundBufferReader.parseImage(token) else { return nil }
     // Drawn as one tile filling the rect it is given.
-    layer.backgroundColor = nil
     layer.position = nil
     layer.size = nil
     layer.repeatType = .noRepeat

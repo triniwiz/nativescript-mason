@@ -117,13 +117,13 @@ final class LayerPaintTests: XCTestCase {
 
   /// draw(_:) uses the same gradient line.
   func testGradientLinePoints() {
-    let (start, end) = linearGradientPoints(direction: "135deg", width: 300, height: 90)
+    let (start, end) = linearGradientPoints(grad("linear-gradient(135deg, red, blue)"), width: 300, height: 90)
     let half = (300 + 90) * sin(CGFloat.pi / 4) / 2
     XCTAssertEqual(start.x, 150 - half * sin(CGFloat.pi / 4), accuracy: 1e-6)
     XCTAssertEqual(start.y, 45 - half * sin(CGFloat.pi / 4), accuracy: 1e-6)
     XCTAssertEqual(end.x, 150 + half * sin(CGFloat.pi / 4), accuracy: 1e-6)
     XCTAssertEqual(end.y, 45 + half * sin(CGFloat.pi / 4), accuracy: 1e-6)
-    let (top, bottom) = linearGradientPoints(direction: nil, width: 300, height: 90)
+    let (top, bottom) = linearGradientPoints(grad("linear-gradient(red, blue)"), width: 300, height: 90)
     XCTAssertEqual(top, CGPoint(x: 150, y: 0))
     XCTAssertEqual(bottom, CGPoint(x: 150, y: 90))
   }
@@ -383,20 +383,43 @@ final class LayerPaintTests: XCTestCase {
 
   // MARK: - Gradient geometry
 
+  private func grad(_ css: String) -> Gradient {
+    BackgroundBufferReader.parseImage(css)!.gradient!
+  }
+
+  private func stops(_ css: String, lineLength: CGFloat = 0) -> [CGFloat] {
+    resolveGradientStops(grad(css), lineLength: lineLength, currentColor: 0).locations
+  }
+
   func testLengthStopsArePlacedOnTheGradientLine() {
-    let parsed = parseGradientStops(expandColorStops(["red 0 20px", "blue 20px 40px"]), lineLength: 100)
-    XCTAssertEqual(parsed.locations.map { ($0 * 1e4).rounded() / 1e4 }, [0, 0.2, 0.2, 0.4])
-    XCTAssertEqual(parseGradientStops(["red 20px", "blue"]).locations, [0, 1], "no line, no length")
+    let locations = stops("linear-gradient(red 0 20px, blue 20px 40px)", lineLength: 100)
+    XCTAssertEqual(locations.map { ($0 * 1e4).rounded() / 1e4 }, [0, 0.2, 0.2, 0.4])
+    XCTAssertEqual(stops("linear-gradient(red 20px, blue)"), [0, 1], "no line, no length")
   }
 
   func testAStopBeforeAnEarlierOneMovesUpToIt() {
-    let parsed = parseGradientStops(["red 50%", "blue 20%", "green"])
-    XCTAssertEqual(parsed.locations, [0.5, 0.5, 1])
+    XCTAssertEqual(stops("linear-gradient(red 50%, blue 20%, green)"), [0.5, 0.5, 1])
+  }
+
+  func testColorHintMovesTheMidpoint() {
+    let resolved = resolveGradientStops(grad("linear-gradient(rgb(255, 0, 0), 25%, rgb(0, 0, 255))"), lineLength: 100, currentColor: 0)
+    let i = try! XCTUnwrap(resolved.locations.firstIndex { abs($0 - 0.25) < 1e-6 })
+    let mid = UIColor(cgColor: resolved.colors[i])
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    mid.getRed(&r, green: &g, blue: &b, alpha: &a)
+    XCTAssertEqual(r, 0.5, accuracy: 0.02)
+    XCTAssertEqual(b, 0.5, accuracy: 0.02)
+  }
+
+  func testCurrentColorStops() {
+    let resolved = resolveGradientStops(grad("linear-gradient(currentColor, blue)"), lineLength: 100, currentColor: 0xFF00FF00)
+    XCTAssertEqual(resolved.colors.first?.components?.prefix(3).map { Double($0) }, [0, 1, 0])
   }
 
   func testRadialShapeAndSize() {
-    func shape(_ direction: String?) -> RadialGradientShape {
-      resolveRadialGradientShape(direction: direction, width: 200, height: 100)
+    func shape(_ prelude: String?) -> RadialGradientShape {
+      let css = prelude.map { "radial-gradient(\($0), red, blue)" } ?? "radial-gradient(red, blue)"
+      return resolveRadialGradientShape(grad(css), width: 200, height: 100)
     }
     let corner = shape(nil)
     XCTAssertEqual(corner.rx, 100 * sqrt(2), accuracy: 1e-6, "farthest-corner ellipse by default")
@@ -415,12 +438,10 @@ final class LayerPaintTests: XCTestCase {
   }
 
   func testRadialPreludeIsNotAStop() {
-    for (css, direction) in [("radial-gradient(circle 50px at 10px 20px, red, blue)", "circle 50px at 10px 20px"),
-                             ("radial-gradient(40px 20%, red, blue)", "40px 20%"),
-                             ("radial-gradient(ellipse closest-side, red, blue)", "ellipse closest-side")] {
-      let g = parseGradient(css)
-      XCTAssertEqual(g?.direction, direction, css)
-      XCTAssertEqual(g?.stops.count, 2, css)
+    for css in ["radial-gradient(circle 50px at 10px 20px, red, blue)",
+                "radial-gradient(40px 20%, red, blue)",
+                "radial-gradient(ellipse closest-side, red, blue)"] {
+      XCTAssertEqual(grad(css).stops.count, 2, css)
     }
   }
 

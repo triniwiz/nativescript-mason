@@ -26,6 +26,11 @@ typedef struct CMasonUaDefault {
   float margin_right;
 } CMasonUaDefault;
 
+typedef struct CMasonBuffer {
+  uint8_t *data;
+  uintptr_t size;
+} CMasonBuffer;
+
 typedef struct CMasonInlineTextSegment {
   float width;
   float ascent;
@@ -60,11 +65,6 @@ typedef struct NodeArray {
   void **array;
   uintptr_t length;
 } NodeArray;
-
-typedef struct CMasonBuffer {
-  uint8_t *data;
-  uintptr_t size;
-} CMasonBuffer;
 
 typedef enum AvailableSpace_Tag {
   Definite,
@@ -125,6 +125,28 @@ bool mason_ua_default_for_tag(const char *tag, struct CMasonUaDefault *out);
  * The bytes of the shared default style slot.
  */
 uint8_t *mason_default_style_ptr(CMason *mason);
+
+/**
+ * Returns the new background buffer, or null when the value is invalid.
+ */
+struct CMasonBuffer *mason_style_set_background(CMason *mason,
+                                                CMasonNode *node,
+                                                uint8_t property,
+                                                const char *value);
+
+struct CMasonBuffer *mason_style_get_background_buffer(CMason *mason, CMasonNode *node);
+
+/**
+ * Free with `mason_util_destroy_string`.
+ */
+char *mason_style_get_background_css(CMason *mason, CMasonNode *node, uint8_t property);
+
+/**
+ * An `<image>` list (masks, border-image) as a buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_images(const char *value);
+
+void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 void mason_node_set_segments(CMason *mason,
                              CMasonNode *node,
