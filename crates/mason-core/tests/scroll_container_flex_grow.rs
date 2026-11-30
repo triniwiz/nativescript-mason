@@ -107,9 +107,9 @@ fn overflowing_scroll_container_clamps_visible_height_and_preserves_content_size
     assert_eq!(main.size.height, 148.0);
     assert_eq!(footer.location.y, 184.0);
     assert!(
-        main.scrollable_overflow_rect.bottom >= 400.0,
+        main.scrollable_overflow_rect.bottom() >= 400.0,
         "expected scrollable content height >= 400.0, got {}",
-        main.scrollable_overflow_rect.bottom
+        main.scrollable_overflow_rect.bottom()
     );
 }
 
