@@ -711,12 +711,19 @@ func resolveGradientStops(_ g: Gradient, lineLength: CGFloat, currentColor: UInt
     let b = positions[i + 1]
     if b - a <= 1e-6 { continue }
     let hint = (min(max(h, a), b) - a) / (b - a)
-    let exponent = hint > 0 && hint < 1 ? log(0.5) / log(Double(hint)) : 0
+    if abs(hint - 0.5) < 1e-3 { continue }
+    if hint <= 0 || hint >= 1 {
+      colors.append(cg(hint <= 0 ? argb[i + 1] : argb[i]))
+      locations.append(hint <= 0 ? a : b)
+      continue
+    }
+    let exponent = log(0.5) / log(Double(hint))
+    let samples = lineLength > 0 ? min(max(Int((b - a) * lineLength / 2), 2), hintSamples) : hintSamples
     let from = comps(argb[i])
     let to = comps(argb[i + 1])
-    for k in 1..<hintSamples {
-      let t = Double(k) / Double(hintSamples)
-      let w = hint <= 0 ? 1 : hint >= 1 ? 0 : pow(t, exponent)
+    for k in 1..<samples {
+      let t = Double(k) / Double(samples)
+      let w = pow(t, exponent)
       let c = interpolation.map { interpolateColor(from, to, w, $0) } ?? zip(from, to).map { $0 + ($1 - $0) * w }
       colors.append(UIColor(red: CGFloat(c[0]), green: CGFloat(c[1]), blue: CGFloat(c[2]), alpha: CGFloat(c[3])).cgColor)
       locations.append(a + (b - a) * CGFloat(t))

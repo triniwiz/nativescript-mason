@@ -1085,14 +1085,17 @@ internal fun resolveGradientStops(g: Gradient, lineLength: Float, currentColor: 
     val b = positions[i + 1]
     if (b - a <= 1e-6f) continue
     val hint = (h.coerceIn(a, b) - a) / (b - a)
-    val exponent = if (hint > 0f && hint < 1f) (kotlin.math.ln(0.5) / kotlin.math.ln(hint.toDouble())) else 0.0
-    for (k in 1 until HINT_SAMPLES) {
-      val t = k.toDouble() / HINT_SAMPLES
-      val weight = when {
-        hint <= 0f -> 1.0
-        hint >= 1f -> 0.0
-        else -> Math.pow(t, exponent)
-      }
+    if (kotlin.math.abs(hint - 0.5f) < 1e-3f) continue
+    if (hint <= 0f || hint >= 1f) {
+      outColors.add(if (hint <= 0f) colors[i + 1] else colors[i])
+      outPositions.add(if (hint <= 0f) a else b)
+      continue
+    }
+    val exponent = kotlin.math.ln(0.5) / kotlin.math.ln(hint.toDouble())
+    val samples = if (lineLength > 0f) ((b - a) * lineLength / 4f).toInt().coerceIn(2, HINT_SAMPLES) else HINT_SAMPLES
+    for (k in 1 until samples) {
+      val t = k.toDouble() / samples
+      val weight = Math.pow(t, exponent)
       outColors.add(interpolation?.let { interpolateArgb(colors[i], colors[i + 1], weight, it) } ?: lerpArgb(colors[i], colors[i + 1], weight.toFloat()))
       outPositions.add(a + (b - a) * t.toFloat())
     }
