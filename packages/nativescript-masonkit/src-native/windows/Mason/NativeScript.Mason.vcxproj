@@ -212,7 +212,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
     <!-- Fonts (CSS Font Loading API). Keep in step with @nativescript/font-manager, whose
          plugin.props gives the app the same NuGet package. -->
-    <PackageReference Include="NativeScript.FontManager" Version="1.0.20" />
+    <PackageReference Include="NativeScript.FontManager" Version="1.0.22" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
