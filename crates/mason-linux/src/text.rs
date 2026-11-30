@@ -1122,7 +1122,8 @@ fn measure_inline(el: &Element, kw: f32, aw: f32, kh: f32) -> (f32, f32) {
     }
     let (_, logical) = layout.extents();
     let unit = pango::SCALE as f32;
-    let mut w = logical.width() as f32 / unit;
+    // whole pixels up: a width rounded down at layout would wrap the line when drawn
+    let mut w = (logical.width() as f32 / unit).ceil();
     if width < 0 {
         // an unwrapped line still starts at text-indent
         w += (layout.indent() as f32 / unit).max(0.0);
