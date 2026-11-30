@@ -893,11 +893,12 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   }
 
   /// The UA margins as `margin-block` and `margin-inline`, so vertical text gets them on its
-  /// left and right.
+  /// left and right. The block ones are em of the element's own font size.
   static func applyUaMargin(_ style: MasonStyle, _ ua: CMasonUaDefault, _ scale: Float) {
+    let em = ua.font_size > 0 ? ua.font_size : 16
     style.setLogicalMargin(
-      blockStart: ua.margin_top * scale, inlineEnd: ua.margin_right * scale,
-      blockEnd: ua.margin_bottom * scale, inlineStart: ua.margin_left * scale)
+      blockStart: ua.margin_top / em * scale, inlineEnd: ua.margin_right * scale,
+      blockEnd: ua.margin_bottom / em * scale, inlineStart: ua.margin_left * scale, blockEm: true)
   }
 
   private func initText(){

@@ -992,7 +992,11 @@ impl Style {
     }
 }
 
-const DEFAULT_FONT_SIZE: f32 = 16.0;
+pub(crate) const DEFAULT_FONT_SIZE: f32 = 16.0;
+
+/// Logical margin type: `em` of the node's own font size, stored as em times the device
+/// scale so layout needs only the font size in CSS px.
+pub const MARGIN_EM_TYPE: i8 = 3;
 const UNSET_COLOR: u32 = 0xDEADBEEF;
 
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -3402,14 +3406,54 @@ impl Style {
         rect
     }
 
+    /// Margins with an `em` logical side resolved at the default font size; layout
+    /// passes the node's own through `get_margin_em`.
     pub fn get_margin(&self) -> Rect<LengthPercentageAuto> {
+        self.get_margin_em(DEFAULT_FONT_SIZE)
+    }
+
+    /// Margins, with `MARGIN_EM_TYPE` sides resolved against `font_size` (CSS px).
+    pub fn get_margin_em(&self, font_size: f32) -> Rect<LengthPercentageAuto> {
         self.with_logical_sides(
             self.physical_margin(),
             StyleKeys::MARGIN_ORDER,
             StyleKeys::MARGIN_BLOCK_START_TYPE,
             StyleKeys::MARGIN_BLOCK_START_VALUE,
-            length_percentage_auto_from_type_value,
+            |t, v| {
+                if t == MARGIN_EM_TYPE {
+                    LengthPercentageAuto::length(v * font_size)
+                } else {
+                    length_percentage_auto_from_type_value(t, v)
+                }
+            },
         )
+    }
+
+    /// Whether a logical margin side is in `em` (a block text element's UA margins).
+    #[inline(always)]
+    pub fn has_em_margin(&self) -> bool {
+        let start = StyleKeys::MARGIN_BLOCK_START_TYPE as usize;
+        self.data()[start..start + 4]
+            .iter()
+            .any(|t| *t as i8 == MARGIN_EM_TYPE)
+    }
+
+    /// The font size (CSS px) set on this style: `Some(Ok(px))`, `Some(Err(fraction of the
+    /// parent's))`, or `None` when it inherits.
+    #[inline(always)]
+    pub fn own_font_size(&self) -> Option<Result<f32, f32>> {
+        let data = self.data();
+        if get_style_data_i8(data, StyleKeys::FONT_SIZE_STATE) == 0 {
+            return None;
+        }
+        let value = get_style_data_f32(data, StyleKeys::FONT_SIZE);
+        if get_style_data_i8(data, StyleKeys::FONT_SIZE_TYPE) == 1 {
+            Some(Err(value / 100.0))
+        } else if value > 0.0 {
+            Some(Ok(value))
+        } else {
+            None
+        }
     }
 
     pub fn get_padding(&self) -> Rect<LengthPercentage> {
@@ -3546,6 +3590,28 @@ impl Style {
             4,
             length_percentage_auto_to_type_value(value),
         );
+    }
+
+    /// Sets a logical margin side to `em` of the node's own font size; `scale` is the device
+    /// scale the margin's px are in.
+    pub fn set_logical_margin_em(&mut self, side: usize, em: f32, scale: f32) {
+        self.set_logical_side(
+            StyleKeys::MARGIN_ORDER,
+            StyleKeys::MARGIN_BLOCK_START_TYPE,
+            StyleKeys::MARGIN_BLOCK_START_VALUE,
+            side,
+            4,
+            (MARGIN_EM_TYPE, em * scale),
+        );
+    }
+
+    /// Sets the font size in CSS px, or with `percent` as a percentage of the parent's.
+    pub fn set_font_size(&mut self, value: f32, percent: bool) {
+        self.prepare_mut();
+        let data = self.data_mut();
+        set_style_data_f32(data, StyleKeys::FONT_SIZE, value);
+        set_style_data_i8(data, StyleKeys::FONT_SIZE_TYPE, percent as i8);
+        set_style_data_i8(data, StyleKeys::FONT_SIZE_STATE, 1);
     }
 
     /// Sets a logical padding side, as `set_logical_margin`.

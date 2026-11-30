@@ -1041,9 +1041,11 @@ open class TextView @JvmOverloads constructor(
     // MasonText.swift's equivalent call.
     val density = node.mason.displayMetrics(this).density
     // ua = [fontSize, marginTop, marginBottom, marginLeft, marginRight], set as `margin-block` and
-    // `margin-inline` so vertical text gets them on its left and right.
+    // `margin-inline` so vertical text gets them on its left and right. The block ones are em of
+    // the element's own font size.
     val uaMargin = { ua: FloatArray ->
-      node.style.setLogicalMargin(ua[1] * density, ua[4] * density, ua[2] * density, ua[3] * density)
+      val em = if (ua[0] > 0f) ua[0] else 16f
+      node.style.setLogicalMargin(ua[1] / em * density, ua[4] * density, ua[2] / em * density, ua[3] * density, blockEm = true)
     }
 
     setPadding(0, 0, 0, 0)

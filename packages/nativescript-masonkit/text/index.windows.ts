@@ -49,9 +49,11 @@ export class Text extends TextBase {
       if (ua[0] > 0) style.fontSize = { value: ua[0] / 16, unit: '%' };
       if (!Tree.instance.preflight) {
         // margin-block and margin-inline, so vertical text gets them on its left and right.
-        style.setLogical('margin', 0, ua[1]);
+        // The block ones are em of the element's own font size.
+        const em = ua[0] > 0 ? ua[0] : 16;
+        style.setLogicalMarginEm(0, ua[1] / em);
         style.setLogical('margin', 1, ua[4]);
-        style.setLogical('margin', 2, ua[2]);
+        style.setLogicalMarginEm(2, ua[2] / em);
         style.setLogical('margin', 3, ua[3]);
       }
     }

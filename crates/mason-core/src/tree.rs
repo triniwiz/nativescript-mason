@@ -91,6 +91,32 @@ pub(crate) struct TreeInner {
 }
 
 impl TreeInner {
+    /// The font size (CSS px) `em` resolves against for `id`: its own, a percentage of its
+    /// parent's, or the inherited one, as the platforms resolve text.
+    pub(crate) fn font_size(&self, id: Id) -> f32 {
+        let mut factor = 1.0;
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            if let Some(node) = self.nodes.get(node_id) {
+                match node.style().own_font_size() {
+                    Some(Ok(px)) => return factor * px,
+                    Some(Err(fraction)) => factor *= fraction,
+                    None => {}
+                }
+            }
+            current = self.parents.get(node_id).copied().flatten();
+        }
+        factor * crate::style::DEFAULT_FONT_SIZE
+    }
+
+    /// The font size an `em` margin of `id` needs, or the default when it has none.
+    #[inline(always)]
+    pub(crate) fn margin_em_basis(&self, id: Id) -> f32 {
+        match self.nodes.get(id) {
+            Some(node) if node.style().has_em_margin() => self.font_size(id),
+            _ => crate::style::DEFAULT_FONT_SIZE,
+        }
+    }
     pub fn new() -> Self {
         Self {
             nodes: Default::default(),
@@ -291,7 +317,7 @@ impl taffy::CoreStyle for LeafStyle {
 }
 
 #[inline]
-pub(crate) fn leaf_layout_style(style: &Style) -> LeafStyle {
+pub(crate) fn leaf_layout_style(style: &Style, em_basis: f32) -> LeafStyle {
     let generates_box = style.box_generation_mode() != taffy::BoxGenerationMode::None;
     LeafStyle {
         generates_box,
@@ -307,7 +333,7 @@ pub(crate) fn leaf_layout_style(style: &Style) -> LeafStyle {
         min_size: style.min_size(),
         max_size: style.max_size(),
         aspect_ratio: style.aspect_ratio(),
-        margin: style.margin(),
+        margin: style.get_margin_em(em_basis),
         padding: style.padding(),
         border: style.border(),
         contain: style.contain(),
@@ -611,9 +637,11 @@ impl Tree {
     /// Style handed to taffy, read in the frame of the algorithm asking for it.
     #[inline(always)]
     fn style_guard(&self, node_id: NodeId) -> StyleGuard<'_> {
+        let em_basis = self.inner().margin_em_basis(node_id.into());
         StyleGuard(
             self.style_from_id(node_id),
             crate::writing_mode::current_frame(),
+            em_basis,
         )
     }
 
@@ -969,7 +997,7 @@ impl Tree {
                             clear_list.push((fr.node, node.style().get_clear()));
                             let m = node
                                 .style()
-                                .get_margin()
+                                .get_margin_em(inner.margin_em_basis(fr.node))
                                 .resolve_or_zero(Some(container_w), |_v, _b| 0.0);
                             let m = frame.rect(m);
                             margin_list.push((fr.node, (m.left, m.right, m.top, m.bottom)));
@@ -3126,7 +3154,7 @@ impl LayoutBlockContainer for Tree {
                             let tree_uid = inner.uid;
                             let node = inner.nodes.get(id).unwrap();
                             let has_measure = node.has_measure;
-                            let style = leaf_layout_style(node.style());
+                            let style = leaf_layout_style(node.style(), inner.margin_em_basis(id));
                             let style_size = node.style().get_size();
                             let is_text_container = node.is_text_container();
                             let wrap_width_keys = keys_by_wrap_width(&inner, id);
