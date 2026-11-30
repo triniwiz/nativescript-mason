@@ -189,6 +189,18 @@ extension Mason.Button {
   @_Concurrency.MainActor @preconcurrency @objc override dynamic public func touchesCancelled(_ touches: Swift.Set<UIKit.UITouch>, with event: UIKit.UIEvent?)
   @_Concurrency.MainActor @preconcurrency @objc override dynamic public func touchesMoved(_ touches: Swift.Set<UIKit.UITouch>, with event: UIKit.UIEvent?)
   @_Concurrency.MainActor @preconcurrency @objc override dynamic public func willMove(toWindow newWindow: UIKit.UIWindow?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var isAccessibilityElement: Swift.Bool {
+    @objc get
+    @objc set
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var accessibilityLabel: Swift.String? {
+    @objc get
+    @objc set
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var accessibilityTraits: UIKit.UIAccessibilityTraits {
+    @objc get
+    @objc set
+  }
 }
 @_inheritsConvenienceInitializers @objc(NSCMason) @objcMembers public class NSCMason : ObjectiveC.NSObject {
   @objc public var nativePtr: Swift.OpaquePointer? {
@@ -976,10 +988,10 @@ public struct MasonNodeView {
   @_Concurrency.MainActor @preconcurrency @objc public var style: Mason.MasonStyle {
     @objc get
   }
-  @objc @_Concurrency.MainActor @preconcurrency public var staticItems: [Swift.Int : Mason.MasonLi] {
+  @objc @_Concurrency.MainActor @preconcurrency public var staticItems: [Swift.Int : UIKit.UIView] {
     get
   }
-  @objc @_Concurrency.MainActor @preconcurrency public var staticViews: [Mason.MasonLi] {
+  @objc @_Concurrency.MainActor @preconcurrency public var staticViews: [UIKit.UIView] {
     @objc get
     @objc set
   }
@@ -993,8 +1005,10 @@ public struct MasonNodeView {
   }
   @objc @_Concurrency.MainActor @preconcurrency public func register(cellClass: Swift.AnyClass?, forCellWithReuseIdentifier identifier: Swift.String)
   @_Concurrency.MainActor @preconcurrency @objc override dynamic public func layoutSubviews()
-  @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: Mason.MasonLi)
-  @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: Mason.MasonLi, at index: Swift.Int)
+  @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: UIKit.UIView)
+  @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: UIKit.UIView, at index: Swift.Int)
+  @objc @_Concurrency.MainActor @preconcurrency public func insertStaticView(_ view: UIKit.UIView, at childIndex: Swift.Int)
+  @objc @_Concurrency.MainActor @preconcurrency public func removeStaticView(_ view: UIKit.UIView)
   @objc @_Concurrency.MainActor @preconcurrency public func reload()
   @objc @_Concurrency.MainActor @preconcurrency public var isOrdered: Swift.Bool
   @objc @_Concurrency.MainActor @preconcurrency public func invalidateSizeCache()
@@ -1267,6 +1281,26 @@ extension Mason.MasonList : UIKit.UICollectionViewDataSource, UIKit.UICollection
     get
   }
   @objc public init(type: Swift.String, options: Mason.MasonMouseEventOptions? = nil)
+  @objc deinit
+}
+@objcMembers @objc(MasonKeyboardEvent) public class MasonKeyboardEvent : Mason.MasonEvent {
+  @objc final public let key: Swift.String
+  @objc public var `repeat`: Swift.Bool {
+    get
+  }
+  @objc public var ctrlKey: Swift.Bool {
+    get
+  }
+  @objc public var shiftKey: Swift.Bool {
+    get
+  }
+  @objc public var altKey: Swift.Bool {
+    get
+  }
+  @objc public var metaKey: Swift.Bool {
+    get
+  }
+  @objc public init(type: Swift.String, key keyName: Swift.String, options: Mason.MasonEventOptions? = nil)
   @objc deinit
 }
 @objcMembers @objc(MasonDimensionRectCompat) public class MasonDimensionRectCompat : ObjectiveC.NSObject, Swift.Codable {
@@ -3501,6 +3535,7 @@ public enum VerticalAlign {
   case Month
   case Week
   case Reset
+  case Hidden
   public var description: Swift.String {
     get
   }
