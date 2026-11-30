@@ -459,16 +459,29 @@ function unitToCssPx(n: number, unit: string, emBasis?: number): number | undefi
     case 'pt':
       return n * PX_PER_PT;
     case 'vw':
+    case 'dvw':
+    case 'svw':
+    case 'lvw':
     case 'vh':
+    case 'dvh':
+    case 'svh':
+    case 'lvh':
     case 'vmin':
-    case 'vmax': {
+    case 'dvmin':
+    case 'svmin':
+    case 'lvmin':
+    case 'vmax':
+    case 'dvmax':
+    case 'svmax':
+    case 'lvmax': {
       noteViewportUnit();
       const { viewportWidth: w, viewportHeight: h } = cssUnits;
       if (w <= 0 || h <= 0) {
         reportCssDiagnostic({ kind: 'unsupported-unit', name: 'length', value: `${n}${unit}`, detail: 'viewport size not known yet, resolved to 0' });
         return 0;
       }
-      const basis = unit === 'vw' ? w : unit === 'vh' ? h : unit === 'vmin' ? Math.min(w, h) : Math.max(w, h);
+      const baseUnit = unit.length > 2 && (unit[0] === 'd' || unit[0] === 's' || unit[0] === 'l') ? unit.slice(1) : unit;
+      const basis = baseUnit === 'vw' ? w : baseUnit === 'vh' ? h : baseUnit === 'vmin' ? Math.min(w, h) : Math.max(w, h);
       return (n / 100) * basis;
     }
     default:
@@ -495,7 +508,7 @@ export function resolveCssMathIn(value: string, emBasis?: number): string {
   return substituteCssMath(value, (n, unit) => unitToCssPx(n, unit, emBasis));
 }
 
-const GRID_RELATIVE_LENGTH = /(^|[\s(,\]])([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(rem|em|pt|vw|vh|vmin|vmax)(?=$|[\s),[])/gi;
+const GRID_RELATIVE_LENGTH = /(^|[\s(,\]])([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(rem|em|pt|[dsl]?(?:vw|vh|vmin|vmax))(?=$|[\s),[])/gi;
 
 /** A grid track list with relative units and math functions resolved to `px`, which the native parser reads. */
 export function resolveGridTrackUnits(value: string, emBasis?: number): string {
@@ -557,15 +570,16 @@ function tokenToDevicePx(token: string, raw: number, emBasis?: number): number {
   if (t.endsWith('rem')) return layout.toDevicePixels(n * cssUnits.rootFontSize);
   if (t.endsWith('em')) return layout.toDevicePixels(n * (emBasis && emBasis > 0 ? emBasis : cssUnits.rootFontSize));
   if (t.endsWith('pt')) return layout.toDevicePixels(n * PX_PER_PT);
-  if (t.endsWith('vmin') || t.endsWith('vmax') || t.endsWith('vw') || t.endsWith('vh')) {
+  const vpUnit = /[a-z%]+$/.exec(t)?.[0];
+  if (vpUnit && /^[dsl]?(?:vw|vh|vmin|vmax)$/.test(vpUnit)) {
     noteViewportUnit();
     if (cssUnits.viewportWidth <= 0 || cssUnits.viewportHeight <= 0) {
       reportCssDiagnostic({ kind: 'unsupported-unit', name: 'length', value: t, detail: 'viewport size not known yet, resolved to 0' });
       return 0;
     }
-    if (t.endsWith('vmin')) return layout.toDevicePixels((n / 100) * Math.min(cssUnits.viewportWidth, cssUnits.viewportHeight));
-    if (t.endsWith('vmax')) return layout.toDevicePixels((n / 100) * Math.max(cssUnits.viewportWidth, cssUnits.viewportHeight));
-    if (t.endsWith('vw')) return layout.toDevicePixels((n / 100) * cssUnits.viewportWidth);
+    if (vpUnit.endsWith('vmin')) return layout.toDevicePixels((n / 100) * Math.min(cssUnits.viewportWidth, cssUnits.viewportHeight));
+    if (vpUnit.endsWith('vmax')) return layout.toDevicePixels((n / 100) * Math.max(cssUnits.viewportWidth, cssUnits.viewportHeight));
+    if (vpUnit.endsWith('vw')) return layout.toDevicePixels((n / 100) * cssUnits.viewportWidth);
     return layout.toDevicePixels((n / 100) * cssUnits.viewportHeight);
   }
 
@@ -1147,7 +1161,7 @@ export function parseRadialGradientCss(value: string): { cx: number; cy: number;
     if (sizeKeyword) size = sizeKeyword[1].toLowerCase();
   }
   const shape = head.replace(/\bat\s+.+$/i, '');
-  const circleLength = /\bcircle\b/i.test(shape) || /^\s*-?[\d.]+[a-z]*\s*$/i.test(shape) ? /(-?[\d.]+(?:px|r?em|pt|vw|vh)?)(?=\s|$)/i.exec(shape) : null;
+  const circleLength = /\bcircle\b/i.test(shape) || /^\s*-?[\d.]+[a-z]*\s*$/i.test(shape) ? /(-?[\d.]+(?:px|r?em|pt|[dsl]?(?:vw|vh|vmin|vmax))?)(?=\s|$)/i.exec(shape) : null;
   const circleRadius = circleLength ? cssLengthToDip(/[a-z]$/i.test(circleLength[1]) ? circleLength[1] : circleLength[1] + 'px') : undefined;
   const circle = /\bcircle\b/i.test(shape) || circleRadius != null ? ['closest-side', 'farthest-side', 'closest-corner', 'farthest-corner'].indexOf(size) : undefined;
   const sideX = size.startsWith('closest') ? Math.min(cx, 1 - cx) : Math.max(cx, 1 - cx);
@@ -1166,7 +1180,7 @@ export function backgroundFit(size: string | null | undefined): number {
   return 0;
 }
 
-const SIDE_TOKEN = /^(auto|[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(px|dip|dppx|rem|em|pt|vw|vh|vmin|vmax|%)?|[a-z-]+\(.*\))$/i;
+const SIDE_TOKEN = /^(auto|[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(px|dip|dppx|rem|em|pt|[dsl]?(?:vw|vh|vmin|vmax)|%)?|[a-z-]+\(.*\))$/i;
 
 /** 1-4 lengths, percentages or `auto`. Anything else makes the whole declaration invalid, which CSS ignores. */
 export function isSideList(value: string): boolean {
@@ -1829,7 +1843,7 @@ const writeTargets: object[] = [];
 const writeNames: string[] = [];
 const writeValues: unknown[] = [];
 let writeDepth = 0;
-const VIEWPORT_UNIT_TEXT = /\d(?:vw|vh|vmin|vmax)\b/i;
+const VIEWPORT_UNIT_TEXT = /\d[dsl]?(?:vw|vh|vmin|vmax)\b/i;
 
 /** Marks a style write in progress, so a viewport unit it resolves is remembered against `target[name] = value`. */
 export function beginStyleWrite(target: object, name: string, value: unknown): void {
@@ -2185,7 +2199,7 @@ export class Style {
         return true;
       };
       // Only the layer painter places a background in a box other than the CSS defaults.
-      if (ANY_GRADIENT.test(layer) && (hasCustomBackgroundBoxes(boxes) || /^(repeating-|conic-gradient)/i.test(layer) || this.windowsColorUnder() || /\d(px|r?em|pt|vw|vh)\b|\bcircle\b/i.test(layer))) {
+      if (ANY_GRADIENT.test(layer) && (hasCustomBackgroundBoxes(boxes) || /^(repeating-|conic-gradient)/i.test(layer) || this.windowsColorUnder() || /\d(px|r?em|pt|[dsl]?(?:vw|vh|vmin|vmax))\b|\bcircle\b/i.test(layer))) {
         const ctx = this.windowsMaskContext();
         setLayers(encodeWindowsGradientBackground(layer, this._windowsBackgroundSize ?? '', this._windowsBackgroundPosition ?? '', this._windowsCss.get('background-repeat') ?? '', ctx, boxes));
         return;
@@ -5407,6 +5421,13 @@ export class Style {
 
     if (__APPLE__) {
       this.appleStyle.gridArea = value;
+    }
+
+    if ((__ANDROID__ || __APPLE__) && !this.view[isMasonView_]) {
+      // A foreign leaf needs the native sync to flush and invalidate layout.
+      // The grid string lives outside the buffer, so byte equality cannot skip it.
+      this._turnSnapshot = false;
+      this.setOrAppendState(StateKeys.NONE);
     }
 
     if (__WINDOWS__ || __LINUX__) {
