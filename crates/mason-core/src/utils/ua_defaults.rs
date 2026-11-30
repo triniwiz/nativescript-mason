@@ -2,7 +2,9 @@
 //! (`<p>`, `<h1>`-`<h6>`, `<blockquote>`, `<pre>`). Single source of truth for
 //! values that used to be hardcoded independently in MasonText.swift (iOS)
 //! and TextView.kt (Android). Values are unscaled CSS px; callers apply their
-//! own device-scale/density multiplier.
+//! own device-scale/density multiplier. Heading font sizes are the computed
+//! values at the 16px default: they are em in the UA stylesheet, so callers
+//! apply `font_size / 16` as a fraction of the parent's font size.
 
 /// `font_size` of `0.0` means "not overridden by this tag - inherit the
 /// current default font size".
@@ -57,10 +59,10 @@ fn ua_default_for_tag_raw(tag: &str) -> Option<UaDefault> {
         "p" => Some(ua(0.0, 16.0, 16.0, 0.0, 0.0)),     // 1em
         "h1" => Some(ua(32.0, 21.44, 21.44, 0.0, 0.0)), // 2em / 0.67em
         "h2" => Some(ua(24.0, 19.92, 19.92, 0.0, 0.0)), // 1.5em / 0.83em
-        "h3" => Some(ua(19.0, 18.72, 18.72, 0.0, 0.0)), // 1.17em ~= 18.72
+        "h3" => Some(ua(18.72, 18.72, 18.72, 0.0, 0.0)), // 1.17em / 1em
         "h4" => Some(ua(16.0, 21.28, 21.28, 0.0, 0.0)), // 1em / 1.33em
-        "h5" => Some(ua(13.0, 22.18, 22.18, 0.0, 0.0)), // 0.83em ~= 13.28 / 1.67em
-        "h6" => Some(ua(11.0, 24.98, 24.98, 0.0, 0.0)), // 0.67em ~= 10.72 / 2.33em
+        "h5" => Some(ua(13.28, 22.18, 22.18, 0.0, 0.0)), // 0.83em / 1.67em
+        "h6" => Some(ua(10.72, 24.98, 24.98, 0.0, 0.0)), // 0.67em / 2.33em
         "blockquote" => Some(ua(0.0, 16.0, 16.0, 40.0, 40.0)), // 1em 40px
         "pre" => Some(ua(0.0, 16.0, 16.0, 0.0, 0.0)),   // 1em
         _ => None,
@@ -118,7 +120,7 @@ mod tests {
         assert_eq!(
             ua_default_for_tag_raw("h3"),
             Some(UaDefault {
-                font_size: 19.0,
+                font_size: 18.72,
                 margin_top: 18.72,
                 margin_bottom: 18.72,
                 margin_left: 0.0,
@@ -146,7 +148,7 @@ mod tests {
         assert_eq!(
             ua_default_for_tag_raw("h5"),
             Some(UaDefault {
-                font_size: 13.0,
+                font_size: 13.28,
                 margin_top: 22.18,
                 margin_bottom: 22.18,
                 margin_left: 0.0,
@@ -160,7 +162,7 @@ mod tests {
         assert_eq!(
             ua_default_for_tag_raw("h6"),
             Some(UaDefault {
-                font_size: 11.0,
+                font_size: 10.72,
                 margin_top: 24.98,
                 margin_bottom: 24.98,
                 margin_left: 0.0,

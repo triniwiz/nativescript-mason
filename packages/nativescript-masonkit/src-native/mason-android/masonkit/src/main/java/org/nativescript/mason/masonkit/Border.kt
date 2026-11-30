@@ -1379,7 +1379,7 @@ fun parseLength(style: Style, value: String): Float? {
     "dppx" -> num
     "%" -> 0f // don't parse
     // This one has a style in hand, so `em` can use the element's own font size.
-    else -> cssPxForUnit(num, unit, style.fontSize.toFloat()) * Mason.shared.scale
+    else -> cssPxForUnit(num, unit, style.resolvedFontSize) * Mason.shared.scale
   }
 }
 

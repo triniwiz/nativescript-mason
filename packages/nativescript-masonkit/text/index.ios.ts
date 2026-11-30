@@ -1,8 +1,8 @@
 import { ViewBase } from '@nativescript/core';
-import { TextBase, textContentProperty, setMeasuredFromNative } from '../common';
+import { TextBase, textContentProperty, setMeasuredFromNative, UA_FONT_SCALE } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
-import { isMasonView_, isPlaceholder_, isText_, isTextChild_, native_, style_ } from '../symbols';
+import { isMasonView_, isPlaceholder_, isText_, isTextChild_, native_, style_, uaFontScale_ } from '../symbols';
 
 const enum TextType {
   None = 0,
@@ -46,6 +46,7 @@ export class Text extends TextBase {
   constructor(type: TextType = 0) {
     super();
     this._type = type;
+    this[uaFontScale_] = UA_FONT_SCALE[type];
     this[isText_] = true;
     this[isMasonView_] = true;
   }

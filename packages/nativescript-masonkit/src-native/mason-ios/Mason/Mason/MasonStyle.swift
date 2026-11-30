@@ -2183,6 +2183,22 @@ public class MasonStyle: NSObject {
       syncFontMetrics()
     }
   }
+
+  /// Font size as a percentage of the parent's (`1.5em` is 150).
+  public func setFontSizePercent(_ percent: Float) {
+    prepareMut()
+    setFloat(StyleKeys.FONT_SIZE, percent)
+    setUInt8(StyleKeys.FONT_SIZE_TYPE, 1)
+    setUInt8(StyleKeys.FONT_SIZE_STATE, StyleState.SET)
+
+    if(inBatch){
+      setOrAppendState(StateKeys.fontSize)
+    }else {
+      notifyTextStyleChanged(StateKeys.fontSize)
+    }
+
+    syncFontMetrics()
+  }
   
   public func setFontStyle(_ style: FontStyle, _ slant: Int32){
     prepareMut()

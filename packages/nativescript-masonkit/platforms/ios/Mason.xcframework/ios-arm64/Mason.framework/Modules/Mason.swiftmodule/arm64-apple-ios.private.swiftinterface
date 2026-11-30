@@ -1900,6 +1900,7 @@ public struct StateKeys : Swift.Equatable {
     @objc get
     @objc set
   }
+  @objc public func setFontSizePercent(_ percent: Swift.Float)
   @objc public func setFontStyle(_ style: Mason.FontStyle, _ slant: Swift.Int32)
   @objc public var textJustify: Mason.TextJustify {
     @objc get

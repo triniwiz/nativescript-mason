@@ -1,7 +1,7 @@
-import { TextBase, textContentProperty, windowsMemberKind } from '../common';
+import { TextBase, textContentProperty, windowsMemberKind, UA_FONT_SCALE } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
-import { style_, isText_, isMasonView_, native_, runMember_ } from '../symbols';
+import { style_, isText_, isMasonView_, native_, runMember_, uaFontScale_ } from '../symbols';
 import { removeNativeChild } from '../panel-helpers';
 import type * as Native from '../native.linux';
 
@@ -12,10 +12,10 @@ export const UA_DEFAULTS: Record<string, [number, number, number, number, number
   p: [0, 16, 16, 0, 0],
   h1: [32, 21.44, 21.44, 0, 0],
   h2: [24, 19.92, 19.92, 0, 0],
-  h3: [19, 18.72, 18.72, 0, 0],
+  h3: [18.72, 18.72, 18.72, 0, 0],
   h4: [16, 21.28, 21.28, 0, 0],
-  h5: [13, 22.18, 22.18, 0, 0],
-  h6: [11, 24.98, 24.98, 0, 0],
+  h5: [13.28, 22.18, 22.18, 0, 0],
+  h6: [10.72, 24.98, 24.98, 0, 0],
   blockquote: [0, 16, 16, 40, 40],
   pre: [0, 16, 16, 0, 0],
 };
@@ -31,6 +31,7 @@ export class Text extends TextBase {
   constructor(type = 0) {
     super();
     this._type = type;
+    this[uaFontScale_] = UA_FONT_SCALE[type];
     this[isText_] = true;
     this[isMasonView_] = true;
     this._applyTagDefaults();
@@ -45,7 +46,8 @@ export class Text extends TextBase {
     const ua = UA_DEFAULTS[tag];
     if (ua) {
       style.display = 'block';
-      if (ua[0] > 0) style.fontSize = ua[0];
+      // em in the UA stylesheet, so it follows the parent's font size.
+      if (ua[0] > 0) style.fontSize = { value: ua[0] / 16, unit: '%' };
       if (!Tree.instance.preflight) {
         // margin-block and margin-inline, so vertical text gets them on its left and right.
         style.setLogical('margin', 0, ua[1]);

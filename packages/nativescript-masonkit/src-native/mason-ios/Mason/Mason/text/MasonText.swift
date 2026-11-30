@@ -887,6 +887,11 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
     return value
   }
 
+  /// UA heading sizes are em, so they follow the parent's font size.
+  static func applyUaFontSize(_ style: MasonStyle, _ ua: CMasonUaDefault) {
+    style.setFontSizePercent(ua.font_size / 16 * 100)
+  }
+
   /// The UA margins as `margin-block` and `margin-inline`, so vertical text gets them on its
   /// left and right.
   static func applyUaMargin(_ style: MasonStyle, _ ua: CMasonUaDefault, _ scale: Float) {
@@ -933,42 +938,42 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
       break
     case .H1:
       let ua1 = MasonText.uaDefault("h1") // fontSize 2em, margin 0.67em
-      fontSize = ua1.font_size
+      MasonText.applyUaFontSize(style, ua1)
       style.display = .Block
       style.fontWeight = "bold"
       MasonText.applyUaMargin(style, ua1, scale)
       break
     case .H2:
       let ua2 = MasonText.uaDefault("h2") // fontSize 1.5em, margin 0.83em
-      fontSize = ua2.font_size
+      MasonText.applyUaFontSize(style, ua2)
       style.display = .Block
       style.fontWeight = "bold"
       MasonText.applyUaMargin(style, ua2, scale)
       break
     case .H3:
       let ua3 = MasonText.uaDefault("h3") // fontSize 1.17em ≈ 18.72, margin 1em
-      fontSize = ua3.font_size
+      MasonText.applyUaFontSize(style, ua3)
       style.display = .Block
       style.fontWeight = "bold"
       MasonText.applyUaMargin(style, ua3, scale)
       break
     case .H4:
       let ua4 = MasonText.uaDefault("h4") // fontSize 1em, margin 1.33em
-      fontSize = ua4.font_size
+      MasonText.applyUaFontSize(style, ua4)
       style.display = .Block
       style.fontWeight = "bold"
       MasonText.applyUaMargin(style, ua4, scale)
       break
     case .H5:
       let ua5 = MasonText.uaDefault("h5") // fontSize 0.83em ≈ 13.28, margin 1.67em
-      fontSize = ua5.font_size
+      MasonText.applyUaFontSize(style, ua5)
       style.display = .Block
       style.fontWeight = "bold"
       MasonText.applyUaMargin(style, ua5, scale)
       break
     case .H6:
       let ua6 = MasonText.uaDefault("h6") // fontSize 0.67em ≈ 10.72, margin 2.33em
-      fontSize = ua6.font_size
+      MasonText.applyUaFontSize(style, ua6)
       style.display = .Block
       style.fontWeight = "bold"
       MasonText.applyUaMargin(style, ua6, scale)

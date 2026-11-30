@@ -1454,6 +1454,8 @@ SWIFT_CLASS_NAMED("MasonStyle")
 - (void)applyListStyleType:(NSString * _Nonnull)css;
 - (void)applyListStylePosition:(NSString * _Nonnull)css;
 @property (nonatomic) float fontSize;
+/// Font size as a percentage of the parent’s (<code>1.5em</code> is 150).
+- (void)setFontSizePercent:(float)percent;
 - (void)setFontStyle:(enum MasonFontStyle)style :(int32_t)slant;
 @property (nonatomic) enum MasonTextJustify textJustify;
 @property (nonatomic) enum MasonFontStyle fontStyle;

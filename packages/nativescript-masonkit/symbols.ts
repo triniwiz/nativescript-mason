@@ -4,6 +4,8 @@ export const style_ = Symbol('[[style]]');
 export const elementDisplay_ = Symbol('[[elementDisplay]]');
 export const isTextChild_ = Symbol('[[isTextChild]]');
 export const isText_ = Symbol('[[isText]]');
+// On a heading: its UA font size as a fraction of the parent's (h2 is 1.5).
+export const uaFontScale_ = Symbol('[[uaFontScale]]');
 export const isMasonView_ = Symbol('[[isMasonView]]');
 export const text_ = Symbol('[[text]]');
 export const isPlaceholder_ = Symbol('[[isPlaceholder]]');
