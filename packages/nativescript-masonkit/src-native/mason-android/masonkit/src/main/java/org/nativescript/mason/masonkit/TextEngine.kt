@@ -363,28 +363,23 @@ class TextEngine(val container: TextContainer) {
     }
 
 
-    // Layout-affecting text flags: require invalidateInlineSegments (full recompute).
     val textLayoutChanged = hasTextLayoutFlags(low, high)
-    // Visual-only text flags: span rebuild + invalidate, no layout recompute needed.
-    val textVisualChanged = !textLayoutChanged && hasTextVisualFlags(low, high)
+    val textVisualChanged = hasTextVisualFlags(low, high)
 
     if (textLayoutChanged || textVisualChanged) {
       dirty = true
     }
 
     if (dirty) {
-      if (textLayoutChanged) {
-        textLayoutFlushPending = true
-        if (!textStyleFlushPending) {
-          textStyleFlushPending = true
-          registerPendingTextStyle(this)
-        }
-      } else if (textVisualChanged) {
-        textVisualFlushPending = true
-        if (!textStyleFlushPending) {
-          textStyleFlushPending = true
-          registerPendingTextStyle(this)
+      if (textLayoutChanged || textVisualChanged) {
+        if (textLayoutChanged) textLayoutFlushPending = true
+        if (textVisualChanged) {
+          textVisualFlushPending = true
           (node.view as? View)?.invalidate()
+        }
+        if (!textStyleFlushPending) {
+          textStyleFlushPending = true
+          registerPendingTextStyle(this)
         }
       }
       if (layout) {
@@ -435,8 +430,10 @@ class TextEngine(val container: TextContainer) {
         if (sig != null) {
           invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet)
         }
+        return
       }
-    } else if (visualPending) {
+    }
+    if (visualPending) {
       val sig = textVisualSignature()
       if (sig == null || sig != lastTextVisualSignature) {
         lastTextVisualSignature = sig
@@ -2200,11 +2197,27 @@ class TextEngine(val container: TextContainer) {
     }
   }
 
-  // A decoration or shadow disqualifies a prepared text, which is then laid out again.
   private fun redrawAfterVisualChange(quiet: Boolean) {
-    if (preparedRun != null && preparableChild() == null) {
-      invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet)
-    } else if (!quiet) {
+    if (preparedRun != null) {
+      if (preparableChild() == null) {
+        invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet)
+      } else {
+        cachedAttributedString = null
+        if (!quiet) (node.view as? View)?.invalidate()
+      }
+      return
+    }
+    segmentsInvalidateVersion += 1
+    cachedAttributedString = null
+    (container as? TextView)?.clearCachedStaticLayouts()
+    if (PreparedText.enabled && !warmMeasuresWillCheck && preparableChild() != null) {
+      staleMeasures[this] = true
+    }
+    val parent = node.layoutParent
+    if (parent?.view is TextContainer) {
+      (parent.view as TextContainer).engine.redrawAfterVisualChange(quiet)
+    }
+    if (!quiet) {
       (node.view as? View)?.invalidate()
     }
   }

@@ -224,6 +224,11 @@ open class TextView @JvmOverloads constructor(
     cachedStaticLayoutMaxWidth = -1
   }
 
+  internal fun clearCachedStaticLayouts() {
+    clearCachedStaticLayout()
+    floatAwareStaticLayout = null
+  }
+
   private fun cachedStaticLayoutFits(contentWidth: Int): Boolean =
     contentWidth in cachedStaticLayoutMinWidth..cachedStaticLayoutMaxWidth
 
