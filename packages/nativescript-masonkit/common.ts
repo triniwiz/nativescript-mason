@@ -122,7 +122,7 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, breakRun_, anonymousText_, windowsFontSource_, hostsRuns_, needsAnonymousText_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, runMember_, runsInline_, runsSettled_, blockified_, touchAction_, pointerEvents_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, breakRun_, anonymousText_, windowsFontSource_, hostsRuns_, needsAnonymousText_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, runMember_, runsInline_, runsSettled_, blockified_, touchAction_, pointerEvents_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine, removeNativeChild } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -3905,9 +3905,24 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   [fontSizeProperty.setNative](value: Length) {
     // @ts-ignore
-    if (this._styleHelper) {
-      //@ts-ignore
-      this._styleHelper.fontSize = value;
+    const helper = this._styleHelper;
+    if (!helper) return;
+    const scale = this[uaFontScale_];
+    if (value == null || (value as unknown) === '') {
+      // Reset: a heading goes back to its em default.
+      if (scale) helper.fontSize = { value: scale, unit: '%' };
+      return;
+    }
+    helper.fontSize = value;
+    const factor = inheritedFontScale(this);
+    if (factor === 1) return;
+    // The helper parsed the value (core passes mason views the raw CSS string).
+    const size = helper.fontSize;
+    if (typeof size === 'number') {
+      helper.fontSize = size * factor;
+    } else if (scale) {
+      // A relative size: the em default already resolves against the parent natively.
+      helper.fontSize = { value: scale, unit: '%' };
     }
   }
 
@@ -4137,6 +4152,23 @@ if (__ANDROID__ || __APPLE__) (ViewBase.prototype as any)._appliesOwnBoxStyle = 
 
 // Native setters only write the style buffer, so css values can reach it as they apply instead of on a replay after load.
 if (__ANDROID__ || __APPLE__) (ViewBase.prototype as any)._eagerNativeSetters = true;
+
+// UA heading font sizes by TextType (h1 to h6), in em of the parent's font size.
+export const UA_FONT_SCALE: Record<number, number> = { 4: 2, 5: 1.5, 6: 1.17, 7: 1, 8: 0.83, 9: 0.67 };
+
+// core's ValueSource.Inherited
+const INHERITED_SOURCE = 1;
+
+// core hands an inherited font size down unchanged, but a heading on the way
+// scales it (2em, 1.5em, ...): multiply in every inheriting heading up to the
+// ancestor that set the size.
+function inheritedFontScale(view: any): number {
+  let scale = 1;
+  for (let v = view; v && v.style?.[fontSizeProperty.sourceKey] === INHERITED_SOURCE; v = v.parent) {
+    scale *= v[uaFontScale_] ?? 1;
+  }
+  return scale;
+}
 
 export class TextBase extends ViewBase {
   textContent: string;

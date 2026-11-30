@@ -1846,6 +1846,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       values.putFloat(StyleKeys.FONT_SIZE, value)
+      values.put(StyleKeys.FONT_SIZE_TYPE, 0)
       values.put(StyleKeys.FONT_SIZE_STATE, StyleState.SET)
       if (inBatch) {
         setOrAppendState(StateKeys.FONT_SIZE)
@@ -1853,6 +1854,19 @@ class Style internal constructor(@Transient internal var node: Node) {
         notifyTextStyleChanged(StateKeys.FONT_SIZE)
       }
     }
+
+  /** Font size as a percentage of the parent's (`1.5em` is 150). */
+  fun setFontSizePercent(percent: Float) {
+    prepareMut()
+    values.putFloat(StyleKeys.FONT_SIZE, percent)
+    values.put(StyleKeys.FONT_SIZE_TYPE, 1)
+    values.put(StyleKeys.FONT_SIZE_STATE, StyleState.SET)
+    if (inBatch) {
+      setOrAppendState(StateKeys.FONT_SIZE)
+    } else {
+      notifyTextStyleChanged(StateKeys.FONT_SIZE)
+    }
+  }
 
   var fontWeight: FontWeight
     get() {
@@ -2304,7 +2318,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     return when (m.unit) {
       "%" -> m.num to true
       "dppx" -> m.num / node.mason.scale to false
-      else -> cssPxForUnit(m.num, m.unit, fontSize.toFloat()) to false
+      else -> cssPxForUnit(m.num, m.unit, resolvedFontSize) to false
     }
   }
 

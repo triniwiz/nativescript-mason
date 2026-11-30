@@ -71,7 +71,7 @@ internal class LengthContext(
     fun forStyle(style: Style): LengthContext {
       val mason = Mason.shared
       return LengthContext(
-        mason.scale, style.fontSize.toFloat(), mason.rootFontSize, mason.viewportWidth, mason.viewportHeight
+        mason.scale, style.resolvedFontSize, mason.rootFontSize, mason.viewportWidth, mason.viewportHeight
       )
     }
   }
@@ -771,7 +771,7 @@ class ClipPath internal constructor(private val style: Style) {
     k[8] = node.computedPaddingBottom; k[9] = node.computedPaddingLeft
     k[10] = node.computedMarginTop; k[11] = node.computedMarginRight
     k[12] = node.computedMarginBottom; k[13] = node.computedMarginLeft
-    k[14] = style.fontSize.toFloat()
+    k[14] = style.resolvedFontSize
     val renderer = style.mBorderRenderer
     renderer.updateCache(w, h)
     if (value.shape == null) renderer.copyRadii(radii) else radii.fill(0f)

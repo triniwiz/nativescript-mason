@@ -504,7 +504,7 @@ extension MasonStyle {
 
   /// The element's own font size for `em`, falling back to the root size.
   internal var emBasis: CGFloat {
-    let size = CGFloat(fontSize)
+    let size = CGFloat(resolvedFontSize)
     return size > 0 ? size : CGFloat(NSCMason.rootFontSize)
   }
 

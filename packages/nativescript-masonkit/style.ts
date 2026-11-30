@@ -2831,7 +2831,8 @@ export class Style {
     const type = getUint8(this.style_view, StyleKeys.FONT_SIZE_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.FONT_SIZE);
     if (type === 1) {
-      return `${value / 100}%` as never;
+      // Stored as the percentage itself (`1.5em` is 150).
+      return `${value}%` as never;
     }
 
     return value;
