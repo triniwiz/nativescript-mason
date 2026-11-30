@@ -941,11 +941,12 @@ public class MasonStyle: NSObject {
 
   /// Margins as logical sides, in device px, so a vertical box gets them on its block axis:
   /// a block text element's UA margins (`margin-block`, `margin-inline`).
-  internal func setLogicalMargin(blockStart: Float, inlineEnd: Float, blockEnd: Float, inlineStart: Float) {
+  internal func setLogicalMargin(blockStart: Float, inlineEnd: Float, blockEnd: Float, inlineStart: Float, blockEm: Bool = false) {
     prepareMut()
     for (slot, value) in [blockStart, inlineEnd, blockEnd, inlineStart].enumerated() {
       setUInt8(StyleKeys.MARGIN_ORDER + 4 + slot, nextLogicalStamp())
-      setInt8(StyleKeys.MARGIN_BLOCK_START_TYPE + slot, 1)
+      // Type 3: em of the element's own font size (times the scale), resolved at layout.
+      setInt8(StyleKeys.MARGIN_BLOCK_START_TYPE + slot, blockEm && slot % 2 == 0 ? 3 : 1)
       setFloat(StyleKeys.MARGIN_BLOCK_START_VALUE + slot * 4, value)
     }
     setStateFromHalves(StateKeys.margin.low, StateKeys.margin.high)

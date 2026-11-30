@@ -20,6 +20,9 @@ import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, _pars
 // is 1 until the window has a XamlRoot, so converting stored early styles unscaled and later ones scaled.
 const layout: typeof coreLayout = __WINDOWS__ || __LINUX__ ? { ...coreLayout, getDisplayDensity: () => 1, toDevicePixels: (value: number) => value, toDeviceIndependentPixels: (value: number) => value } : { ...coreLayout, ...masonLayout };
 
+// A logical margin type: em of the element's own font size, times the device scale (mason-core MARGIN_EM_TYPE).
+const MARGIN_EM_TYPE = 3;
+
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
   STYLE_BUFFER_SIZE = 744,
@@ -4554,6 +4557,17 @@ export class Style {
     } else {
       setUint8(view, entry.order + entry.half + slot, 0);
     }
+    this.commitState(entry.state(slot));
+  }
+
+  /** A logical margin side in `em` of the element's own font size, resolved at layout: the UA margins of block text. */
+  setLogicalMarginEm(slot: number, em: number) {
+    const entry = LOGICAL_GROUPS.margin;
+    this.prepareMut();
+    const view = this.style_view;
+    setUint8(view, entry.order + entry.half + slot, this.nextLogicalStamp());
+    setInt8(view, entry.types + slot, MARGIN_EM_TYPE);
+    setFloat32(view, entry.values + slot * 4, layout.toDevicePixels(em));
     this.commitState(entry.state(slot));
   }
 

@@ -1313,13 +1313,14 @@ class Style internal constructor(@Transient internal var node: Node) {
    * Margins as logical sides, in device px, so a vertical box gets them on its block axis: a
    * block text element's UA margins (`margin-block`, `margin-inline`).
    */
-  internal fun setLogicalMargin(blockStart: Float, inlineEnd: Float, blockEnd: Float, inlineStart: Float) {
+  internal fun setLogicalMargin(blockStart: Float, inlineEnd: Float, blockEnd: Float, inlineStart: Float, blockEm: Boolean = false) {
     prepareMut()
     val buffer = values
     val sides = floatArrayOf(blockStart, inlineEnd, blockEnd, inlineStart)
     for (slot in 0 until 4) {
       buffer.put(StyleKeys.MARGIN_ORDER + 4 + slot, nextLogicalStamp().toByte())
-      buffer.put(StyleKeys.MARGIN_BLOCK_START_TYPE + slot, 1)
+      // Type 3: em of the element's own font size (times the density), resolved at layout.
+      buffer.put(StyleKeys.MARGIN_BLOCK_START_TYPE + slot, (if (blockEm && slot % 2 == 0) 3 else 1).toByte())
       buffer.putFloat(StyleKeys.MARGIN_BLOCK_START_VALUE + slot * 4, sides[slot])
     }
     setStateFromHalves(StateKeys.MARGIN.low, StateKeys.MARGIN.high)

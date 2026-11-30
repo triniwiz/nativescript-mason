@@ -1651,7 +1651,9 @@ impl Tree {
                 DisplayMode::Inline
             );
 
-            let mut adjusted_style = crate::tree::leaf_layout_style(self.nodes()[child_id].style());
+            let em_basis = self.inner().margin_em_basis(child_id);
+            let mut adjusted_style =
+                crate::tree::leaf_layout_style(self.nodes()[child_id].style(), em_basis);
             if is_inline {
                 let mut size = adjusted_style.size();
                 if !size.width.is_auto() && size.width.value() == 0.0 {
@@ -1771,7 +1773,9 @@ impl Tree {
                 inputs
             };
 
-            let mut adjusted_style = crate::tree::leaf_layout_style(self.nodes()[child_id].style());
+            let em_basis = self.inner().margin_em_basis(child_id);
+            let mut adjusted_style =
+                crate::tree::leaf_layout_style(self.nodes()[child_id].style(), em_basis);
 
             if is_inline {
                 let mut size = adjusted_style.size();
@@ -2136,7 +2140,7 @@ impl Tree {
         let stretched_width = if child_width_auto {
             if let AvailableSpace::Definite(avail) = available_width {
                 let child_margin = child_style
-                    .get_margin()
+                    .get_margin_em(self.inner().margin_em_basis(child_id))
                     .resolve_or_zero(Size::NONE, |_v, _b| 0.0);
                 let w = (avail - child_margin.left - child_margin.right).max(0.0);
                 Some(w)
@@ -2230,10 +2234,11 @@ impl Tree {
         bool,
         bool,
     ) {
+        let em_basis = self.inner().margin_em_basis(child_id);
         let node = &self.nodes()[child_id];
         let margin = node
             .style()
-            .get_margin()
+            .get_margin_em(em_basis)
             .resolve_or_zero(Size::NONE, |_v, _b| 0.0);
         let size = node.unrounded_layout.size;
         let is_block = self.is_block_level(child_id);
@@ -2304,7 +2309,9 @@ impl Tree {
                     |_v, _b| 0.0,
                 )
                 .maybe_clamp(child_min_size, child_max_size);
-            let child_margin = child_style.get_margin().resolve_or_zero(
+            let child_margin = child_style
+                .get_margin_em(self.inner().margin_em_basis(child_id))
+                .resolve_or_zero(
                 Size {
                     width: Some(cb_width),
                     height: Some(cb_height),
@@ -2604,7 +2611,8 @@ impl Tree {
             let is_inline = matches!(style.display_mode(), DisplayMode::Inline);
             let _is_block = matches!(style.get_display(), Display::Block);
 
-            let mut adjusted_style = crate::tree::leaf_layout_style(&style);
+            let mut adjusted_style =
+                crate::tree::leaf_layout_style(&style, self.inner().margin_em_basis(id));
             if is_inline {
                 let mut size = adjusted_style.size();
                 if !size.width.is_auto() && size.width.value() == 0.0 {
