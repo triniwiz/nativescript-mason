@@ -1,4 +1,4 @@
-import { Br, Button, Img, Input, Li, Ol, Scroll, Text, TextArea, Ul, View } from '.';
+import { Br, Button, Img, Input, Li, Ol, OrderedList, Scroll, Text, TextArea, Ul, UnorderedList, View } from '.';
 import * as MasonKitWeb from './web';
 
 /** Anything constructible; the element resolvers are all `() => SomeViewClass`. */
@@ -7,7 +7,7 @@ export type ElementClass = { new (...args: any[]): any; prototype: any };
 export interface GetMasonKitElementsOptions {
   /**
    * Include MasonKit's own elements: `View`, `Text`, `Scroll`, `Img`, `Button`,
-   * `Input`, `TextArea`, `Br`, `Ul`, `Ol`, `Li`.
+   * `Input`, `TextArea`, `Br`, `Ul`, `Ol`, `Li`, `UnorderedList`, `OrderedList`.
    *
    * @default true
    */
@@ -65,11 +65,7 @@ function isMasonContainer(cls: ElementClass): boolean {
 /**
  * MasonKit's own elements, in the spelling the templates use.
  *
- * Listed *after* the `/web` elements on purpose: `/web` also exports `Ul`,
- * `Ol` and `Li`, and where the two overlap the rule is "the more specific one
- * wins" - `/web`'s `Li` is an inline `Text` subclass, so `<li>` stays inline,
- * while `<view>`, `<img>`, `<button>`, `<input>` and `<br>` resolve to the base
- * package's fully-featured widgets.
+ * Listed *after* the `/web` elements on purpose: where the two overlap, `/web` wins.
  */
 const MASON_ELEMENTS: Array<[string, ElementClass]> = [
   ['View', View],
@@ -83,6 +79,8 @@ const MASON_ELEMENTS: Array<[string, ElementClass]> = [
   ['Ul', Ul],
   ['Ol', Ol],
   ['Li', Li],
+  ['UnorderedList', UnorderedList],
+  ['OrderedList', OrderedList],
 ];
 
 /**

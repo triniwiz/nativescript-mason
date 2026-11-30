@@ -577,11 +577,10 @@ declare class MasonList extends VBase {
   scrollToIndexAnimated(index: number): void;
 }
 
-export class Ul extends MasonList {}
+/** The data-bound list. `Ul`, `Ol` and `Li` are the HTML elements from `./web`. */
+export class UnorderedList extends MasonList {}
 
-export class Ol extends MasonList {}
-
-export class Li extends VBase {}
+export class OrderedList extends MasonList {}
 
 export class TextAreaBase extends InputBase {}
 

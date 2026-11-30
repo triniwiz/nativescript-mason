@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getMasonKitElements } from './elements';
-import { Button, Input, TextArea } from '.';
+import { Button, Input, Li, Ol, OrderedList, TextArea, Ul, UnorderedList } from '.';
+import * as MasonKitWeb from './web';
 
 // `getMasonKitElements()` is load-bearing and was untested: Angular builds its
 // whole registerElement loop from it, and demo-solid/react/vue each loop over it
@@ -116,15 +117,26 @@ describe('the element registry', () => {
   });
 
   it("keeps /web's more specific class where it overlaps the base package", () => {
-    // The base package exports container Ul/Ol/Li widgets (the data-bound
-    // RecyclerView list); /web's inline versions must win, because the marker
-    // mechanism only works for those. See MASON_CONTEXT.md item 9.
+    // /web's versions must win: list markers only work for those.
     const web = getMasonKitElements({ mason: false, web: true });
     for (const tag of ['ul', 'ol', 'li']) {
       const fromWeb = web.find((entry) => entry.tag.toLowerCase() === tag);
       expect(fromWeb, tag).toBeDefined();
       expect(byTag.get(tag)?.ctor, tag).toBe(fromWeb!.ctor);
     }
+  });
+
+  it('exports the HTML list elements from the package root', () => {
+    expect(Ul).toBe(MasonKitWeb.Ul);
+    expect(Ol).toBe(MasonKitWeb.Ol);
+    expect(Li).toBe(MasonKitWeb.Li);
+    expect(UnorderedList).not.toBe(Ul);
+    expect(OrderedList).not.toBe(Ol);
+  });
+
+  it('registers the data-bound list under its own names', () => {
+    expect(byTag.get('unorderedlist')?.ctor).toBe(UnorderedList);
+    expect(byTag.get('orderedlist')?.ctor).toBe(OrderedList);
   });
 
   it('preserves PascalCase for MasonKit widgets so Angular can derive kebab-case', () => {
