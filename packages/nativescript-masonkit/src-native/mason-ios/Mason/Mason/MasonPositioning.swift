@@ -29,16 +29,36 @@ enum MasonPositioning {
     return overflow.x == .Scroll || overflow.x == .Auto || overflow.y == .Scroll || overflow.y == .Auto
   }
 
-  // Sum of frame origins from `view` up to `host`; scroll offsets don't affect `frame`, so this ignores scrolling.
-  static func accumulateOrigin(_ base: CGPoint, from view: UIView, upTo host: UIView) -> CGPoint {
-    var origin = base
-    var current = view.superview
+  /// `view`'s origin in `host`'s content space, ignoring scroll offsets; zero when `view` is `host`.
+  static func origin(of view: UIView, in host: UIView) -> CGPoint {
+    var origin = CGPoint.zero
+    var current: UIView? = view
     while let cur = current, cur !== host {
       origin.x += cur.frame.origin.x
       origin.y += cur.frame.origin.y
       current = cur.superview
     }
     return origin
+  }
+
+  /// `base`, given in `view.superview`'s space, moved into `host`'s content space.
+  static func accumulateOrigin(_ base: CGPoint, from view: UIView, upTo host: UIView) -> CGPoint {
+    guard let parent = view.superview else { return base }
+    let offset = origin(of: parent, in: host)
+    return CGPoint(x: base.x + offset.x, y: base.y + offset.y)
+  }
+
+  /// Content extent of a scroll host, at least its viewport.
+  private static func scrollExtent(_ host: UIView) -> CGSize {
+    var size = host.bounds.size
+    if let scroll = host as? UIScrollView {
+      size.width = max(size.width, scroll.contentSize.width)
+      size.height = max(size.height, scroll.contentSize.height)
+    } else if let mv = host as? MasonUIView {
+      size.width = max(size.width, mv.contentSize.width)
+      size.height = max(size.height, mv.contentSize.height)
+    }
+    return size
   }
 
   private static func resolvedInset(_ v: MasonLengthPercentageAuto, relativeTo dimension: CGFloat) -> CGFloat? {
@@ -136,10 +156,10 @@ enum MasonPositioning {
     node.stickyLocalOrigin = frame.origin
     node.stickyNaturalOrigin = accumulateOrigin(frame.origin, from: view, upTo: host)
     node.stickyViewSize = frame.size
-    node.stickyContainingBlockRect = CGRect(
-      origin: accumulateOrigin(parentView.frame.origin, from: parentView, upTo: host),
-      size: parentView.bounds.size
-    )
+    // A direct child of the scroller is held within its whole scrollable area.
+    node.stickyContainingBlockRect = parentView === host
+      ? CGRect(origin: .zero, size: scrollExtent(host))
+      : CGRect(origin: origin(of: parentView, in: host), size: parentView.bounds.size)
     node.stickyScrollHost = host
 
     if let scroll = host as? Scroll {
