@@ -166,3 +166,30 @@ public class MasonMouseEvent: MasonEvent {
     self.pageY = options?.pageY ?? 0
   }
 }
+
+
+@objcMembers
+@objc(MasonKeyboardEvent)
+public class MasonKeyboardEvent: MasonEvent {
+  public let key: String
+  public internal(set) var `repeat`: Bool = false
+  public internal(set) var ctrlKey: Bool = false
+  public internal(set) var shiftKey: Bool = false
+  public internal(set) var altKey: Bool = false
+  public internal(set) var metaKey: Bool = false
+
+  public init(type: String, key keyName: String, options: MasonEventOptions? = nil) {
+    key = keyName
+    // Mason bubbles it natively; bubbles = false keeps host DOMs from re-bubbling it.
+    super.init(type: type, bubbles: false, cancelable: true, options: options)
+  }
+
+  /// Dispatches a keydown "Enter" on `owner`; false when a listener prevented it.
+  @discardableResult
+  static func dispatchEnter(_ owner: MasonElement) -> Bool {
+    let event = MasonKeyboardEvent(type: "keydown", key: "Enter")
+    event.target = owner
+    owner.node.mason.dispatch(event, owner.node)
+    return !event.defaultPrevented
+  }
+}

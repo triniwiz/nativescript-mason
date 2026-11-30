@@ -376,6 +376,13 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   
   
   public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    if singleLineBehavior && text == "\n" {
+      if let owner = owner {
+        MasonKeyboardEvent.dispatchEnter(owner)
+      }
+      return false
+    }
+    
     let isRedoingOrUndoing = textView.undoManager?.isRedoing ?? false || textView.undoManager?.isUndoing ?? false
     
     if (didCut) {

@@ -33,18 +33,19 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
     textContentType = .password
     autocapitalizationType = .none
     autocorrectionType = .no
+    addTarget(self, action: #selector(editingChanged), for: .editingChanged)
   }
   
   
   private var lastInputType: String? = nil
   
   
-  func textViewDidChange(_ textView: UITextView) {
+  @objc func editingChanged() {
     guard let owner = owner else { return }
     
     let event = MasonInputEvent(
       type: "input",
-      data: textView.text,
+      data: text,
       inputType: lastInputType ?? "insertText",
       options: MasonEventOptions(
         isComposing: true
@@ -60,6 +61,13 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   }
   
 
+  
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    if let owner = owner {
+      MasonKeyboardEvent.dispatchEnter(owner)
+    }
+    return false
+  }
   
   func textFieldDidEndEditing(_ textField: UITextField) {
     guard let owner = owner else { return }
