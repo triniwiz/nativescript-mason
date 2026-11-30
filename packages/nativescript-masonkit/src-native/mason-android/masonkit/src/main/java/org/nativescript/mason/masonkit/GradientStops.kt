@@ -1,11 +1,5 @@
 package org.nativescript.mason.masonkit
 
-/** A stop with two positions ("red 10% 30%") is two stops of the same colour. */
-internal fun expandColorStops(stops: List<String>): List<String> = stops.flatMap { stop ->
-  val parts = splitTopLevelWhitespace(stop)
-  if (parts.size == 3) listOf("${parts[0]} ${parts[1]}", "${parts[0]} ${parts[2]}") else listOf(stop)
-}
-
 /**
  * Fills in the positions a gradient leaves out, per CSS Images: the first and
  * last stops default to 0 and 1, a position before an earlier one moves up to

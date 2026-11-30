@@ -237,6 +237,8 @@ pub struct BackgroundStyle {
     pub clips: List<BgBox>,
     pub blends: List<BlendMode>,
     pub raw_shorthand: Option<String>,
+    /// Longhands as set, replayed after the shorthand: core applies it last whatever the declaration order.
+    pub explicit: SmallVec<[(BgProperty, String); 2]>,
 }
 
 fn cycle<T: Copy>(list: &[T], i: usize, initial: T) -> T {
@@ -298,47 +300,64 @@ impl BackgroundStyle {
             || trimmed.eq_ignore_ascii_case("initial")
             || trimmed.eq_ignore_ascii_case("unset")
             || trimmed.eq_ignore_ascii_case("revert");
-        if prop == BgProperty::Shorthand {
-            if reset {
-                self.clear_layers();
-                self.blends.clear();
-                self.raw_shorthand = None;
-                return Ok(Some(CssColor::TRANSPARENT));
+        if prop != BgProperty::Shorthand {
+            self.apply_longhand(prop, trimmed, reset)?;
+            self.explicit.retain(|(p, _)| {
+                *p != prop
+                    && !(prop == BgProperty::Position && matches!(p, BgProperty::PositionX | BgProperty::PositionY))
+            });
+            if !reset {
+                self.explicit.push((prop, trimmed.to_string()));
             }
-            let (layers, color) = parse_with(trimmed, parse_shorthand).ok_or(())?;
-            self.clear_layers();
-            for l in layers {
-                self.images.push(l.image);
-                self.pos_x.push(l.position.x);
-                self.pos_y.push(l.position.y);
-                self.sizes.push(l.size);
-                self.repeats.push(l.repeat);
-                self.attachments.push(l.attachment);
-                self.origins.push(l.origin);
-                self.clips.push(l.clip);
-            }
-            let raw = self.raw_shorthand.get_or_insert_with(String::new);
-            raw.clear();
-            raw.push_str(trimmed);
-            return Ok(Some(color.unwrap_or(CssColor::TRANSPARENT)));
+            return Ok(None);
         }
+        if reset {
+            self.clear_layers();
+            self.blends.clear();
+            self.explicit.clear();
+            self.raw_shorthand = None;
+            return Ok(Some(CssColor::TRANSPARENT));
+        }
+        let (layers, color) = parse_with(trimmed, parse_shorthand).ok_or(())?;
+        self.clear_layers();
+        for l in layers {
+            self.images.push(l.image);
+            self.pos_x.push(l.position.x);
+            self.pos_y.push(l.position.y);
+            self.sizes.push(l.size);
+            self.repeats.push(l.repeat);
+            self.attachments.push(l.attachment);
+            self.origins.push(l.origin);
+            self.clips.push(l.clip);
+        }
+        let explicit = std::mem::take(&mut self.explicit);
+        for (p, v) in &explicit {
+            let _ = self.apply_longhand(*p, v, false);
+        }
+        self.explicit = explicit;
+        let raw = self.raw_shorthand.get_or_insert_with(String::new);
+        raw.clear();
+        raw.push_str(trimmed);
+        Ok(Some(color.unwrap_or(CssColor::TRANSPARENT)))
+    }
 
+    fn apply_longhand(&mut self, prop: BgProperty, value: &str, reset: bool) -> Result<(), ()> {
         macro_rules! list {
             ($field:ident, $parse:expr) => {{
                 if reset {
                     self.$field.clear();
                 } else {
-                    self.$field = parse_with(trimmed, |i| i.parse_comma_separated($parse)).ok_or(())?.into();
+                    self.$field = parse_with(value, |i| i.parse_comma_separated($parse)).ok_or(())?.into();
                 }
             }};
         }
         match prop {
-            BgProperty::Shorthand => unreachable!(),
+            BgProperty::Shorthand => return Err(()),
             BgProperty::Image => {
                 if reset {
                     self.images.clear();
                 } else {
-                    self.images = parse_image_list(trimmed).ok_or(())?.into();
+                    self.images = parse_image_list(value).ok_or(())?.into();
                 }
             }
             BgProperty::Position => {
@@ -346,7 +365,7 @@ impl BackgroundStyle {
                     self.pos_x.clear();
                     self.pos_y.clear();
                 } else {
-                    let list: Vec<Position> = parse_with(trimmed, |i| i.parse_comma_separated(parse_position)).ok_or(())?;
+                    let list: Vec<Position> = parse_with(value, |i| i.parse_comma_separated(parse_position)).ok_or(())?;
                     self.pos_x = list.iter().map(|p| p.x).collect();
                     self.pos_y = list.iter().map(|p| p.y).collect();
                 }
@@ -360,8 +379,7 @@ impl BackgroundStyle {
             BgProperty::Clip => list!(clips, |i| parse_box(i, true)),
             BgProperty::BlendMode => list!(blends, parse_blend),
         }
-        self.raw_shorthand = None;
-        Ok(None)
+        Ok(())
     }
 
     pub fn to_css(&self, prop: BgProperty, color: CssColor) -> String {
@@ -1451,9 +1469,15 @@ mod tests {
         assert_eq!(bg.layer(2).size, BgSize::Explicit(Some(Len::px(10.0)), None));
         assert_eq!(bg.layer(1).size, BgSize::Explicit(Some(Len::px(20.0)), None));
         set(&mut bg, BgProperty::BlendMode, "multiply");
+        set(&mut bg, BgProperty::Shorthand, "url(a.png), url(b.png) no-repeat");
+        assert_eq!(bg.layer(0).size, BgSize::Explicit(Some(Len::px(10.0)), None));
+        assert_eq!(bg.layer(0).blend, 1);
+        assert_eq!(bg.layer(1).repeat.x, RepeatStyle::NoRepeat);
+        set(&mut bg, BgProperty::Size, "");
+        set(&mut bg, BgProperty::Image, "");
         set(&mut bg, BgProperty::Shorthand, "url(a.png)");
         assert_eq!(bg.layer(0).size, BgSize::Auto);
-        assert_eq!(bg.layer(0).blend, 1);
+        assert_eq!(bg.layer_count(), 1);
     }
 
     #[test]
@@ -1502,12 +1526,20 @@ mod tests {
     }
 
     #[test]
-    fn shorthand_getter_returns_text_until_longhand_changes() {
+    fn shorthand_getter_returns_text() {
         let mut bg = BackgroundStyle::default();
+        assert!(bg.to_css(BgProperty::Shorthand, CssColor::Argb(0xffff0000)).ends_with("#ff0000"));
         set(&mut bg, BgProperty::Shorthand, "url(a.png) red");
-        assert_eq!(bg.to_css(BgProperty::Shorthand, CssColor::Argb(0xffff0000)), "url(a.png) red");
         set(&mut bg, BgProperty::Repeat, "no-repeat");
-        let css = bg.to_css(BgProperty::Shorthand, CssColor::Argb(0xffff0000));
-        assert!(css.contains("no-repeat") && css.ends_with("#ff0000"), "{css}");
+        assert_eq!(bg.to_css(BgProperty::Shorthand, CssColor::Argb(0xffff0000)), "url(a.png) red");
+    }
+
+    #[test]
+    fn position_resets_axis_longhands() {
+        let mut bg = BackgroundStyle::default();
+        set(&mut bg, BgProperty::PositionX, "right");
+        set(&mut bg, BgProperty::Position, "top");
+        set(&mut bg, BgProperty::Shorthand, "url(a.png)");
+        assert_eq!(bg.layer(0).position, Position { x: PosAxis::CENTER, y: PosAxis::START });
     }
 }

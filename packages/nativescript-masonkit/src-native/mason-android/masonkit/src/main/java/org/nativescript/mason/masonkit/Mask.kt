@@ -156,27 +156,10 @@ internal fun extractCssUrl(token: String): String? {
   return null
 }
 
-private val MASK_GRADIENT_REGEX =
-  Regex("""^(repeating-)?(linear|radial|conic)-gradient\(([\s\S]*)\)$""", RegexOption.IGNORE_CASE)
-
 /** `[repeating-](linear|radial|conic)-gradient(...)`, or null. */
 internal fun parseMaskGradient(token: String): Gradient? {
-  val m = MASK_GRADIENT_REGEX.matchEntire(token.trim()) ?: return null
-  val repeating = m.groupValues[1].isNotEmpty()
-  val type = m.groupValues[2].lowercase()
-  val body = m.groupValues[3]
-  if (type != "conic") return parseGradient("$type-gradient($body)")?.copy(repeating = repeating)
-
-  val items = splitTopLevelCommas(body).map { it.trim() }.filter { it.isNotEmpty() }
-  if (items.isEmpty()) return null
-  // `from 90deg at 25% 25% in oklab`: the prelude shares the first argument.
-  val extracted = ColorInterpolation.extract(items.first())
-  val first = (extracted?.first ?: items.first()).trim()
-  val lower = first.lowercase()
-  val direction = if (lower.startsWith("from ") || lower.startsWith("at ")) first else null
-  val stops = if (direction != null || extracted != null) items.drop(1) else items
-  if (stops.isEmpty()) return null
-  return Gradient("conic", direction, expandColorStops(stops), extracted?.second, repeating)
+  val bytes = Style.nativeParseImages(token) ?: return null
+  return BackgroundBufferReader.decode(bytes).layers.singleOrNull()?.gradient
 }
 
 /** One `mask-image` entry: null when it isn't a supported image (the declaration is invalid). */

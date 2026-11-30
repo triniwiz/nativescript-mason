@@ -38,24 +38,14 @@ private val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true
 private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 private val bitmapDstRect = RectF()
 
-private val GRADIENT_REGEX = Regex("""(linear|radial)-gradient\(([\s\S]*)\)\s*;?""")
-private val ANY_GRADIENT_REGEX = Regex("""(repeating-)?(linear|radial|conic)-gradient\(""", RegexOption.IGNORE_CASE)
-private val GRADIENT_DIRECTION_REGEX = Regex("""to .*""")
-private val REPEAT_KEYS = listOf("repeat", "repeat-x", "repeat-y", "no-repeat", "space", "round")
 private val WHITESPACE_REGEX = Regex("""\s+""")
 private val COMMA_WHITESPACE_REGEX = Regex("""[\s,]+""")
-private val POSITION_KEYS = listOf("top", "bottom", "left", "right", "center")
-private val RADIAL_SHAPE_WORDS =
-  setOf("circle", "ellipse", "closest-side", "closest-corner", "farthest-side", "farthest-corner")
-private val COLOR_KEYWORDS = listOf("red", "blue", "green", "black", "white", "yellow", "gray")
 private val COLOR_REGEX = Regex("(?i)^#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})")
 private val RGBA_REGEX =
   Regex(
     """rgba?\(\s*([^)]+)\s*\)""",
     RegexOption.IGNORE_CASE
   )
-private val ANGLE_REGEX =
-  Regex("""^-?\d+(\.\d+)?(deg|rad|turn|grad)$""")
 
 /**
  * CSS pseudo-state specificity order.
@@ -67,14 +57,7 @@ internal val PSEUDO_CSS_ORDER = arrayOf(
 )
 
 enum class BackgroundClip(val css: String) {
-  BORDER_BOX("border-box"), PADDING_BOX("padding-box"), CONTENT_BOX("content-box"), TEXT("text");
-
-  companion object {
-    fun parse(value: String): BackgroundClip? = entries.firstOrNull { it.css == value.trim().lowercase() }
-
-    /** `text` is a clip only, never an origin. */
-    fun parseOrigin(value: String): BackgroundClip? = parse(value)?.takeIf { it != TEXT }
-  }
+  BORDER_BOX("border-box"), PADDING_BOX("padding-box"), CONTENT_BOX("content-box"), TEXT("text")
 }
 
 /** `background-origin` uses the same box keywords as `background-clip`, bar `text`. */
@@ -82,10 +65,6 @@ typealias BackgroundOrigin = BackgroundClip
 
 enum class BackgroundAttachment(val css: String) {
   SCROLL("scroll"), FIXED("fixed"), LOCAL("local");
-
-  companion object {
-    fun parse(value: String): BackgroundAttachment? = entries.firstOrNull { it.css == value.trim().lowercase() }
-  }
 }
 
 enum class BackgroundBlendMode(val css: String) {
@@ -93,10 +72,6 @@ enum class BackgroundBlendMode(val css: String) {
   LIGHTEN("lighten"), COLOR_DODGE("color-dodge"), COLOR_BURN("color-burn"), HARD_LIGHT("hard-light"),
   SOFT_LIGHT("soft-light"), DIFFERENCE("difference"), EXCLUSION("exclusion"), HUE("hue"),
   SATURATION("saturation"), COLOR("color"), LUMINOSITY("luminosity");
-
-  companion object {
-    fun parse(value: String): BackgroundBlendMode? = entries.firstOrNull { it.css == value.trim().lowercase() }
-  }
 
   @RequiresApi(Build.VERSION_CODES.Q)
   fun toBlendMode(): BlendMode? = when (this) {
@@ -185,6 +160,7 @@ data class BackgroundLayer(
   // degenerate shader that never repaints when the real size arrives.
   var shaderWidth: Int = -1,
   var shaderHeight: Int = -1,
+  var shaderColor: Int = 0,
   var bitmap: Bitmap? = null,                  // cached image
   var clip: BackgroundClip = BackgroundClip.BORDER_BOX,
   var origin: BackgroundOrigin = BackgroundOrigin.PADDING_BOX,
@@ -198,8 +174,6 @@ data class BackgroundLayer(
   var svgFailed: Boolean = false,
   /** The `currentColor` that `bitmap` was rasterized with (0 when the SVG doesn't use it). */
   var svgColor: Int = 0,
-  /** A color token seen in the shorthand; the last layer\'s becomes `Background.color`. */
-  var layerColor: Int? = null
 ) {
   val isDefault: Boolean
     get() = image == null && gradient == null && position == null && size == null &&
@@ -259,62 +233,11 @@ class Background(
     (style.node.view as? android.view.View)?.invalidate()
   }
 
-  // Per-layer longhands in the order they were set. Layers come only from
-  // images/gradients, so a longhand set before the layers is kept and
-  // reapplied when they arrive. Core applies the `background` shorthand after
-  // the longhands whatever their declaration order, so it reapplies them too.
-  internal val longhands = LinkedHashMap<String, String>()
-
-  private fun setLonghand(name: String, value: String) {
-    longhands.remove(name)
-    // `background-position` resets both axes set by the -x/-y longhands.
-    if (name == "position") {
-      longhands.remove("position-x")
-      longhands.remove("position-y")
-    }
-    longhands[name] = value
-    applyLonghand(name, value)
+  internal fun apply(decoded: DecodedBackground) {
+    layers = decoded.layers
+    if (decoded.colorSet) color = decoded.color
     invalidateView()
   }
-
-  /** Reapply the stored longhands after the layer list was rebuilt. */
-  internal fun reapplyLonghands() {
-    for ((name, value) in longhands) applyLonghand(name, value)
-  }
-
-  /** Apply a comma-separated per-layer list, repeating it cyclically as CSS does. */
-  private fun applyLonghand(name: String, value: String) {
-    val parts = splitLayers(value).map { it.trim() }.filter { it.isNotEmpty() }
-    if (parts.isEmpty()) return
-    layers.forEachIndexed { idx, layer ->
-      val v = parts[idx % parts.size]
-      when (name) {
-        "repeat" -> parseRepeat(v)?.let { layer.repeat = it }
-        "position" -> parsePosition(splitTopLevelWhitespace(v))?.let { layer.position = it }
-        "position-x" -> parseAxisPosition(splitTopLevelWhitespace(v), horizontal = true)?.let {
-          layer.position = (layer.position ?: BackgroundPosition()).copy(x = it)
-        }
-        "position-y" -> parseAxisPosition(splitTopLevelWhitespace(v), horizontal = false)?.let {
-          layer.position = (layer.position ?: BackgroundPosition()).copy(y = it)
-        }
-        "size" -> parseSize(v)?.let { layer.size = it }
-        "clip" -> BackgroundClip.parse(v)?.let { layer.clip = it }
-        "origin" -> BackgroundOrigin.parseOrigin(v)?.let { layer.origin = it }
-        "attachment" -> BackgroundAttachment.parse(v)?.let { layer.attachment = it }
-        "blend-mode" -> BackgroundBlendMode.parse(v)?.let { layer.blendMode = it }
-      }
-    }
-  }
-
-  fun applyBackgroundRepeat(value: String) = setLonghand("repeat", value)
-  fun applyBackgroundPosition(value: String) = setLonghand("position", value)
-  fun applyBackgroundPositionX(value: String) = setLonghand("position-x", value)
-  fun applyBackgroundPositionY(value: String) = setLonghand("position-y", value)
-  fun applyBackgroundSize(value: String) = setLonghand("size", value)
-  fun applyBackgroundClip(value: String) = setLonghand("clip", value)
-  fun applyBackgroundOrigin(value: String) = setLonghand("origin", value)
-  fun applyBackgroundAttachment(value: String) = setLonghand("attachment", value)
-  fun applyBackgroundBlendMode(value: String) = setLonghand("blend-mode", value)
 
   fun hasLocalLayer(): Boolean = layers.any { it.attachment == BackgroundAttachment.LOCAL }
 
@@ -375,8 +298,8 @@ class Background(
       }
     }
 
-    internal fun fillBoxGradient(canvas: Canvas, layer: BackgroundLayer, border: BorderRenderer, width: Float, height: Float) {
-      val shader = gradientShader(layer, width.toInt(), height.toInt()) ?: return
+    internal fun fillBoxGradient(canvas: Canvas, layer: BackgroundLayer, border: BorderRenderer, width: Float, height: Float, currentColor: Int) {
+      val shader = gradientShader(layer, width.toInt(), height.toInt(), currentColor) ?: return
       gradientPaint.shader = shader
       fillBorderBox(canvas, border, width, height, gradientPaint)
     }
@@ -425,7 +348,6 @@ class Background(
 
   fun clear() {
     layers = mutableListOf()
-    longhands.clear()
     color = null
   }
 }
@@ -477,14 +399,31 @@ data class BackgroundRepeat(val x: RepeatStyle, val y: RepeatStyle) {
   }
 }
 
-data class Gradient(
-  val type: String,             // linear, radial or conic
-  val direction: String?,       // e.g., "to bottom"
-  val stops: List<String>,      // color stops
-  val interpolation: ColorInterpolation? = null,
-  /** `repeating-*-gradient`: the stop run tiles along the gradient line. */
-  val repeating: Boolean = false,
+data class GradientStop(
+  val color: Int,
+  /** A fraction of the gradient line (conic: of a turn) plus device px; null when omitted. */
+  val position: BackgroundOffset?,
+  val hint: Boolean = false,
+  val currentColor: Boolean = false,
 )
+
+data class Gradient(
+  val type: String,
+  val repeating: Boolean = false,
+  val interpolation: ColorInterpolation? = null,
+  /** Linear angle or conic start, CSS degrees. */
+  val angle: Float = 180f,
+  val cornerX: Int = 0,
+  val cornerY: Int = 0,
+  val circle: Boolean = false,
+  val radialSize: Int = BackgroundBuffer.RadialSize.FARTHEST_CORNER,
+  val radiusX: BackgroundOffset? = null,
+  val radiusY: BackgroundOffset? = null,
+  val center: BackgroundPosition = BackgroundPosition(BackgroundOffset(0.5f), BackgroundOffset(0.5f)),
+  val stops: List<GradientStop> = emptyList(),
+) {
+  val usesCurrentColor: Boolean get() = stops.any { it.currentColor }
+}
 
 /** Glide model for a CSS image URL: `~/` is the app folder and an absolute path is a file. */
 internal fun imageSource(context: Context, url: String): Any = when {
@@ -498,7 +437,7 @@ fun drawBackground(
   context: Context, view: View?, layer: BackgroundLayer, canvas: Canvas, paintRect: RectF, area: RectF,
   currentColor: Int = 0xFF000000.toInt()
 ) {
-  layer.gradient?.let { drawGradient(layer, canvas, paintRect, area) }
+  layer.gradient?.let { drawGradient(layer, canvas, paintRect, area, currentColor) }
 
   layer.image?.let { imageUrl ->
     if (isSvgSource(imageUrl)) {
@@ -860,11 +799,9 @@ private fun drawSvgMasked(canvas: Canvas, mask: SvgMask, content: List<SvgOp>, c
   canvas.restoreToCount(outer)
 }
 
-fun drawGradient(layer: BackgroundLayer, canvas: Canvas, paintRect: RectF, area: RectF) {
-  // A gradient is an image with no intrinsic size: `auto` is the positioning area.
+fun drawGradient(layer: BackgroundLayer, canvas: Canvas, paintRect: RectF, area: RectF, currentColor: Int = 0xFF000000.toInt()) {
   val (tileW, tileH) = resolveTileSize(layer, area.width(), area.height(), area.width(), area.height())
-  // No shader means no fill: gradientPaint's fallback colour is opaque black.
-  val shader = gradientShader(layer, tileW.toInt(), tileH.toInt()) ?: return
+  val shader = gradientShader(layer, tileW.toInt(), tileH.toInt(), currentColor) ?: return
   gradientPaint.shader = shader
   layer.blendMode.apply(gradientPaint)
   forEachTile(layer, paintRect, area, tileW, tileH) { x, y ->
@@ -877,147 +814,72 @@ fun drawGradient(layer: BackgroundLayer, canvas: Canvas, paintRect: RectF, area:
 }
 
 /** The layer's gradient over a `width` x `height` tile, cached on the layer. */
-internal fun gradientShader(layer: BackgroundLayer, width: Int, height: Int): Shader? {
+internal fun gradientShader(layer: BackgroundLayer, width: Int, height: Int, currentColor: Int = 0xFF000000.toInt()): Shader? {
   val gradient = layer.gradient ?: return null
   if (width <= 0 || height <= 0) return null
-
-  // A resize (often from a first draw at 0x0) needs a new shader.
-  if (layer.shader != null &&
-    (layer.shaderWidth != width || layer.shaderHeight != height)
-  ) {
+  val colorKey = if (gradient.usesCurrentColor) currentColor else 0
+  if (layer.shader != null && (layer.shaderWidth != width || layer.shaderHeight != height || layer.shaderColor != colorKey)) {
     layer.shader = null
   }
+  if (layer.shader != null) return layer.shader
 
-  if (layer.shader == null) {
-    val type = gradient.type.lowercase()
-    val w = width.toFloat()
-    val h = height.toFloat()
-
-    // Geometry first: length stops resolve against the gradient line.
-    var x0 = 0f
-    var y0 = 0f
-    var x1 = 0f
-    var y1 = 0f
-    var radius = 0f
-    var radiusY = 0f
-    var fromDeg = 0f
-    val lineLength = when (type) {
-      "linear" -> {
-        val ep = resolveLinearGradientEndpoints(gradient.direction, w, h)
-        x0 = ep[0]; y0 = ep[1]; x1 = ep[2]; y1 = ep[3]
-        hypot(x1 - x0, y1 - y0)
-      }
-
-      "radial" -> {
-        val (cx, cy) = resolveRadialGradientCenter(gradient.direction, w, h)
-        x0 = cx; y0 = cy
-        val radii = radialGradientRadii(radialShapePart(gradient.direction), cx, cy, w, h)
-        radius = radii[0]
-        radiusY = radii[1]
-        // Stops sit on the horizontal ray, so lengths resolve against rx.
-        radius
-      }
-
-      "conic" -> {
-        val geometry = resolveConicGeometry(gradient.direction, w, h)
-        x0 = geometry[0]; y0 = geometry[1]; fromDeg = geometry[2]
-        0f
-      }
-
-      else -> 0f
+  val w = width.toFloat()
+  val h = height.toFloat()
+  var x0 = 0f
+  var y0 = 0f
+  var x1 = 0f
+  var y1 = 0f
+  var radius = 0f
+  var radiusY = 0f
+  val lineLength = when (gradient.type) {
+    "linear" -> {
+      val ep = linearGradientEndpoints(gradient, w, h)
+      x0 = ep[0]; y0 = ep[1]; x1 = ep[2]; y1 = ep[3]
+      hypot(x1 - x0, y1 - y0)
     }
-
-    val stopCount = gradient.stops.size
-    val colorsArray = IntArray(stopCount)
-    val positions = ArrayList<Float?>(stopCount)
-
-    for (index in 0 until stopCount) {
-      val parts = splitTopLevelWhitespace(gradient.stops[index].trim())
-      colorsArray[index] = parts.firstOrNull()?.let { parseColor(it) } ?: Color.TRANSPARENT
-
-      // A repeating gradient keeps out-of-range stops: they set the period.
-      val pos = parts.getOrNull(1)?.let { parseGradientStopPosition(it, type == "conic", lineLength) }
-      positions.add(if (gradient.repeating) pos else pos?.coerceIn(0f, 1f))
+    "radial" -> {
+      x0 = gradient.center.x.resolve(w, 0f)
+      y0 = gradient.center.y.resolve(h, 0f)
+      val radii = radialGradientRadii(gradient, x0, y0, w, h)
+      radius = radii[0]
+      radiusY = radii[1]
+      // Stops sit on the horizontal ray, so lengths resolve against rx.
+      radius
     }
-
-    if (colorsArray.isEmpty()) return null
-    var (shaderColors, positionsArray) = expandInterpolatedStops(
-      colorsArray, resolveStopPositions(positions), gradient.interpolation
-    )
-    if (gradient.repeating) {
-      val repeated = repeatGradientStops(shaderColors, positionsArray)
-      shaderColors = repeated.first
-      positionsArray = repeated.second
+    else -> {
+      x0 = gradient.center.x.resolve(w, 0f)
+      y0 = gradient.center.y.resolve(h, 0f)
+      0f
     }
-    // The platform shaders need two colours; a single stop is a solid fill.
-    if (shaderColors.size == 1) {
-      shaderColors = intArrayOf(shaderColors[0], shaderColors[0])
-      positionsArray = floatArrayOf(0f, 1f)
-    }
-
-    layer.shader = when (type) {
-      "linear" -> LinearGradient(x0, y0, x1, y1, shaderColors, positionsArray, Shader.TileMode.CLAMP)
-
-      // An ellipse is the circle of radius rx scaled vertically about the centre.
-      "radial" -> RadialGradient(x0, y0, radius, shaderColors, positionsArray, Shader.TileMode.CLAMP).apply {
-        if (radiusY != radius) setLocalMatrix(Matrix().apply { setScale(1f, radiusY / radius, x0, y0) })
-      }
-
-      // SweepGradient starts at 3 o'clock; CSS conic starts at 12 o'clock, both clockwise.
-      "conic" -> SweepGradient(x0, y0, shaderColors, positionsArray).apply {
-        setLocalMatrix(Matrix().apply { setRotate(fromDeg - 90f, x0, y0) })
-      }
-
-      else -> null
-    }
-
-    // remember the size used to create this shader
-    layer.shaderWidth = width
-    layer.shaderHeight = height
   }
+
+  val (stopColors, stopPositions) = resolveGradientStops(gradient, lineLength, currentColor) ?: return null
+  var (shaderColors, positionsArray) = expandInterpolatedStops(stopColors, stopPositions, gradient.interpolation)
+  if (gradient.repeating) {
+    val repeated = repeatGradientStops(shaderColors, positionsArray)
+    shaderColors = repeated.first
+    positionsArray = repeated.second
+  }
+  if (shaderColors.size == 1) {
+    shaderColors = intArrayOf(shaderColors[0], shaderColors[0])
+    positionsArray = floatArrayOf(0f, 1f)
+  }
+
+  layer.shader = when (gradient.type) {
+    "linear" -> LinearGradient(x0, y0, x1, y1, shaderColors, positionsArray, Shader.TileMode.CLAMP)
+    // An ellipse is the circle of radius rx scaled vertically about the centre.
+    "radial" -> RadialGradient(x0, y0, radius, shaderColors, positionsArray, Shader.TileMode.CLAMP).apply {
+      if (radiusY != radius) setLocalMatrix(Matrix().apply { setScale(1f, radiusY / radius, x0, y0) })
+    }
+    // SweepGradient starts at 3 o'clock; CSS conic starts at 12 o'clock, both clockwise.
+    else -> SweepGradient(x0, y0, shaderColors, positionsArray).apply {
+      setLocalMatrix(Matrix().apply { setRotate(gradient.angle - 90f, x0, y0) })
+    }
+  }
+  layer.shaderWidth = width
+  layer.shaderHeight = height
+  layer.shaderColor = colorKey
   return layer.shader
-}
-
-/**
- * One colour-stop position as a fraction of the gradient line: a percentage, a length over
- * [lineLength] (device px), or an angle over a full turn for conic gradients. A bare number
- * <= 1 is a fraction, else a percentage.
- */
-private fun parseGradientStopPosition(token: String, conic: Boolean, lineLength: Float): Float? {
-  val t = token.trim().lowercase()
-  if (t.endsWith("%")) return t.dropLast(1).toFloatOrNull()?.let { it / 100f }
-  t.toFloatOrNull()?.let { return if (it <= 1f) it else it / 100f }
-  if (conic) return parseCssAngleToRadians(t)?.let { (it / (2.0 * Math.PI)).toFloat() }
-  if (lineLength <= 0f) return null
-  return parseBackgroundLength(t)?.let { it.px / lineLength }
-}
-
-/**
- * `conic-gradient([from <angle>] [at <position>], ...)`: centre x, centre y (px) and the
- * start angle (degrees, CSS orientation).
- */
-private fun resolveConicGeometry(direction: String?, width: Float, height: Float): FloatArray {
-  val out = floatArrayOf(width / 2f, height / 2f, 0f)
-  val dir = direction?.trim()?.lowercase() ?: return out
-  val at = when {
-    dir.startsWith("at ") -> 0
-    else -> dir.indexOf(" at ").let { if (it >= 0) it + 1 else -1 }
-  }
-  val fromPart = (if (at >= 0) dir.substring(0, at) else dir).trim()
-  if (fromPart.startsWith("from")) {
-    parseCssAngleToRadians(fromPart.removePrefix("from").trim())?.let {
-      out[2] = Math.toDegrees(it).toFloat()
-    }
-  }
-  if (at >= 0) {
-    val position = dir.substring(at + 3).trim()
-    if (position.isNotEmpty()) {
-      val (cx, cy) = resolvePositionKeywords(position, width, height)
-      out[0] = cx
-      out[1] = cy
-    }
-  }
-  return out
 }
 
 /** Largest stop list a repeating gradient expands to; finer periods are cut off. */
@@ -1143,53 +1005,98 @@ private inline fun forEachTile(layer: BackgroundLayer, paintRect: RectF, area: R
   }
 }
 
-/**
- * Resolve linear-gradient endpoints for the given direction string and box size.
- * Supports CSS angle values (deg, rad, turn, grad), named directions
- * ("to bottom", "to top right", etc.), and falls back to top-to-bottom (180deg).
- */
-// Reusable array for gradient endpoint calculations (avoids List<Float> boxing)
 private val gradientEndpoints = FloatArray(4)
 
-private fun resolveLinearGradientEndpoints(
-  direction: String?,
-  width: Float,
-  height: Float
-): FloatArray {
+private fun linearGradientEndpoints(g: Gradient, width: Float, height: Float): FloatArray {
   val ep = gradientEndpoints
-  val dir = direction?.trim()?.lowercase()
-  if (dir == null) { ep[0] = 0f; ep[1] = 0f; ep[2] = 0f; ep[3] = height; return ep }
-
-  // Named directions
-  when (dir) {
-    "to bottom"                        -> { ep[0] = 0f;    ep[1] = 0f;     ep[2] = 0f;    ep[3] = height; return ep }
-    "to top"                           -> { ep[0] = 0f;    ep[1] = height; ep[2] = 0f;    ep[3] = 0f;     return ep }
-    "to right"                         -> { ep[0] = 0f;    ep[1] = 0f;     ep[2] = width; ep[3] = 0f;     return ep }
-    "to left"                          -> { ep[0] = width; ep[1] = 0f;     ep[2] = 0f;    ep[3] = 0f;     return ep }
-    "to bottom right", "to right bottom" -> return cornerGradientEndpoints(ep, 1f, 1f, width, height)
-    "to bottom left", "to left bottom" -> return cornerGradientEndpoints(ep, -1f, 1f, width, height)
-    "to top right", "to right top"     -> return cornerGradientEndpoints(ep, 1f, -1f, width, height)
-    "to top left", "to left top"       -> return cornerGradientEndpoints(ep, -1f, -1f, width, height)
-  }
-
-  // Try to parse as an angle
-  val angleRad = parseCssAngleToRadians(dir)
-  if (angleRad != null) {
-    val centerX = width / 2f
-    val centerY = height / 2f
-    val sinA = kotlin.math.sin(angleRad).toFloat()
-    val cosA = kotlin.math.cos(angleRad).toFloat()
-    val halfLen = (kotlin.math.abs(width * sinA) + kotlin.math.abs(height * cosA)) / 2f
-    ep[0] = centerX - halfLen * sinA
-    ep[1] = centerY + halfLen * cosA
-    ep[2] = centerX + halfLen * sinA
-    ep[3] = centerY - halfLen * cosA
-    return ep
-  }
-
-  // Fallback: top-to-bottom (CSS default)
-  ep[0] = 0f; ep[1] = 0f; ep[2] = 0f; ep[3] = height
+  if (g.cornerX != 0 && g.cornerY != 0) return cornerGradientEndpoints(ep, g.cornerX.toFloat(), g.cornerY.toFloat(), width, height)
+  val rad = Math.toRadians(g.angle.toDouble())
+  val sinA = kotlin.math.sin(rad).toFloat()
+  val cosA = kotlin.math.cos(rad).toFloat()
+  val halfLen = (kotlin.math.abs(width * sinA) + kotlin.math.abs(height * cosA)) / 2f
+  ep[0] = width / 2f - halfLen * sinA
+  ep[1] = height / 2f + halfLen * cosA
+  ep[2] = width / 2f + halfLen * sinA
+  ep[3] = height / 2f - halfLen * cosA
   return ep
+}
+
+/** The ending shape's radii [rx, ry] in px, per CSS Images 3; the default is an ellipse to the farthest corner. */
+internal fun radialGradientRadii(g: Gradient, cx: Float, cy: Float, width: Float, height: Float): FloatArray {
+  val rx = g.radiusX
+  if (g.radialSize == BackgroundBuffer.RadialSize.LENGTHS && rx != null) {
+    val x = rx.fraction * width + rx.px
+    val y = if (g.circle) x else g.radiusY?.let { it.fraction * height + it.px } ?: x
+    return floatArrayOf(x.coerceAtLeast(MIN_RADIAL_RADIUS), y.coerceAtLeast(MIN_RADIAL_RADIUS))
+  }
+  val closest = g.radialSize == BackgroundBuffer.RadialSize.CLOSEST_SIDE || g.radialSize == BackgroundBuffer.RadialSize.CLOSEST_CORNER
+  val corner = g.radialSize == BackgroundBuffer.RadialSize.CLOSEST_CORNER || g.radialSize == BackgroundBuffer.RadialSize.FARTHEST_CORNER
+  val sideX = if (closest) minOf(cx, width - cx) else maxOf(cx, width - cx)
+  val sideY = if (closest) minOf(cy, height - cy) else maxOf(cy, height - cy)
+  val out = when {
+    g.circle && corner -> hypot(sideX, sideY).let { floatArrayOf(it, it) }
+    g.circle -> (if (closest) minOf(sideX, sideY) else maxOf(sideX, sideY)).let { floatArrayOf(it, it) }
+    corner -> floatArrayOf(sideX * SQRT_2, sideY * SQRT_2)
+    else -> floatArrayOf(sideX, sideY)
+  }
+  out[0] = out[0].coerceAtLeast(MIN_RADIAL_RADIUS)
+  out[1] = out[1].coerceAtLeast(MIN_RADIAL_RADIUS)
+  return out
+}
+
+private const val MIN_RADIAL_RADIUS = 1f
+private const val SQRT_2 = 1.4142135f
+private const val HINT_SAMPLES = 16
+
+/** Stop colours and positions along the line, with colour hints expanded into samples. */
+internal fun resolveGradientStops(g: Gradient, lineLength: Float, currentColor: Int): Pair<IntArray, FloatArray>? {
+  fun fraction(o: BackgroundOffset): Float? = when {
+    o.px == 0f -> o.fraction
+    lineLength > 0f -> o.fraction + o.px / lineLength
+    else -> null
+  }
+  val colors = ArrayList<Int>(g.stops.size)
+  val given = ArrayList<Float?>(g.stops.size)
+  val hints = ArrayList<Float?>(g.stops.size)
+  for (stop in g.stops) {
+    val pos = stop.position?.let(::fraction)
+    if (stop.hint) {
+      if (hints.isNotEmpty()) hints[hints.lastIndex] = pos
+      continue
+    }
+    colors.add(if (stop.currentColor) currentColor else stop.color)
+    given.add(if (g.repeating) pos else pos?.coerceIn(0f, 1f))
+    hints.add(null)
+  }
+  if (colors.isEmpty()) return null
+  val positions = resolveStopPositions(given)
+  if (hints.all { it == null }) return colors.toIntArray() to positions
+
+  val interpolation = g.interpolation?.takeIf { it.space != ColorInterpolation.Space.SRGB }
+  val outColors = ArrayList<Int>(colors.size * HINT_SAMPLES)
+  val outPositions = ArrayList<Float>(colors.size * HINT_SAMPLES)
+  for (i in colors.indices) {
+    outColors.add(colors[i])
+    outPositions.add(positions[i])
+    val h = hints[i] ?: continue
+    if (i == colors.lastIndex) break
+    val a = positions[i]
+    val b = positions[i + 1]
+    if (b - a <= 1e-6f) continue
+    val hint = (h.coerceIn(a, b) - a) / (b - a)
+    val exponent = if (hint > 0f && hint < 1f) (kotlin.math.ln(0.5) / kotlin.math.ln(hint.toDouble())) else 0.0
+    for (k in 1 until HINT_SAMPLES) {
+      val t = k.toDouble() / HINT_SAMPLES
+      val weight = when {
+        hint <= 0f -> 1.0
+        hint >= 1f -> 0.0
+        else -> Math.pow(t, exponent)
+      }
+      outColors.add(interpolation?.let { interpolateArgb(colors[i], colors[i + 1], weight, it) } ?: lerpArgb(colors[i], colors[i + 1], weight.toFloat()))
+      outPositions.add(a + (b - a) * t.toFloat())
+    }
+  }
+  return outColors.toIntArray() to outPositions.toFloatArray()
 }
 
 /** A corner keyword: perpendicular to the diagonal through the other two corners. */
@@ -1226,148 +1133,6 @@ internal fun parseCssAngleToRadians(value: String): Double? {
   }
 }
 
-/**
- * Resolve the centre point of a radial-gradient from the CSS direction string.
- *
- * Accepted formats include:
- *   "circle at top left", "ellipse at 30% 70%", "at center", "circle", etc.
- *
- * When no position is given the default is the element centre (50% 50%).
- */
-private fun resolveRadialGradientCenter(
-  direction: String?,
-  width: Float,
-  height: Float
-): Pair<Float, Float> {
-  val defaultCenter = Pair(width / 2f, height / 2f)
-  val dir = direction?.trim()?.lowercase() ?: return defaultCenter
-
-  val atIndex = radialAtIndex(dir)
-  val positionStr = if (atIndex >= 0) dir.substring(atIndex + 2).trim() else return defaultCenter
-  if (positionStr.isEmpty()) return defaultCenter
-
-  return resolvePositionKeywords(positionStr, width, height)
-}
-
-/** Index of the `at` that starts a radial prelude's position, or -1. */
-private fun radialAtIndex(dir: String): Int = when {
-  dir == "at" || dir.startsWith("at ") -> 0
-  else -> dir.indexOf(" at ").let { if (it >= 0) it + 1 else -1 }
-}
-
-/** The `<shape> <size>` part of a radial prelude, without its `at <position>`. */
-internal fun radialShapePart(direction: String?): String? {
-  val dir = direction?.trim()?.lowercase() ?: return null
-  val at = radialAtIndex(dir)
-  return (if (at >= 0) dir.substring(0, at) else dir).trim().ifEmpty { null }
-}
-
-/** True when [token] is a radial prelude (`circle 20px at top`), not a colour stop. */
-internal fun isRadialPrelude(token: String): Boolean {
-  val v = token.trim().lowercase()
-  if (v.isEmpty()) return false
-  val shape = radialShapePart(v) ?: return radialAtIndex(v) == 0
-  val parts = shape.split(WHITESPACE_REGEX)
-  return parts.all { it in RADIAL_SHAPE_WORDS || parseBackgroundLength(it) != null }
-}
-
-/**
- * The ending shape's radii [rx, ry] in px for a radial [shape] (`circle`, `ellipse`, a size
- * keyword or explicit radii) centred at [cx], [cy] in a [width] x [height] box, per CSS Images 3.
- * The default is an ellipse to the farthest corner; a single length is a circle.
- */
-internal fun radialGradientRadii(
-  shape: String?,
-  cx: Float,
-  cy: Float,
-  width: Float,
-  height: Float,
-  length: (String) -> BackgroundOffset? = ::parseBackgroundLength,
-): FloatArray {
-  val parts = shape?.trim()?.lowercase()?.split(WHITESPACE_REGEX)?.filter { it.isNotEmpty() } ?: emptyList()
-  val lengths = parts.filter { it !in RADIAL_SHAPE_WORDS }.mapNotNull(length)
-  val circle = "circle" in parts || ("ellipse" !in parts && lengths.size == 1)
-  if (lengths.isNotEmpty()) {
-    val rx = lengths[0].fraction * width + lengths[0].px
-    val ry = if (circle || lengths.size < 2) rx else lengths[1].fraction * height + lengths[1].px
-    return floatArrayOf(rx.coerceAtLeast(MIN_RADIAL_RADIUS), ry.coerceAtLeast(MIN_RADIAL_RADIUS))
-  }
-  val size = parts.firstOrNull { it in RADIAL_SHAPE_WORDS && it != "circle" && it != "ellipse" } ?: "farthest-corner"
-  val closest = size.startsWith("closest")
-  val sideX = if (closest) minOf(cx, width - cx) else maxOf(cx, width - cx)
-  val sideY = if (closest) minOf(cy, height - cy) else maxOf(cy, height - cy)
-  val corner = size.endsWith("corner")
-  val out = when {
-    circle && corner -> hypot(sideX, sideY).let { floatArrayOf(it, it) }
-    circle -> (if (closest) minOf(sideX, sideY) else maxOf(sideX, sideY)).let { floatArrayOf(it, it) }
-    // A corner ellipse keeps the side ellipse's aspect ratio and passes through that corner.
-    corner -> floatArrayOf(sideX * SQRT_2, sideY * SQRT_2)
-    else -> floatArrayOf(sideX, sideY)
-  }
-  out[0] = out[0].coerceAtLeast(MIN_RADIAL_RADIUS)
-  out[1] = out[1].coerceAtLeast(MIN_RADIAL_RADIUS)
-  return out
-}
-
-private const val MIN_RADIAL_RADIUS = 1f
-private const val SQRT_2 = 1.4142135f
-
-/**
- * Convert a CSS background-position value (keyword or percentage based) to
- * absolute pixel coordinates.
- *
- * Supports: named keywords (top, bottom, left, right, center) and percentage
- * values (e.g. "30%" or "30% 70%").
- */
-private fun resolvePositionKeywords(
-  position: String,
-  width: Float,
-  height: Float
-): Pair<Float, Float> {
-  val parts = position.split(Regex("\\s+"))
-
-  fun resolveToken(token: String, horizontal: Boolean): Float {
-    return when (token) {
-      "left" -> 0f
-      "right" -> width
-      "top" -> 0f
-      "bottom" -> height
-      "center" -> if (horizontal) width / 2f else height / 2f
-      else -> {
-        if (token.endsWith("%")) {
-          val pct = token.removeSuffix("%").toFloatOrNull() ?: 50f
-          if (horizontal) pct / 100f * width else pct / 100f * height
-        } else {
-          val num = token.removeSuffix("px").toFloatOrNull()
-          if (num != null) num * Mason.shared.scale
-          else if (horizontal) width / 2f else height / 2f
-        }
-      }
-    }
-  }
-
-  return when (parts.size) {
-    1 -> {
-      val x = resolveToken(parts[0], horizontal = true)
-      val y = when (parts[0]) {
-        "top" -> 0f
-        "bottom" -> height
-        // Single keyword like "center", "left", "right" → y defaults to 50%
-        else -> height / 2f
-      }
-      // For "top"/"bottom" used alone, x defaults to center
-      val finalX = when (parts[0]) {
-        "top", "bottom" -> width / 2f
-        else -> x
-      }
-      Pair(finalX, y)
-    }
-    else -> Pair(
-      resolveToken(parts[0], horizontal = true),
-      resolveToken(parts[1], horizontal = false)
-    )
-  }
-}
 
 /** [drawW]/[drawH], when given, are the already-resolved tile size. */
 private fun drawBitmapLayer(
@@ -1582,8 +1347,6 @@ fun parseColor(value: String): Int? {
   }
 }
 
-fun parseRepeat(value: String): BackgroundRepeat? = BackgroundRepeat.parse(value)
-
 /** One `<length>` or `<percentage>` of a background position/size, or null. */
 private fun parseBackgroundLength(token: String): BackgroundOffset? {
   val t = token.trim().lowercase()
@@ -1726,227 +1489,3 @@ fun splitTopLevelCommas(input: String): List<String> {
   return result
 }
 
-private fun isAngleOrDirection(token: String): Boolean {
-  val v = token.trim().lowercase()
-
-  if (ANGLE_REGEX.matches(v)) return true
-
-  if (v.startsWith("to ")) {
-    val parts = v.removePrefix("to ").split(WHITESPACE_REGEX)
-    return parts.all {
-      it == "top" || it == "bottom" || it == "left" || it == "right"
-    }
-  }
-
-  // Handle radial gradient shape/position: e.g., "ellipse at center", "circle at top left"
-  if (v.contains(" at ")) {
-    val beforeAt = v.substringBefore(" at ").trim()
-    // Check if it starts with a shape keyword or size keyword
-    val shapeKeywords = listOf("circle", "ellipse")
-    val sizeKeywords = listOf("closest-side", "closest-corner", "farthest-side", "farthest-corner")
-    val parts = beforeAt.split(WHITESPACE_REGEX)
-    if (parts.any { it in shapeKeywords || it in sizeKeywords } || beforeAt.isEmpty()) {
-      return true
-    }
-  }
-
-  // Handle standalone shape keywords: "circle", "ellipse"
-  if (v == "circle" || v == "ellipse") {
-    return true
-  }
-
-  return false
-}
-
-fun parseGradient(part: String): Gradient? {
-  val match = GRADIENT_REGEX.find(part) ?: return null
-  val type = match.groupValues[1]
-  val content = match.groupValues[2].trim()
-
-  // split on top-level commas so color functions (eg rgba()) are kept intact
-  val items = splitTopLevelCommas(content).filter { it.isNotEmpty() }
-
-  if (items.isEmpty()) return null
-
-  // `to right in oklab`: the method shares the first argument with the direction.
-  val extracted = ColorInterpolation.extract(items.first())
-  val first = extracted?.first ?: items.first()
-  val prelude = if (type.equals("radial", ignoreCase = true)) isRadialPrelude(first) else isAngleOrDirection(first)
-  val direction = if (first.isNotBlank() && prelude) first.trim() else null
-  val stops = if (direction != null || extracted != null) items.drop(1) else items
-
-  return Gradient(type, direction, expandColorStops(stops.map { it.trim() }), extracted?.second)
-}
-
-/** Layers with only author-visible content (drops color-only and empty layers). */
-fun parseBackgroundLayers(css: String): List<BackgroundLayer> = parseRawBackgroundLayers(css).filter { !it.isDefault }
-
-private fun parseRawBackgroundLayers(css: String): List<BackgroundLayer> {
-  val layers = mutableListOf<BackgroundLayer>()
-  var depth = 0
-  var start = 0
-
-  // Split top-level commas only (ignore commas inside parentheses)
-  css.forEachIndexed { i, c ->
-    when (c) {
-      '(' -> depth++
-      ')' -> depth--
-      ',' -> if (depth == 0) {
-        layers.add(parseLayer(css.substring(start, i)))
-        start = i + 1
-      }
-    }
-  }
-  layers.add(parseLayer(css.substring(start)))
-
-  return layers
-}
-
-private val BOX_KEYWORDS = listOf("border-box", "padding-box", "content-box")
-private val ATTACHMENT_KEYWORDS = listOf("scroll", "fixed", "local")
-
-/**
- * One comma-separated layer of the `background` shorthand: image, gradient,
- * repeat, attachment, position [/ size] and up to two box keywords (origin,
- * then clip). A color token is kept on `layerColor` for the shorthand's
- * final layer.
- */
-fun parseLayer(layerValue: String): BackgroundLayer {
-  val layer = BackgroundLayer()
-  var value = layerValue.trim()
-
-  // Image URL first: its contents must not be tokenized.
-  findCssUrl(value)?.let { (range, url) ->
-    layer.image = url
-    value = value.removeRange(range).trim()
-  }
-
-  // Gradient: the function consumes its own parentheses, the rest are tokens.
-  ANY_GRADIENT_REGEX.find(value)?.let { match ->
-    val paren = value.indexOf('(', match.range.first)
-    var depth = 0
-    var end = paren
-    while (end < value.length) {
-      when (value[end]) {
-        '(' -> depth++
-        ')' -> { depth--; if (depth == 0) break }
-      }
-      end++
-    }
-    val gradientText = value.substring(match.range.first, minOf(end + 1, value.length))
-    layer.gradient = parseMaskGradient(gradientText)
-    value =(value.substring(0, match.range.first) + " " + value.substring(minOf(end + 1, value.length))).trim()
-  }
-
-  val tokens = splitTopLevelWhitespace(value).filter { it.isNotBlank() }
-  val boxes = mutableListOf<BackgroundClip>()
-  var clipsToText = false
-  val positionTokens = mutableListOf<String>()
-  val sizeTokens = mutableListOf<String>()
-  val repeatTokens = mutableListOf<String>()
-  var afterSlash = false
-  for (raw in tokens) {
-    val t = raw.lowercase()
-    // A '/' inside a function (rgb(0 0 0 / 50%)) is not the position/size separator.
-    val bareSlash = !t.contains('(')
-    when {
-      !bareSlash -> parseColor(raw)?.let { layer.layerColor = it }
-      t == "/" -> afterSlash = true
-      t.startsWith("/") -> { afterSlash = true; sizeTokens.add(t.substring(1)) }
-      t.endsWith("/") -> { positionTokens.add(t.dropLast(1)); afterSlash = true }
-      t.contains("/") -> {
-        val (p, sz) = t.split("/", limit = 2)
-        positionTokens.add(p); sizeTokens.add(sz); afterSlash = true
-      }
-      afterSlash && (t == "auto" || t == "cover" || t == "contain" || parseBackgroundLength(t) != null) -> sizeTokens.add(t)
-      t in REPEAT_KEYS -> repeatTokens.add(t)
-      t in ATTACHMENT_KEYWORDS -> BackgroundAttachment.parse(t)?.let {
-        layer.attachment = it
-      }
-      t == "text" -> clipsToText = true
-      t in BOX_KEYWORDS -> BackgroundClip.parse(t)?.let { boxes.add(it) }
-      t in POSITION_KEYS || parseBackgroundLength(t) != null -> { afterSlash = false; positionTokens.add(t) }
-      else -> parseColor(raw)?.let { layer.layerColor = it }
-    }
-  }
-  if (repeatTokens.isNotEmpty()) parseRepeat(repeatTokens.joinToString(" "))?.let { layer.repeat = it }
-  if (positionTokens.isNotEmpty()) layer.position = parsePosition(positionTokens)
-  if (sizeTokens.isNotEmpty()) layer.size = parseSize(sizeTokens.joinToString(" "))
-  if (boxes.size == 1) {
-    layer.origin = boxes[0]
-    layer.clip = boxes[0]
-  } else if (boxes.size >= 2) {
-    layer.origin = boxes[0]
-    layer.clip = boxes[1]
-  }
-  // `text` is the clip; a box keyword beside it is only the origin.
-  if (clipsToText) layer.clip = BackgroundClip.TEXT
-
-  return layer
-}
-
-fun splitLayers(css: String): List<String> {
-  val layers = mutableListOf<String>()
-  var depth = 0
-  var start = 0
-  var quote = 0.toChar()
-  css.forEachIndexed { i, c ->
-    if (quote != 0.toChar()) {
-      if (c == quote) quote = 0.toChar()
-      return@forEachIndexed
-    }
-    when (c) {
-      '"', '\'' -> quote = c
-      '(' -> depth++
-      ')' -> depth--
-      ',' -> if (depth == 0) {
-        layers.add(css.substring(start, i))
-        start = i + 1
-      }
-    }
-  }
-  layers.add(css.substring(start))
-  return layers
-}
-
-/**
- * The first `url(...)` in [value] and its URL. Quotes and nested parentheses are skipped, so an
- * unencoded SVG data URL holding `url(#id)` stays whole.
- */
-internal fun findCssUrl(value: String): Pair<IntRange, String>? {
-  val start = value.indexOf("url(", ignoreCase = true)
-  if (start < 0) return null
-  var i = start + 4
-  var depth = 0
-  var quote = 0.toChar()
-  while (i < value.length) {
-    val c = value[i]
-    if (quote != 0.toChar()) {
-      if (c == '\\') i++ else if (c == quote) quote = 0.toChar()
-    } else if (c == '"' || c == '\'') {
-      quote = c
-    } else if (c == '(') {
-      depth++
-    } else if (c == ')') {
-      if (depth == 0) break
-      depth--
-    }
-    i++
-  }
-  if (i >= value.length) return null
-  val url = extractCssUrl(value.substring(start, i + 1)) ?: return null
-  return (start..i) to url
-}
-
-fun parseBackground(style: Style, css: String): Background? {
-  val bg = Background(style)
-
-  val layers = parseRawBackgroundLayers(css)
-
-  // The shorthand's color lives on its last layer; without one it resets.
-  bg.color = layers.lastOrNull()?.layerColor
-
-  bg.layers.addAll(layers.filter { !it.isDefault })
-
-  return bg
-}

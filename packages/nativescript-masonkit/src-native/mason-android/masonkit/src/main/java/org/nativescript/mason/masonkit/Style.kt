@@ -1640,90 +1640,65 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
 
   internal var mBackground: Background? = null
-  internal var mBackgroundRaw: String = ""
-  var background: String
-    get() = mBackgroundRaw
-    set(value) {
-      if (value.isEmpty()) {
-        mBackground?.clear()
-      } else {
-        parseBackground(this, value)?.let {
-          mBackground?.longhands?.let { old -> it.longhands.putAll(old) }
-          it.reapplyLonghands()
-          mBackground = it
-          mBackgroundRaw = value
-          (node.view as? View)?.invalidate()
-        }
-      }
-
-    }
-
-  var backgroundImage: String
-    get() {
-      return mBackground?.layers?.joinToString(",", "", ";") { it.image.toString() } ?: ""
-    }
-    set(value) {
-      if (mBackground == null) {
-        mBackground = Background(this)
-      }
-      val layers = parseBackgroundLayers(value)
-      mBackground?.layers = layers.toMutableList()
-      mBackground?.reapplyLonghands()
-      isValueInitialized = true
-      (node.view as? android.view.View)?.invalidate()
-    }
-
-  var backgroundRepeat: String
-    get() {
-      if (mBackground?.layers.isNullOrEmpty()) return ""
-      return mBackground!!.layers.joinToString(",") { it.repeat.value }
-    }
-    set(value) {
-      if (mBackground == null) mBackground = Background(this)
-      mBackground!!.applyBackgroundRepeat(value)
-    }
-
-  private fun perLayerCss(map: (BackgroundLayer) -> String): String {
-    val layers = mBackground?.layers
-    if (layers.isNullOrEmpty()) return ""
-    return layers.joinToString(", ", transform = map)
-  }
 
   private fun ensureBackground(): Background {
     return mBackground ?: Background(this).also { mBackground = it }
   }
 
+  private fun setBackgroundProperty(property: Int, value: String) {
+    val bytes = nativeSetBackground(node.mason.nativePtr, node.nativePtr, property, value) ?: return
+    val bg = ensureBackground()
+    bg.apply(BackgroundBufferReader.decode(bytes))
+    if (property == BackgroundBuffer.Property.SHORTHAND && value.isBlank()) bg.color = null
+    isValueInitialized = true
+  }
+
+  private fun backgroundCss(property: Int): String =
+    if (mBackground == null) "" else nativeGetBackgroundCss(node.mason.nativePtr, node.nativePtr, property) ?: ""
+
+  var background: String
+    get() = backgroundCss(BackgroundBuffer.Property.SHORTHAND)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.SHORTHAND, value)
+
+  var backgroundImage: String
+    get() = backgroundCss(BackgroundBuffer.Property.IMAGE)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.IMAGE, value)
+
+  var backgroundRepeat: String
+    get() = backgroundCss(BackgroundBuffer.Property.REPEAT)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.REPEAT, value)
+
   var backgroundPosition: String
-    get() = perLayerCss { it.position?.cssValue ?: "0% 0%" }
-    set(value) = ensureBackground().applyBackgroundPosition(value)
+    get() = backgroundCss(BackgroundBuffer.Property.POSITION)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.POSITION, value)
 
   var backgroundPositionX: String
-    get() = perLayerCss { it.position?.x?.cssValue(true) ?: "0%" }
-    set(value) = ensureBackground().applyBackgroundPositionX(value)
+    get() = backgroundCss(BackgroundBuffer.Property.POSITION_X)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.POSITION_X, value)
 
   var backgroundPositionY: String
-    get() = perLayerCss { it.position?.y?.cssValue(false) ?: "0%" }
-    set(value) = ensureBackground().applyBackgroundPositionY(value)
+    get() = backgroundCss(BackgroundBuffer.Property.POSITION_Y)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.POSITION_Y, value)
 
   var backgroundSize: String
-    get() = perLayerCss { it.size?.cssValue ?: "auto" }
-    set(value) = ensureBackground().applyBackgroundSize(value)
+    get() = backgroundCss(BackgroundBuffer.Property.SIZE)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.SIZE, value)
 
   var backgroundClip: String
-    get() = perLayerCss { it.clip.css }
-    set(value) = ensureBackground().applyBackgroundClip(value)
+    get() = backgroundCss(BackgroundBuffer.Property.CLIP)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.CLIP, value)
 
   var backgroundOrigin: String
-    get() = perLayerCss { it.origin.css }
-    set(value) = ensureBackground().applyBackgroundOrigin(value)
+    get() = backgroundCss(BackgroundBuffer.Property.ORIGIN)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.ORIGIN, value)
 
   var backgroundAttachment: String
-    get() = perLayerCss { it.attachment.css }
-    set(value) = ensureBackground().applyBackgroundAttachment(value)
+    get() = backgroundCss(BackgroundBuffer.Property.ATTACHMENT)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.ATTACHMENT, value)
 
   var backgroundBlendMode: String
-    get() = perLayerCss { it.blendMode.css }
-    set(value) = ensureBackground().applyBackgroundBlendMode(value)
+    get() = backgroundCss(BackgroundBuffer.Property.BLEND_MODE)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.BLEND_MODE, value)
 
   fun setBackgroundColor(value: String) {
     parseColor(value)?.let {
@@ -5913,6 +5888,15 @@ class Style internal constructor(@Transient internal var node: Node) {
       chunk: Int,
     ): ByteBuffer?
 
+
+    @JvmStatic
+    external fun nativeSetBackground(mason: Long, node: Long, property: Int, value: String): ByteArray?
+
+    @JvmStatic
+    external fun nativeGetBackgroundCss(mason: Long, node: Long, property: Int): String?
+
+    @JvmStatic
+    external fun nativeParseImages(value: String): ByteArray?
 
     @JvmStatic
     external fun nativeNonBufferData(
