@@ -16,6 +16,7 @@ pub enum Image {
         angle: f32,
         corner: Option<(f32, f32)>,
         stops: Vec<Stop>,
+        lengths: StopLengths,
         repeating: bool,
     },
     /// Center and radii as fractions of the box.
@@ -23,6 +24,7 @@ pub enum Image {
         center: (f32, f32),
         radius: (f32, f32),
         stops: Vec<Stop>,
+        lengths: StopLengths,
         repeating: bool,
     },
     Conic {
@@ -241,6 +243,95 @@ fn stops_of(v: &Value) -> Vec<Stop> {
         .collect()
 }
 
+/// Stop positions as given (`p`: fraction, `l`: px; NaN for neither), resolved against the
+/// gradient's length when drawn. Empty when every stop came as a fraction.
+#[derive(Clone, Debug, Default)]
+pub struct StopLengths {
+    pub pct: Vec<f32>,
+    pub px: Vec<f32>,
+}
+
+fn lengths_of(v: &Value, n: usize) -> StopLengths {
+    let nums = |key: &str| -> Vec<f32> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|x| x.as_f64().map_or(f32::NAN, |x| x as f32))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (pct, px) = (nums("p"), nums("l"));
+    if pct.len() != n || px.len() != n {
+        return StopLengths::default();
+    }
+    StopLengths { pct, px }
+}
+
+/// The stops on a gradient line `length` px long, as a ramp over `from..to` of it (fractions):
+/// the repeated period for a repeating gradient, else at least 0..1.
+pub fn ramp(
+    stops: &[Stop],
+    lengths: &StopLengths,
+    length: f32,
+    repeating: bool,
+) -> (f32, f32, Vec<Stop>) {
+    let n = stops.len();
+    let mut at: Vec<f32> = stops.iter().map(|s| s.offset).collect();
+    if !lengths.px.is_empty() {
+        let mut anchor: Option<usize> = None;
+        for i in 0..n {
+            let mut given = if !lengths.px[i].is_nan() {
+                if length > 0.0 {
+                    lengths.px[i] / length
+                } else {
+                    0.0
+                }
+            } else {
+                lengths.pct[i]
+            };
+            if given.is_nan() {
+                if i == 0 {
+                    given = 0.0;
+                } else if i + 1 == n {
+                    given = 1.0;
+                } else {
+                    continue;
+                }
+            }
+            let pos = anchor.map_or(given, |a| given.max(at[a]));
+            at[i] = pos;
+            if let Some(a) = anchor {
+                for k in a + 1..i {
+                    at[k] = at[a] + (pos - at[a]) * (k - a) as f32 / (i - a) as f32;
+                }
+            }
+            anchor = Some(i);
+        }
+    }
+    let (first, last) = (
+        at.first().copied().unwrap_or(0.0),
+        at.last().copied().unwrap_or(1.0),
+    );
+    let wrap = repeating && last - first > 1e-4;
+    let (from, to) = if wrap {
+        (first, last)
+    } else {
+        (first.min(0.0), last.max(1.0))
+    };
+    let span = to - from;
+    let out = stops
+        .iter()
+        .zip(at)
+        .map(|(s, p)| Stop {
+            offset: (p - from) / span,
+            argb: s.argb,
+        })
+        .collect();
+    (from, to, out)
+}
+
 pub fn image_of(v: &Value) -> Option<Image> {
     let repeating = v.get("rp").is_some();
     match v.get("t")?.as_str()? {
@@ -256,6 +347,7 @@ pub fn image_of(v: &Value) -> Option<Image> {
                 angle: v.get("a").map_or(180.0, f),
                 corner,
                 stops: stops_of(v),
+                lengths: lengths_of(v, stops_of(v).len()),
                 repeating,
             })
         }
@@ -269,6 +361,7 @@ pub fn image_of(v: &Value) -> Option<Image> {
                 center: pair("c", 0.5),
                 radius: pair("r", 0.5),
                 stops: stops_of(v),
+                lengths: lengths_of(v, stops_of(v).len()),
                 repeating,
             })
         }

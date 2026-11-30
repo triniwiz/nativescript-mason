@@ -1,6 +1,6 @@
 //! GSK painting: shadows, backgrounds, borders, clip, children in z-order.
 
-use crate::css::{Filter, Image, Layer, LayerSize, Stop};
+use crate::css::{self, Filter, Image, Layer, LayerSize, Stop};
 use crate::element::{Element, Kind};
 use crate::engine::StyleView;
 use gtk::prelude::*;
@@ -549,6 +549,7 @@ pub fn draw_image(
             angle,
             corner,
             stops,
+            lengths,
             repeating,
         } => {
             if stops.len() < 2 {
@@ -558,7 +559,11 @@ pub fn draw_image(
                 return;
             }
             let (start, end) = linear_points(*angle, *corner, &rect);
-            let stops = color_stops(stops);
+            let (dx, dy) = (end.x() - start.x(), end.y() - start.y());
+            let (from, to, stops) = css::ramp(stops, lengths, dx.hypot(dy), *repeating);
+            let at = |t: f32| graphene::Point::new(start.x() + dx * t, start.y() + dy * t);
+            let (start, end) = (at(from), at(to));
+            let stops = color_stops(&stops);
             if *repeating {
                 s.append_repeating_linear_gradient(&rect, &start, &end, &stops);
             } else {
@@ -569,6 +574,7 @@ pub fn draw_image(
             center,
             radius,
             stops,
+            lengths,
             repeating,
         } => {
             if stops.len() < 2 {
@@ -576,11 +582,13 @@ pub fn draw_image(
             }
             let c = graphene::Point::new(x + center.0 * w, y + center.1 * h);
             let (rx, ry) = ((radius.0 * w).max(0.01), (radius.1 * h).max(0.01));
-            let stops = color_stops(stops);
+            let (from, to, stops) = css::ramp(stops, lengths, rx, *repeating);
+            let (from, to) = (from.max(0.0), to.max(from.max(0.0) + 1e-4));
+            let stops = color_stops(&stops);
             if *repeating {
-                s.append_repeating_radial_gradient(&rect, &c, rx, ry, 0.0, 1.0, &stops);
+                s.append_repeating_radial_gradient(&rect, &c, rx, ry, from, to, &stops);
             } else {
-                s.append_radial_gradient(&rect, &c, rx, ry, 0.0, 1.0, &stops);
+                s.append_radial_gradient(&rect, &c, rx, ry, from, to, &stops);
             }
         }
         Image::Conic {

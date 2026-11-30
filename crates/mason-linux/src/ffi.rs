@@ -1023,6 +1023,7 @@ pub unsafe extern "C" fn mason_gtk_css_linear_gradient(
         angle: angle as f32,
         corner,
         stops: css::parse_stops(&string(stops)),
+        lengths: Default::default(),
         repeating: false,
     });
     css_changed(&el, false);
@@ -1043,6 +1044,7 @@ pub unsafe extern "C" fn mason_gtk_css_radial_gradient(
         center: (cx as f32, cy as f32),
         radius: (rx as f32, ry as f32),
         stops: css::parse_stops(&string(stops)),
+        lengths: Default::default(),
         repeating: false,
     });
     css_changed(&el, false);

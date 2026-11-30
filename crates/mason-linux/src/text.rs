@@ -1382,7 +1382,10 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
 }
 
 /// Copies of the layouts without their own colours, so a shadow draws in its colour.
-fn shadow_layouts(layout: &pango::Layout, bands: Option<&[Band]>) -> (pango::Layout, Option<Vec<Band>>) {
+fn shadow_layouts(
+    layout: &pango::Layout,
+    bands: Option<&[Band]>,
+) -> (pango::Layout, Option<Vec<Band>>) {
     let strip = |l: &pango::Layout| {
         let l = l.copy();
         if let Some(attrs) = l.attributes().and_then(|a| a.copy()) {
