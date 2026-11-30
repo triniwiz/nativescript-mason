@@ -517,6 +517,7 @@ fn draw_image_cairo(el: &Element, cr: &cairo::Context, image: &Image, rect: &gra
     cr.rectangle(x, y, w, h);
     cr.clip();
     match image {
+        Image::Gradient(_) => {}
         Image::Url { src } => {
             if let Some(surface) = crate::image::texture_for(src, el.upcast_ref())
                 .as_ref()

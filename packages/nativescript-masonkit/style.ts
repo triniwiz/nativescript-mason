@@ -12,9 +12,26 @@ import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
 import { encodeWindowsBackground, encodeWindowsBackgroundLayers, encodeWindowsBorderImage, encodeWindowsColorClip, encodeWindowsGradientBackground, hasCustomBackgroundBoxes, needsWindowsBackgroundLayers, type WindowsBackgroundBoxes, type WindowsBackgroundLonghands, encodeWindowsMask, WINDOWS_MASK_PROPERTIES, type WindowsMaskContext } from './mask';
 import { splitBackground } from './css-shorthands';
+import { BackgroundProperty } from './background-property';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, _parseGridAutoRowsColumns, _setGridAutoRows, _setGridAutoColumns, _parseGridLine, JustifyItems, GridTemplates, _parseGridTemplates, _setGridTemplateColumns, _setGridTemplateRows, _getGridTemplateRows, _getGridTemplateColumns, Float, Clear } from './utils';
+
+const BACKGROUND_PROPERTIES: Record<string, BackgroundProperty> = {
+  background: BackgroundProperty.Shorthand,
+  'background-image': BackgroundProperty.Image,
+  'background-position': BackgroundProperty.Position,
+  'background-position-x': BackgroundProperty.PositionX,
+  'background-position-y': BackgroundProperty.PositionY,
+  'background-size': BackgroundProperty.Size,
+  'background-repeat': BackgroundProperty.Repeat,
+  'background-attachment': BackgroundProperty.Attachment,
+  'background-origin': BackgroundProperty.Origin,
+  'background-clip': BackgroundProperty.Clip,
+  'background-blend-mode': BackgroundProperty.BlendMode,
+};
+const COLOR_SET = 2 ** 32;
+const COLOR_CURRENT = 2 ** 33;
 
 // The Windows shell lays out in XAML DIPs, so its style buffer holds DIPs. Core's Windows density
 // is 1 until the window has a XamlRoot, so converting stored early styles unscaled and later ones scaled.
@@ -2339,6 +2356,15 @@ export class Style {
       } catch (_) {}
       NativeScript.Mason.Css.SetBorderImage(view, spec);
       return;
+    }
+    if (__LINUX__) {
+      const property = BACKGROUND_PROPERTIES[name];
+      if (property !== undefined) {
+        const result = NativeScript.Mason.Css.SetBackground(this.nativeView, property, typeof value === 'string' ? value : String(value ?? ''));
+        if (result >= COLOR_CURRENT) this.backgroundColor = (this.color as unknown as number) >>> 0;
+        else if (result >= COLOR_SET) this.backgroundColor = (result - COLOR_SET) >>> 0;
+        return;
+      }
     }
     // A gradient is a Panel brush from Css that VisualApply leaves over BACKGROUND_COLOR; clearing
     // it lets VisualApply repaint the color.

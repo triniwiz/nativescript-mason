@@ -35,6 +35,8 @@ pub enum Image {
     Url {
         src: String,
     },
+    /// Parsed by mason-core (`background`); geometry resolves against the drawn rect.
+    Gradient(Box<mason_core::css::background::Gradient>),
 }
 
 /// px plus a percentage of what it resolves against.

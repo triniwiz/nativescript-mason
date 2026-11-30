@@ -245,6 +245,8 @@ declare namespace NativeScript.Mason {
     static SetMask(element: any, spec: string): void;
     static SetBorderImage(element: any, spec: string): void;
     static SetBackgroundLayers(element: any, spec: string): void;
+    /** Linux: -1 when invalid, else the shorthand colour (2^32 + argb, 2^33 for currentColor, 0 for none). */
+    static SetBackground(element: any, property: number, value: string): number;
     static SetTransformOrigin(element: any, x: number, y: number): void;
     static SetTransforms(element: any, scaleX: number, scaleY: number, angle: number, translateX: number, translateY: number, originX: number, originY: number): void;
     static ClearShadow(element: any): void;

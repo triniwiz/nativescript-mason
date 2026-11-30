@@ -1,6 +1,7 @@
 //! Mason for the NativeScript Linux runtime: GTK 4 widgets over the Mason engine.
 
 mod backdrop;
+mod background;
 mod css;
 mod details;
 mod element;
