@@ -808,6 +808,7 @@ pub unsafe extern "C" fn mason_gtk_text_flag(el: W, which: i32) -> bool {
 pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, spec: *const c_char) {
     if let Some(el) = element(el) {
         el.css().text_shadows = css::parse_shadows(&string(spec));
+        crate::input::text_shadow_changed(&el);
         el.queue_draw();
     }
 }
@@ -1022,6 +1023,7 @@ pub unsafe extern "C" fn mason_gtk_css_linear_gradient(
         angle: angle as f32,
         corner,
         stops: css::parse_stops(&string(stops)),
+        lengths: Default::default(),
         repeating: false,
     });
     css_changed(&el, false);
@@ -1042,6 +1044,7 @@ pub unsafe extern "C" fn mason_gtk_css_radial_gradient(
         center: (cx as f32, cy as f32),
         radius: (rx as f32, ry as f32),
         stops: css::parse_stops(&string(stops)),
+        lengths: Default::default(),
         repeating: false,
     });
     css_changed(&el, false);

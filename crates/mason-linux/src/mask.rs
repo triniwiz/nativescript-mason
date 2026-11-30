@@ -532,16 +532,19 @@ fn draw_image_cairo(el: &Element, cr: &cairo::Context, image: &Image, rect: &gra
             angle,
             corner,
             stops,
+            lengths,
             repeating,
         } => {
             let (start, end) = paint::linear_points(*angle, *corner, rect);
+            let (dx, dy) = (end.x() - start.x(), end.y() - start.y());
+            let (from, to, stops) = css::ramp(stops, lengths, dx.hypot(dy), *repeating);
             let pattern = cairo::LinearGradient::new(
-                start.x() as f64,
-                start.y() as f64,
-                end.x() as f64,
-                end.y() as f64,
+                (start.x() + dx * from) as f64,
+                (start.y() + dy * from) as f64,
+                (start.x() + dx * to) as f64,
+                (start.y() + dy * to) as f64,
             );
-            add_stops(&pattern, stops);
+            add_stops(&pattern, &stops);
             pattern.set_extend(if *repeating {
                 cairo::Extend::Repeat
             } else {
@@ -554,16 +557,22 @@ fn draw_image_cairo(el: &Element, cr: &cairo::Context, image: &Image, rect: &gra
             center,
             radius,
             stops,
+            lengths,
             repeating,
         } => {
             let (rx, ry) = (
                 (radius.0 as f64 * w).max(0.01),
                 (radius.1 as f64 * h).max(0.01),
             );
+            let (from, to, stops) = css::ramp(stops, lengths, rx as f32, *repeating);
+            let (from, to) = (
+                from.max(0.0) as f64,
+                (to as f64).max(from.max(0.0) as f64 + 1e-4),
+            );
             cr.translate(x + center.0 as f64 * w, y + center.1 as f64 * h);
             cr.scale(rx, ry);
-            let pattern = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-            add_stops(&pattern, stops);
+            let pattern = cairo::RadialGradient::new(0.0, 0.0, from, 0.0, 0.0, to);
+            add_stops(&pattern, &stops);
             pattern.set_extend(if *repeating {
                 cairo::Extend::Repeat
             } else {
