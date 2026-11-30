@@ -369,6 +369,10 @@ class EditableElement extends Element {
     mason_gtk_input_set_value(this, value ?? '');
   }
 
+  SetTextShadow(shadows: string) {
+    mason_gtk_text_set_shadow(this, shadows ?? '');
+  }
+
   get Placeholder(): string {
     return mason_gtk_input_placeholder(this) ?? '';
   }

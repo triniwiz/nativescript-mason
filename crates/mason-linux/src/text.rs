@@ -1351,6 +1351,7 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         if shadow.blur > 0.0 {
             s.push_blur(shadow.blur as f64);
         }
+        let (layout, bands) = shadow_layouts(&layout, bands.as_deref());
         draw_paragraph(
             s,
             &layout,
@@ -1377,6 +1378,39 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     if el.text_state().as_ref().is_some_and(|t| t.is_list_item) {
         snapshot_marker(el, s, g);
     }
+}
+
+/// Copies of the layouts without their own colours, so a shadow draws in its colour.
+fn shadow_layouts(layout: &pango::Layout, bands: Option<&[Band]>) -> (pango::Layout, Option<Vec<Band>>) {
+    let strip = |l: &pango::Layout| {
+        let l = l.copy();
+        if let Some(attrs) = l.attributes().and_then(|a| a.copy()) {
+            let _ = attrs.filter(|a| {
+                matches!(
+                    a.type_(),
+                    pango::AttrType::Foreground
+                        | pango::AttrType::ForegroundAlpha
+                        | pango::AttrType::Background
+                        | pango::AttrType::BackgroundAlpha
+                        | pango::AttrType::UnderlineColor
+                        | pango::AttrType::StrikethroughColor
+                        | pango::AttrType::OverlineColor
+                )
+            });
+            l.set_attributes(Some(&attrs));
+        }
+        l
+    };
+    let bands = bands.map(|bands| {
+        bands
+            .iter()
+            .map(|b| Band {
+                layout: strip(&b.layout),
+                ..b.clone()
+            })
+            .collect()
+    });
+    (strip(layout), bands)
 }
 
 fn draw_paragraph(

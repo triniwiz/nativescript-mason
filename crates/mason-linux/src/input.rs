@@ -108,6 +108,30 @@ impl InputState {
                 cls = self.class
             );
         }
+        let shadows: Vec<String> = el
+            .css_ref()
+            .text_shadows
+            .iter()
+            .map(|s| {
+                format!(
+                    "{}px {}px {}px rgba({},{},{},{:.3})",
+                    s.dx,
+                    s.dy,
+                    s.blur,
+                    (s.argb >> 16) & 0xff,
+                    (s.argb >> 8) & 0xff,
+                    s.argb & 0xff,
+                    (s.argb >> 24) as f32 / 255.0
+                )
+            })
+            .collect();
+        if !shadows.is_empty() {
+            css += &format!(
+                ".{cls} text, .{cls} textview text {{ text-shadow: {}; }}\n",
+                shadows.join(", "),
+                cls = self.class
+            );
+        }
         self.css.load_from_data(&css);
     }
 }
@@ -543,6 +567,12 @@ pub fn set_appearance_none(el: &Element, value: bool) {
         s.style_changed(el);
     }
     el.queue_draw();
+}
+
+pub fn text_shadow_changed(el: &Element) {
+    if let Some(s) = el.input_state().as_ref() {
+        s.style_changed(el);
+    }
 }
 
 pub fn set_placeholder_color(el: &Element, argb: Option<u32>) {

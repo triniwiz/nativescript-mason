@@ -808,6 +808,7 @@ pub unsafe extern "C" fn mason_gtk_text_flag(el: W, which: i32) -> bool {
 pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, spec: *const c_char) {
     if let Some(el) = element(el) {
         el.css().text_shadows = css::parse_shadows(&string(spec));
+        crate::input::text_shadow_changed(&el);
         el.queue_draw();
     }
 }
