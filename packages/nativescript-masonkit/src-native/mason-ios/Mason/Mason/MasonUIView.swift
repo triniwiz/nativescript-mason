@@ -890,7 +890,8 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   public override func didMoveToSuperview() {
     super.didMoveToSuperview()
     guard let sv = superview as? MasonElement else { return }
-    if node.layoutParent !== sv.node {
+    // A fixed box moved into its containing block keeps its tree parent.
+    if node.layoutParent !== sv.node && node.fixedOriginalSuperview == nil {
       node.parent = sv.node
     }
     // A text descendant may have cached default attributes (font-size,

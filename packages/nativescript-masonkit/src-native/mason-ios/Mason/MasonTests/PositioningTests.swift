@@ -46,4 +46,57 @@ final class PositioningTests: XCTestCase {
     MasonPositioning.recomputeSticky(scrollHost: scroll, descendants: registered)
     XCTAssertEqual(sticky.frame.origin.y, 1200, accuracy: 0.5)
   }
+
+  // MARK: - Fixed
+
+  /// container > fixed box at top: 0, in a root under a plain view at y = 116.
+  private func fixedTree() -> (window: UIWindow, root: MasonUIView, container: MasonUIView, fixed: MasonUIView) {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    let holder = UIView(frame: CGRect(x: 0, y: 116, width: 400, height: 600))
+    window.addSubview(holder)
+    let root = MasonUIView(mason: mason)
+    root.setSize(px(400), px(600))
+    let container = MasonUIView(mason: mason)
+    container.setSize(px(400), px(100))
+    let fixed = MasonUIView(mason: mason)
+    fixed.configure {
+      $0.position = .Fixed
+      $0.inset = MasonRect(.Zero, .Auto, .Auto, .Zero)
+    }
+    fixed.setSize(px(40), px(40))
+    container.addView(fixed)
+    root.addView(container)
+    holder.addSubview(root)
+    root.computeWithSize(-2, -2)
+    return (window, root, container, fixed)
+  }
+
+  func testFixedIsNotOffsetTwiceWhenRootIsTheHost() {
+    let (window, root, container, fixed) = fixedTree()
+    XCTAssertTrue(fixed.superview === root)
+    XCTAssertTrue(fixed.node.parent === container.node)
+    XCTAssertEqual(fixed.frame.origin.y, 0, accuracy: 0.5)
+    XCTAssertEqual(fixed.convert(CGPoint.zero, to: window).y, 116, accuracy: 0.5)
+  }
+
+  func testRemovingContainerTakesFixedBoxOutOfHost() {
+    let (_, root, container, fixed) = fixedTree()
+    XCTAssertTrue(fixed.superview === root)
+
+    _ = root.node.removeChild(container.node)
+
+    XCTAssertFalse(root.subviews.contains(fixed))
+    XCTAssertTrue(fixed.superview === container)
+  }
+
+  func testLayingOutDetachedFixedBoxDoesNotReparentIntoItself() {
+    let (_, root, container, fixed) = fixedTree()
+    _ = container.node.removeChild(fixed.node)
+    XCTAssertNil(fixed.superview)
+
+    // Detached, the fixed box is its own root: this used to throw "can't add self as subview".
+    fixed.computeWithSize(-2, -2)
+    XCTAssertNil(fixed.superview)
+    XCTAssertFalse(root.subviews.contains(fixed))
+  }
 }

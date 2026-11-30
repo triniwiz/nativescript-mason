@@ -60,6 +60,9 @@ class NodeUtils {
         // Fixed views live under their containing block, not their tree parent.
         view.removeFromSuperview()
       }
+      if let element = MasonViewKind.element(view) {
+        MasonPositioning.subtreeDetached(element.node)
+      }
     }
   }
   
