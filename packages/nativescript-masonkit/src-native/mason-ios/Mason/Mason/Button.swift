@@ -23,6 +23,7 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
   }()
 
   private var touchStartTime: CFTimeInterval?
+  fileprivate var accessibilityElementOverride: Bool?
   private let tapThreshold: CFTimeInterval = 0.25
   
   
@@ -366,4 +367,46 @@ extension Button {
     }
   }
 
+
+  // MARK: Accessibility
+
+  /// The button's text, its accessible name as for <button> on the web.
+  private var accessibilityText: String {
+    engine.buildAttributedString().string
+      .replacingOccurrences(of: "\u{FFFC}", with: "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+#if canImport(UIKit)
+  public override var isAccessibilityElement: Bool {
+    get { accessibilityElementOverride ?? !isHidden }
+    set { accessibilityElementOverride = newValue }
+  }
+
+  public override var accessibilityLabel: String? {
+    get { super.accessibilityLabel ?? accessibilityText }
+    set { super.accessibilityLabel = newValue }
+  }
+
+  public override var accessibilityTraits: UIAccessibilityTraits {
+    get { super.accessibilityTraits.union(.button) }
+    set { super.accessibilityTraits = newValue }
+  }
+#else
+  public override func isAccessibilityElement() -> Bool {
+    accessibilityElementOverride ?? !isHidden
+  }
+
+  public override func setAccessibilityElement(_ isElement: Bool) {
+    accessibilityElementOverride = isElement
+  }
+
+  public override func accessibilityLabel() -> String? {
+    super.accessibilityLabel() ?? accessibilityText
+  }
+
+  public override func accessibilityRole() -> NSAccessibility.Role? {
+    .button
+  }
+#endif
 }

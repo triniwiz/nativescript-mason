@@ -35,6 +35,8 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     private var cachedWidth: CGFloat = 0
     private var appliedLayoutHash: Int = 0
     internal var index: IndexPath? = nil
+    /// True while `view` is a static item, which the list owns and may show in another cell.
+    internal var holdsStatic = false
 
     public static func initWithEmptyBackground() -> MasonListCell {
       let cell = MasonListCell()
@@ -42,12 +44,20 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
       return cell
     }
 
+    /// Lets go of a static item, detaching it only if it is still in this cell.
+    internal func releaseStatic() {
+      if let old = view, old.uiView.superview === contentView { old.uiView.removeFromSuperview() }
+      view = nil
+      holdsStatic = false
+    }
+
     /// Set or replace the root view for this cell.
     /// If replacing an existing view, the old view hierarchy is cleaned up.
     public func setView(_ newView: MasonElement?) {
       guard view !== newView else { return }
-      if let old = view {
-        old.node.removeAllChildren()
+      if holdsStatic {
+        releaseStatic()
+      } else if let old = view {
         old.uiView.removeFromSuperview()
       }
       view = newView
@@ -72,9 +82,10 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
       appliedLayoutHash = 0
       index = nil
 
-      if let view = view {
-        // Clean up children but keep the root view for recycling
-        view.node.removeAllChildren()
+      if holdsStatic {
+        releaseStatic()
+      } else if let view = view {
+        // The row's owner keeps its subtree for the next bind; only its layout is stale.
         view.node.computedLayout = MasonLayout.empty
         view.setComputeCache(.init(width: -2, height: -2))
 
@@ -139,12 +150,10 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
 
       let scale = NSCMason.scale
 
-      view.compute(
-        Float(availableWidth) * scale,
-        -2
-      )
+      // Computes and places the row's subtree, so layoutSubviews has a layout to apply.
+      view.computeWithSize(Float(availableWidth) * scale, -2)
 
-      let layout = view.layout()
+      let layout = view.node.computedLayout
       view.setComputeCache(CGSizeMake(CGFloat(layout.width), CGFloat(layout.height)))
       // List items always span the full available width; only height is content-driven.
       let size = CGSizeMake(availableWidth, CGFloat(layout.height / scale).rounded(.up))
@@ -258,11 +267,11 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
   
   /// Static items keyed by their position in the overall list.
   /// Positions not in this dictionary are virtual (recycled via delegate).
-  public private(set) var staticItems: [Int: MasonLi] = [:]
+  public private(set) var staticItems: [Int: UIView] = [:]
 
   /// Backward-compat: flat array of static views (unpositioned).
   /// Setting this clears staticItems and assigns positions 0..<array.count.
-  public var staticViews: [MasonLi] {
+  public var staticViews: [UIView] {
     get { return staticItems.keys.sorted().compactMap { staticItems[$0] } }
     set {
       staticItems.removeAll()
@@ -328,22 +337,22 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     style.updateShadowLayer(for: bounds)
     autoComputeIfRoot()
 #if canImport(UIKit)
-    list.frame = bounds
+    list.frame = contentBox
 #else
-    scrollView.frame = bounds
+    scrollView.frame = contentBox
     syncListWidth()
 #endif
   }
   
   
   /// Appends a static item at the end of the list (position = current count).
-  public func addView(_ item: MasonLi) {
+  public func addView(_ item: UIView) {
     let pos = count
     staticItems[pos] = item
   }
 
   /// Inserts a static item at the given position, shifting existing entries at >= index.
-  public func addView(_ item: MasonLi, at index: Int) {
+  public func addView(_ item: UIView, at index: Int) {
     // Shift existing static items at >= index
     for key in staticItems.keys.sorted().reversed() {
       if key >= index {
@@ -351,6 +360,39 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
       }
     }
     staticItems[index] = item
+  }
+
+  /// The rows' box: the bounds inside the list's computed padding.
+  internal var contentBox: CGRect {
+    let layout = node.computedLayout
+    let scale = CGFloat(NSCMason.scale)
+    let insets = UIEdgeInsets(
+      top: CGFloat(layout.paddingTop) / scale, left: CGFloat(layout.paddingLeft) / scale,
+      bottom: CGFloat(layout.paddingBottom) / scale, right: CGFloat(layout.paddingRight) / scale
+    )
+    return bounds.inset(by: insets)
+  }
+
+  /// Inserts `view` as the `childIndex`-th static item, or after every item when past the last one.
+  public func insertStaticView(_ view: UIView, at childIndex: Int) {
+    let keys = staticItems.keys.sorted()
+    if childIndex >= 0 && childIndex < keys.count {
+      addView(view, at: keys[childIndex])
+    } else {
+      staticItems[count] = view
+    }
+    reload()
+  }
+
+  /// Removes a static item; the items after it move up one position.
+  public func removeStaticView(_ view: UIView) {
+    guard let key = staticItems.first(where: { $0.value === view })?.key else { return }
+    staticItems.removeValue(forKey: key)
+    for k in staticItems.keys.sorted() where k > key {
+      staticItems[k - 1] = staticItems.removeValue(forKey: k)
+    }
+    if view.superview != nil { view.removeFromSuperview() }
+    reload()
   }
 
   public func reload(){
@@ -371,6 +413,8 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     computeCacheDirty = false
     node.view = self
     style.setStyleChangeListener(listener: self)
+    // The UA `padding-inline-start: 40px` of <ul>/<ol>, as on Android.
+    style.paddingLeft = .Points(40 * NSCMason.scale)
     register(cellClass: MasonListCell.self, forCellWithReuseIdentifier: "static")
 #if canImport(UIKit)
     addSubview(list)
@@ -415,12 +459,13 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     // Static item at this position?
     if let staticItem = staticItems[index] {
       let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "static", for: indexPath) as? MasonListCell ?? MasonListCell.initWithEmptyBackground()
-      cell.setView(staticItem)
-      cell.contentView.addSubview(staticItem)
+      cell.setView(staticItem as? MasonElement)
+      cell.holdsStatic = true
+      if staticItem.superview !== cell.contentView { cell.contentView.addSubview(staticItem) }
       cell.index = indexPath
       // Bind marker state BEFORE preferredLayoutAttributesFitting sizes
       // the cell — otherwise markerWidth is 0 and no space is reserved.
-      staticItem.bind(position: index, isOrdered: isOrdered)
+      (staticItem as? MasonLi)?.bind(position: index, isOrdered: isOrdered)
       return cell
     }
 

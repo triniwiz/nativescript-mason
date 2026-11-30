@@ -31,6 +31,15 @@ extension MasonList {
     private var cachedWidth: CGFloat = 0
     private var appliedLayoutHash: Int = 0
     internal var index: IndexPath? = nil
+    /// True while `element` is a static item, which the list owns and may show in another cell.
+    internal var holdsStatic = false
+
+    /// Lets go of a static item, detaching it only if it is still in this cell.
+    internal func releaseStatic() {
+      if let old = element, old.uiView.superview === contentView { old.uiView.removeFromSuperview() }
+      element = nil
+      holdsStatic = false
+    }
 
     public override func loadView() {
       let content = MasonListCellView(frame: .zero)
@@ -46,8 +55,9 @@ extension MasonList {
 
     public func setView(_ newView: MasonElement?) {
       guard element !== newView else { return }
-      if let old = element {
-        old.node.removeAllChildren()
+      if holdsStatic {
+        releaseStatic()
+      } else if let old = element {
         old.uiView.removeFromSuperview()
       }
       element = newView
@@ -64,8 +74,9 @@ extension MasonList {
       cachedWidth = 0
       appliedLayoutHash = 0
       index = nil
-      if let view = element {
-        view.node.removeAllChildren()
+      if holdsStatic {
+        releaseStatic()
+      } else if let view = element {
         view.node.computedLayout = MasonLayout.empty
         view.setComputeCache(.init(width: -2, height: -2))
         (view as? MasonLi)?.resetForRecycle()
@@ -94,8 +105,8 @@ extension MasonList {
       }
 
       let scale = NSCMason.scale
-      view.compute(Float(availableWidth) * scale, -2)
-      let layout = view.layout()
+      view.computeWithSize(Float(availableWidth) * scale, -2)
+      let layout = view.node.computedLayout
       view.setComputeCache(CGSize(width: CGFloat(layout.width), height: CGFloat(layout.height)))
       let size = CGSize(width: availableWidth, height: CGFloat(layout.height / scale).rounded(.up))
       cachedSized = size
@@ -175,9 +186,10 @@ extension MasonList: NSCollectionViewDataSource, NSCollectionViewDelegateFlowLay
     let index = indexPath.item
     if let staticItem = staticItems[index] {
       let cell = collectionView.makeItem(withIdentifier: NSUserInterfaceItemIdentifier("static"), for: indexPath) as? MasonListCell ?? MasonListCell.initWithEmptyBackground()
-      cell.setView(staticItem)
+      cell.setView(staticItem as? MasonElement)
+      cell.holdsStatic = true
       cell.index = indexPath
-      staticItem.bind(position: index, isOrdered: isOrdered)
+      (staticItem as? MasonLi)?.bind(position: index, isOrdered: isOrdered)
       return cell
     }
     let cell = delegate?.list(collectionView, cellForItemAt: indexPath) ?? MasonListCell.initWithEmptyBackground()

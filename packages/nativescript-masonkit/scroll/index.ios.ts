@@ -61,7 +61,7 @@ export class Scroll extends ViewBase {
     if (nativeView) {
       // As a root, the box is the viewport: clamped to the specs so the content overflows it and scrolls.
       // @ts-ignore
-      setMeasuredFromNative(this, nativeView.mason_measure(widthMeasureSpec, heightMeasureSpec, !!this.parent && !this.parent[isMasonView_], true));
+      setMeasuredFromNative(this, nativeView.mason_measure(widthMeasureSpec, heightMeasureSpec, !this.parent?.[isMasonView_], true));
     }
   }
 

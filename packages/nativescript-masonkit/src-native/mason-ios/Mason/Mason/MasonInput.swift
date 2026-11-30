@@ -858,6 +858,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       textInput.tintColor = UIColor.colorFromARGB(style.resolvedCaretColor)
 #if canImport(UIKit)
       textInput.returnKeyType = .default
+      textInput.autocapitalizationType = .sentences
       switch(type){
       case .Search:
         textInput.keyboardType = .webSearch
@@ -867,8 +868,10 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         textInput.keyboardType = .phonePad
       case .Url:
         textInput.keyboardType = .URL
+        textInput.autocapitalizationType = .none
       case .Email:
         textInput.keyboardType = .emailAddress
+        textInput.autocapitalizationType = .none
         break
       case .Number:
         textInput.keyboardType = .decimalPad

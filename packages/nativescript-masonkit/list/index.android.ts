@@ -1,5 +1,5 @@
 import { ChangedData, CSSType, ItemEventData, ObservableArray, ProxyViewContainer, Utils, View } from '@nativescript/core';
-import { itemsProperty, ListBase } from './common';
+import { itemsProperty, ListBase, staticIndexOf } from './common';
 import { isMasonView_, native_, style_ } from '../symbols';
 import { Tree } from '../tree';
 import { Style } from '../style';
@@ -103,13 +103,6 @@ export class List extends ListBase {
   }
 
   createNativeView(): Object {
-    if (this._staticViews.length > 0) {
-      for (const staticView of this._staticViews) {
-        staticView._setupUI(this._context);
-        this._view.addView(staticView.nativeViewProtected);
-      }
-    }
-
     return this._view;
   }
 
@@ -119,12 +112,19 @@ export class List extends ListBase {
     this._view.setListener(listener);
   }
 
-  private _staticViews = [];
+  // @ts-ignore
+  public _addViewToNativeVisualTree(child: any): boolean {
+    const native = child.nativeViewProtected ?? child.android;
+    if (!native) return false;
+    this._view.insertStaticView(native, staticIndexOf(this, child));
+    return true;
+  }
 
-  _addChildFromBuilder(name: string, value: any): void {
-    if (value instanceof View && !value.parent && !value.nativeView) {
-      this._staticViews.push(value);
-    }
+  // @ts-ignore
+  public _removeViewFromNativeVisualTree(child: any): void {
+    const native = child.nativeViewProtected ?? child.android;
+    if (native) this._view.removeStaticView(native);
+    super._removeViewFromNativeVisualTree(child);
   }
 
   private get _stateView(): DataView {

@@ -4490,30 +4490,36 @@ export class CompositionEvent extends Event {
   }
 }
 
-/** DOM KeyboardEvent: dispatched on Windows. */
+/** DOM KeyboardEvent: dispatched on Windows and iOS. */
 export class KeyboardEvent extends Event {
   get key(): string {
-    return this[native_]?.Key ?? '';
+    const native = this[native_];
+    return native?.Key ?? native?.key ?? '';
   }
 
   get repeat(): boolean {
-    return this[native_]?.Repeat ?? false;
+    const native = this[native_];
+    return native?.Repeat ?? native?.repeat ?? false;
   }
 
   get ctrlKey(): boolean {
-    return this[native_]?.CtrlKey ?? false;
+    const native = this[native_];
+    return native?.CtrlKey ?? native?.ctrlKey ?? false;
   }
 
   get shiftKey(): boolean {
-    return this[native_]?.ShiftKey ?? false;
+    const native = this[native_];
+    return native?.ShiftKey ?? native?.shiftKey ?? false;
   }
 
   get altKey(): boolean {
-    return this[native_]?.AltKey ?? false;
+    const native = this[native_];
+    return native?.AltKey ?? native?.altKey ?? false;
   }
 
   get metaKey(): boolean {
-    return this[native_]?.MetaKey ?? false;
+    const native = this[native_];
+    return native?.MetaKey ?? native?.metaKey ?? false;
   }
 }
 

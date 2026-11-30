@@ -29,16 +29,36 @@ enum MasonPositioning {
     return overflow.x == .Scroll || overflow.x == .Auto || overflow.y == .Scroll || overflow.y == .Auto
   }
 
-  // Sum of frame origins from `view` up to `host`; scroll offsets don't affect `frame`, so this ignores scrolling.
-  static func accumulateOrigin(_ base: CGPoint, from view: UIView, upTo host: UIView) -> CGPoint {
-    var origin = base
-    var current = view.superview
+  /// `view`'s origin in `host`'s content space, ignoring scroll offsets; zero when `view` is `host`.
+  static func origin(of view: UIView, in host: UIView) -> CGPoint {
+    var origin = CGPoint.zero
+    var current: UIView? = view
     while let cur = current, cur !== host {
       origin.x += cur.frame.origin.x
       origin.y += cur.frame.origin.y
       current = cur.superview
     }
     return origin
+  }
+
+  /// `base`, given in `view.superview`'s space, moved into `host`'s content space.
+  static func accumulateOrigin(_ base: CGPoint, from view: UIView, upTo host: UIView) -> CGPoint {
+    guard let parent = view.superview else { return base }
+    let offset = origin(of: parent, in: host)
+    return CGPoint(x: base.x + offset.x, y: base.y + offset.y)
+  }
+
+  /// Content extent of a scroll host, at least its viewport.
+  private static func scrollExtent(_ host: UIView) -> CGSize {
+    var size = host.bounds.size
+    if let scroll = host as? UIScrollView {
+      size.width = max(size.width, scroll.contentSize.width)
+      size.height = max(size.height, scroll.contentSize.height)
+    } else if let mv = host as? MasonUIView {
+      size.width = max(size.width, mv.contentSize.width)
+      size.height = max(size.height, mv.contentSize.height)
+    }
+    return size
   }
 
   private static func resolvedInset(_ v: MasonLengthPercentageAuto, relativeTo dimension: CGFloat) -> CGFloat? {
@@ -63,7 +83,12 @@ enum MasonPositioning {
 
   // Reparents to the fixed host once, then rewrites `frame` from root-relative to the host's space.
   static func applyFixed(node: MasonNode, view: UIView, frame: inout CGRect) {
-    guard let host = fixedHost(for: node), let rootView = rootView(of: node) else { return }
+    // A detached fixed box is its own root (or sits above its host): nothing to escape to.
+    guard node.parent != nil, let host = fixedHost(for: node), let rootView = rootView(of: node),
+          host !== view, !host.isDescendant(of: view) else {
+      clearPositioning(node: node, view: view)
+      return
+    }
     if view.superview !== host {
       if node.fixedOriginalSuperview == nil {
         node.fixedOriginalSuperview = view.superview
@@ -73,9 +98,9 @@ enum MasonPositioning {
     host.bringSubviewToFront(view)
     node.fixedRootOrigin = frame.origin
     fixedViews.add(view)
-    let origin = accumulateOrigin(rootView.frame.origin, from: rootView, upTo: host)
-    frame.origin.x += origin.x
-    frame.origin.y += origin.y
+    let offset = origin(of: rootView, in: host)
+    frame.origin.x += offset.x
+    frame.origin.y += offset.y
   }
 
   // Views placed by applyFixed, so rootDidMove can find them.
@@ -88,14 +113,30 @@ enum MasonPositioning {
     for case let view as UIView in fixedViews.allObjects {
       guard let element = view as? MasonElement, element.node.style.position == .Fixed,
             rootView(of: element.node) === root, let host = view.superview else { continue }
-      let origin = accumulateOrigin(root.frame.origin, from: root, upTo: host)
-      let target = CGPoint(x: element.node.fixedRootOrigin.x + origin.x, y: element.node.fixedRootOrigin.y + origin.y)
+      let offset = origin(of: root, in: host)
+      let target = CGPoint(x: element.node.fixedRootOrigin.x + offset.x, y: element.node.fixedRootOrigin.y + offset.y)
       if view.transform.isIdentity && CATransform3DIsIdentity(view.backingLayer.transform) {
         if view.frame.origin != target { view.frame.origin = target }
       } else {
         let center = CGPoint(x: target.x + view.bounds.width / 2, y: target.y + view.bounds.height / 2)
         if view.center != center { view.center = center }
       }
+    }
+  }
+
+  /// A removed subtree takes its fixed boxes back out of their hosts.
+  static func subtreeDetached(_ removed: MasonNode) {
+    guard fixedViews.count > 0 else { return }
+    for case let view as UIView in fixedViews.allObjects {
+      guard let element = view as? MasonElement else { continue }
+      var current: MasonNode? = element.node
+      while let n = current, n !== removed { current = n.parent }
+      guard current != nil else { continue }
+      // The removed root itself leaves the tree; a descendant goes back to its tree parent.
+      if element.node === removed { element.node.fixedOriginalSuperview = nil }
+      let original = element.node.fixedOriginalSuperview
+      clearPositioning(node: element.node, view: view)
+      if original == nil { view.removeFromSuperview() }
     }
   }
 
@@ -136,10 +177,10 @@ enum MasonPositioning {
     node.stickyLocalOrigin = frame.origin
     node.stickyNaturalOrigin = accumulateOrigin(frame.origin, from: view, upTo: host)
     node.stickyViewSize = frame.size
-    node.stickyContainingBlockRect = CGRect(
-      origin: accumulateOrigin(parentView.frame.origin, from: parentView, upTo: host),
-      size: parentView.bounds.size
-    )
+    // A direct child of the scroller is held within its whole scrollable area.
+    node.stickyContainingBlockRect = parentView === host
+      ? CGRect(origin: .zero, size: scrollExtent(host))
+      : CGRect(origin: origin(of: parentView, in: host), size: parentView.bounds.size)
     node.stickyScrollHost = host
 
     if let scroll = host as? Scroll {

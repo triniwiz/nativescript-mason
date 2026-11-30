@@ -492,6 +492,9 @@ SWIFT_CLASS_NAMED("Button")
 - (void)touchesCancelled:(NSSet<UITouch *> * _Nonnull)touches withEvent:(UIEvent * _Nullable)event;
 - (void)touchesMoved:(NSSet<UITouch *> * _Nonnull)touches withEvent:(UIEvent * _Nullable)event;
 - (void)willMoveToWindow:(UIWindow * _Nullable)newWindow;
+@property (nonatomic) BOOL isAccessibilityElement;
+@property (nonatomic, copy) NSString * _Nullable accessibilityLabel;
+@property (nonatomic) UIAccessibilityTraits accessibilityTraits;
 @end
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonClear, "Clear", open) {
@@ -947,6 +950,18 @@ typedef SWIFT_ENUM_NAMED(int8_t, MasonInputType, "MasonInputType", open) {
   MasonInputTypeHidden = 20,
 };
 
+SWIFT_CLASS_NAMED("MasonKeyboardEvent")
+@interface MasonKeyboardEvent : MasonEvent
+@property (nonatomic, readonly, copy) NSString * _Nonnull key;
+@property (nonatomic, readonly) BOOL repeat;
+@property (nonatomic, readonly) BOOL ctrlKey;
+@property (nonatomic, readonly) BOOL shiftKey;
+@property (nonatomic, readonly) BOOL altKey;
+@property (nonatomic, readonly) BOOL metaKey;
+- (nonnull instancetype)initWithType:(NSString * _Nonnull)type key:(NSString * _Nonnull)keyName options:(MasonEventOptions * _Nullable)options OBJC_DESIGNATED_INITIALIZER;
+- (nonnull instancetype)initWithType:(NSString * _Nonnull)eventType bubbles:(BOOL)eventBubbles cancelable:(BOOL)eventCancelable options:(MasonEventOptions * _Nullable)options SWIFT_UNAVAILABLE;
+@end
+
 @class MasonRectHelper;
 @class MasonSizeHelper;
 SWIFT_CLASS_NAMED("MasonLayout")
@@ -1125,19 +1140,23 @@ SWIFT_CLASS_NAMED("MasonList")
 @property (nonatomic, readonly, strong) MasonStyle * _Nonnull style;
 /// Static items keyed by their position in the overall list.
 /// Positions not in this dictionary are virtual (recycled via delegate).
-@property (nonatomic, readonly, copy) NSDictionary<NSNumber *, MasonLi *> * _Nonnull staticItems;
+@property (nonatomic, readonly, copy) NSDictionary<NSNumber *, UIView *> * _Nonnull staticItems;
 /// Backward-compat: flat array of static views (unpositioned).
 /// Setting this clears staticItems and assigns positions 0..<array.count.
-@property (nonatomic, copy) NSArray<MasonLi *> * _Nonnull staticViews;
+@property (nonatomic, copy) NSArray<UIView *> * _Nonnull staticViews;
 @property (nonatomic, strong) NSMutableData * _Nonnull values;
 /// Virtual item count (set by user). Total count = staticItems.count + this value.
 @property (nonatomic) NSInteger count;
 - (void)registerWithCellClass:(Class _Nullable)cellClass forCellWithReuseIdentifier:(NSString * _Nonnull)identifier;
 - (void)layoutSubviews;
 /// Appends a static item at the end of the list (position = current count).
-- (void)addView:(MasonLi * _Nonnull)item;
+- (void)addView:(UIView * _Nonnull)item;
 /// Inserts a static item at the given position, shifting existing entries at >= index.
-- (void)addView:(MasonLi * _Nonnull)item at:(NSInteger)index;
+- (void)addView:(UIView * _Nonnull)item at:(NSInteger)index;
+/// Inserts <code>view</code> as the <code>childIndex</code>-th static item, or after every item when past the last one.
+- (void)insertStaticView:(UIView * _Nonnull)view at:(NSInteger)childIndex;
+/// Removes a static item; the items after it move up one position.
+- (void)removeStaticView:(UIView * _Nonnull)view;
 - (void)reload;
 @property (nonatomic) BOOL isOrdered;
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
@@ -2791,6 +2810,9 @@ SWIFT_CLASS_NAMED("Button")
 - (void)touchesCancelled:(NSSet<UITouch *> * _Nonnull)touches withEvent:(UIEvent * _Nullable)event;
 - (void)touchesMoved:(NSSet<UITouch *> * _Nonnull)touches withEvent:(UIEvent * _Nullable)event;
 - (void)willMoveToWindow:(UIWindow * _Nullable)newWindow;
+@property (nonatomic) BOOL isAccessibilityElement;
+@property (nonatomic, copy) NSString * _Nullable accessibilityLabel;
+@property (nonatomic) UIAccessibilityTraits accessibilityTraits;
 @end
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonClear, "Clear", open) {
@@ -3246,6 +3268,18 @@ typedef SWIFT_ENUM_NAMED(int8_t, MasonInputType, "MasonInputType", open) {
   MasonInputTypeHidden = 20,
 };
 
+SWIFT_CLASS_NAMED("MasonKeyboardEvent")
+@interface MasonKeyboardEvent : MasonEvent
+@property (nonatomic, readonly, copy) NSString * _Nonnull key;
+@property (nonatomic, readonly) BOOL repeat;
+@property (nonatomic, readonly) BOOL ctrlKey;
+@property (nonatomic, readonly) BOOL shiftKey;
+@property (nonatomic, readonly) BOOL altKey;
+@property (nonatomic, readonly) BOOL metaKey;
+- (nonnull instancetype)initWithType:(NSString * _Nonnull)type key:(NSString * _Nonnull)keyName options:(MasonEventOptions * _Nullable)options OBJC_DESIGNATED_INITIALIZER;
+- (nonnull instancetype)initWithType:(NSString * _Nonnull)eventType bubbles:(BOOL)eventBubbles cancelable:(BOOL)eventCancelable options:(MasonEventOptions * _Nullable)options SWIFT_UNAVAILABLE;
+@end
+
 @class MasonRectHelper;
 @class MasonSizeHelper;
 SWIFT_CLASS_NAMED("MasonLayout")
@@ -3424,19 +3458,23 @@ SWIFT_CLASS_NAMED("MasonList")
 @property (nonatomic, readonly, strong) MasonStyle * _Nonnull style;
 /// Static items keyed by their position in the overall list.
 /// Positions not in this dictionary are virtual (recycled via delegate).
-@property (nonatomic, readonly, copy) NSDictionary<NSNumber *, MasonLi *> * _Nonnull staticItems;
+@property (nonatomic, readonly, copy) NSDictionary<NSNumber *, UIView *> * _Nonnull staticItems;
 /// Backward-compat: flat array of static views (unpositioned).
 /// Setting this clears staticItems and assigns positions 0..<array.count.
-@property (nonatomic, copy) NSArray<MasonLi *> * _Nonnull staticViews;
+@property (nonatomic, copy) NSArray<UIView *> * _Nonnull staticViews;
 @property (nonatomic, strong) NSMutableData * _Nonnull values;
 /// Virtual item count (set by user). Total count = staticItems.count + this value.
 @property (nonatomic) NSInteger count;
 - (void)registerWithCellClass:(Class _Nullable)cellClass forCellWithReuseIdentifier:(NSString * _Nonnull)identifier;
 - (void)layoutSubviews;
 /// Appends a static item at the end of the list (position = current count).
-- (void)addView:(MasonLi * _Nonnull)item;
+- (void)addView:(UIView * _Nonnull)item;
 /// Inserts a static item at the given position, shifting existing entries at >= index.
-- (void)addView:(MasonLi * _Nonnull)item at:(NSInteger)index;
+- (void)addView:(UIView * _Nonnull)item at:(NSInteger)index;
+/// Inserts <code>view</code> as the <code>childIndex</code>-th static item, or after every item when past the last one.
+- (void)insertStaticView:(UIView * _Nonnull)view at:(NSInteger)childIndex;
+/// Removes a static item; the items after it move up one position.
+- (void)removeStaticView:(UIView * _Nonnull)view;
 - (void)reload;
 @property (nonatomic) BOOL isOrdered;
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;

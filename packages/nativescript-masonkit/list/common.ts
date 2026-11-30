@@ -50,6 +50,16 @@ export const itemTemplatesProperty = new Property<ListBase, string | Array<Keyed
   },
 });
 
+/** `child`'s position among the list's static (non-template) children. */
+export function staticIndexOf(list: any, child: any): number {
+  let index = 0;
+  for (const c of list._children) {
+    if (c === child) return index;
+    if (c instanceof View) index++;
+  }
+  return -1;
+}
+
 export abstract class ListBase extends ViewBase implements Omit<TemplatedItemsView, 'off' | 'on'>, AddChildFromBuilder {
   public static itemLoadingEvent = 'itemLoading';
   public static itemTapEvent = 'itemTap';

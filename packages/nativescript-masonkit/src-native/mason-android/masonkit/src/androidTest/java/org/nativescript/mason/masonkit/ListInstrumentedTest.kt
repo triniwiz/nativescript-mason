@@ -354,4 +354,45 @@ class ListInstrumentedTest {
       ), 0
     ).second
   }
+
+  // -- Static children --
+
+  @Test
+  fun staticViewsKeepChildOrder() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val mason = Mason()
+
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val list = mason.createListView(context, isOrdered = false)
+      val a = mason.createListItem(context)
+      val b = mason.createView(context)
+      val c = mason.createListItem(context)
+
+      list.insertStaticView(a, 0)
+      list.insertStaticView(c, 1)
+      list.insertStaticView(b, 1)
+
+      Assert.assertEquals(listOf<android.view.View>(a, b, c), list.staticViews)
+      Assert.assertEquals(3, list.count)
+    }
+  }
+
+  @Test
+  fun removingAStaticViewClosesTheGap() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val mason = Mason()
+
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val list = mason.createListView(context, isOrdered = false)
+      val items = List(3) { mason.createListItem(context) }
+      items.forEachIndexed { i, li -> list.insertStaticView(li, i) }
+
+      list.removeStaticView(items[1])
+
+      Assert.assertEquals(listOf<android.view.View>(items[0], items[2]), list.staticViews)
+      Assert.assertEquals(listOf(0, 1), list.staticItems.keys.sorted())
+      Assert.assertEquals(2, list.count)
+    }
+  }
+
 }

@@ -89,7 +89,7 @@ Besides the HTML list elements, the base package exports a native, templated lis
 </Page>
 ```
 
-`OrderedList` and `UnorderedList` (exported from the package root as `Ol` and `Ul`) take:
+`OrderedList` and `UnorderedList` (also exported from the package root under those names; the root `Ul`, `Ol` and `Li` are the HTML elements) take:
 
 | Member | Meaning |
 | --- | --- |
