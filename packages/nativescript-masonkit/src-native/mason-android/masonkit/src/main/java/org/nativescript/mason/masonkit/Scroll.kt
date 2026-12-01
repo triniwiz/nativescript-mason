@@ -42,6 +42,10 @@ class Scroll @JvmOverloads constructor(
     get() = _enableScrollY
     set(value) { _enableScrollY = value }
 
+  // Mason's applyLayoutFlat positions every child; FrameLayout.onLayout would reset them to (0, 0).
+  override val layoutChildrenInSuper: Boolean
+    get() = false
+
   private fun isScrollableX(): Boolean {
     return node.style.values.get(StyleKeys.OVERFLOW_X) == Overflow.Scroll.value
   }

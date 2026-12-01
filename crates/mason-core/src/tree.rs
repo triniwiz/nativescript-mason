@@ -3435,7 +3435,9 @@ impl LayoutBlockContainer for Tree {
                         return compute_hidden_layout(tree, node_id);
                     }
 
-                    let mut computed_layout = if is_text_container {
+                    let mut computed_layout = if is_text_container
+                        && !(has_children && matches!(display, Display::Flex | Display::Grid))
+                    {
                         // Text containers still use inline measurement for native text sizing
                         tree.compute_inline_layout(node_id, inputs, block_ctx)
                     } else {
