@@ -20,5 +20,13 @@ namespace mason_style_write
         inline constexpr uint8_t kCornerShapeTopRight = 11;
         inline constexpr uint8_t kCornerShapeBottomRight = 12;
         inline constexpr uint8_t kCornerShapeBottomLeft = 13;
+        inline constexpr uint8_t kTextDecoration = 14;
+        inline constexpr uint8_t kTextDecorationLine = 15;
+        inline constexpr uint8_t kTextDecorationStyle = 16;
+        inline constexpr uint8_t kTextDecorationColor = 17;
+        inline constexpr uint8_t kTextDecorationThickness = 18;
+        inline constexpr uint8_t kBorderColor = 19;
+        inline constexpr uint8_t kBorderStyle = 20;
+        inline constexpr uint8_t kBorderWidth = 21;
     }
 }

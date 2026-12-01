@@ -248,7 +248,8 @@ pub extern "C" fn mason_css_apply_style(
     buffer: *mut u8,
     len: usize,
 ) -> bool {
-    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::style_write::apply;
     if buffer.is_null() {
         return false;
     }

@@ -1100,7 +1100,8 @@ pub unsafe extern "C" fn mason_gtk_css_apply_style(
     rem: f32,
     current_color: u32,
 ) -> bool {
-    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::style_write::apply;
     use mason_core::css::filter::LengthBasis;
     let css = string(value);
     let (buf, viewport) = if foreign {

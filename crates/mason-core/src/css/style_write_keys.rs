@@ -16,4 +16,12 @@ pub mod property {
     pub const CORNER_SHAPE_TOP_RIGHT: u8 = 11;
     pub const CORNER_SHAPE_BOTTOM_RIGHT: u8 = 12;
     pub const CORNER_SHAPE_BOTTOM_LEFT: u8 = 13;
+    pub const TEXT_DECORATION: u8 = 14;
+    pub const TEXT_DECORATION_LINE: u8 = 15;
+    pub const TEXT_DECORATION_STYLE: u8 = 16;
+    pub const TEXT_DECORATION_COLOR: u8 = 17;
+    pub const TEXT_DECORATION_THICKNESS: u8 = 18;
+    pub const BORDER_COLOR: u8 = 19;
+    pub const BORDER_STYLE: u8 = 20;
+    pub const BORDER_WIDTH: u8 = 21;
 }

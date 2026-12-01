@@ -16,4 +16,12 @@ export const enum StyleWriteProperty {
   CornerShapeTopRight = 11,
   CornerShapeBottomRight = 12,
   CornerShapeBottomLeft = 13,
+  TextDecoration = 14,
+  TextDecorationLine = 15,
+  TextDecorationStyle = 16,
+  TextDecorationColor = 17,
+  TextDecorationThickness = 18,
+  BorderColor = 19,
+  BorderStyle = 20,
+  BorderWidth = 21,
 }

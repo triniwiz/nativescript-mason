@@ -17,5 +17,13 @@ object StyleWrite {
     const val CORNER_SHAPE_TOP_RIGHT = 11
     const val CORNER_SHAPE_BOTTOM_RIGHT = 12
     const val CORNER_SHAPE_BOTTOM_LEFT = 13
+    const val TEXT_DECORATION = 14
+    const val TEXT_DECORATION_LINE = 15
+    const val TEXT_DECORATION_STYLE = 16
+    const val TEXT_DECORATION_COLOR = 17
+    const val TEXT_DECORATION_THICKNESS = 18
+    const val BORDER_COLOR = 19
+    const val BORDER_STYLE = 20
+    const val BORDER_WIDTH = 21
   }
 }

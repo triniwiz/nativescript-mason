@@ -16,5 +16,13 @@ public enum StyleWrite {
     public static let CORNER_SHAPE_TOP_RIGHT: UInt8 = 11
     public static let CORNER_SHAPE_BOTTOM_RIGHT: UInt8 = 12
     public static let CORNER_SHAPE_BOTTOM_LEFT: UInt8 = 13
+    public static let TEXT_DECORATION: UInt8 = 14
+    public static let TEXT_DECORATION_LINE: UInt8 = 15
+    public static let TEXT_DECORATION_STYLE: UInt8 = 16
+    public static let TEXT_DECORATION_COLOR: UInt8 = 17
+    public static let TEXT_DECORATION_THICKNESS: UInt8 = 18
+    public static let BORDER_COLOR: UInt8 = 19
+    public static let BORDER_STYLE: UInt8 = 20
+    public static let BORDER_WIDTH: UInt8 = 21
   }
 }

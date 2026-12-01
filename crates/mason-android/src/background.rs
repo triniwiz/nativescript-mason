@@ -266,7 +266,8 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplySty
     scale: jni::sys::jfloat,
     current_argb: jint,
 ) -> jboolean {
-    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::style_write::apply;
     use mason_core::css::filter::LengthBasis;
     let (Ok(ptr), Ok(len)) = (env.get_direct_buffer_address(&buffer), env.get_direct_buffer_capacity(&buffer)) else {
         return 0;

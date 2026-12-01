@@ -6,7 +6,7 @@ use super::color::{parse_color, CssColor};
 use super::filter::LengthBasis;
 use super::style_write_keys::property;
 use super::length::{len_from_dimension, Len, LenUnit};
-use crate::style::arena::STYLE_BUFFER_SIZE;
+use super::style_write::{put_f32, put_i8, put_u32, put_u8};
 use crate::style::StyleKeys;
 use cssparser::{ParseError, Parser, Token};
 
@@ -242,20 +242,6 @@ const MEDIUM: f32 = 3.0;
 const SOLID: u8 = 4;
 const BLACK: u32 = 0xff00_0000;
 
-fn put_i8(buf: &mut [u8], at: StyleKeys, v: i8) {
-    buf[at as usize] = v as u8;
-}
-
-fn put_f32(buf: &mut [u8], at: StyleKeys, v: f32) {
-    let at = at as usize;
-    buf[at..at + 4].copy_from_slice(&v.to_le_bytes());
-}
-
-fn put_u32(buf: &mut [u8], at: StyleKeys, v: u32) {
-    let at = at as usize;
-    buf[at..at + 4].copy_from_slice(&v.to_le_bytes());
-}
-
 fn put(buf: &mut [u8], (ty, value): Encoded, keys: (StyleKeys, StyleKeys)) {
     put_i8(buf, keys.0, ty);
     put_f32(buf, keys.1, value);
@@ -310,9 +296,6 @@ const EXPONENT_KEYS: [K; 4] = [
 /// An empty value resets the property; an invalid one leaves `buf` untouched and returns false.
 /// A `border` leaves out parts as medium, solid and black; `currentColor` is `current_argb`.
 pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> bool {
-    if buf.len() < STYLE_BUFFER_SIZE {
-        return false;
-    }
     let empty = css.trim().is_empty();
     match prop {
         property::PADDING | property::MARGIN | property::INSET => {
@@ -351,7 +334,7 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
             for (t, v, s, c) in &BORDER_KEYS[sides] {
                 put_i8(buf, *t, 0);
                 put_f32(buf, *v, width);
-                buf[*s as usize] = style;
+                put_u8(buf, *s, style);
                 put_u32(buf, *c, argb);
             }
         }
@@ -373,9 +356,42 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
             let Some(e) = (if empty { Some(1.0) } else { parse_with(css.trim(), corner) }) else { return false };
             put_f32(buf, EXPONENT_KEYS[(prop - property::CORNER_SHAPE_TOP_LEFT) as usize], e);
         }
+        property::BORDER_COLOR => {
+            let Some(c) = parse_with(css.trim(), |i| {
+                list(i, |i| {
+                    Ok(match parse_color(i)? {
+                        CssColor::Argb(argb) => argb,
+                        CssColor::CurrentColor => current_argb,
+                    })
+                })
+            }) else {
+                return false;
+            };
+            for ((_, _, _, key), v) in BORDER_KEYS.iter().zip(sides_lrtb(c)) {
+                put_u32(buf, *key, v);
+            }
+        }
+        property::BORDER_STYLE => {
+            let Some(st) = parse_with(css.trim(), |i| list(i, style_of)) else { return false };
+            for ((_, _, key, _), v) in BORDER_KEYS.iter().zip(sides_lrtb(st)) {
+                put_u8(buf, *key, v);
+            }
+        }
+        property::BORDER_WIDTH => {
+            let Some(w) = parse_with(css.trim(), |i| list(i, |i| width_of(i, basis))) else { return false };
+            for ((t, v, _, _), w) in BORDER_KEYS.iter().zip(sides_lrtb(w)) {
+                put_i8(buf, *t, 0);
+                put_f32(buf, *v, w);
+            }
+        }
         _ => return false,
     }
     true
+}
+
+/// Top, right, bottom, left (CSS order) into the buffer's left, right, top, bottom.
+fn sides_lrtb<T: Copy>([t, r, b, l]: [T; 4]) -> [T; 4] {
+    [l, r, t, b]
 }
 
 #[cfg(test)]
@@ -441,7 +457,7 @@ mod tests {
 
     #[test]
     fn apply_writes_the_buffer() {
-        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let mut buf = vec![0u8; crate::style::arena::STYLE_BUFFER_SIZE];
         assert!(apply(property::PADDING, "1px 10%", &BASIS, 0, &mut buf));
         assert_eq!(buf[K::PADDING_LEFT_TYPE as usize], 1);
         assert_eq!(f32_at(&buf, K::PADDING_LEFT_VALUE), 0.1);
@@ -480,5 +496,24 @@ mod tests {
         assert!(!apply(property::CORNER_SHAPE_BOTTOM_RIGHT, "round round", &BASIS, 0, &mut buf));
         assert!(apply(property::INSET, "3.4e38px", &BASIS, 0, &mut buf));
         assert_eq!(f32_at(&buf, K::INSET_LEFT_VALUE), 9999.0 * 2.0, "huge lengths clamp");
+    }
+
+    #[test]
+    fn border_side_lists() {
+        let mut buf = vec![0u8; crate::style::arena::STYLE_BUFFER_SIZE];
+        let u32_at = |buf: &[u8], k: K| u32::from_le_bytes(buf[k as usize..][..4].try_into().unwrap());
+        assert!(apply(property::BORDER_COLOR, "red currentColor", &BASIS, 0xff123456, &mut buf));
+        assert_eq!(u32_at(&buf, K::BORDER_TOP_COLOR), 0xffff0000);
+        assert_eq!(u32_at(&buf, K::BORDER_LEFT_COLOR), 0xff123456);
+        assert!(apply(property::BORDER_STYLE, "solid dashed dotted", &BASIS, 0, &mut buf));
+        assert_eq!([buf[K::BORDER_TOP_STYLE as usize], buf[K::BORDER_RIGHT_STYLE as usize], buf[K::BORDER_BOTTOM_STYLE as usize], buf[K::BORDER_LEFT_STYLE as usize]], [4, 3, 2, 3]);
+        assert!(apply(property::BORDER_WIDTH, "thin 2px", &BASIS, 0, &mut buf));
+        assert_eq!(f32_at(&buf, K::BORDER_TOP_VALUE), 2.0);
+        assert_eq!(f32_at(&buf, K::BORDER_LEFT_VALUE), 4.0);
+        let before = buf.clone();
+        for (prop, bad) in [(property::BORDER_COLOR, "red nope"), (property::BORDER_STYLE, "solid wiggly"), (property::BORDER_WIDTH, "10%"), (property::BORDER_WIDTH, "-1px"), (property::BORDER_COLOR, "")] {
+            assert!(!apply(prop, bad, &BASIS, 0, &mut buf), "{bad}");
+        }
+        assert_eq!(buf, before);
     }
 }
