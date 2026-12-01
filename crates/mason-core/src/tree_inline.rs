@@ -1725,8 +1725,21 @@ impl Tree {
         }
 
         // For text containers with measure functions, use the measure function
-        // This allows native platforms to measure text
-        if is_text_container && has_measure {
+        // This allows native platforms to measure text. An inline-flex or inline-grid
+        // box with children still needs flex/grid layout in the DisplayMode::Box path below.
+        let is_flex_or_grid_box = matches!(
+            self.nodes()[child_id].style().display_mode(),
+            DisplayMode::Box
+        ) && matches!(
+            self.nodes()[child_id].style().get_display(),
+            Display::Flex | Display::Grid
+        ) && self
+            .inner()
+            .children
+            .get(child_id)
+            .is_some_and(|c| !c.is_empty());
+
+        if is_text_container && has_measure && !is_flex_or_grid_box {
             // First, measure all children of this text container
             let grandchild_ids: Vec<Id> = self
                 .inner()

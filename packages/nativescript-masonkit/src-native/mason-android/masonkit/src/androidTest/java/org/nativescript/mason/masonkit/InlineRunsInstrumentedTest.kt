@@ -10,7 +10,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.nativescript.mason.masonkit.enums.AlignItems
 import org.nativescript.mason.masonkit.enums.Display
+import org.nativescript.mason.masonkit.enums.JustifyContent
 import org.nativescript.mason.masonkit.enums.TextType
 
 /**
@@ -186,5 +188,46 @@ class InlineRunsInstrumentedTest {
     layOut(p, mason, 1000)
     tap(p, p.paddingLeft + 4f, p.height / 2f)
     Assert.assertEquals(listOf("link"), order)
+  }
+
+  @Test
+  fun inlineFlexDivInBlockKeepsPaddingAndCenteringAfterDraw() {
+    val mason = Mason()
+    val parent = mason.createScrollView(context).apply {
+      visibleOverflowScrolls = false
+      node.style.display = Display.Block
+    }
+    val box = mason.createScrollView(context).apply {
+      visibleOverflowScrolls = false
+      node.style.display = Display.InlineFlex
+      node.style.alignItems = AlignItems.Center
+      node.style.justifyContent = JustifyContent.Center
+      node.style.setSizeHeight(100f, Dimension.Kind.Points.value)
+      node.style.setPaddingLeft(40f, LengthPercentage.Kind.Points.value)
+      node.style.setPaddingRight(40f, LengthPercentage.Kind.Points.value)
+    }
+    box.append("Click")
+    // Preceding text shifts the inline box along the line, so TextView.layoutInlineBoxes
+    // repositions `box` during onDraw after applyLayoutFlat has already placed its child.
+    parent.append("Prefix ")
+    parent.append(box)
+
+    parent.measure(
+      MeasureSpec.makeMeasureSpec(1000, MeasureSpec.EXACTLY),
+      MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+    )
+    parent.layout(0, 0, 1000, maxOf(parent.measuredHeight, 1))
+    parent.draw(Canvas(Bitmap.createBitmap(1000, maxOf(parent.height, 1), Bitmap.Config.ARGB_8888)))
+
+    val textChild = box.getChildAt(0)
+    Assert.assertNotNull("inline-flex div should host its text child view", textChild)
+    Assert.assertTrue(
+      "text child should keep 40px left padding after inline-box layout, got left=${textChild.left}",
+      textChild.left >= 39
+    )
+    Assert.assertTrue(
+      "text child should stay vertically centered inside 100px box after inline-box layout, got top=${textChild.top} height=${textChild.height}",
+      textChild.top > 10
+    )
   }
 }
