@@ -2,6 +2,8 @@ use crate::node::CMasonBuffer;
 use crate::{CMason, CMasonNode};
 use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
+use mason_core::css::clip::clip_path_buffer;
+use mason_core::css::mask::{mask_buffer, MaskLonghands};
 use std::ffi::{c_char, CStr, CString};
 
 fn into_buffer(bytes: Vec<u8>) -> *mut CMasonBuffer {
@@ -73,6 +75,36 @@ pub extern "C" fn mason_css_parse_images(value: *const c_char) -> *mut CMasonBuf
     match parse_image_list(&value) {
         Some(images) => into_buffer(encode_images(&images)),
         None => std::ptr::null_mut(),
+    }
+}
+
+/// The `mask-*` layer longhands in background buffer layout: image, size, position, repeat,
+/// origin, clip, mode, composite. Null entries are initial values.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_mask(longhands: *const *const c_char) -> *mut CMasonBuffer {
+    let at = |i: usize| if longhands.is_null() { None } else { as_str(unsafe { *longhands.add(i) }) };
+    let v: [Option<std::borrow::Cow<str>>; 8] = std::array::from_fn(at);
+    let s = |i: usize| v[i].as_deref().unwrap_or("");
+    into_buffer(mask_buffer(&MaskLonghands {
+        image: s(0),
+        size: s(1),
+        position: s(2),
+        repeat: s(3),
+        origin: s(4),
+        clip: s(5),
+        mode: s(6),
+        composite: s(7),
+    }))
+}
+
+/// The clip-path buffer, or null when nothing clips.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_clip_path(value: *const c_char) -> *mut CMasonBuffer {
+    let bytes = clip_path_buffer(&as_str(value).unwrap_or_default());
+    if bytes.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        into_buffer(bytes)
     }
 }
 

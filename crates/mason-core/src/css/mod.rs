@@ -1,5 +1,9 @@
 pub mod background;
-pub mod color;
-pub mod length;
 pub mod buffer;
 pub mod buffer_keys;
+pub mod clip;
+pub mod clip_keys;
+pub mod color;
+pub mod length;
+pub mod mask;
+pub mod path;

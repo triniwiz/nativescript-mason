@@ -208,17 +208,21 @@ function cppHeader(s) {
 
 const FILES = [{ file: `${NATIVE}/windows/Mason/StyleKeys.h`, render: cppHeader }];
 
-// Background buffer: records and enum codes, generated as whole files per language.
-const BG_SCHEMA = resolve(here, 'background-buffer.schema');
-const BG_SCHEMA_REL = relative(root, BG_SCHEMA).replaceAll('\\', '/');
-const BG_RECORDS = ['header', 'layer', 'stop'];
+// Background and clip-path buffers: records and enum codes, generated as whole files per language.
+function recordSchema(file, records, kotlin, swift, cpp) {
+  const path = resolve(here, file);
+  return { path, rel: relative(root, path).replaceAll('\\', '/'), records, kotlin, swift, cpp };
+}
 
-export function parseBgSchema(text) {
-  const records = Object.fromEntries(BG_RECORDS.map((r) => [r, { fields: [], size: 0 }]));
+const BG = recordSchema('background-buffer.schema', ['header', 'layer', 'stop'], 'BackgroundBuffer', 'BackgroundBuffer', 'mason_background_buffer');
+const CLIP = recordSchema('clip-path-buffer.schema', ['header', 'point'], 'ClipPathBuffer', 'ClipPathBuffer', 'mason_clip_path_buffer');
+
+export function parseRecordSchema(text, def = BG) {
+  const records = Object.fromEntries(def.records.map((r) => [r, { fields: [], size: 0 }]));
   const enums = [];
   let current = null;
   const fail = (line, msg) => {
-    throw new Error(`${BG_SCHEMA_REL}:${line}: ${msg}`);
+    throw new Error(`${def.rel}:${line}: ${msg}`);
   };
   text.split('\n').forEach((raw, i) => {
     const line = i + 1;
@@ -257,16 +261,17 @@ export function parseBgSchema(text) {
       current.next = value + 1;
     }
   });
-  for (const r of BG_RECORDS) records[r].stride = Math.ceil(records[r].size / 4) * 4;
-  return { records, enums };
+  for (const r of def.records) records[r].stride = Math.ceil(records[r].size / 4) * 4;
+  return { def, records, enums };
 }
 
 const pascal = (name) => camel(name).replace(/^./, (c) => c.toUpperCase());
 const note = (c) => (c ? ` // ${c}` : '');
+const banner = (s) => `// Generated from ${s.def.rel} by tools/scripts/style-keys/generate.mjs. Do not edit.`;
 
-function bgRust(s) {
-  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '#![allow(dead_code)]', ''];
-  for (const r of BG_RECORDS) {
+function recRust(s) {
+  const out = [banner(s), '#![allow(dead_code)]', ''];
+  for (const r of s.def.records) {
     const rec = s.records[r];
     out.push(`pub mod ${r} {`, `    pub const STRIDE: usize = ${rec.stride};`);
     for (const f of rec.fields) out.push(`    pub const ${f.name}: usize = ${f.offset};${note(f.comment)}`);
@@ -280,9 +285,9 @@ function bgRust(s) {
   return out.join('\n');
 }
 
-function bgKotlin(s) {
-  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, 'package org.nativescript.mason.masonkit', '', 'object BackgroundBuffer {'];
-  for (const r of BG_RECORDS) {
+function recKotlin(s) {
+  const out = [banner(s), 'package org.nativescript.mason.masonkit', '', `object ${s.def.kotlin} {`];
+  for (const r of s.def.records) {
     const rec = s.records[r];
     out.push(`  object ${pascal(r)} {`, `    const val STRIDE = ${rec.stride}`);
     for (const f of rec.fields) out.push(`    const val ${f.name} = ${f.offset}${note(f.comment)}`);
@@ -298,9 +303,9 @@ function bgKotlin(s) {
   return out.join('\n');
 }
 
-function bgSwift(s) {
-  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '', 'public enum BackgroundBuffer {'];
-  for (const r of BG_RECORDS) {
+function recSwift(s) {
+  const out = [banner(s), '', `public enum ${s.def.swift} {`];
+  for (const r of s.def.records) {
     const rec = s.records[r];
     out.push(`  public enum ${pascal(r)} {`, `    public static let STRIDE = ${rec.stride}`);
     for (const f of rec.fields) out.push(`    public static let ${f.name} = ${f.offset}${note(f.comment)}`);
@@ -316,9 +321,9 @@ function bgSwift(s) {
   return out.join('\n');
 }
 
-function bgCpp(s) {
-  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '#pragma once', '#include <cstdint>', '', 'namespace mason_background_buffer', '{'];
-  for (const r of BG_RECORDS) {
+function recCpp(s) {
+  const out = [banner(s), '#pragma once', '#include <cstdint>', '', `namespace ${s.def.cpp}`, '{'];
+  for (const r of s.def.records) {
     const rec = s.records[r];
     out.push(`    namespace ${r}`, '    {', `        inline constexpr uint32_t kStride = ${rec.stride};`);
     for (const f of rec.fields) out.push(`        inline constexpr uint32_t ${cppName(f.name)} = ${f.offset};${note(f.comment)}`);
@@ -337,18 +342,23 @@ function bgCpp(s) {
 function bgTs(s) {
   // TS only names properties.
   const prop = s.enums.find((e) => e.name === 'PROPERTY');
-  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '', '/** Background property codes for the native setters. */', 'export const enum BackgroundProperty {'];
+  const out = [banner(s), '', '/** Background property codes for the native setters. */', 'export const enum BackgroundProperty {'];
   for (const v of prop.values) out.push(`  ${pascal(v.name)} = ${v.value},`);
   out.push('}', '');
   return out.join('\n');
 }
 
-const BACKGROUND_FILES = [
-  { file: 'crates/mason-core/src/css/buffer_keys.rs', render: bgRust },
-  { file: `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit/BackgroundBuffer.kt`, render: bgKotlin },
-  { file: `${NATIVE}/mason-ios/Mason/Mason/BackgroundBuffer.swift`, render: bgSwift },
-  { file: `${NATIVE}/windows/Mason/BackgroundBuffer.h`, render: bgCpp },
-  { file: 'packages/nativescript-masonkit/background-property.ts', render: bgTs },
+const KOTLIN_DIR = `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit`;
+const RECORD_FILES = [
+  [BG, 'crates/mason-core/src/css/buffer_keys.rs', recRust],
+  [BG, `${KOTLIN_DIR}/BackgroundBuffer.kt`, recKotlin],
+  [BG, `${NATIVE}/mason-ios/Mason/Mason/BackgroundBuffer.swift`, recSwift],
+  [BG, `${NATIVE}/windows/Mason/BackgroundBuffer.h`, recCpp],
+  [BG, 'packages/nativescript-masonkit/background-property.ts', bgTs],
+  [CLIP, 'crates/mason-core/src/css/clip_keys.rs', recRust],
+  [CLIP, `${KOTLIN_DIR}/ClipPathBuffer.kt`, recKotlin],
+  [CLIP, `${NATIVE}/mason-ios/Mason/Mason/ClipPathBuffer.swift`, recSwift],
+  [CLIP, `${NATIVE}/windows/Mason/ClipPathBuffer.h`, recCpp],
 ];
 
 function fillRegions(source, file, blocks, schema) {
@@ -382,11 +392,11 @@ function main() {
     const before = existsSync(path) ? read(path) : '';
     outputs.push({ file, path, before, after: render(schema) });
   }
-  const bg = parseBgSchema(read(BG_SCHEMA));
-  for (const { file, render } of BACKGROUND_FILES) {
+  const parsed = new Map([BG, CLIP].map((def) => [def, parseRecordSchema(read(def.path), def)]));
+  for (const [def, file, render] of RECORD_FILES) {
     const path = resolve(root, file);
     const before = existsSync(path) ? read(path) : '';
-    outputs.push({ file, path, before, after: render(bg) });
+    outputs.push({ file, path, before, after: render(parsed.get(def)) });
   }
 
   const stale = outputs.filter((o) => o.before !== o.after);

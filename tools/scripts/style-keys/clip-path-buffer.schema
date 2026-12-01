@@ -1,0 +1,86 @@
+# Clip-path buffer layout (little-endian): header | points | path commands (f32) | path bytes.
+# An empty buffer means no clip. Lengths use the background buffer's UNIT codes; UNIT ABSENT is `auto`.
+# Regenerate with `npm run gen:style-keys`.
+
+[header]
+SHAPE                  u8       # SHAPE
+BOX                    u8       # GEOMETRY_BOX
+EVEN_ODD               u8       # 1 for the evenodd fill rule
+ROUND                  u8       # 1 when the shape has `round` corner radii
+RADIUS_X_KIND          u8       # RADIUS
+RADIUS_Y_KIND          u8       # RADIUS
+RADIUS_X_UNIT          u8
+RADIUS_Y_UNIT          u8
+CENTER_X_UNIT          u8       # UNIT of the offset
+CENTER_Y_UNIT          u8
+EDGE_0_UNIT            u8       # inset and rect: top right bottom left; xywh: x y width height
+EDGE_1_UNIT            u8
+EDGE_2_UNIT            u8
+EDGE_3_UNIT            u8
+CORNER_0_UNIT          u8       # corners: top-left x y, top-right x y, bottom-right x y, bottom-left x y
+CORNER_1_UNIT          u8
+CORNER_2_UNIT          u8
+CORNER_3_UNIT          u8
+CORNER_4_UNIT          u8
+CORNER_5_UNIT          u8
+CORNER_6_UNIT          u8
+CORNER_7_UNIT          u8
+RESERVED_0             u8
+RESERVED_1             u8
+RADIUS_X               f32
+RADIUS_Y               f32
+CENTER_X_FRACTION      f32      # centre: fraction * size + offset
+CENTER_X_OFFSET        f32
+CENTER_Y_FRACTION      f32
+CENTER_Y_OFFSET        f32
+EDGE_0                 f32
+EDGE_1                 f32
+EDGE_2                 f32
+EDGE_3                 f32
+CORNER_0               f32
+CORNER_1               f32
+CORNER_2               f32
+CORNER_3               f32
+CORNER_4               f32
+CORNER_5               f32
+CORNER_6               f32
+CORNER_7               f32
+POINT_COUNT            u32
+COMMAND_COUNT          u32      # f32 values after the points
+PATH_BYTES             u32      # UTF-8 path data after the commands
+
+[point]
+X                      f32
+Y                      f32
+X_UNIT                 u8
+Y_UNIT                 u8
+
+[enum SHAPE]
+NONE                            # the reference box alone
+INSET
+RECT
+XYWH
+CIRCLE
+ELLIPSE
+POLYGON
+PATH
+
+[enum GEOMETRY_BOX]
+BORDER_BOX
+PADDING_BOX
+CONTENT_BOX
+MARGIN_BOX
+
+[enum RADIUS]
+CLOSEST_SIDE
+FARTHEST_SIDE
+CLOSEST_CORNER
+FARTHEST_CORNER
+LENGTH
+
+[enum PATH_OP]
+MOVE                            # x y
+LINE                            # x y
+CUBIC                           # x1 y1 x2 y2 x y
+QUAD                            # x1 y1 x y
+CLOSE

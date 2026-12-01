@@ -51,6 +51,8 @@ STOP_START             u32      # index of the first stop record
 STOP_COUNT             u32
 URL_OFFSET             u32      # byte offset into the url bytes
 URL_LENGTH             u32
+MASK_MODE              u8       # MASK_MODE (mask layers)
+COMPOSITE              u8       # COMPOSITE (mask layers)
 
 [stop]
 ARGB                   u32
@@ -101,6 +103,7 @@ BORDER_BOX
 PADDING_BOX
 CONTENT_BOX
 TEXT
+NO_CLIP                         # mask-clip only
 
 [enum SIZE]
 AUTO
@@ -142,6 +145,17 @@ CURRENT_COLOR @2
 [enum COLOR_FLAG]
 SET @1                          # the shorthand set background-color
 CURRENT_COLOR @2
+
+[enum MASK_MODE]
+MATCH_SOURCE
+ALPHA
+LUMINANCE
+
+[enum COMPOSITE]
+ADD
+SUBTRACT
+INTERSECT
+EXCLUDE
 
 [enum PROPERTY]
 SHORTHAND

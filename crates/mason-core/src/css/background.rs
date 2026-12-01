@@ -166,6 +166,7 @@ pub enum BgBox {
     PaddingBox = 1,
     ContentBox = 2,
     Text = 3,
+    NoClip = 4,
 }
 
 pub const BLEND_MODES: [&str; 16] = [
@@ -416,7 +417,7 @@ impl BackgroundStyle {
     }
 }
 
-fn parse_with<T>(css: &str, f: impl for<'i, 't> FnOnce(&mut Parser<'i, 't>) -> PResult<'i, T>) -> Option<T> {
+pub(super) fn parse_with<T>(css: &str, f: impl for<'i, 't> FnOnce(&mut Parser<'i, 't>) -> PResult<'i, T>) -> Option<T> {
     let mut input = ParserInput::new(css);
     let mut parser = Parser::new(&mut input);
     parser.parse_entirely(f).ok()
@@ -430,7 +431,7 @@ pub fn parse_single_image(css: &str) -> Option<Image> {
     parse_with(css, parse_image_or_none)
 }
 
-fn parse_image_or_none<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Image> {
+pub(super) fn parse_image_or_none<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Image> {
     if input.try_parse(|i| i.expect_ident_matching("none")).is_ok() {
         return Ok(Image::None);
     }
@@ -919,7 +920,7 @@ fn parse_size_part<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, SizePart> {
     })
 }
 
-fn parse_size<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, BgSize> {
+pub(super) fn parse_size<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, BgSize> {
     let w = match parse_size_part(input)? {
         SizePart::Cover => return Ok(BgSize::Cover),
         SizePart::Contain => return Ok(BgSize::Contain),
@@ -958,7 +959,7 @@ fn parse_repeat_part<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, RepeatPart> 
     })
 }
 
-fn parse_repeat<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Repeat> {
+pub(super) fn parse_repeat<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Repeat> {
     let x = match parse_repeat_part(input)? {
         RepeatPart::X => return Ok(Repeat { x: RepeatStyle::Repeat, y: RepeatStyle::NoRepeat }),
         RepeatPart::Y => return Ok(Repeat { x: RepeatStyle::NoRepeat, y: RepeatStyle::Repeat }),
@@ -1283,6 +1284,7 @@ fn box_to_css(b: BgBox) -> &'static str {
         BgBox::PaddingBox => "padding-box",
         BgBox::ContentBox => "content-box",
         BgBox::Text => "text",
+        BgBox::NoClip => "no-clip",
     }
 }
 

@@ -17,7 +17,7 @@ namespace mason_background_buffer
 
     namespace layer
     {
-        inline constexpr uint32_t kStride = 92;
+        inline constexpr uint32_t kStride = 96;
         inline constexpr uint32_t kImageKind = 0; // IMAGE_KIND
         inline constexpr uint32_t kRepeating = 1;
         inline constexpr uint32_t kInterpolation = 2; // INTERPOLATION
@@ -59,6 +59,8 @@ namespace mason_background_buffer
         inline constexpr uint32_t kStopCount = 80;
         inline constexpr uint32_t kUrlOffset = 84; // byte offset into the url bytes
         inline constexpr uint32_t kUrlLength = 88;
+        inline constexpr uint32_t kMaskMode = 92; // MASK_MODE (mask layers)
+        inline constexpr uint32_t kComposite = 93; // COMPOSITE (mask layers)
     }
 
     namespace stop
@@ -124,6 +126,7 @@ namespace mason_background_buffer
         inline constexpr uint8_t kPaddingBox = 1;
         inline constexpr uint8_t kContentBox = 2;
         inline constexpr uint8_t kText = 3;
+        inline constexpr uint8_t kNoClip = 4; // mask-clip only
     }
 
     namespace size
@@ -179,6 +182,21 @@ namespace mason_background_buffer
     {
         inline constexpr uint8_t kSet = 1; // the shorthand set background-color
         inline constexpr uint8_t kCurrentColor = 2;
+    }
+
+    namespace mask_mode
+    {
+        inline constexpr uint8_t kMatchSource = 0;
+        inline constexpr uint8_t kAlpha = 1;
+        inline constexpr uint8_t kLuminance = 2;
+    }
+
+    namespace composite
+    {
+        inline constexpr uint8_t kAdd = 0;
+        inline constexpr uint8_t kSubtract = 1;
+        inline constexpr uint8_t kIntersect = 2;
+        inline constexpr uint8_t kExclude = 3;
     }
 
     namespace property

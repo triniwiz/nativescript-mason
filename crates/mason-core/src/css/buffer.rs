@@ -32,18 +32,20 @@ fn put_axis(buf: &mut [u8], fraction_at: usize, offset_at: usize, unit_at: usize
     put_len(buf, unit_at, offset_at, Some(axis.offset));
 }
 
-struct LayerSource<'a> {
-    image: &'a Image,
-    position: (PosAxis, PosAxis),
-    size: BgSize,
-    repeat: (u8, u8),
-    attachment: u8,
-    origin: u8,
-    clip: u8,
-    blend: u8,
+pub(super) struct LayerSource<'a> {
+    pub(super) image: &'a Image,
+    pub(super) position: (PosAxis, PosAxis),
+    pub(super) size: BgSize,
+    pub(super) repeat: (u8, u8),
+    pub(super) attachment: u8,
+    pub(super) origin: u8,
+    pub(super) clip: u8,
+    pub(super) blend: u8,
+    pub(super) mode: u8,
+    pub(super) composite: u8,
 }
 
-fn encode_layers(version: u32, color: Option<CssColor>, layers: &[LayerSource<'_>]) -> Vec<u8> {
+pub(super) fn encode_layers(version: u32, color: Option<CssColor>, layers: &[LayerSource<'_>]) -> Vec<u8> {
     let stop_count: usize = layers
         .iter()
         .map(|l| match l.image {
@@ -83,6 +85,8 @@ fn encode_layers(version: u32, color: Option<CssColor>, layers: &[LayerSource<'_
         put_u8(b, layer::ORIGIN, l.origin);
         put_u8(b, layer::CLIP, l.clip);
         put_u8(b, layer::BLEND, l.blend);
+        put_u8(b, layer::MASK_MODE, l.mode);
+        put_u8(b, layer::COMPOSITE, l.composite);
 
         let (kind, w, h) = match l.size {
             BgSize::Auto => (size::AUTO, None, None),
@@ -196,6 +200,8 @@ pub fn encode_background(bg: &BackgroundStyle, version: u32, color: Option<CssCo
             origin: l.origin as u8,
             clip: l.clip as u8,
             blend: l.blend,
+            mode: 0,
+            composite: 0,
         })
         .collect();
     encode_layers(version, color, &sources)
@@ -213,6 +219,8 @@ pub fn encode_images(images: &[Image]) -> Vec<u8> {
             origin: 1,
             clip: 0,
             blend: 0,
+            mode: 0,
+            composite: 0,
         })
         .collect();
     encode_layers(0, None, &sources)

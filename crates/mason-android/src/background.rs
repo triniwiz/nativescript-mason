@@ -4,6 +4,8 @@ use jni::sys::{jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
+use mason_core::css::clip::clip_path_buffer;
+use mason_core::css::mask::{mask_buffer, MaskLonghands};
 use mason_core::{Mason, NodeRef};
 
 fn to_array(env: &mut JNIEnv, bytes: Option<Vec<u8>>) -> jbyteArray {
@@ -69,4 +71,54 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseIma
         parse_image_list(value.as_deref().unwrap_or("")).map(|images| encode_images(&images))
     };
     to_array(&mut env, bytes)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseMask(
+    mut env: JNIEnv,
+    _: JClass,
+    image: JString,
+    size: JString,
+    position: JString,
+    repeat: JString,
+    origin: JString,
+    clip: JString,
+    mode: JString,
+    composite: JString,
+) -> jbyteArray {
+    let bytes = {
+        let image = get_string_lossy(&mut env, &image);
+        let size = get_string_lossy(&mut env, &size);
+        let position = get_string_lossy(&mut env, &position);
+        let repeat = get_string_lossy(&mut env, &repeat);
+        let origin = get_string_lossy(&mut env, &origin);
+        let clip = get_string_lossy(&mut env, &clip);
+        let mode = get_string_lossy(&mut env, &mode);
+        let composite = get_string_lossy(&mut env, &composite);
+        mask_buffer(&MaskLonghands {
+            image: image.as_deref().unwrap_or(""),
+            size: size.as_deref().unwrap_or(""),
+            position: position.as_deref().unwrap_or(""),
+            repeat: repeat.as_deref().unwrap_or(""),
+            origin: origin.as_deref().unwrap_or(""),
+            clip: clip.as_deref().unwrap_or(""),
+            mode: mode.as_deref().unwrap_or(""),
+            composite: composite.as_deref().unwrap_or(""),
+        })
+    };
+    to_array(&mut env, Some(bytes))
+}
+
+/// Null when nothing clips.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseClipPath(
+    mut env: JNIEnv,
+    _: JClass,
+    value: JString,
+) -> jbyteArray {
+    let bytes = {
+        let value = get_string_lossy(&mut env, &value);
+        clip_path_buffer(value.as_deref().unwrap_or(""))
+    };
+    to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
 }
