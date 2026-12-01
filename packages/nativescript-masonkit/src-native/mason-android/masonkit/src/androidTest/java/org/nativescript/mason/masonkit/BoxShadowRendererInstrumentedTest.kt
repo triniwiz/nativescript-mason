@@ -45,7 +45,8 @@ class BoxShadowRendererInstrumentedTest {
         style.boxShadow = "0 0 0 3px blue, 0 0 0 10px black"
       }
       val widths = mutableListOf<Float>()
-      val canvas = object : Canvas() {
+      // A bare Canvas() has no native canvas on newer releases, so save() would crash.
+      val canvas = object : Canvas(Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)) {
         override fun isHardwareAccelerated(): Boolean = hardware
 
         override fun drawRenderNode(node: RenderNode) {
