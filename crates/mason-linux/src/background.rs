@@ -2,7 +2,7 @@
 
 use crate::css::{self, Layer, LayerSize, Stop};
 use mason_core::css::background::{
-    BackgroundStyle, BgBox, BgSize, Gradient, Image, PosAxis, RadialExtent, RadialSize,
+    BackgroundStyle, BgBox, BgSize, Gradient, Image, PosAxis, Position, RadialExtent, RadialSize, Repeat,
 };
 use mason_core::css::color::CssColor;
 use mason_core::css::length::{Len, LenUnit};
@@ -37,7 +37,7 @@ pub fn len_px(l: &Len, viewport: (f32, f32)) -> f32 {
     }
 }
 
-fn to_len(l: &Len, viewport: (f32, f32)) -> css::Len {
+pub fn to_len(l: &Len, viewport: (f32, f32)) -> css::Len {
     if l.is_percent() {
         css::Len { px: 0.0, pct: l.value * 100.0 }
     } else {
@@ -45,7 +45,7 @@ fn to_len(l: &Len, viewport: (f32, f32)) -> css::Len {
     }
 }
 
-fn axis(a: &PosAxis, viewport: (f32, f32)) -> css::Len {
+pub fn axis(a: &PosAxis, viewport: (f32, f32)) -> css::Len {
     css::Len { px: len_px(&a.offset, viewport), pct: a.fraction * 100.0 }
 }
 
@@ -55,6 +55,36 @@ fn box_code(b: BgBox) -> u8 {
         BgBox::PaddingBox => 1,
         BgBox::ContentBox => 2,
         BgBox::Text => 4,
+        BgBox::NoClip => 3,
+    }
+}
+
+/// One core layer as a painter layer; `none` has no image.
+pub fn layer_of(
+    image: &Image,
+    position: &Position,
+    size: &BgSize,
+    repeat: &Repeat,
+    origin: BgBox,
+    clip: BgBox,
+    viewport: (f32, f32),
+) -> Layer {
+    Layer {
+        image: match image {
+            Image::None => None,
+            Image::Url(src) => Some(css::Image::Url { src: image_source(src) }),
+            Image::Gradient(g) => Some(css::Image::Gradient(g.clone())),
+        },
+        size: match size {
+            BgSize::Auto => LayerSize::Auto,
+            BgSize::Cover => LayerSize::Cover,
+            BgSize::Contain => LayerSize::Contain,
+            BgSize::Explicit(w, h) => LayerSize::Explicit(w.map(|w| to_len(&w, viewport)), h.map(|h| to_len(&h, viewport))),
+        },
+        position: (axis(&position.x, viewport), axis(&position.y, viewport)),
+        repeat: (repeat.x as u8, repeat.y as u8),
+        origin: box_code(origin),
+        clip: box_code(clip),
     }
 }
 
@@ -65,27 +95,10 @@ pub fn layers(bg: &BackgroundStyle, viewport: (f32, f32)) -> Vec<Layer> {
     (0..bg.layer_count())
         .filter_map(|i| {
             let l = bg.layer(i);
-            let image = match l.image {
-                Image::None => return None,
-                Image::Url(src) => css::Image::Url { src: image_source(src) },
-                Image::Gradient(g) => css::Image::Gradient(g.clone()),
-            };
-            Some(Layer {
-                image: Some(image),
-                size: match l.size {
-                    BgSize::Auto => LayerSize::Auto,
-                    BgSize::Cover => LayerSize::Cover,
-                    BgSize::Contain => LayerSize::Contain,
-                    BgSize::Explicit(w, h) => LayerSize::Explicit(
-                        w.map(|w| to_len(&w, viewport)),
-                        h.map(|h| to_len(&h, viewport)),
-                    ),
-                },
-                position: (axis(&l.position.x, viewport), axis(&l.position.y, viewport)),
-                repeat: (l.repeat.x as u8, l.repeat.y as u8),
-                origin: box_code(l.origin),
-                clip: box_code(l.clip),
-            })
+            if matches!(l.image, Image::None) {
+                return None;
+            }
+            Some(layer_of(l.image, &l.position, &l.size, &l.repeat, l.origin, l.clip, viewport))
         })
         .collect()
 }

@@ -1,4 +1,5 @@
-//! clip-path, mask-* and mask-border / border-image from the JSON mask-spec.ts builds.
+//! clip-path, mask-* and mask-border / border-image. mason-core parses the mask layers and
+//! clip-path; mask-spec.ts resolves the 9-slice parts into JSON.
 
 use crate::css::{self, Image, Layer, LayerSize, Len};
 use crate::element::Element;
@@ -15,7 +16,8 @@ pub enum Shape {
         sides: [Len; 4],
         radii: [(Len, Len); 4],
     },
-    /// Circle (one radius) or ellipse; radius kind 0 length, 1 closest-side, 2 farthest-side.
+    /// Circle (one radius) or ellipse; radius kind 0 length, 1 closest-side, 2 farthest-side,
+    /// 3 closest-corner, 4 farthest-corner.
     Ellipse {
         b: u8,
         cx: Len,
@@ -71,83 +73,53 @@ impl MaskSpec {
     }
 }
 
+fn shape_of(css: &str, viewport: (f32, f32)) -> Option<Shape> {
+    use mason_core::css::clip::{parse_clip_path, BasicShape, ShapeRadius};
+    use mason_core::css::length::Len as CoreLen;
+    let clip = parse_clip_path(css)?;
+    let b = clip.reference as u8;
+    let len = |l: &CoreLen| crate::background::to_len(l, viewport);
+    let axis = |a: &mason_core::css::background::PosAxis| crate::background::axis(a, viewport);
+    let far = |l: Len| Len { px: -l.px, pct: 100.0 - l.pct };
+    let sum = |a: Len, c: Len| Len { px: a.px + c.px, pct: a.pct + c.pct };
+    let corners = |r: &Option<[CoreLen; 8]>| -> [(Len, Len); 4] {
+        let r = r.map(|r| r.map(|l| len(&l))).unwrap_or_default();
+        [(r[0], r[1]), (r[2], r[3]), (r[4], r[5]), (r[6], r[7])]
+    };
+    let radius = |r: &ShapeRadius| match r {
+        ShapeRadius::ClosestSide => (1, Len::default()),
+        ShapeRadius::FarthestSide => (2, Len::default()),
+        ShapeRadius::ClosestCorner => (3, Len::default()),
+        ShapeRadius::FarthestCorner => (4, Len::default()),
+        ShapeRadius::Length(l) => (0, len(l)),
+    };
+    Some(match &clip.shape {
+        None => Shape::Box(b),
+        Some(BasicShape::Inset(e, r)) => Shape::Inset { b, sides: e.map(|l| len(&l)), radii: corners(r) },
+        Some(BasicShape::Rect(e, r)) => {
+            let at = |i: usize| e[i].map(|l| len(&l)).unwrap_or_default();
+            let edge = |i: usize| e[i].map(|l| far(len(&l))).unwrap_or_default();
+            Shape::Inset { b, sides: [at(0), edge(1), edge(2), at(3)], radii: corners(r) }
+        }
+        Some(BasicShape::Xywh(v, r)) => {
+            let v = v.map(|l| len(&l));
+            Shape::Inset { b, sides: [v[1], far(sum(v[0], v[2])), far(sum(v[1], v[3])), v[0]], radii: corners(r) }
+        }
+        Some(BasicShape::Circle(r, at)) => Shape::Ellipse { b, cx: axis(&at.x), cy: axis(&at.y), radii: vec![radius(r)] },
+        Some(BasicShape::Ellipse(rx, ry, at)) => {
+            Shape::Ellipse { b, cx: axis(&at.x), cy: axis(&at.y), radii: vec![radius(rx), radius(ry)] }
+        }
+        Some(BasicShape::Polygon { even_odd, points }) => {
+            Shape::Polygon { b, points: points.iter().map(|(x, y)| (len(x), len(y))).collect(), even_odd: *even_odd }
+        }
+        Some(BasicShape::Path { even_odd, data }) => {
+            Shape::Path { b, commands: mason_core::css::path::path_commands(data), even_odd: *even_odd }
+        }
+    })
+}
+
 fn f(v: &Value) -> f32 {
     v.as_f64().unwrap_or(0.0) as f32
-}
-
-fn lens(v: &[Value]) -> Vec<Len> {
-    v.chunks(2)
-        .map(|c| Len {
-            px: f(&c[0]),
-            pct: c.get(1).map_or(0.0, f),
-        })
-        .collect()
-}
-
-fn shape_of(v: &Value) -> Option<Shape> {
-    let b = v.get("b").and_then(Value::as_u64).unwrap_or(0) as u8;
-    let values = v
-        .get("v")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let even_odd = v.get("e").and_then(Value::as_bool).unwrap_or(false);
-    match v.get("s").and_then(Value::as_u64)? {
-        0 => Some(Shape::Box(b)),
-        1 if values.len() >= 24 => {
-            let l = lens(&values);
-            let radii = [(l[4], l[5]), (l[6], l[7]), (l[8], l[9]), (l[10], l[11])];
-            Some(Shape::Inset {
-                b,
-                sides: [l[0], l[1], l[2], l[3]],
-                radii,
-            })
-        }
-        2 | 3 if values.len() >= 6 => {
-            let l = lens(&values);
-            let kinds: Vec<u8> = v
-                .get("k")
-                .and_then(Value::as_array)
-                .map(|k| k.iter().map(|x| x.as_u64().unwrap_or(0) as u8).collect())
-                .unwrap_or_default();
-            let radii = l[2..]
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (kinds.get(i).copied().unwrap_or(1), *r))
-                .collect();
-            Some(Shape::Ellipse {
-                b,
-                cx: l[0],
-                cy: l[1],
-                radii,
-            })
-        }
-        4 => {
-            let l = lens(&values);
-            Some(Shape::Polygon {
-                b,
-                points: l
-                    .chunks(2)
-                    .filter(|c| c.len() == 2)
-                    .map(|c| (c[0], c[1]))
-                    .collect(),
-                even_odd,
-            })
-        }
-        5 => {
-            let commands = v
-                .get("pc")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().map(f).collect())
-                .unwrap_or_default();
-            Some(Shape::Path {
-                b,
-                commands,
-                even_odd,
-            })
-        }
-        _ => None,
-    }
 }
 
 fn nine_slice_of(v: &Value) -> Option<NineSlice> {
@@ -181,25 +153,36 @@ fn nine_slice_of(v: &Value) -> Option<NineSlice> {
     })
 }
 
-/// `{ l?: [layer + m, k], cp?: shape, mb?: nine-slice }`; '' clears.
-pub fn parse_mask(spec: &str) -> Option<MaskSpec> {
+/// `{ m?: [8 mask-* longhands], cp?: clip-path, mb?: nine-slice }`; '' clears.
+pub fn parse_mask(spec: &str, viewport: (f32, f32)) -> Option<MaskSpec> {
+    use mason_core::css::mask::{mask_layers, MaskLonghands};
     let root: Value = serde_json::from_str(spec).ok()?;
-    let layers = root
-        .get("l")
+    let longhands: Vec<&str> = root
+        .get("m")
         .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .map(|l| MaskLayer {
-                    layer: css::layer_of(l),
-                    mode: l.get("m").and_then(Value::as_u64).unwrap_or(0) as u8,
-                    composite: l.get("k").and_then(Value::as_u64).unwrap_or(0) as u8,
-                })
-                .collect()
-        })
+        .map(|list| list.iter().map(|v| v.as_str().unwrap_or("")).collect())
         .unwrap_or_default();
+    let at = |i: usize| longhands.get(i).copied().unwrap_or("");
+    let layers = mask_layers(&MaskLonghands {
+        image: at(0),
+        size: at(1),
+        position: at(2),
+        repeat: at(3),
+        origin: at(4),
+        clip: at(5),
+        mode: at(6),
+        composite: at(7),
+    })
+    .iter()
+    .map(|m| MaskLayer {
+        layer: crate::background::layer_of(&m.image, &m.position, &m.size, &m.repeat, m.origin, m.clip, viewport),
+        mode: m.mode,
+        composite: m.composite,
+    })
+    .collect();
     let spec = MaskSpec {
         layers,
-        clip: root.get("cp").and_then(shape_of),
+        clip: root.get("cp").and_then(Value::as_str).and_then(|css| shape_of(css, viewport)),
         border: root.get("mb").and_then(nine_slice_of),
     };
     (!spec.is_empty()).then_some(spec)
@@ -262,7 +245,15 @@ pub fn geometry(shape: &Shape, g: &BoxGeometry) -> Geometry {
             let (x, y) = (r.x() + cx.resolve(w), r.y() + cy.resolve(h));
             let (dl, dr, dt, db) = (x - r.x(), r.x() + w - x, y - r.y(), r.y() + h - y);
             let resolve = |(kind, len): (u8, Len), axis: Option<bool>| -> f32 {
+                let corners = [dl.hypot(dt), dr.hypot(dt), dl.hypot(db), dr.hypot(db)];
                 match (kind, axis) {
+                    (3, None) => corners.into_iter().fold(f32::MAX, f32::min),
+                    (4, None) => corners.into_iter().fold(0.0, f32::max),
+                    // Corner keywords keep the box's aspect ratio (CSS Shapes 2).
+                    (3, Some(true)) => dl.min(dr) * std::f32::consts::SQRT_2,
+                    (4, Some(true)) => dl.max(dr) * std::f32::consts::SQRT_2,
+                    (3, Some(false)) => dt.min(db) * std::f32::consts::SQRT_2,
+                    (4, Some(false)) => dt.max(db) * std::f32::consts::SQRT_2,
                     (1, None) => dl.min(dr).min(dt).min(db),
                     (2, None) => dl.max(dr).max(dt).max(db),
                     (1, Some(true)) => dl.min(dr),

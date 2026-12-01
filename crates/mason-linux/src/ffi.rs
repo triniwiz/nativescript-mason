@@ -1131,12 +1131,13 @@ pub unsafe extern "C" fn mason_gtk_css_set_filter(el: W, spec: *const c_char, ba
     css_changed(&el, false);
 }
 
-/// mask-* / clip-path (0) or border-image (1) JSON.
+/// mask-* / clip-path (0) or border-image (1) JSON; see mask-spec.ts.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_mask(el: W, which: i32, spec: *const c_char) {
     let Some(el) = element(el) else { return };
     if which == 0 {
-        el.css().mask = crate::mask::parse_mask(&string(spec));
+        let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+        el.css().mask = crate::mask::parse_mask(&string(spec), viewport);
     } else {
         el.css().border_image = crate::mask::parse_border_image(&string(spec));
     }
