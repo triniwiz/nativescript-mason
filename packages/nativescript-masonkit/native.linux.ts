@@ -731,7 +731,10 @@ export class Css {
     if (transformed(element)) mason_gtk_css_background_image(element, source ?? '', fit | 0, alignX | 0, alignY | 0);
   }
 
-  /** -1 when invalid, else the shorthand's colour: `2^32 + argb`, `2^33` for currentColor, 0 for none. */
+  static SetAppFolder(path: string) {
+    mason_gtk_css_set_app_folder(path ?? '');
+  }
+
   static SetBackground(element: Element, property: number, value: string): number {
     return transformed(element) ? mason_gtk_css_set_background(element, property, value ?? '') : -1;
   }

@@ -1068,9 +1068,12 @@ pub unsafe extern "C" fn mason_gtk_css_background_image(
     css_changed(&el, false);
 }
 
-/// Applies one background property (`property` per background-buffer.schema PROPERTY).
-/// Returns -1 when the value is invalid, else the shorthand's `background-color` as
-/// `1 << 32 | argb` (`2 << 32` for currentColor), or 0 when it sets none.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
+    crate::background::set_app_folder(&string(path));
+}
+
+/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {
     use mason_core::css::background::BgProperty;

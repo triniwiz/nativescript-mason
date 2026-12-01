@@ -9,7 +9,22 @@ use mason_core::css::length::{Len, LenUnit};
 
 const ROOT_FONT_SIZE: f32 = 16.0;
 
-/// CSS px for a non-percent length; `viewport` is (width, height).
+thread_local! {
+    static APP_FOLDER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+pub fn set_app_folder(path: &str) {
+    APP_FOLDER.with(|f| *f.borrow_mut() = path.trim_end_matches('/').to_string());
+}
+
+fn image_source(src: &str) -> String {
+    match src.strip_prefix("~/") {
+        Some(rest) => APP_FOLDER.with(|f| format!("{}/{}", f.borrow(), rest)),
+        None => src.to_string(),
+    }
+}
+
+/// CSS px for a non-percent length.
 pub fn len_px(l: &Len, viewport: (f32, f32)) -> f32 {
     let (vw, vh) = viewport;
     match l.unit {
@@ -43,7 +58,6 @@ fn box_code(b: BgBox) -> u8 {
     }
 }
 
-/// The painted layers; `none` images are dropped as on the other platforms.
 pub fn layers(bg: &BackgroundStyle, viewport: (f32, f32)) -> Vec<Layer> {
     if bg.is_initial() {
         return Vec::new();
@@ -53,7 +67,7 @@ pub fn layers(bg: &BackgroundStyle, viewport: (f32, f32)) -> Vec<Layer> {
             let l = bg.layer(i);
             let image = match l.image {
                 Image::None => return None,
-                Image::Url(src) => css::Image::Url { src: src.clone() },
+                Image::Url(src) => css::Image::Url { src: image_source(src) },
                 Image::Gradient(g) => css::Image::Gradient(g.clone()),
             };
             Some(Layer {
@@ -76,8 +90,7 @@ pub fn layers(bg: &BackgroundStyle, viewport: (f32, f32)) -> Vec<Layer> {
         .collect()
 }
 
-/// CSS position fix-up: ends default to 0 and 1, a stop before an earlier one moves up to
-/// it, runs without positions spread evenly between their neighbours.
+/// CSS stop position fix-up.
 fn fix_positions(given: &[Option<f32>]) -> Vec<f32> {
     let n = given.len();
     let mut out = vec![0.0; n];
@@ -114,7 +127,7 @@ fn lerp_argb(a: u32, b: u32, w: f32) -> u32 {
 
 const HINT_SAMPLES: usize = 16;
 
-/// Stop offsets along a line `length` px long (0 for conic), hints expanded into samples.
+/// Stop offsets along a `length` px line (0 for conic), hints expanded.
 pub fn resolve_stops(g: &Gradient, length: f32, current: u32, viewport: (f32, f32)) -> Vec<Stop> {
     let fraction = |l: &Len| -> Option<f32> {
         if l.is_percent() {
@@ -180,7 +193,6 @@ pub fn resolve_stops(g: &Gradient, length: f32, current: u32, viewport: (f32, f3
     out
 }
 
-/// A position's point inside a `w` x `h` box.
 pub fn point(x: &PosAxis, y: &PosAxis, w: f32, h: f32, viewport: (f32, f32)) -> (f32, f32) {
     (
         x.fraction * w + len_px(&x.offset, viewport),
@@ -270,6 +282,16 @@ mod tests {
         assert_eq!((l[0].position.0.px, l[0].position.0.pct), (-10.0, 100.0));
         assert!(matches!(l[0].size, LayerSize::Explicit(Some(w), Some(h)) if w.pct == 50.0 && h.px == 32.0));
         assert_eq!((l[1].origin, l[1].clip), (2, 4));
+    }
+
+    #[test]
+    fn app_relative_urls() {
+        set_app_folder("/opt/app/");
+        let mut bg = BackgroundStyle::default();
+        bg.set(BgProperty::Image, "url(~/images/a.png), url(/abs/b.png)").unwrap();
+        let l = layers(&bg, (0.0, 0.0));
+        assert!(matches!(&l[0].image, Some(css::Image::Url { src }) if src == "/opt/app/images/a.png"));
+        assert!(matches!(&l[1].image, Some(css::Image::Url { src }) if src == "/abs/b.png"));
     }
 
     /// Paints `css` into a `w` x `h` texture through paint.rs; needs a display.
