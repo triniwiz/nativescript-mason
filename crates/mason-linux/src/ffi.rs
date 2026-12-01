@@ -1208,6 +1208,20 @@ pub unsafe extern "C" fn mason_gtk_css_apply_transform(
     css_changed(&el, true);
 }
 
+/// A CSS transform as written, for a `width` x `height` box; lengths resolve against `em` and `rem`.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char, width: f64, height: f64, em: f32, rem: f32) {
+    use mason_core::css::filter::LengthBasis;
+    use mason_core::css::transform::{affine, parse_transform};
+    let Some(el) = element(el) else { return };
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    el.css().matrix = parse_transform(&string(value))
+        .filter(|fns| !fns.is_empty())
+        .map(|fns| affine(&fns, &basis, (width as f32, height as f32)).map(f64::from));
+    css_changed(&el, true);
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_clear_transform(el: W) {
     let Some(el) = element(el) else { return };

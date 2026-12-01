@@ -230,6 +230,8 @@ declare namespace NativeScript.Mason {
     static ApplyOpacity(element: any, opacity: number): void;
     static ApplyTransform(element: any, m11: number, m12: number, m21: number, m22: number, offsetX: number, offsetY: number): void;
     static ClearTransform(element: any): void;
+    /** A CSS transform as written, for a width x height box; lengths resolve against `em` and `rem` (DIPs). */
+    static SetTransform(element: any, value: string, width: number, height: number, em: number, rem: number): void;
     static ApplyCornerRadius(element: any, offsetX: number, offsetY: number, width: number, height: number, radiusX: number, radiusY: number): void;
     static ClearClip(element: any): void;
     static CreateShadow(width: number, height: number, blurRadius: number, spread: number, cornerRadius: number, offsetX: number, offsetY: number, argb: number): CssImageResult;

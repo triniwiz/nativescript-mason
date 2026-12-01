@@ -20,6 +20,17 @@ namespace mason_steps
         return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
     }
 
+    // The viewport only when `css` has a viewport unit: the lookup costs WinRT calls.
+    inline std::pair<float, float> ViewportFor(winrt::Microsoft::UI::Xaml::UIElement const& element, std::string const& css)
+    {
+        for (size_t i = 0; i + 1 < css.size(); ++i)
+        {
+            const char c = static_cast<char>(css[i] | 0x20), n = static_cast<char>(css[i + 1] | 0x20);
+            if (c == 'v' && (n == 'w' || n == 'h' || n == 'm')) return ViewportOf(element);
+        }
+        return { 0.0f, 0.0f };
+    }
+
     inline std::wstring Take(CMasonBuffer* buffer)
     {
         std::wstring out;
@@ -48,7 +59,7 @@ namespace mason_steps
     {
         if (value.empty()) return {};
         const std::string css = winrt::to_string(value);
-        const auto [vw, vh] = ViewportOf(element);
+        const auto [vw, vh] = ViewportFor(element, css);
         return Take(mason_css_filter_steps(css.c_str(), em, rem, vw, vh, current));
     }
 
@@ -57,7 +68,7 @@ namespace mason_steps
     {
         if (value.empty()) return {};
         const std::string css = winrt::to_string(value);
-        const auto [vw, vh] = ViewportOf(element);
+        const auto [vw, vh] = ViewportFor(element, css);
         return Take(mason_css_shadow_steps(css.c_str(), text, em, rem, vw, vh, current));
     }
 

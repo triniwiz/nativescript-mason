@@ -28,6 +28,7 @@ declare function mason_gtk_css_background_image(element: interop.Pointer | inter
 declare function mason_gtk_css_clear_background(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
 declare function mason_gtk_css_clear_transform(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_css_set_transform(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, width: number, height: number, em: number, rem: number): void;
 
 declare function mason_gtk_css_linear_gradient(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, angle: number, corner_x: number, corner_y: number, stops: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, interpolation: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 

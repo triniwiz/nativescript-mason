@@ -15,6 +15,7 @@ namespace winrt::NativeScript::Mason::implementation
         static void ApplyTransform(winrt::Microsoft::UI::Xaml::UIElement const& element,
             double m11, double m12, double m21, double m22, double offsetX, double offsetY);
         static void ClearTransform(winrt::Microsoft::UI::Xaml::UIElement const& element);
+        static void SetTransform(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& value, double width, double height, float em, float rem);
         static void SetTransformOrigin(winrt::Microsoft::UI::Xaml::UIElement const& element, double x, double y);
         static void SetTransforms(winrt::Microsoft::UI::Xaml::UIElement const& element, double scaleX, double scaleY, double angle, double translateX, double translateY, double originX, double originY);
 

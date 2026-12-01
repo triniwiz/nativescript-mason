@@ -490,6 +490,18 @@ namespace winrt::NativeScript::Mason::implementation
         mason_position::SetCssTransform(element, nullptr);
     }
 
+    void Css::SetTransform(mux::UIElement const& element, hstring const& value, double width, double height, float em, float rem)
+    {
+        if (!element) return;
+        const std::string css = winrt::to_string(value);
+        const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        float m[6]{};
+        if (!css.empty() && mason_css_transform_affine(css.c_str(), static_cast<float>(width), static_cast<float>(height), em, rem, vw, vh, m))
+            ApplyTransform(element, m[0], m[1], m[2], m[3], m[4], m[5]);
+        else
+            ClearTransform(element);
+    }
+
     void Css::SetTransformOrigin(mux::UIElement const& element, double x, double y)
     {
         if (element) element.RenderTransformOrigin({ static_cast<float>(x), static_cast<float>(y) });
