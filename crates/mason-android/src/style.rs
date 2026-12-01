@@ -17,37 +17,46 @@ pub(crate) const JAVA_ARRAY_TYPE: ReturnType = ReturnType::Array;
 pub(crate) const JAVA_LONG_TYPE: ReturnType =
     ReturnType::Primitive(jni::signature::Primitive::Long);
 
-/// A Java string as `&str`, borrowing JNI's buffer; only NUL or non-BMP text is copied.
-pub(crate) enum JStr<'local, 'other_local: 'obj_ref, 'obj_ref> {
-    Borrowed(jni::strings::JavaStr<'local, 'other_local, 'obj_ref>),
+/// A Java string as `&str`, read into a stack buffer; only NUL or non-BMP text is converted.
+pub(crate) enum JStr {
+    Utf8(smallvec::SmallVec<[u8; 256]>),
     Owned(String),
 }
 
-impl std::ops::Deref for JStr<'_, '_, '_> {
+impl std::ops::Deref for JStr {
     type Target = str;
     fn deref(&self) -> &str {
         match self {
             // Checked as UTF-8 when the guard was made.
-            JStr::Borrowed(chars) => unsafe { std::str::from_utf8_unchecked(chars.to_bytes()) },
+            JStr::Utf8(bytes) => unsafe { std::str::from_utf8_unchecked(bytes) },
             JStr::Owned(s) => s,
         }
     }
 }
 
 /// Every caller is a native declared with a String parameter, so the String class check
-/// `get_string` makes is skipped.
-pub(crate) fn get_string_lossy<'local, 'other_local: 'obj_ref, 'obj_ref>(
-    env: &JNIEnv<'local>,
-    value: &'obj_ref JString<'other_local>,
-) -> Option<JStr<'local, 'other_local, 'obj_ref>> {
+/// `get_string` makes is skipped, and GetStringUTFRegion fills our buffer instead of
+/// GetStringUTFChars allocating one.
+pub(crate) fn get_string_lossy(env: &JNIEnv, value: &JString) -> Option<JStr> {
     if value.is_null() {
         return None;
     }
-    let chars = unsafe { env.get_string_unchecked(value) }.ok()?;
-    if std::str::from_utf8(chars.to_bytes()).is_ok() {
-        Some(JStr::Borrowed(chars))
-    } else {
-        Some(JStr::Owned(String::from(std::borrow::Cow::<str>::from(&*chars))))
+    unsafe {
+        let raw = env.get_raw();
+        let functions = &**raw;
+        let s = value.as_raw();
+        let chars = (functions.GetStringLength?)(raw, s);
+        let bytes = (functions.GetStringUTFLength?)(raw, s).max(0) as usize;
+        let mut buf = smallvec::SmallVec::<[u8; 256]>::with_capacity(bytes + 1);
+        (functions.GetStringUTFRegion?)(raw, s, 0, chars, buf.as_mut_ptr() as *mut std::ffi::c_char);
+        buf.set_len(bytes);
+        if std::str::from_utf8(&buf).is_ok() {
+            Some(JStr::Utf8(buf))
+        } else {
+            buf.push(0);
+            let cstr = jni::strings::JNIStr::from_ptr(buf.as_ptr() as *const std::ffi::c_char);
+            Some(JStr::Owned(String::from(std::borrow::Cow::<str>::from(cstr))))
+        }
     }
 }
 
