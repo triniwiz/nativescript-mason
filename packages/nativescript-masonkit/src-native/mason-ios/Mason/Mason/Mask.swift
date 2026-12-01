@@ -168,13 +168,22 @@ final class Mask {
   static func parseLayers(image: String, size: String = "", position: String = "", repeat: String = "",
                           origin: String = "", clip: String = "", mode: String = "", composite: String = "") -> [MaskLayer] {
     if image.isEmpty { return [] }
-    // Unset longhands go as null, so only the strings that were set are read.
-    let strings: [String] = [image, size, position, `repeat`, origin, clip, mode, composite]
-    let values: [UnsafeMutablePointer<CChar>?] = strings.map { (v: String) in v.isEmpty ? nil : strdup(v) }
-    defer { values.forEach { free($0) } }
-    let pointers: [UnsafePointer<CChar>?] = values.map { $0.map { UnsafePointer($0) } }
-    let data = pointers.withUnsafeBufferPointer { BackgroundBufferReader.take(mason_css_parse_mask($0.baseAddress)) }
-    return data.map(BackgroundBufferReader.decodeMask) ?? []
+    // Unset longhands go as null; set ones are borrowed, not copied.
+    var pointers = [UnsafePointer<CChar>?](repeating: nil, count: 8)
+    let strings = [image, size, position, `repeat`, origin, clip, mode, composite]
+    func call(_ i: Int) -> [MaskLayer] {
+      if i == strings.count {
+        return pointers.withUnsafeBufferPointer {
+          BackgroundBufferReader.read(mason_css_parse_mask($0.baseAddress), BackgroundBufferReader.decodeMask)
+        } ?? []
+      }
+      if strings[i].isEmpty { return call(i + 1) }
+      return strings[i].withCString { p in
+        pointers[i] = p
+        return call(i + 1)
+      }
+    }
+    return call(0)
   }
 
   /// Device scale to rasterize a `size`-point mask at.
