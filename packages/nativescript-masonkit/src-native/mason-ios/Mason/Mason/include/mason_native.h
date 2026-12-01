@@ -226,6 +226,21 @@ bool mason_css_transform_affine(const char *value,
                                 float viewport_height,
                                 float *out);
 
+/**
+ * Parses a box shorthand (a `BoxShorthand` property code) and writes it into the `len`-byte
+ * style buffer at `buffer`; false when the value is invalid, leaving the buffer as it was.
+ */
+bool mason_css_apply_box(uint8_t property,
+                         const char *value,
+                         float em,
+                         float rem,
+                         float viewport_width,
+                         float viewport_height,
+                         float scale,
+                         uint32_t current_argb,
+                         uint8_t *buffer,
+                         uintptr_t len);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 void mason_node_set_segments(CMason *mason,

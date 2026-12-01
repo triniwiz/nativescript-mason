@@ -1,0 +1,484 @@
+//! `padding`, `margin`, `inset`, `border`, `border-radius` and `corner-shape`, parsed and written
+//! straight into a node's style buffer.
+
+use super::background::parse_with;
+use super::color::{parse_color, CssColor};
+use super::filter::LengthBasis;
+use super::box_keys::property;
+use super::length::{len_from_dimension, Len, LenUnit};
+use crate::style::arena::STYLE_BUFFER_SIZE;
+use crate::style::StyleKeys;
+use cssparser::{ParseError, Parser, Token};
+
+type PResult<'i, T> = Result<T, ParseError<'i, ()>>;
+
+/// Lengths resolve to the platform's pixels: CSS px times `scale` (a `dppx` length is as is).
+#[derive(Clone, Copy, Debug)]
+pub struct BoxBasis {
+    pub lengths: LengthBasis,
+    pub scale: f32,
+}
+
+/// A length-percentage-auto in the buffer's encoding: (type, value), with types
+/// `AUTO` 0, `LENGTH` 1 and `PERCENT` 2. `padding` and radii use length-percentage types
+/// (`LENGTH` 0, `PERCENT` 1); [`lp_codes`] converts.
+pub type Encoded = (i8, f32);
+
+pub const LPA_AUTO: i8 = 0;
+pub const LPA_LENGTH: i8 = 1;
+pub const LPA_PERCENT: i8 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Value {
+    Auto,
+    Len(Len),
+}
+
+/// A length-percentage; a bare number is px, as elsewhere in Mason.
+fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, Value> {
+    let location = input.current_source_location();
+    match *input.next()? {
+        Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit).map(Value::Len),
+        Token::Percentage { unit_value, .. } => Some(Value::Len(Len::percent(unit_value))),
+        Token::Number { value, .. } => Some(Value::Len(Len::px(value))),
+        Token::Ident(ref i) if auto && i.eq_ignore_ascii_case("auto") => Some(Value::Auto),
+        _ => None,
+    }
+    .ok_or_else(|| location.new_custom_error(()))
+}
+
+/// Lengths past this many CSS px are clamped (`calc(infinity * 1px)` arrives as f32::MAX).
+const MAX_PX: f32 = 9999.0;
+
+fn encode(v: Value, basis: &BoxBasis) -> Encoded {
+    match v {
+        Value::Auto => (LPA_AUTO, 0.0),
+        Value::Len(l) if l.unit == LenUnit::Percent => (LPA_PERCENT, l.value),
+        Value::Len(l) if l.unit == LenUnit::Dppx => (LPA_LENGTH, l.value.clamp(-MAX_PX, MAX_PX)),
+        Value::Len(l) => (LPA_LENGTH, basis.lengths.px(l).clamp(-MAX_PX, MAX_PX) * basis.scale),
+    }
+}
+
+/// Length-percentage codes for an encoded value (`auto` is never produced where they apply).
+pub fn lp_codes(v: Encoded) -> Encoded {
+    (if v.0 == LPA_PERCENT { 1 } else { 0 }, v.1)
+}
+
+fn expand<T: Copy>(list: &[T]) -> Option<[T; 4]> {
+    Some(match *list {
+        [a] => [a, a, a, a],
+        [a, b] => [a, b, a, b],
+        [a, b, c] => [a, b, c, b],
+        [a, b, c, d] => [a, b, c, d],
+        _ => return None,
+    })
+}
+
+fn list<'i, T: Copy>(input: &mut Parser<'i, '_>, f: impl Fn(&mut Parser<'i, '_>) -> PResult<'i, T>) -> PResult<'i, [T; 4]> {
+    let mut out = vec![f(input)?];
+    while out.len() < 4 {
+        match input.try_parse(|i| f(i)) {
+            Ok(v) => out.push(v),
+            Err(_) => break,
+        }
+    }
+    expand(&out).ok_or_else(|| input.new_custom_error(()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidesKind {
+    Padding,
+    Margin,
+    Inset,
+}
+
+/// Sides in the buffer's order: left, right, top, bottom; length-percentage-auto codes.
+/// `padding` takes no `auto` and no negative values.
+pub fn sides(css: &str, kind: SidesKind, basis: &BoxBasis) -> Option<[Encoded; 4]> {
+    let auto = kind != SidesKind::Padding;
+    let [t, r, b, l] = parse_with(css.trim(), |i| list(i, |i| value(i, auto)))?;
+    if kind == SidesKind::Padding && [t, r, b, l].iter().any(|v| matches!(v, Value::Len(l) if l.value < 0.0)) {
+        return None;
+    }
+    Some([encode(l, basis), encode(r, basis), encode(t, basis), encode(b, basis)])
+}
+
+fn non_negative<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Value> {
+    let location = i.current_source_location();
+    match value(i, false)? {
+        Value::Len(l) if l.value >= 0.0 => Ok(Value::Len(l)),
+        _ => Err(location.new_custom_error(())),
+    }
+}
+
+/// Corners top-left x y, top-right x y, bottom-right x y, bottom-left x y; length-percentage-auto codes.
+pub fn radius(css: &str, basis: &BoxBasis) -> Option<[Encoded; 8]> {
+    let (h, v) = parse_with(css.trim(), |i| {
+        let h = list(i, non_negative)?;
+        let v = if i.try_parse(|i| i.expect_delim('/')).is_ok() { list(i, non_negative)? } else { h };
+        Ok((h, v))
+    })?;
+    let e = |x: Value| encode(x, basis);
+    Some([e(h[0]), e(v[0]), e(h[1]), e(v[1]), e(h[2]), e(v[2]), e(h[3]), e(v[3])])
+}
+
+fn corner<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, f32> {
+    let location = i.current_source_location();
+    if let Ok(k) = i.try_parse(|i| {
+        let location = i.current_source_location();
+        let ident = i.expect_ident()?;
+        Ok::<_, ParseError<'i, ()>>(cssparser::match_ignore_ascii_case! { ident,
+            "round" => 1.0,
+            "squircle" => 2.0,
+            "bevel" => 0.0,
+            "scoop" => -1.0,
+            "notch" => f32::NEG_INFINITY,
+            "square" => f32::INFINITY,
+            _ => return Err(location.new_custom_error(())),
+        })
+    }) {
+        return Ok(k);
+    }
+    let name = i.expect_function()?.clone();
+    if !name.eq_ignore_ascii_case("superellipse") {
+        return Err(location.new_custom_error(()));
+    }
+    i.parse_nested_block(|i| {
+        if let Ok(v) = i.try_parse(|i| i.expect_number()) {
+            return Ok(v);
+        }
+        let location = i.current_source_location();
+        let ident = i.expect_ident()?;
+        if ident.eq_ignore_ascii_case("infinity") {
+            Ok(f32::INFINITY)
+        } else if ident.eq_ignore_ascii_case("-infinity") {
+            Ok(f32::NEG_INFINITY)
+        } else {
+            Err(location.new_custom_error(()))
+        }
+    })
+}
+
+/// Each corner's superellipse parameter, top-left, top-right, bottom-right, bottom-left.
+pub fn corner_shape(css: &str) -> Option<[f32; 4]> {
+    let t = css.trim();
+    if t.is_empty() || ["initial", "unset", "revert", "none"].iter().any(|k| t.eq_ignore_ascii_case(k)) {
+        return Some([1.0; 4]);
+    }
+    parse_with(t, |i| list(i, corner))
+}
+
+/// The buffer's border-style codes.
+const BORDER_STYLES: [&str; 10] = ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
+
+/// `border` / `border-<side>`: each part is `None` when the value leaves it out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderParts {
+    /// Platform pixels.
+    pub width: Option<f32>,
+    pub style: Option<u8>,
+    /// `Some(None)` is `currentColor`.
+    pub color: Option<Option<CssColor>>,
+}
+
+fn width_of<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, f32> {
+    let location = i.current_source_location();
+    if let Ok(w) = i.try_parse(|i| {
+        let location = i.current_source_location();
+        let ident = i.expect_ident()?;
+        Ok::<_, ParseError<'i, ()>>(cssparser::match_ignore_ascii_case! { ident,
+            "thin" => 1.0,
+            "medium" => 3.0,
+            "thick" => 5.0,
+            _ => return Err(location.new_custom_error(())),
+        })
+    }) {
+        return Ok(w * basis.scale);
+    }
+    match value(i, false)? {
+        Value::Len(l) if l.unit != LenUnit::Percent && l.value >= 0.0 => Ok(encode(Value::Len(l), basis).1),
+        _ => Err(location.new_custom_error(())),
+    }
+}
+fn style_of<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, u8> {
+    let location = i.current_source_location();
+    let ident = i.expect_ident()?;
+    BORDER_STYLES
+        .iter()
+        .position(|s| ident.eq_ignore_ascii_case(s))
+        .map(|p| p as u8)
+        .ok_or_else(|| location.new_custom_error(()))
+}
+
+pub fn border(css: &str, basis: &BoxBasis) -> Option<BorderParts> {
+    parse_with(css.trim(), |i| {
+        let mut parts = BorderParts { width: None, style: None, color: None };
+        while !i.is_exhausted() {
+            if parts.width.is_none() {
+                if let Ok(w) = i.try_parse(|i| width_of(i, basis)) {
+                    parts.width = Some(w);
+                    continue;
+                }
+            }
+            if parts.style.is_none() {
+                if let Ok(s) = i.try_parse(style_of) {
+                    parts.style = Some(s);
+                    continue;
+                }
+            }
+            if parts.color.is_none() {
+                if let Ok(c) = i.try_parse(parse_color) {
+                    parts.color = Some(Some(c).filter(|c| *c != CssColor::CurrentColor));
+                    continue;
+                }
+            }
+            return Err(i.new_custom_error(()));
+        }
+        Ok(parts)
+    })
+}
+
+const MEDIUM: f32 = 3.0;
+const SOLID: u8 = 4;
+const BLACK: u32 = 0xff00_0000;
+
+fn put_i8(buf: &mut [u8], at: StyleKeys, v: i8) {
+    buf[at as usize] = v as u8;
+}
+
+fn put_f32(buf: &mut [u8], at: StyleKeys, v: f32) {
+    let at = at as usize;
+    buf[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put_u32(buf: &mut [u8], at: StyleKeys, v: u32) {
+    let at = at as usize;
+    buf[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put(buf: &mut [u8], (ty, value): Encoded, keys: (StyleKeys, StyleKeys)) {
+    put_i8(buf, keys.0, ty);
+    put_f32(buf, keys.1, value);
+}
+
+use StyleKeys as K;
+
+const PADDING_KEYS: [(K, K); 4] = [
+    (K::PADDING_LEFT_TYPE, K::PADDING_LEFT_VALUE),
+    (K::PADDING_RIGHT_TYPE, K::PADDING_RIGHT_VALUE),
+    (K::PADDING_TOP_TYPE, K::PADDING_TOP_VALUE),
+    (K::PADDING_BOTTOM_TYPE, K::PADDING_BOTTOM_VALUE),
+];
+const MARGIN_KEYS: [(K, K); 4] = [
+    (K::MARGIN_LEFT_TYPE, K::MARGIN_LEFT_VALUE),
+    (K::MARGIN_RIGHT_TYPE, K::MARGIN_RIGHT_VALUE),
+    (K::MARGIN_TOP_TYPE, K::MARGIN_TOP_VALUE),
+    (K::MARGIN_BOTTOM_TYPE, K::MARGIN_BOTTOM_VALUE),
+];
+const INSET_KEYS: [(K, K); 4] = [
+    (K::INSET_LEFT_TYPE, K::INSET_LEFT_VALUE),
+    (K::INSET_RIGHT_TYPE, K::INSET_RIGHT_VALUE),
+    (K::INSET_TOP_TYPE, K::INSET_TOP_VALUE),
+    (K::INSET_BOTTOM_TYPE, K::INSET_BOTTOM_VALUE),
+];
+/// Per side, left, right, top, bottom: width type, width value, style, color.
+const BORDER_KEYS: [(K, K, K, K); 4] = [
+    (K::BORDER_LEFT_TYPE, K::BORDER_LEFT_VALUE, K::BORDER_LEFT_STYLE, K::BORDER_LEFT_COLOR),
+    (K::BORDER_RIGHT_TYPE, K::BORDER_RIGHT_VALUE, K::BORDER_RIGHT_STYLE, K::BORDER_RIGHT_COLOR),
+    (K::BORDER_TOP_TYPE, K::BORDER_TOP_VALUE, K::BORDER_TOP_STYLE, K::BORDER_TOP_COLOR),
+    (K::BORDER_BOTTOM_TYPE, K::BORDER_BOTTOM_VALUE, K::BORDER_BOTTOM_STYLE, K::BORDER_BOTTOM_COLOR),
+];
+/// In `radius` order: top-left x y, top-right x y, bottom-right x y, bottom-left x y.
+const RADIUS_KEYS: [(K, K); 8] = [
+    (K::BORDER_RADIUS_TOP_LEFT_X_TYPE, K::BORDER_RADIUS_TOP_LEFT_X_VALUE),
+    (K::BORDER_RADIUS_TOP_LEFT_Y_TYPE, K::BORDER_RADIUS_TOP_LEFT_Y_VALUE),
+    (K::BORDER_RADIUS_TOP_RIGHT_X_TYPE, K::BORDER_RADIUS_TOP_RIGHT_X_VALUE),
+    (K::BORDER_RADIUS_TOP_RIGHT_Y_TYPE, K::BORDER_RADIUS_TOP_RIGHT_Y_VALUE),
+    (K::BORDER_RADIUS_BOTTOM_RIGHT_X_TYPE, K::BORDER_RADIUS_BOTTOM_RIGHT_X_VALUE),
+    (K::BORDER_RADIUS_BOTTOM_RIGHT_Y_TYPE, K::BORDER_RADIUS_BOTTOM_RIGHT_Y_VALUE),
+    (K::BORDER_RADIUS_BOTTOM_LEFT_X_TYPE, K::BORDER_RADIUS_BOTTOM_LEFT_X_VALUE),
+    (K::BORDER_RADIUS_BOTTOM_LEFT_Y_TYPE, K::BORDER_RADIUS_BOTTOM_LEFT_Y_VALUE),
+];
+const EXPONENT_KEYS: [K; 4] = [
+    K::BORDER_RADIUS_TOP_LEFT_EXPONENT,
+    K::BORDER_RADIUS_TOP_RIGHT_EXPONENT,
+    K::BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT,
+    K::BORDER_RADIUS_BOTTOM_LEFT_EXPONENT,
+];
+
+/// Parses `css` for the [`property`] code and writes it into `buf`, a node's style buffer.
+/// An empty value resets the property; an invalid one leaves `buf` untouched and returns false.
+/// A `border` leaves out parts as medium, solid and black; `currentColor` is `current_argb`.
+pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> bool {
+    if buf.len() < STYLE_BUFFER_SIZE {
+        return false;
+    }
+    let empty = css.trim().is_empty();
+    match prop {
+        property::PADDING | property::MARGIN | property::INSET => {
+            let (kind, keys) = match prop {
+                property::PADDING => (SidesKind::Padding, &PADDING_KEYS),
+                property::MARGIN => (SidesKind::Margin, &MARGIN_KEYS),
+                _ => (SidesKind::Inset, &INSET_KEYS),
+            };
+            let zero = if kind == SidesKind::Padding { (0, 0.0) } else { (LPA_LENGTH, 0.0) };
+            let Some(values) = (if empty { Some([zero; 4]) } else { sides(css, kind, basis) }) else {
+                return false;
+            };
+            for (v, k) in values.into_iter().zip(keys) {
+                put(buf, if kind == SidesKind::Padding { lp_codes(v) } else { v }, *k);
+            }
+        }
+        property::BORDER..=property::BORDER_BOTTOM => {
+            let (width, style, argb) = if empty {
+                (0.0, 0, 0)
+            } else {
+                let Some(p) = border(css, basis) else { return false };
+                let argb = match p.color {
+                    None => BLACK,
+                    Some(None) => current_argb,
+                    Some(Some(c)) => c.argb(),
+                };
+                (p.width.unwrap_or(MEDIUM * basis.scale), p.style.unwrap_or(SOLID), argb)
+            };
+            let sides = match prop {
+                property::BORDER => 0..4,
+                property::BORDER_LEFT => 0..1,
+                property::BORDER_RIGHT => 1..2,
+                property::BORDER_TOP => 2..3,
+                _ => 3..4,
+            };
+            for (t, v, s, c) in &BORDER_KEYS[sides] {
+                put_i8(buf, *t, 0);
+                put_f32(buf, *v, width);
+                buf[*s as usize] = style;
+                put_u32(buf, *c, argb);
+            }
+        }
+        property::BORDER_RADIUS => {
+            let Some(values) = (if empty { Some([(LPA_LENGTH, 0.0); 8]) } else { radius(css, basis) }) else {
+                return false;
+            };
+            for (v, k) in values.into_iter().zip(&RADIUS_KEYS) {
+                put(buf, lp_codes(v), *k);
+            }
+        }
+        property::CORNER_SHAPE => {
+            let Some(e) = corner_shape(css) else { return false };
+            for (v, k) in e.into_iter().zip(EXPONENT_KEYS) {
+                put_f32(buf, k, v);
+            }
+        }
+        property::CORNER_SHAPE_TOP_LEFT..=property::CORNER_SHAPE_BOTTOM_LEFT => {
+            let Some(e) = (if empty { Some(1.0) } else { parse_with(css.trim(), corner) }) else { return false };
+            put_f32(buf, EXPONENT_KEYS[(prop - property::CORNER_SHAPE_TOP_LEFT) as usize], e);
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASIS: BoxBasis = BoxBasis { lengths: LengthBasis { em: 10.0, rem: 16.0, viewport: (400.0, 800.0) }, scale: 2.0 };
+
+    #[test]
+    fn padding_margin_inset() {
+        assert_eq!(sides("1px 2em", SidesKind::Padding, &BASIS), Some([(1, 40.0), (1, 40.0), (1, 2.0), (1, 2.0)]));
+        assert_eq!(sides("10% 3", SidesKind::Margin, &BASIS), Some([(1, 6.0), (1, 6.0), (2, 0.1), (2, 0.1)]));
+        assert_eq!(sides("auto 1px 2px", SidesKind::Margin, &BASIS).unwrap()[2], (LPA_AUTO, 0.0));
+        assert_eq!(sides("-1px", SidesKind::Margin, &BASIS).unwrap()[0], (1, -2.0));
+        assert_eq!(sides("4dppx", SidesKind::Inset, &BASIS).unwrap()[0], (1, 4.0));
+        assert!(sides("-1px", SidesKind::Padding, &BASIS).is_none());
+        assert!(sides("auto", SidesKind::Padding, &BASIS).is_none());
+        assert!(sides("1px 2px 3px 4px 5px", SidesKind::Margin, &BASIS).is_none());
+        assert!(sides("red", SidesKind::Margin, &BASIS).is_none());
+        assert_eq!(lp_codes((LPA_PERCENT, 0.5)), (1, 0.5));
+        assert_eq!(lp_codes((LPA_LENGTH, 3.0)), (0, 3.0));
+    }
+
+    #[test]
+    fn radius_with_slash() {
+        let r = radius("10px 20% / 5px", &BASIS).unwrap();
+        assert_eq!(r[0], (1, 20.0));
+        assert_eq!(r[1], (1, 10.0));
+        assert_eq!(r[2], (2, 0.2));
+        assert_eq!(r[7], (1, 10.0));
+        assert!(radius("-1px", &BASIS).is_none());
+        assert!(radius("1px / ", &BASIS).is_none());
+    }
+
+    #[test]
+    fn corner_shapes() {
+        assert_eq!(corner_shape("squircle bevel"), Some([2.0, 0.0, 2.0, 0.0]));
+        assert_eq!(corner_shape("superellipse(3) notch"), Some([3.0, f32::NEG_INFINITY, 3.0, f32::NEG_INFINITY]));
+        assert_eq!(corner_shape("superellipse(infinity)"), Some([f32::INFINITY; 4]));
+        assert_eq!(corner_shape("none"), Some([1.0; 4]));
+        assert_eq!(corner_shape("superellipse(1.5) superellipse(-2)"), Some([1.5, -2.0, 1.5, -2.0]));
+        assert_eq!(corner_shape("superellipse(-infinity)"), Some([f32::NEG_INFINITY; 4]));
+        assert_eq!(corner_shape("round bevel scoop squircle"), Some([1.0, 0.0, -1.0, 2.0]));
+        assert!(corner_shape("blob").is_none());
+        assert!(corner_shape("superellipse").is_none());
+        assert!(corner_shape("round round round round round").is_none());
+    }
+
+    #[test]
+    fn border_parts() {
+        assert_eq!(border("1px solid red", &BASIS), Some(BorderParts { width: Some(2.0), style: Some(4), color: Some(Some(CssColor::Argb(0xffff0000))) }));
+        assert_eq!(border("dashed thick", &BASIS), Some(BorderParts { width: Some(10.0), style: Some(3), color: None }));
+        assert_eq!(border("1em currentColor", &BASIS).unwrap().color, Some(None));
+        assert_eq!(border("2 rgb(0 0 0 / 50%)", &BASIS).unwrap().width, Some(4.0), "bare numbers are px");
+        assert!(border("1px 2px", &BASIS).is_none());
+        assert!(border("solid solid", &BASIS).is_none());
+        assert!(border("10%", &BASIS).is_none());
+    }
+
+    fn f32_at(buf: &[u8], k: StyleKeys) -> f32 {
+        f32::from_le_bytes(buf[k as usize..k as usize + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn apply_writes_the_buffer() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        assert!(apply(property::PADDING, "1px 10%", &BASIS, 0, &mut buf));
+        assert_eq!(buf[K::PADDING_LEFT_TYPE as usize], 1);
+        assert_eq!(f32_at(&buf, K::PADDING_LEFT_VALUE), 0.1);
+        assert_eq!(buf[K::PADDING_TOP_TYPE as usize], 0);
+        assert_eq!(f32_at(&buf, K::PADDING_TOP_VALUE), 2.0);
+
+        assert!(apply(property::MARGIN, "auto 3px", &BASIS, 0, &mut buf));
+        assert_eq!(buf[K::MARGIN_TOP_TYPE as usize], 0);
+        assert_eq!(buf[K::MARGIN_LEFT_TYPE as usize], 1);
+        assert_eq!(f32_at(&buf, K::MARGIN_LEFT_VALUE), 6.0);
+
+        let before = buf.clone();
+        assert!(!apply(property::MARGIN, "1px red", &BASIS, 0, &mut buf));
+        assert_eq!(buf, before, "an invalid value leaves the buffer alone");
+
+        assert!(apply(property::BORDER_TOP, "dashed currentColor", &BASIS, 0xff123456, &mut buf));
+        assert_eq!(f32_at(&buf, K::BORDER_TOP_VALUE), 6.0, "medium");
+        assert_eq!(buf[K::BORDER_TOP_STYLE as usize], 3);
+        assert_eq!(u32::from_le_bytes(buf[K::BORDER_TOP_COLOR as usize..][..4].try_into().unwrap()), 0xff123456);
+        assert_eq!(buf[K::BORDER_LEFT_STYLE as usize], 0, "other sides untouched");
+
+        assert!(apply(property::BORDER, "1px", &BASIS, 0, &mut buf));
+        assert_eq!(buf[K::BORDER_LEFT_STYLE as usize], SOLID);
+        assert_eq!(u32::from_le_bytes(buf[K::BORDER_LEFT_COLOR as usize..][..4].try_into().unwrap()), BLACK);
+        assert!(apply(property::BORDER, "", &BASIS, 0, &mut buf));
+        assert_eq!((f32_at(&buf, K::BORDER_BOTTOM_VALUE), buf[K::BORDER_BOTTOM_STYLE as usize]), (0.0, 0));
+
+        assert!(apply(property::CORNER_SHAPE, "squircle", &BASIS, 0, &mut buf));
+        assert!(apply(property::BORDER_RADIUS, "4px / 50%", &BASIS, 0, &mut buf));
+        assert_eq!(f32_at(&buf, K::BORDER_RADIUS_TOP_LEFT_EXPONENT), 2.0, "border-radius keeps corner-shape");
+        assert_eq!(buf[K::BORDER_RADIUS_BOTTOM_LEFT_Y_TYPE as usize], 1);
+        assert_eq!(f32_at(&buf, K::BORDER_RADIUS_BOTTOM_LEFT_X_VALUE), 8.0);
+
+        assert!(apply(property::CORNER_SHAPE_BOTTOM_RIGHT, "superellipse( 3 )", &BASIS, 0, &mut buf));
+        assert_eq!(f32_at(&buf, K::BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT), 3.0);
+        assert!(!apply(property::CORNER_SHAPE_BOTTOM_RIGHT, "round round", &BASIS, 0, &mut buf));
+        assert!(apply(property::INSET, "3.4e38px", &BASIS, 0, &mut buf));
+        assert_eq!(f32_at(&buf, K::INSET_LEFT_VALUE), 9999.0 * 2.0, "huge lengths clamp");
+    }
+}

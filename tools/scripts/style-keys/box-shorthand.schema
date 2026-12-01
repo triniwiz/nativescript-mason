@@ -1,0 +1,18 @@
+# Box shorthand property codes for the native apply call, which writes the style buffer directly.
+# Regenerate with `npm run gen:style-keys`.
+
+[enum PROPERTY]
+PADDING
+MARGIN
+INSET
+BORDER
+BORDER_LEFT
+BORDER_RIGHT
+BORDER_TOP
+BORDER_BOTTOM
+BORDER_RADIUS
+CORNER_SHAPE
+CORNER_SHAPE_TOP_LEFT
+CORNER_SHAPE_TOP_RIGHT
+CORNER_SHAPE_BOTTOM_RIGHT
+CORNER_SHAPE_BOTTOM_LEFT
