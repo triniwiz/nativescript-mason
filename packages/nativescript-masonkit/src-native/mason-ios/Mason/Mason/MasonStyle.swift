@@ -1040,13 +1040,12 @@ public class MasonStyle: NSObject {
   /// (percent translations stay ops for the box), else a matrix. An invalid value clears it.
   private func writeTransformToBuffer(_ input: String) {
     prepareMut()
-    let lower = input.lowercased()
     // viewportSize walks the scenes' windows, so only viewport units read it.
-    let viewport = lower.contains("vw") || lower.contains("vh") || lower.contains("vmin") || lower.contains("vmax")
-      ? NSCMason.viewportSize : .zero
+    let units = CssUnitScan(input)
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
     let start = StyleKeys.TRANSFORM_COUNT
     let written = BackgroundBufferReader.read(
-      mason_css_transform_style_region(input, resolvedFontSize, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height))
+      mason_css_transform_style_region(input, units.em ? resolvedFontSize : 0, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height))
     ) { raw -> Bool in
       // One copy: each setUInt8 would fetch mutableBytes again.
       if let src = raw.baseAddress { memcpy(values.mutableBytes.advanced(by: start), src, raw.count) }
@@ -3180,9 +3179,10 @@ public class MasonStyle: NSObject {
   internal func applyBox(_ property: UInt8, _ value: String) -> Bool {
     prepareMut()
     // Only the units a value names need their basis: viewportSize walks the windows.
-    let em = value.contains("em") ? resolvedFontSize : 0
-    let viewport = value.contains("v") ? NSCMason.viewportSize : .zero
-    let current = value.range(of: "urrent", options: .caseInsensitive) != nil ? resolvedColor : 0
+    let units = CssUnitScan(value)
+    let em = units.em ? resolvedFontSize : 0
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
+    let current = units.currentColor ? resolvedColor : 0
     let buffer = values
     guard mason_css_apply_box(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
                               NSCMason.scale, current, buffer.mutableBytes.assumingMemoryBound(to: UInt8.self), UInt(buffer.length)) else {
@@ -3195,8 +3195,18 @@ public class MasonStyle: NSObject {
     case BoxShorthand.Property.BORDER...BoxShorthand.Property.BORDER_BOTTOM:
       mBorderRender.invalidateCache()
       setOrAppendState(MasonStyle.borderStates)
-    default:
+    case BoxShorthand.Property.BORDER_RADIUS:
       CSSBorderRenderer.syncBorderRadiusFromBuffer(self)
+      setOrAppendState(.borderRadius)
+    default:
+      // corner-shape writes only the exponents.
+      var radius = mBorderRender.radius
+      radius.topLeft.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT))
+      radius.topRight.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_TOP_RIGHT_EXPONENT))
+      radius.bottomRight.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT))
+      radius.bottomLeft.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_BOTTOM_LEFT_EXPONENT))
+      mBorderRender.radius = radius
+      mBorderRender.invalidateCache()
       setOrAppendState(.borderRadius)
     }
     // Radius-dependent drawing (background clip, overflow mask) must refresh at an unchanged size.
@@ -5524,4 +5534,26 @@ public final class MasonSlotData: NSMutableData {
   public override var bytes: UnsafeRawPointer { UnsafeRawPointer(ptr) }
 
   public override var mutableBytes: UnsafeMutableRawPointer { ptr }
+}
+
+/// Which length bases a CSS value needs, from one byte scan: Foundation's String search bridges
+/// to NSString and costs microseconds per call.
+struct CssUnitScan {
+  var em = false
+  var viewport = false
+  var currentColor = false
+
+  init(_ css: String) {
+    var previous: UInt8 = 0
+    for c in css.utf8 {
+      let lower = c | 0x20
+      switch (previous, lower) {
+      case (UInt8(ascii: "e"), UInt8(ascii: "m")): em = true
+      case (UInt8(ascii: "v"), UInt8(ascii: "w")), (UInt8(ascii: "v"), UInt8(ascii: "h")), (UInt8(ascii: "v"), UInt8(ascii: "m")): viewport = true
+      case (UInt8(ascii: "c"), UInt8(ascii: "u")): currentColor = true
+      default: break
+      }
+      previous = lower
+    }
+  }
 }
