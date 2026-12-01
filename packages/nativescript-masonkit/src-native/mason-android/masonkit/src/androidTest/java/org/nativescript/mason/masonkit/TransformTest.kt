@@ -5,11 +5,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
 
 /** CSS `transform` parsing, composition in device px, and the view-property decomposition. */
+@RunWith(AndroidJUnit4::class)
 class TransformTest {
 
   private val ctx = LengthContext(scale = 3f, emBasis = 20f, rootFontSize = 16f, viewportWidth = 400f, viewportHeight = 800f)
