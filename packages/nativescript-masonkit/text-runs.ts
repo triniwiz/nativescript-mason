@@ -6,6 +6,11 @@ export function hasTextRun(children: readonly any[], node: unknown): boolean {
   return children.some((child: any) => child?.[textNode_]?.['__raw__'] === node);
 }
 
+export interface TextRunReconcileOptions {
+  trimLeading?: boolean;
+  trimTrailing?: boolean;
+}
+
 export interface TextRunReconcileContext {
   _children: any[];
   _invalidateAttachCursor?(): void;
@@ -17,7 +22,25 @@ export interface TextRunReconcileContext {
       index?: number;
       isBreak?: boolean;
     } | null,
+    textOverride?: string,
   ): void;
+}
+
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 12 || code === 13;
+}
+
+function trimLeadingAscii(text: string): string {
+  let start = 0;
+  const len = text.length;
+  while (start < len && isAsciiSpace(text.charCodeAt(start))) start++;
+  return start === 0 ? text : start === len ? '' : text.slice(start);
+}
+
+function trimTrailingAscii(text: string): string {
+  let end = text.length;
+  while (end > 0 && isAsciiSpace(text.charCodeAt(end - 1))) end--;
+  return end === text.length ? text : end === 0 ? '' : text.slice(0, end);
 }
 
 /**
@@ -32,18 +55,49 @@ export interface TextRunReconcileContext {
  * list. `classify` maps each framework node to its kind: `text` (a run),
  * `break` (a `<br>` run), `element` (a slot with no run) or `none` (no slot).
  */
-export function reconcileTextRuns(context: TextRunReconcileContext, nodes: any[], classify: (node: any) => MasonNodeKind): void {
-  const textOf = (n: any): string => String(n.text ?? n.data ?? '');
+export function reconcileTextRuns(context: TextRunReconcileContext, nodes: any[], classify: (node: any) => MasonNodeKind, options?: TextRunReconcileOptions): void {
+  const trimLeading = options?.trimLeading ?? true;
+  const trimTrailing = options?.trimTrailing ?? true;
   // A `<br>` that the host already inserted as a `Br` placeholder element
   // (Vue/Angular metas do) is a slot of its own; only synthesise a break run
   // for a framework node MasonKit has no child for.
-  const kinds = nodes.map((n) => {
+  const kinds = new Array<MasonNodeKind>(nodes.length);
+  const texts = new Array<string | undefined>(nodes.length);
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
     const kind = classify(n);
-    return kind === 'break' && context._children.indexOf(n) > -1 ? 'element' : kind;
-  });
+    const resolved = kind === 'break' && context._children.indexOf(n) > -1 ? 'element' : kind;
+    kinds[i] = resolved;
+    if (resolved === 'text') {
+      texts[i] = String(n.text ?? n.data ?? '');
+    }
+  }
+
+  if (trimLeading) {
+    for (let i = 0; i < nodes.length; i++) {
+      const kind = kinds[i];
+      if (kind === 'none') continue;
+      if (kind !== 'text') break;
+      const trimmed = trimLeadingAscii(texts[i]!);
+      texts[i] = trimmed;
+      if (trimmed !== '') break;
+    }
+  }
+
+  if (trimTrailing) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const kind = kinds[i];
+      if (kind === 'none') continue;
+      if (kind !== 'text') break;
+      const trimmed = trimTrailingAscii(texts[i]!);
+      texts[i] = trimmed;
+      if (trimmed !== '') break;
+    }
+  }
+
   const live = new Set<any>();
   for (let i = 0; i < nodes.length; i++) {
-    if (kinds[i] === 'break' || (kinds[i] === 'text' && textOf(nodes[i]) !== '')) {
+    if (kinds[i] === 'break' || (kinds[i] === 'text' && texts[i] !== '')) {
       live.add(nodes[i]);
     }
   }
@@ -64,7 +118,7 @@ export function reconcileTextRuns(context: TextRunReconcileContext, nodes: any[]
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     const kind = kinds[i];
-    if (kind === 'none' || (kind === 'text' && textOf(node) === '')) {
+    if (kind === 'none' || (kind === 'text' && texts[i] === '')) {
       continue;
     }
     if (kind === 'element') {
@@ -74,14 +128,14 @@ export function reconcileTextRuns(context: TextRunReconcileContext, nodes: any[]
     const existingIndex = context._children.findIndex((child: any) => child?.[textNode_]?.['__raw__'] === node);
     if (existingIndex === slot) {
       // Same node in the same slot: update the run's text in place.
-      context._updateTextNode(node, null);
+      context._updateTextNode(node, null, texts[i]);
     } else {
       if (existingIndex > -1) {
         const existing = context._children[existingIndex] as any;
         context._nativeRemoveChildNode(existing[textNode_], existingIndex);
         context._children.splice(existingIndex, 1);
       }
-      context._updateTextNode(node, { type: 'insert', index: slot, isBreak: kind === 'break' });
+      context._updateTextNode(node, { type: 'insert', index: slot, isBreak: kind === 'break' }, texts[i]);
     }
     slot++;
   }
