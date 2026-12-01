@@ -2095,23 +2095,6 @@ public enum DecorationLine: Int, RawRepresentable {
   var isSpellingError: Bool { self == .SpellingError }
   var isGrammarError: Bool { self == .GrammarError }
 
-  /// Keywords in any order; nil when a token is not a line keyword.
-  static func parse(_ css: String) -> DecorationLine? {
-    var mask: Int8 = 0
-    var seen = false
-    for token in css.lowercased().split(whereSeparator: { $0.isWhitespace }) {
-      switch token {
-      case "none": seen = true
-      case "underline": mask |= underlineBit; seen = true
-      case "overline": mask |= overlineBit; seen = true
-      case "line-through": mask |= lineThroughBit; seen = true
-      case "spelling-error": return .SpellingError
-      case "grammar-error": return .GrammarError
-      default: return nil
-      }
-    }
-    return seen ? DecorationLine(rawValue: mask) : nil
-  }
 
   var cssValue: String {
     switch self {
@@ -2635,16 +2618,6 @@ public enum DecorationStyle: Int, RawRepresentable, CustomStringConvertible  {
     }
   }
   
-  static func parse(_ css: String) -> DecorationStyle? {
-    switch css.trimmingCharacters(in: .whitespaces).lowercased() {
-    case "solid": return .Solid
-    case "double": return .Double
-    case "dotted": return .Dotted
-    case "dashed": return .Dashed
-    case "wavy": return .Wavy
-    default: return nil
-    }
-  }
 
   var cssValue: String {
     switch self {

@@ -1824,14 +1824,14 @@ public class MasonStyle: NSObject {
   public var textDecorationLine: String {
     get { decorationLine.cssValue }
     set {
-      if let line = DecorationLine.parse(newValue) { decorationLine = line }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_LINE, newValue)
     }
   }
 
   public var textDecorationStyle: String {
     get { decorationStyle.cssValue }
     set {
-      if let style = DecorationStyle.parse(newValue) { decorationStyle = style }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_STYLE, newValue)
     }
   }
 
@@ -1841,74 +1841,18 @@ public class MasonStyle: NSObject {
       return c == Constants.UNSET_COLOR ? "currentcolor" : c.rgbaToHexCSS()
     }
     set {
-      if newValue.trimmingCharacters(in: .whitespaces).lowercased() == "currentcolor" {
-        decorationColor = Constants.UNSET_COLOR
-      } else {
-        setDecorationColor(css: newValue)
-      }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_COLOR, newValue)
     }
   }
 
   /// `text-decoration` shorthand: line keywords, a style, a color and a
   /// thickness in any order. Omitted longhands reset, as on the web.
   public func setTextDecoration(_ css: String) {
-    var mask: Int8 = 0
-    var single: DecorationLine? = nil
-    var lineStyle = DecorationStyle.Solid
-    var color = Constants.UNSET_COLOR
-    var thickness: Float = 0
-    for raw in splitTopLevelWhitespace(css.trimmingCharacters(in: .whitespaces)) {
-      let token = raw.lowercased()
-      switch token {
-      case "", "none": break
-      case "underline": mask |= DecorationLine.underlineBit
-      case "overline": mask |= DecorationLine.overlineBit
-      case "line-through": mask |= DecorationLine.lineThroughBit
-      case "spelling-error": single = .SpellingError
-      case "grammar-error": single = .GrammarError
-      case "auto", "from-font": thickness = 0
-      case "currentcolor": color = Constants.UNSET_COLOR
-      default:
-        if let parsedStyle = DecorationStyle.parse(token) {
-          lineStyle = parsedStyle
-        } else if let parsedColor = parseColor(raw) {
-          color = parsedColor.toUInt32()
-        } else if let parsedLength = parseLength(self, token) {
-          thickness = parsedLength
-        } else {
-          return
-        }
-      }
-    }
-    decorationLine = single ?? DecorationLine(rawValue: mask) ?? .None
-    decorationStyle = lineStyle
-    decorationColor = color
-    decorationThickness = thickness
+    applyStyle(StyleWrite.Property.TEXT_DECORATION, css)
   }
 
   public func setBorderColor(_ css: String) {
-    var colors: [UIColor] = []
-    for token in splitTopLevelWhitespace(css) {
-      guard let color = UIColor(css: token) else { return }
-      colors.append(color)
-    }
-    let sides: [UIColor]
-    switch colors.count {
-    case 1: sides = [colors[0], colors[0], colors[0], colors[0]]
-    case 2: sides = [colors[0], colors[1], colors[0], colors[1]]
-    case 3: sides = [colors[0], colors[1], colors[2], colors[1]]
-    case 4: sides = colors
-    default: return
-    }
-    mBorderTop.color = sides[0]
-    mBorderRight.color = sides[1]
-    mBorderBottom.color = sides[2]
-    mBorderLeft.color = sides[3]
-    setOrAppendState(.borderColor)
-    // setNeedsDisplay() alone doesn't refresh MasonUIView's cached hasBorder
-    // flag; longhand border-width/border-style declarations never trigger
-    // that refresh otherwise, so call it directly here.
-    (node.view as? MasonUIView)?.invalidateDrawFlags()
+    applyStyle(StyleWrite.Property.BORDER_COLOR, css)
   }
 
   public func applyListStyleType(_ css: String) {
@@ -3198,6 +3142,22 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.BORDER_RADIUS:
       CSSBorderRenderer.syncBorderRadiusFromBuffer(self)
       setOrAppendState(.borderRadius)
+    case StyleWrite.Property.BORDER_COLOR:
+      mBorderRender.invalidateCache()
+      setOrAppendState(.borderColor)
+    case StyleWrite.Property.BORDER_STYLE:
+      mBorderRender.invalidateCache()
+      setOrAppendState(.borderStyle)
+    case StyleWrite.Property.BORDER_WIDTH:
+      mBorderRender.invalidateCache()
+      setOrAppendState(.border)
+    case StyleWrite.Property.TEXT_DECORATION:
+      for state in MasonStyle.decorationStates { decorationChanged(state) }
+      return true
+    case StyleWrite.Property.TEXT_DECORATION_LINE: decorationChanged(.decorationLine); return true
+    case StyleWrite.Property.TEXT_DECORATION_STYLE: decorationChanged(.decorationStyle); return true
+    case StyleWrite.Property.TEXT_DECORATION_COLOR: decorationChanged(.decorationColor); return true
+    case StyleWrite.Property.TEXT_DECORATION_THICKNESS: decorationChanged(.decorationThinkness); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius
@@ -3215,6 +3175,12 @@ public class MasonStyle: NSObject {
   }
 
   private static let borderStates = StateKeys.border.union(.borderStyle).union(.borderColor)
+  private static let decorationStates: [StateKeys] = [.decorationLine, .decorationStyle, .decorationColor, .decorationThinkness]
+
+  /// Decoration changes reach the text engine directly outside a batch, as the setters do.
+  private func decorationChanged(_ state: StateKeys) {
+    if inBatch { setOrAppendState(state) } else { notifyTextStyleChanged(state) }
+  }
 
   public var borderRadius: String = "" {
     didSet {
