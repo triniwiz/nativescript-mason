@@ -2980,13 +2980,14 @@ export class Style {
     return getInt32(this.style_view, StyleKeys.FONT_WEIGHT);
   }
 
-  set fontWeight(value: '100' | '200' | '300' | 'normal' | '400' | '500' | '600' | 'bold' | '700' | '800' | '900' | number) {
+  set fontWeight(value: '100' | '200' | '300' | 'normal' | '400' | '500' | '600' | 'bold' | '700' | '800' | '900' | 'bolder' | 'lighter' | number) {
     if (!this.style_view) {
       return;
     }
     let weight = -1;
     switch (value) {
       case '100':
+      case 'lighter':
         weight = 100;
         break;
       case '200':
@@ -3007,6 +3008,7 @@ export class Style {
         break;
       case '700':
       case 'bold':
+      case 'bolder':
         weight = 700;
         break;
       case '800':

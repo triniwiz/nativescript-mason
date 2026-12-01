@@ -10,6 +10,7 @@ import {
   ShorthandProperty,
   Length as CoreLength,
   fontSizeProperty,
+  fontWeightProperty,
   textAlignmentProperty,
   textDecorationProperty,
   textTransformProperty,
@@ -53,6 +54,7 @@ import { beginStyleWrite, cssLengthToDip, endStyleWrite, isSizingKeyword, parseA
 import { isCssMathFunction } from './css-math';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 import { parseCSSShadow } from '@nativescript/core/ui/styling/css-shadow';
+import { FontWeight } from '@nativescript/core/ui/styling/font-common';
 import { installKeyframes, interpolatePositionList, interpolateSizeList, registerKeyframeProperty } from './css-keyframes';
 import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
 import { transformConverter } from '@nativescript/core/ui/styling/css-transform';
@@ -704,6 +706,33 @@ export function masonRawDeclaration(style: Style, propertyName: string, value: u
 
 keepRawDeclarationForMasonViews(lineHeightProperty, (v) => parseFloat(v));
 keepRawDeclarationForMasonViews(letterSpacingProperty, (v) => parseFloat(v));
+
+function numericFontWeight(value: unknown): number {
+  if (value === 'bold') return 700;
+  if (value === 'normal' || value == null) return 400;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 400;
+}
+
+// Core's FontWeight.parse rejects CSS relative keywords `bolder` and `lighter`
+// (used by UA/preflight rules like `b, strong { font-weight: bolder }`).
+fontWeightProperty.overrideHandlers({
+  name: 'fontWeight',
+  cssName: 'font-weight',
+  valueConverter(this: Style, value: string) {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : value;
+    if (normalized === 'bolder' || normalized === 'lighter') {
+      const ref = this?.viewRef;
+      const view = ref ? (__ANDROID__ ? ref.get() : ref.deref()) : undefined;
+      const parentWeight = numericFontWeight((view as any)?.parent?.style?.fontWeight);
+      if (normalized === 'bolder') {
+        return parentWeight < 350 ? '400' : parentWeight < 550 ? 'bold' : '900';
+      }
+      return parentWeight < 550 ? '100' : parentWeight < 750 ? 'normal' : 'bold';
+    }
+    return FontWeight.parse(value);
+  },
+});
 
 overrideForMasonViews<string>(flexDirectionProperty, {
   coreConverter: FlexDirectionParse,
