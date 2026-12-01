@@ -3174,13 +3174,41 @@ public class MasonStyle: NSObject {
   }()
   
   
+  /// Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
+  /// False when the value is invalid; the buffer is then unchanged.
+  @discardableResult
+  internal func applyBox(_ property: UInt8, _ value: String) -> Bool {
+    prepareMut()
+    // Only the units a value names need their basis: viewportSize walks the windows.
+    let em = value.contains("em") ? resolvedFontSize : 0
+    let viewport = value.contains("v") ? NSCMason.viewportSize : .zero
+    let current = value.range(of: "urrent", options: .caseInsensitive) != nil ? resolvedColor : 0
+    let buffer = values
+    guard mason_css_apply_box(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
+                              NSCMason.scale, current, buffer.mutableBytes.assumingMemoryBound(to: UInt8.self), UInt(buffer.length)) else {
+      return false
+    }
+    switch property {
+    case BoxShorthand.Property.PADDING: setOrAppendState(.padding)
+    case BoxShorthand.Property.MARGIN: setOrAppendState(.margin)
+    case BoxShorthand.Property.INSET: setOrAppendState(.inset)
+    case BoxShorthand.Property.BORDER...BoxShorthand.Property.BORDER_BOTTOM:
+      mBorderRender.invalidateCache()
+      setOrAppendState(MasonStyle.borderStates)
+    default:
+      CSSBorderRenderer.syncBorderRadiusFromBuffer(self)
+      setOrAppendState(.borderRadius)
+    }
+    // Radius-dependent drawing (background clip, overflow mask) must refresh at an unchanged size.
+    if property >= BoxShorthand.Property.BORDER { (node.view as? MasonUIView)?.invalidateDrawFlags() }
+    return true
+  }
+
+  private static let borderStates = StateKeys.border.union(.borderStyle).union(.borderColor)
+
   public var borderRadius: String = "" {
     didSet {
-      CSSBorderRenderer.parseBorderRadius(self, borderRadius)
-      // Ensure draw flags are refreshed so border-radius-dependent
-      // rendering (background clip, overflow mask) picks up the change
-      // even when the view's size hasn't changed.
-      (node.view as? MasonUIView)?.invalidateDrawFlags()
+      applyBox(BoxShorthand.Property.BORDER_RADIUS, borderRadius)
     }
   }
   
@@ -3190,7 +3218,7 @@ public class MasonStyle: NSObject {
     }
     set {
       _cornerShape = newValue
-      CSSBorderRenderer.parseCornerShape(self, newValue)
+      applyBox(BoxShorthand.Property.CORNER_SHAPE, newValue)
     }
   }
   private var _cornerShape: String = ""
@@ -3200,16 +3228,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.topLeft.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT, exp)
-      mBorderRender.radius.topLeft.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_LEFT, newValue)
     }
   }
 
@@ -3218,16 +3237,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.topRight.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_TOP_RIGHT_EXPONENT, exp)
-      mBorderRender.radius.topRight.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_RIGHT, newValue)
     }
   }
 
@@ -3236,16 +3246,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.bottomRight.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT, exp)
-      mBorderRender.radius.bottomRight.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_RIGHT, newValue)
     }
   }
 
@@ -3254,16 +3255,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.bottomLeft.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_BOTTOM_LEFT_EXPONENT, exp)
-      mBorderRender.radius.bottomLeft.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_LEFT, newValue)
     }
   }
 
@@ -3272,7 +3264,7 @@ public class MasonStyle: NSObject {
       return mBorderRender.css
     }
     set {
-      mBorderRender.parseBorderShorthand(newValue)
+      if applyBox(BoxShorthand.Property.BORDER, newValue) { mBorderRender.css = newValue }
     }
   }
 
@@ -3281,7 +3273,7 @@ public class MasonStyle: NSObject {
       return padding.cssValue
     }
     set {
-      CSSBorderRenderer.parsePaddingShorthand(self, newValue)
+      applyBox(BoxShorthand.Property.PADDING, newValue)
     }
   }
 
@@ -3290,7 +3282,7 @@ public class MasonStyle: NSObject {
       return margin.cssValue
     }
     set {
-      CSSBorderRenderer.parseMarginShorthand(self, newValue)
+      applyBox(BoxShorthand.Property.MARGIN, newValue)
     }
   }
 
@@ -3299,31 +3291,31 @@ public class MasonStyle: NSObject {
       return inset.cssValue
     }
     set {
-      CSSBorderRenderer.parseInsetShorthand(self, newValue)
+      applyBox(BoxShorthand.Property.INSET, newValue)
     }
   }
 
   public var borderLeft: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.left, borderLeft)
+      applyBox(BoxShorthand.Property.BORDER_LEFT, borderLeft)
     }
   }
 
   public var borderTop: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.top, borderTop)
+      applyBox(BoxShorthand.Property.BORDER_TOP, borderTop)
     }
   }
 
   public var borderRight: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.right, borderRight)
+      applyBox(BoxShorthand.Property.BORDER_RIGHT, borderRight)
     }
   }
 
   public var borderBottom: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.bottom, borderBottom)
+      applyBox(BoxShorthand.Property.BORDER_BOTTOM, borderBottom)
     }
   }
 

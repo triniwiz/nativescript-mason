@@ -103,6 +103,7 @@
 		48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */; };
 		9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */; };
 		9D85AA736D3DF3B2036ED281 /* ShadowBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121172 /* ShadowBuffer.swift */; };
+		9D85AA736D3DF3B2036ED282 /* BoxShorthand.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121173 /* BoxShorthand.swift */; };
 		9D85AA736D3DF3B2036ED280 /* FilterBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */; };
 		9D85AA736D3DF3B2036ED27F /* NineSliceBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */; };
 		9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */; };
@@ -269,6 +270,7 @@
 		000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundBufferReader.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundBuffer.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB121172 /* ShadowBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB121173 /* BoxShorthand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxShorthand.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterBuffer.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NineSliceBuffer.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipPathBuffer.swift; sourceTree = "<group>"; };
@@ -414,6 +416,7 @@
 				000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */,
 				D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */,
 				D0E48EB512BA9D77BB121172 /* ShadowBuffer.swift */,
+				D0E48EB512BA9D77BB121173 /* BoxShorthand.swift */,
 				D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */,
 				D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */,
 				D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */,
@@ -806,6 +809,7 @@
 				48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */,
 				9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */,
 				9D85AA736D3DF3B2036ED281 /* ShadowBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED282 /* BoxShorthand.swift in Sources */,
 				9D85AA736D3DF3B2036ED280 /* FilterBuffer.swift in Sources */,
 				9D85AA736D3DF3B2036ED27F /* NineSliceBuffer.swift in Sources */,
 				9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */,
