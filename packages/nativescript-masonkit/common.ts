@@ -2760,12 +2760,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           }
           node.text = value;
           this._updateTextNode(node, { type: this._children.length === 0 ? 'add' : 'replace', index: 0, isBreak: false });
+          return;
         }
+        for (let i = this._children.length - 1; i >= 0; i--) {
+          const child = this._children[i] as any;
+          if (child?.[textNode_]?.['__raw__']) {
+            this._nativeRemoveChildNode(child[textNode_], i);
+            this._children.splice(i, 1);
+          }
+        }
+      } else {
+        reconcileTextRuns(this as any, nodes, (n) => adapter.classify(n));
         return;
       }
-
-      reconcileTextRuns(this as any, nodes, (n) => adapter.classify(n));
-      return;
     }
 
     // Fallback: direct textContent
