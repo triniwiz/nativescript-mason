@@ -17,11 +17,12 @@ pub struct Shadow {
     pub color: Option<CssColor>,
 }
 
+/// A length; a bare number is px, as elsewhere in Mason.
 fn length<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, Len> {
     let location = input.current_source_location();
     match *input.next()? {
         Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit),
-        Token::Number { value, .. } if value == 0.0 => Some(Len::ZERO),
+        Token::Number { value, .. } => Some(Len::px(value)),
         _ => None,
     }
     .ok_or_else(|| location.new_custom_error(()))
@@ -142,6 +143,7 @@ mod tests {
 
     #[test]
     fn invalid() {
+        assert_eq!(box_("6 10 4 6 red")[0].spread, Len::px(6.0), "bare numbers are px");
         for css in ["1px", "1px 1px -2px", "1px 1px red blue", "1px red 1px", "1px 1px, ", "bogus 1px 1px", "inset inset 1px 1px"] {
             assert_eq!(parse_shadows(css, false), None, "{css}");
         }
