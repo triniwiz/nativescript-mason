@@ -1,5 +1,6 @@
 use super::background::{
     parse_image_or_none, parse_position, parse_repeat, parse_size, parse_with, BgBox, BgSize, Image, PosAxis,
+    Position, Repeat,
 };
 use super::buffer::{encode_layers, LayerSource};
 use super::buffer_keys::{composite, mask_mode};
@@ -33,21 +34,10 @@ fn list<T>(css: &str, item: impl for<'i, 't> Fn(&mut Parser<'i, 't>) -> PResult<
     parse_with(css, |i| i.parse_comma_separated(|i| item(i))).unwrap_or_default()
 }
 
-fn keyword<'i>(input: &mut Parser<'i, '_>, f: impl Fn(&str) -> Option<u8>) -> PResult<'i, u8> {
+fn keyword<'i, T>(input: &mut Parser<'i, '_>, f: impl Fn(&str) -> Option<T>) -> PResult<'i, T> {
     let location = input.current_source_location();
     let ident = input.expect_ident()?;
     f(&ident.to_ascii_lowercase()).ok_or_else(|| location.new_custom_error(()))
-}
-
-/// `<geometry-box>`; the SVG boxes and `margin-box` mean the border box for a Mason box.
-fn mask_box(ident: &str, allow_no_clip: bool) -> Option<u8> {
-    Some(match ident {
-        "border-box" | "fill-box" | "stroke-box" | "view-box" | "margin-box" => BgBox::BorderBox as u8,
-        "padding-box" => BgBox::PaddingBox as u8,
-        "content-box" => BgBox::ContentBox as u8,
-        "no-clip" if allow_no_clip => BgBox::NoClip as u8,
-        _ => return None,
-    })
 }
 
 fn cycle<T: Copy>(list: &[T], i: usize, initial: T) -> T {
@@ -58,9 +48,32 @@ fn cycle<T: Copy>(list: &[T], i: usize, initial: T) -> T {
     }
 }
 
-/// The mask layers in the background buffer layout; no layers means no mask (`none`
-/// everywhere, or an image list that doesn't parse).
-pub fn mask_buffer(l: &MaskLonghands) -> Vec<u8> {
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaskLayer {
+    pub image: Image,
+    pub position: Position,
+    pub size: BgSize,
+    pub repeat: Repeat,
+    pub origin: BgBox,
+    pub clip: BgBox,
+    /// `mask_mode` code.
+    pub mode: u8,
+    /// `composite` code.
+    pub composite: u8,
+}
+
+fn mask_box(ident: &str, allow_no_clip: bool) -> Option<BgBox> {
+    Some(match ident {
+        "border-box" | "fill-box" | "stroke-box" | "view-box" | "margin-box" => BgBox::BorderBox,
+        "padding-box" => BgBox::PaddingBox,
+        "content-box" => BgBox::ContentBox,
+        "no-clip" if allow_no_clip => BgBox::NoClip,
+        _ => return None,
+    })
+}
+
+/// No layers means no mask: `none` everywhere, or an image list that doesn't parse.
+pub fn mask_layers(l: &MaskLonghands) -> Vec<MaskLayer> {
     let images = if is_initial(l.image) {
         Vec::new()
     } else {
@@ -68,7 +81,7 @@ pub fn mask_buffer(l: &MaskLonghands) -> Vec<u8> {
     };
     // A `none` layer is transparent black, but only matters next to a real image.
     if images.iter().all(|i| matches!(i, Image::None)) {
-        return encode_layers(0, None, &[]);
+        return Vec::new();
     }
     let sizes = list(l.size, parse_size);
     let positions = list(l.position, parse_position);
@@ -92,24 +105,39 @@ pub fn mask_buffer(l: &MaskLonghands) -> Vec<u8> {
             _ => None,
         })
     });
-    let sources: Vec<LayerSource<'_>> = images
-        .iter()
+    let start = Position { x: PosAxis::START, y: PosAxis::START };
+    images
+        .into_iter()
         .enumerate()
-        .map(|(i, image)| {
-            let repeat = cycle(&repeats, i, Default::default());
-            let position = positions.get(i % positions.len().max(1));
-            LayerSource {
-                image,
-                position: position.map_or((PosAxis::START, PosAxis::START), |p| (p.x, p.y)),
-                size: cycle(&sizes, i, BgSize::Auto),
-                repeat: (repeat.x as u8, repeat.y as u8),
-                attachment: 0,
-                origin: cycle(&origins, i, BgBox::BorderBox as u8),
-                clip: cycle(&clips, i, BgBox::BorderBox as u8),
-                blend: 0,
-                mode: cycle(&modes, i, mask_mode::MATCH_SOURCE),
-                composite: cycle(&composites, i, composite::ADD),
-            }
+        .map(|(i, image)| MaskLayer {
+            image,
+            position: cycle(&positions, i, start),
+            size: cycle(&sizes, i, BgSize::Auto),
+            repeat: cycle(&repeats, i, Repeat::default()),
+            origin: cycle(&origins, i, BgBox::BorderBox),
+            clip: cycle(&clips, i, BgBox::BorderBox),
+            mode: cycle(&modes, i, mask_mode::MATCH_SOURCE),
+            composite: cycle(&composites, i, composite::ADD),
+        })
+        .collect()
+}
+
+/// The mask layers in the background buffer layout.
+pub fn mask_buffer(l: &MaskLonghands) -> Vec<u8> {
+    let layers = mask_layers(l);
+    let sources: Vec<LayerSource<'_>> = layers
+        .iter()
+        .map(|m| LayerSource {
+            image: &m.image,
+            position: (m.position.x, m.position.y),
+            size: m.size,
+            repeat: (m.repeat.x as u8, m.repeat.y as u8),
+            attachment: 0,
+            origin: m.origin as u8,
+            clip: m.clip as u8,
+            blend: 0,
+            mode: m.mode,
+            composite: m.composite,
         })
         .collect();
     encode_layers(0, None, &sources)

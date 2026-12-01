@@ -108,10 +108,10 @@ namespace mason_cssmask
         int box{ BorderBox };
         int shape{ 0 }; // 0 box only, 1 inset, 2 circle, 3 ellipse, 4 polygon, 5 path
         std::vector<Len> values;
-        std::vector<int> kinds; // circle/ellipse radii: 0 length, 1 closest-side, 2 farthest-side
+        std::vector<int> kinds; // circle/ellipse radii: 0 length, 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner
         bool evenOdd{ false };
         std::string path;
-        // path() as absolute commands from svg-path.windows.ts: 0 M, 1 L, 2 C, 3 Q, 4 Z.
+        // path() as absolute commands: 0 M, 1 L, 2 C, 3 Q, 4 Z.
         std::vector<float> commands;
     };
 
@@ -1118,6 +1118,9 @@ namespace mason_cssmask
             {
                 if (k == 1) return (std::min)(closeA, closeB);
                 if (k == 2) return (std::max)(closeA, closeB);
+                // Corner keywords keep the box's aspect ratio (CSS Shapes 2).
+                if (k == 3) return (std::min)(closeA, closeB) * std::sqrt(2.0f);
+                if (k == 4) return (std::max)(closeA, closeB) * std::sqrt(2.0f);
                 return len.Of(reference);
             };
             float rx, ry;
@@ -1126,7 +1129,11 @@ namespace mason_cssmask
                 const int k = kind(0);
                 const float closest = (std::min)({ sides[0], sides[1], sides[2], sides[3] });
                 const float farthest = (std::max)({ sides[0], sides[1], sides[2], sides[3] });
-                rx = ry = k == 1 ? closest : k == 2 ? farthest : v(2).Of(std::sqrt(w * w + h * h) / std::sqrt(2.0f));
+                float corners[4] = { std::hypot(sides[0], sides[2]), std::hypot(sides[1], sides[2]), std::hypot(sides[0], sides[3]), std::hypot(sides[1], sides[3]) };
+                rx = ry = k == 1 ? closest : k == 2 ? farthest
+                    : k == 3 ? (std::min)({ corners[0], corners[1], corners[2], corners[3] })
+                    : k == 4 ? (std::max)({ corners[0], corners[1], corners[2], corners[3] })
+                    : v(2).Of(std::sqrt(w * w + h * h) / std::sqrt(2.0f));
             }
             else
             {

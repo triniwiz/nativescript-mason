@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BackgroundBuffer.h"
+#include "ClipPathBuffer.h"
 #include "CssMask.h"
 #include <cstring>
 #include <functional>
@@ -71,7 +72,8 @@ namespace mason_background
         uint32_t color{ 0 };
     };
 
-    inline Decoded Decode(uint8_t const* p, size_t size, mason_cssmask::Loader const& load, Viewport const& vp)
+    // Masks keep `none` layers in their slot and read mode and composite.
+    inline Decoded Decode(uint8_t const* p, size_t size, mason_cssmask::Loader const& load, Viewport const& vp, bool mask = false)
     {
         Decoded out;
         if (!p || size < bb::header::kStride) return out;
@@ -90,10 +92,13 @@ namespace mason_background
         {
             const uint8_t* l = p + layersAt + i * bb::layer::kStride;
             const uint8_t kind = U8(l, bb::layer::kImageKind);
-            if (kind == bb::image_kind::kNone) continue;
+            if (kind == bb::image_kind::kNone && !mask) continue;
             mason_cssmask::Layer layer;
             auto& image = layer.image;
-            if (kind == bb::image_kind::kUrl)
+            if (kind == bb::image_kind::kNone)
+            {
+            }
+            else if (kind == bb::image_kind::kUrl)
             {
                 const uint32_t off = U32(l, bb::layer::kUrlOffset), len = U32(l, bb::layer::kUrlLength);
                 if (load) image = load(ImageSource(std::string_view(reinterpret_cast<char const*>(p + urlsAt + off), len)));
@@ -206,14 +211,124 @@ namespace mason_background
             layer.y = axis(bb::layer::kPosYFraction, bb::layer::kPosYUnit, bb::layer::kPosYOffset);
             layer.repeatX = U8(l, bb::layer::kRepeatX);
             layer.repeatY = U8(l, bb::layer::kRepeatY);
-            auto box = [](uint8_t b) { return b == bb::bg_box::kText ? static_cast<int>(mason_cssmask::TextClip) : static_cast<int>(b); };
+            auto box = [](uint8_t b)
+            {
+                if (b == bb::bg_box::kText) return static_cast<int>(mason_cssmask::TextClip);
+                if (b == bb::bg_box::kNoClip) return static_cast<int>(mason_cssmask::NoClip);
+                return static_cast<int>(b);
+            };
             layer.origin = box(U8(l, bb::layer::kOrigin));
             layer.clip = box(U8(l, bb::layer::kClip));
             layer.attachment = U8(l, bb::layer::kAttachment);
             layer.blend = U8(l, bb::layer::kBlend);
+            layer.mode = U8(l, bb::layer::kMaskMode);
+            layer.composite = U8(l, bb::layer::kComposite);
             if (layer.clip == mason_cssmask::TextClip) out.spec.hasTextClip = true;
             out.spec.layers.push_back(std::move(layer));
         }
         return out;
+    }
+
+    namespace cb = mason_clip_path_buffer;
+
+    // The clip-path buffer as CssMask's shape: rect() and xywh() become insets.
+    inline std::optional<mason_cssmask::ClipShape> DecodeClip(uint8_t const* p, size_t size, Viewport const& vp)
+    {
+        if (!p || size < cb::header::kStride) return std::nullopt;
+        using mason_cssmask::Len;
+        auto len = [&](size_t unitAt, size_t valueAt) { return LenOf(U8(p, unitAt), F32(p, valueAt), vp); };
+        auto sum = [](Len a, Len b) { return Len{ a.px + b.px, a.pct + b.pct }; };
+        auto farEdge = [](Len a) { return Len{ -a.px, 100.0f - a.pct }; };
+        mason_cssmask::ClipShape clip;
+        switch (U8(p, cb::header::kBox))
+        {
+        case cb::geometry_box::kPaddingBox: clip.box = mason_cssmask::PaddingBox; break;
+        case cb::geometry_box::kContentBox: clip.box = mason_cssmask::ContentBox; break;
+        case cb::geometry_box::kMarginBox: clip.box = mason_cssmask::MarginBox; break;
+        default: clip.box = mason_cssmask::BorderBox; break;
+        }
+        clip.evenOdd = U8(p, cb::header::kEvenOdd) != 0;
+        const size_t edgeUnits[4] = { cb::header::kEdge0Unit, cb::header::kEdge1Unit, cb::header::kEdge2Unit, cb::header::kEdge3Unit };
+        const size_t edgeValues[4] = { cb::header::kEdge0, cb::header::kEdge1, cb::header::kEdge2, cb::header::kEdge3 };
+        const size_t cornerUnits[8] = { cb::header::kCorner0Unit, cb::header::kCorner1Unit, cb::header::kCorner2Unit, cb::header::kCorner3Unit,
+                                        cb::header::kCorner4Unit, cb::header::kCorner5Unit, cb::header::kCorner6Unit, cb::header::kCorner7Unit };
+        const size_t cornerValues[8] = { cb::header::kCorner0, cb::header::kCorner1, cb::header::kCorner2, cb::header::kCorner3,
+                                         cb::header::kCorner4, cb::header::kCorner5, cb::header::kCorner6, cb::header::kCorner7 };
+        std::optional<Len> e[4];
+        for (int i = 0; i < 4; ++i) e[i] = len(edgeUnits[i], edgeValues[i]);
+        auto zero = [](std::optional<Len> const& l) { return l.value_or(Len{}); };
+        auto inset = [&](Len top, Len right, Len bottom, Len left)
+        {
+            clip.shape = 1;
+            clip.values = { top, right, bottom, left };
+            const bool round = U8(p, cb::header::kRound) != 0;
+            for (int i = 0; i < 8; ++i) clip.values.push_back(round ? zero(len(cornerUnits[i], cornerValues[i])) : Len{});
+        };
+        auto radius = [&](size_t kindAt, size_t unitAt, size_t valueAt)
+        {
+            switch (U8(p, kindAt))
+            {
+            case cb::radius::kClosestSide: clip.kinds.push_back(1); break;
+            case cb::radius::kFarthestSide: clip.kinds.push_back(2); break;
+            case cb::radius::kClosestCorner: clip.kinds.push_back(3); break;
+            case cb::radius::kFarthestCorner: clip.kinds.push_back(4); break;
+            default: clip.kinds.push_back(0); break;
+            }
+            clip.values.push_back(zero(len(unitAt, valueAt)));
+        };
+        auto center = [&]()
+        {
+            auto axis = [&](size_t fraction, size_t unit, size_t offset)
+            {
+                const uint8_t u = U8(p, unit);
+                return Len{ u == bb::unit::kAbsent ? 0.0f : Dips(u, F32(p, offset), vp), F32(p, fraction) * 100.0f };
+            };
+            clip.values.push_back(axis(cb::header::kCenterXFraction, cb::header::kCenterXUnit, cb::header::kCenterXOffset));
+            clip.values.push_back(axis(cb::header::kCenterYFraction, cb::header::kCenterYUnit, cb::header::kCenterYOffset));
+        };
+        const uint32_t pointCount = U32(p, cb::header::kPointCount);
+        const size_t commandsAt = cb::header::kStride + pointCount * cb::point::kStride;
+        const uint32_t commandCount = U32(p, cb::header::kCommandCount);
+        const uint32_t pathBytes = U32(p, cb::header::kPathBytes);
+        if (commandsAt + commandCount * 4 + pathBytes > size) return std::nullopt;
+        switch (U8(p, cb::header::kShape))
+        {
+        case cb::shape::kInset: inset(zero(e[0]), zero(e[1]), zero(e[2]), zero(e[3])); break;
+        case cb::shape::kRect:
+            // rect(t r b l): right and bottom are measured from the left and top edges; auto is the box edge.
+            inset(zero(e[0]), e[1] ? farEdge(*e[1]) : Len{}, e[2] ? farEdge(*e[2]) : Len{}, zero(e[3]));
+            break;
+        case cb::shape::kXywh:
+            inset(zero(e[1]), farEdge(sum(zero(e[0]), zero(e[2]))), farEdge(sum(zero(e[1]), zero(e[3]))), zero(e[0]));
+            break;
+        case cb::shape::kCircle:
+            clip.shape = 2;
+            center();
+            radius(cb::header::kRadiusXKind, cb::header::kRadiusXUnit, cb::header::kRadiusX);
+            break;
+        case cb::shape::kEllipse:
+            clip.shape = 3;
+            center();
+            radius(cb::header::kRadiusXKind, cb::header::kRadiusXUnit, cb::header::kRadiusX);
+            radius(cb::header::kRadiusYKind, cb::header::kRadiusYUnit, cb::header::kRadiusY);
+            break;
+        case cb::shape::kPolygon:
+            clip.shape = 4;
+            for (uint32_t i = 0; i < pointCount; ++i)
+            {
+                const uint8_t* pt = p + cb::header::kStride + i * cb::point::kStride;
+                clip.values.push_back(LenOf(U8(pt, cb::point::kXUnit), F32(pt, cb::point::kX), vp).value_or(Len{}));
+                clip.values.push_back(LenOf(U8(pt, cb::point::kYUnit), F32(pt, cb::point::kY), vp).value_or(Len{}));
+            }
+            break;
+        case cb::shape::kPath:
+            clip.shape = 5;
+            clip.commands.resize(commandCount);
+            if (commandCount) std::memcpy(clip.commands.data(), p + commandsAt, commandCount * 4);
+            clip.path.assign(reinterpret_cast<char const*>(p + commandsAt + commandCount * 4), pathBytes);
+            break;
+        default: clip.shape = 0; break;
+        }
+        return clip;
     }
 }
