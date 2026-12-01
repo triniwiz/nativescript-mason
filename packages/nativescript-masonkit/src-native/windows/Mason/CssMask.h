@@ -72,7 +72,15 @@ namespace mason_cssmask
         float circleRadius{ -1.0f };
         // Per stop: a 0-1 fraction or a length in DIPs (NaN when absent), sent when a length needs the line's size.
         std::vector<float> stopPct, stopPx;
-        // The SVG uses currentColor, kept as kCurrentColor until it's drawn.
+        // Per stop: the colour hint after it, as a fraction or DIPs (NaN when none).
+        std::vector<float> hintPct, hintPx;
+        // DIPs added to the centre and to the radial radii (rx/ry stay fractions of the box).
+        float cxPx{ 0.0f }, cyPx{ 0.0f }, rxPx{ 0.0f }, ryPx{ 0.0f };
+        // An ellipse sized by keyword: 0 closest-side, 1 farthest-side, 2 closest-corner, 3 farthest-corner.
+        int ellipse{ -1 };
+        // Per stop: paints with the element's color (currentColor).
+        std::vector<uint8_t> stopCurrent;
+        // The SVG or a gradient stop uses currentColor (an SVG keeps kCurrentColor until it's drawn).
         bool currentColor{ false };
         bool Drawable() const { return kind != Kind::None; }
     };
@@ -672,7 +680,31 @@ namespace mason_cssmask
         ramp.from = ramp.wrap ? positions.front() : (std::min)(positions.front(), 0.0f);
         ramp.to = ramp.wrap ? positions.back() : (std::max)(positions.back(), 1.0f);
         const float span = ramp.to - ramp.from;
-        for (size_t i = 0; i < positions.size(); ++i) ramp.stops.push_back({ (positions[i] - ramp.from) / span, ColorOf(image.stops[i].second) });
+        const bool hints = image.hintPct.size() == positions.size();
+        for (size_t i = 0; i < positions.size(); ++i)
+        {
+            ramp.stops.push_back({ (positions[i] - ramp.from) / span, ColorOf(image.stops[i].second) });
+            if (!hints || i + 1 >= positions.size()) continue;
+            float h = !std::isnan(image.hintPx[i]) ? (length > 0.0f ? image.hintPx[i] / length : std::numeric_limits<float>::quiet_NaN()) : image.hintPct[i];
+            const float a = positions[i], b = positions[i + 1];
+            if (std::isnan(h) || b - a <= 1e-6f) continue;
+            const float hint = ((std::clamp)(h, a, b) - a) / (b - a);
+            if (std::abs(hint - 0.5f) < 1e-3f) continue;
+            const auto from = ColorOf(image.stops[i].second), to = ColorOf(image.stops[i + 1].second);
+            if (hint <= 0.0f || hint >= 1.0f)
+            {
+                ramp.stops.push_back({ ((hint <= 0.0f ? a : b) - ramp.from) / span, hint <= 0.0f ? to : from });
+                continue;
+            }
+            const float exponent = std::log(0.5f) / std::log(hint);
+            const int samples = length > 0.0f ? (std::clamp)(static_cast<int>((b - a) * length / 2.0f), 2, 16) : 16;
+            for (int k = 1; k < samples; ++k)
+            {
+                const float t = static_cast<float>(k) / samples, w = std::pow(t, exponent);
+                ramp.stops.push_back({ (a + (b - a) * t - ramp.from) / span,
+                    D2D1::ColorF(from.r + (to.r - from.r) * w, from.g + (to.g - from.g) * w, from.b + (to.b - from.b) * w, from.a + (to.a - from.a) * w) });
+            }
+        }
         if (ramp.stops.size() == 1) ramp.stops.push_back({ 1.0f, ramp.stops[0].color });
         return ramp;
     }
@@ -732,9 +764,19 @@ namespace mason_cssmask
     }
 
     // Draws `image` to fill the rect (0, 0, w, h) in the current transform.
-    inline void DrawImage(ID2D1DeviceContext* ctx, Image const& image, float w, float h, uint32_t color = 0xFF000000, float unit = 1.0f)
+    inline void DrawImage(ID2D1DeviceContext* ctx, Image const& source, float w, float h, uint32_t color = 0xFF000000, float unit = 1.0f)
     {
         if (w <= 0.0f || h <= 0.0f) return;
+        Image withColor;
+        if (!source.stopCurrent.empty())
+        {
+            withColor = source;
+            for (size_t i = 0; i < withColor.stops.size() && i < withColor.stopCurrent.size(); ++i)
+            {
+                if (withColor.stopCurrent[i]) withColor.stops[i].second = color;
+            }
+        }
+        Image const& image = source.stopCurrent.empty() ? source : withColor;
         const auto rect = D2D1::RectF(0.0f, 0.0f, w, h);
         switch (image.kind)
         {
@@ -780,11 +822,19 @@ namespace mason_cssmask
         }
         case Image::Kind::Radial:
         {
-            float rx = image.rx * w, ry = image.ry * h;
+            const float px = image.cx * w + image.cxPx * unit, py = image.cy * h + image.cyPx * unit;
+            const float sx = (std::min)(px, w - px), sy = (std::min)(py, h - py);
+            const float fx = (std::max)(px, w - px), fy = (std::max)(py, h - py);
+            float rx = (std::max)(image.rx * w + image.rxPx * unit, 0.001f), ry = (std::max)(image.ry * h + image.ryPx * unit, 0.001f);
+            if (image.ellipse >= 0)
+            {
+                const float k = image.ellipse >= 2 ? 1.41421356f : 1.0f;
+                const bool closest = image.ellipse == 0 || image.ellipse == 2;
+                rx = (std::max)((closest ? sx : fx) * k, 0.001f);
+                ry = (std::max)((closest ? sy : fy) * k, 0.001f);
+            }
             if (image.circle >= 0 || image.circleRadius >= 0.0f)
             {
-                const float sx = (std::min)(image.cx, 1.0f - image.cx) * w, sy = (std::min)(image.cy, 1.0f - image.cy) * h;
-                const float fx = (std::max)(image.cx, 1.0f - image.cx) * w, fy = (std::max)(image.cy, 1.0f - image.cy) * h;
                 float r = image.circleRadius * unit;
                 if (image.circleRadius < 0.0f)
                 {
@@ -820,7 +870,7 @@ namespace mason_cssmask
             auto stops = Collection(ctx, ramp.stops, ramp.wrap);
             winrt::com_ptr<ID2D1RadialGradientBrush> brush;
             if (stops && scale > 0.0f && SUCCEEDED(ctx->CreateRadialGradientBrush(
-                D2D1::RadialGradientBrushProperties({ image.cx * w, image.cy * h }, {}, rx * scale, ry * scale), stops.get(), brush.put())))
+                D2D1::RadialGradientBrushProperties({ px, py }, {}, rx * scale, ry * scale), stops.get(), brush.put())))
             {
                 ctx->FillRectangle(rect, brush.get());
             }
@@ -831,7 +881,7 @@ namespace mason_cssmask
             // Direct2D has no conic gradient: one solid wedge per degree, drawn aliased so they meet.
             winrt::com_ptr<ID2D1Factory> factory;
             ctx->GetFactory(factory.put());
-            const D2D1_POINT_2F c{ image.cx * w, image.cy * h };
+            const D2D1_POINT_2F c{ image.cx * w + image.cxPx * unit, image.cy * h + image.cyPx * unit };
             const float reach = std::hypot((std::max)(c.x, w - c.x), (std::max)(c.y, h - c.y)) + 2.0f;
             const auto aa = ctx->GetAntialiasMode();
             ctx->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);

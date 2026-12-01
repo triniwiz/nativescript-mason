@@ -427,7 +427,7 @@ data class Gradient(
 
 /** Glide model for a CSS image URL: `~/` is the app folder and an absolute path is a file. */
 internal fun imageSource(context: Context, url: String): Any = when {
-  url.startsWith("~/") -> java.io.File(java.io.File(context.filesDir, "app"), url.substring(2))
+  url.startsWith("~/") -> java.io.File(Mason.shared.appFolder?.let { java.io.File(it) } ?: java.io.File(context.filesDir, "app"), url.substring(2))
   url.startsWith("/") -> java.io.File(url)
   else -> url
 }

@@ -16,6 +16,9 @@ import FontManager
 @objc(NSCMason)
 @objcMembers
 public class NSCMason: NSObject {
+  /// The folder `~/` in image urls names; nil is the bundle's app folder.
+  public static var appFolder: String?
+
   public internal(set) var nativePtr: OpaquePointer?
   internal var nodes: [Int64: MasonNode] = [:]
   // Views with a node from nodeForView, only walked by clear(). The node itself

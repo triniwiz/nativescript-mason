@@ -736,7 +736,8 @@ func resolveGradientStops(_ g: Gradient, lineLength: CGFloat, currentColor: UInt
 /// `~/` is the NativeScript app folder and a bare absolute path is a file, as on the other platforms.
 func resolveImageURL(_ source: String) -> URL? {
   if source.hasPrefix("~/") {
-    return URL(fileURLWithPath: Bundle.main.bundlePath + "/app/" + source.dropFirst(2))
+    let folder = NSCMason.appFolder ?? Bundle.main.bundlePath + "/app"
+    return URL(fileURLWithPath: folder + "/" + source.dropFirst(2))
   }
   if source.hasPrefix("/") { return URL(fileURLWithPath: source) }
   return URL(string: source)

@@ -10,9 +10,9 @@ import { encodeBoxShadows, parseBoxShadows } from './box-shadow';
 import { encodeCssFilter, parseCssFilter } from './css-filter';
 import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
-import { encodeWindowsBackground, encodeWindowsBackgroundLayers, encodeWindowsBorderImage, encodeWindowsColorClip, encodeWindowsGradientBackground, hasCustomBackgroundBoxes, needsWindowsBackgroundLayers, type WindowsBackgroundBoxes, type WindowsBackgroundLonghands, encodeWindowsMask, WINDOWS_MASK_PROPERTIES, type WindowsMaskContext } from './mask';
-import { splitBackground } from './css-shorthands';
+import { encodeWindowsBorderImage, encodeWindowsMask, WINDOWS_MASK_PROPERTIES, type WindowsMaskContext } from './mask';
 import { BackgroundProperty } from './background-property';
+import { appFolder } from './app-folder';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, _parseGridAutoRowsColumns, _setGridAutoRows, _setGridAutoColumns, _parseGridLine, JustifyItems, GridTemplates, _parseGridTemplates, _setGridTemplateColumns, _setGridTemplateRows, _getGridTemplateRows, _getGridTemplateColumns, Float, Clear } from './utils';
@@ -32,6 +32,7 @@ const BACKGROUND_PROPERTIES: Record<string, BackgroundProperty> = {
 };
 const COLOR_SET = 2 ** 32;
 const COLOR_CURRENT = 2 ** 33;
+let appFolderSent: string | null = null;
 
 // The Windows shell lays out in XAML DIPs, so its style buffer holds DIPs. Core's Windows density
 // is 1 until the window has a XamlRoot, so converting stored early styles unscaled and later ones scaled.
@@ -1008,11 +1009,8 @@ const setFloat32 = (view: DataView, offset: number, value: number) => {
 // Core's Windows currentApp() is the package folder; the app's files are in its app\ folder.
 export function windowsAppFile(url: string): string {
   if (!url.startsWith('~/')) return url;
-  const app = knownFolders.currentApp().path;
-  if (__LINUX__) return app + '/' + url.slice(2);
-  // Core's currentApp() is the package's app\ folder; older cores gave the package root.
-  const root = /[\\/]app[\\/]?$/i.test(app) ? app.replace(/[\\/]$/, '') : app + '\\app';
-  return root + '\\' + url.slice(2).replace(/\//g, '\\');
+  if (__LINUX__) return appFolder() + '/' + url.slice(2);
+  return appFolder() + '\\' + url.slice(2).replace(/\//g, '\\');
 }
 
 // Split a comma-separated list at top level only (commas inside parentheses, e.g. rgba(0,0,0,.5),
@@ -1066,7 +1064,6 @@ function parseGradientCorner(token: string): [number, number] | undefined {
 }
 
 const LINEAR_GRADIENT = /linear-gradient/i;
-const ANY_GRADIENT = /-gradient\(/i;
 const LINEAR_GRADIENT_ARGS = /linear-gradient\s*\(([\s\S]*)\)\s*$/i;
 
 const INTERPOLATION_METHOD = /(?:^|\s)in\s+([a-z][a-z0-9-]*(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?)(?=\s|$)/i;
@@ -1190,14 +1187,6 @@ export function parseRadialGradientCss(value: string): { cx: number; cy: number;
   const { colors, positions, lengths } = parseGradientStops(parts.slice(start));
   if (colors.length < 1) return null;
   return { cx, cy, rx: Math.max(sideX * corner, 0.001), ry: Math.max(sideY * corner, 0.001), offsets: resolveStopPositions(positions), colors, interpolation, positions, ...(lengths && { lengths }), ...(circle != null && { circle }), ...(circleRadius != null && { circleRadius }) };
-}
-
-export function backgroundFit(size: string | null | undefined): number {
-  const t = (size ?? '').trim().toLowerCase();
-  if (t === 'cover') return 3;
-  if (t === 'contain') return 2;
-  if (t === '100%' || t === '100% 100%') return 1;
-  return 0;
 }
 
 const SIDE_TOKEN = /^(auto|[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(px|dip|dppx|rem|em|pt|[dsl]?(?:vw|vh|vmin|vmax)|%)?|[a-z-]+\(.*\))$/i;
@@ -2185,125 +2174,6 @@ export class Style {
   }
 
   private _windowsCss = new Map<string, string>();
-  private _windowsBackground?: string;
-  private _windowsBackgroundSize?: string;
-  private _windowsBackgroundPosition?: string;
-  private _windowsImageBackground = false;
-  private _windowsBackgroundShorthand = false;
-
-  private applyWindowsBackground(shorthand: boolean) {
-    const v = (this._windowsBackground ?? '').trim();
-    const layer = splitTopLevelCommas(v)[0]?.trim() ?? '';
-    const stopsOf = (g: { offsets: number[]; colors: number[] }) => g.offsets.map((o, i) => o + ':' + (g.colors[i] >>> 0)).join(',');
-    try {
-      const longhands = this.windowsBackgroundLonghands(shorthand, v);
-      if (longhands && (needsWindowsBackgroundLayers(longhands) || (ANY_GRADIENT.test(v) && this.windowsScrolls()))) {
-        const spec = encodeWindowsBackgroundLayers(longhands, this.windowsMaskContext());
-        if (spec) {
-          this._windowsImageBackground = true;
-          NativeScript.Mason.Css.SetBackgroundLayers(this.nativeView, spec);
-          if (longhands.color) this.backgroundColor = longhands.color as never;
-          return;
-        }
-      }
-      const url = /url\(\s*(['"]?)(.*?)\1\s*\)/i.exec(layer);
-      if (!url && this._windowsImageBackground) {
-        this._windowsImageBackground = false;
-        NativeScript.Mason.Css.SetBackgroundLayers(this.nativeView, '');
-      }
-      const boxes = this.windowsBackgroundBoxes(shorthand ? layer : '');
-      const setLayers = (spec: string) => {
-        if (!spec) return false;
-        this._windowsImageBackground = true;
-        NativeScript.Mason.Css.SetBackgroundLayers(this.nativeView, spec);
-        return true;
-      };
-      // Only the layer painter places a background in a box other than the CSS defaults.
-      if (ANY_GRADIENT.test(layer) && (hasCustomBackgroundBoxes(boxes) || /^(repeating-|conic-gradient)/i.test(layer) || this.windowsColorUnder() || /\d(px|r?em|pt|[dsl]?(?:vw|vh|vmin|vmax))\b|\bcircle\b/i.test(layer))) {
-        const ctx = this.windowsMaskContext();
-        setLayers(encodeWindowsGradientBackground(layer, this._windowsBackgroundSize ?? '', this._windowsBackgroundPosition ?? '', this._windowsCss.get('background-repeat') ?? '', ctx, boxes));
-        return;
-      }
-      if (/^radial-gradient/i.test(layer)) {
-        const g = parseRadialGradientCss(layer);
-        if (g) NativeScript.Mason.Css.ApplyRadialGradientAt(this.nativeView, g.cx, g.cy, g.rx, g.ry, stopsOf(g), g.interpolation);
-        return;
-      }
-      if (/^linear-gradient/i.test(layer)) {
-        const g = parseLinearGradientCss(layer);
-        if (g && g.colors.length) NativeScript.Mason.Css.ApplyLinearGradient(this.nativeView, g.angle, g.corner?.[0] ?? 0, g.corner?.[1] ?? 0, stopsOf(g), g.interpolation);
-        return;
-      }
-      if (url) {
-        const rest = layer.slice(url.index + url[0].length).trim();
-        const keywords = /\b(no-repeat|repeat-x|repeat-y|repeat|space|round|scroll|fixed|local|border-box|padding-box|content-box|text)\b/gi;
-        const [positionPart, sizePart] = rest.split('/').map((p) => p.replace(keywords, '').trim());
-        const size = shorthand && sizePart ? sizePart.split(/\s+/).slice(0, 2).join(' ') : (this._windowsBackgroundSize ?? '');
-        const position = shorthand && positionPart ? positionPart : (this._windowsBackgroundPosition ?? '');
-        const repeatKeywords = shorthand ? (rest.match(/\b(no-repeat|repeat-x|repeat-y|repeat|space|round)\b/gi) ?? []).join(' ') : '';
-        const repeat = repeatKeywords || (this._windowsCss.get('background-repeat') ?? '');
-        // Painted natively over background-color (CssMask.h), which an ImageBrush would replace.
-        if (setLayers(encodeWindowsBackground(url[2], size, position, repeat, this.windowsMaskContext(), boxes))) return;
-        const source = windowsAppFile(url[2]);
-        const box = parseBoxPosition(position || '0% 0%', 0);
-        const align = (f: number) => (f <= 0.25 ? 0 : f >= 0.75 ? 2 : 1);
-        NativeScript.Mason.Css.ApplyBackgroundImage(this.nativeView, source, backgroundFit(size), align(box.x), align(box.y));
-        return;
-      }
-      if (!ANY_GRADIENT.test(layer)) {
-        NativeScript.Mason.Css.ClearBackground(this.nativeView);
-        const color = v.replace(/\b(border-box|padding-box|content-box|text)\b/gi, '').trim();
-        if (shorthand && color.length && color.toLowerCase() !== 'none') this.backgroundColor = color as never;
-        if (boxes.clip && hasCustomBackgroundBoxes({ clip: boxes.clip })) setLayers(encodeWindowsColorClip(boxes.clip, this.windowsMaskContext()));
-      }
-    } catch (_) {}
-  }
-
-  private windowsScrolls(): boolean {
-    if (!this.style_view) return false;
-    const x = getInt8(this.style_view, StyleKeys.OVERFLOW_X);
-    const y = getInt8(this.style_view, StyleKeys.OVERFLOW_Y);
-    return x === 2 || x === 4 || y === 2 || y === 4;
-  }
-
-  private windowsColorUnder(): boolean {
-    return !!this.style_view && getUint32(this.style_view, StyleKeys.BACKGROUND_COLOR) >>> 24 > 0;
-  }
-
-  private windowsReapplyGradient() {
-    if (ANY_GRADIENT.test(this._windowsBackground ?? '')) this.applyWindowsBackground(this._windowsBackgroundShorthand);
-  }
-
-  private windowsBackgroundLonghands(shorthand: boolean, value: string): (WindowsBackgroundLonghands & { color?: string }) | null {
-    const css = this._windowsCss;
-    const blend = css.get('background-blend-mode');
-    if (!shorthand) {
-      return { image: value, size: this._windowsBackgroundSize, position: this._windowsBackgroundPosition, repeat: css.get('background-repeat'), origin: css.get('background-origin'), clip: css.get('background-clip'), attachment: css.get('background-attachment'), blend };
-    }
-    let parts: unknown[];
-    try {
-      parts = splitBackground(value);
-    } catch (_) {
-      return null;
-    }
-    const text = (part: unknown) => (typeof part === 'string' ? part : undefined);
-    const [color, image, repeat, position, size, clip, origin, attachment] = parts.map(text);
-    if (!image) return null;
-    return { image, size, position, repeat, origin, clip, attachment, blend, color };
-  }
-
-  // background-origin and background-clip: the shorthand's box keywords (origin, then clip), else the longhands.
-  // `text` is a clip only; url() and gradient arguments are skipped so a file name can't match it.
-  private windowsBackgroundBoxes(shorthandLayer: string): WindowsBackgroundBoxes {
-    const bare = shorthandLayer.replace(/[\w-]+\((?:[^()]|\([^()]*\))*\)/g, ' ');
-    const keywords: string[] = bare.match(/\b(border-box|padding-box|content-box|text)\b/gi) ?? [];
-    if (keywords.length) {
-      const boxes = keywords.filter((k) => k.toLowerCase() !== 'text');
-      const text = boxes.length < keywords.length;
-      return { origin: boxes[0], clip: text ? 'text' : (boxes[1] ?? boxes[0]) };
-    }
-    return { origin: this._windowsCss.get('background-origin'), clip: this._windowsCss.get('background-clip') };
-  }
 
   private _windowsMaskSpec = '';
   private _windowsMaskOverrides?: Map<string, string>;
@@ -2357,38 +2227,18 @@ export class Style {
       NativeScript.Mason.Css.SetBorderImage(view, spec);
       return;
     }
-    if (__LINUX__) {
-      const property = BACKGROUND_PROPERTIES[name];
-      if (property !== undefined) {
-        const result = NativeScript.Mason.Css.SetBackground(this.nativeView, property, typeof value === 'string' ? value : String(value ?? ''));
-        if (result >= COLOR_CURRENT) this.backgroundColor = (this.color as unknown as number) >>> 0;
-        else if (result >= COLOR_SET) this.backgroundColor = (result - COLOR_SET) >>> 0;
-        return;
+    const property = BACKGROUND_PROPERTIES[name];
+    if (property !== undefined) {
+      const folder = appFolder();
+      if (folder !== appFolderSent) {
+        NativeScript.Mason.Css.SetAppFolder(folder);
+        appFolderSent = folder;
       }
-    }
-    // A gradient is a Panel brush from Css that VisualApply leaves over BACKGROUND_COLOR; clearing
-    // it lets VisualApply repaint the color.
-    if (name === 'background' || name === 'background-image') {
-      this._windowsBackground = typeof value === 'string' ? value : String(value ?? '');
-      this._windowsBackgroundShorthand = name === 'background';
-      this.applyWindowsBackground(name === 'background');
+      const result = NativeScript.Mason.Css.SetBackground(this.nativeView, property, typeof value === 'string' ? value : String(value ?? ''));
+      if (result >= COLOR_CURRENT) this.backgroundColor = (this.color as unknown as number) >>> 0;
+      else if (result >= COLOR_SET) this.backgroundColor = (result - COLOR_SET) >>> 0;
       return;
     }
-    if (name === 'background-clip' || name === 'background-origin') {
-      this.applyWindowsBackground(false);
-      return;
-    }
-    if (name === 'background-repeat' || name === 'background-attachment' || name === 'background-blend-mode') {
-      if (/url\(|gradient/i.test(this._windowsBackground ?? '')) this.applyWindowsBackground(false);
-      return;
-    }
-    if (name === 'background-size' || name === 'background-position') {
-      if (name === 'background-size') this._windowsBackgroundSize = String(value ?? '');
-      else this._windowsBackgroundPosition = String(value ?? '');
-      if (/url\(|gradient/i.test(this._windowsBackground ?? '')) this.applyWindowsBackground(false);
-      return;
-    }
-
     if (name === 'filter' || name === 'backdrop-filter') {
       const view: any = this.nativeView;
       if (!view) return;
@@ -3122,7 +2972,6 @@ export class Style {
     setInt8(this.style_view, StyleKeys.BACKGROUND_COLOR_STATE, 1);
     setInt8(this.style_view, StyleKeys.BACKGROUND_COLOR_TYPE, 0);
     this.commitState(StateKeys.BACKGROUND_COLOR);
-    if ((__WINDOWS__ || __LINUX__) && !this._windowsImageBackground && normalized >>> 24 > 0) this.windowsReapplyGradient();
   }
 
   get textWrap() {
@@ -5628,7 +5477,6 @@ export class Style {
       }
     }
     this.commitState(StateKeys.OVERFLOW);
-    if (__WINDOWS__ || __LINUX__) this.windowsReapplyGradient();
   }
   get overflowX() {
     switch (getInt8(this.style_view, StyleKeys.OVERFLOW_X)) {
@@ -5647,7 +5495,6 @@ export class Style {
       this.prepareMut();
       setInt8(this.style_view, StyleKeys.OVERFLOW_X, v);
       this.commitState(StateKeys.OVERFLOW_X);
-      if (__WINDOWS__ || __LINUX__) this.windowsReapplyGradient();
     }
   }
 
@@ -5672,7 +5519,6 @@ export class Style {
       this.prepareMut();
       setInt8(this.style_view, StyleKeys.OVERFLOW_Y, v);
       this.commitState(StateKeys.OVERFLOW_Y);
-      if (__WINDOWS__ || __LINUX__) this.windowsReapplyGradient();
     }
   }
 
