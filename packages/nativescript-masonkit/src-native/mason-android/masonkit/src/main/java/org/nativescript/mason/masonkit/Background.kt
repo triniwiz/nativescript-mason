@@ -1177,9 +1177,16 @@ internal fun resolveBitmapSize(size: BackgroundSize?, imgW: Float, imgH: Float, 
   }
 }
 
+/** Parsed colors by their text, packed as the native call returns them: an app reuses a handful. */
+private val colorCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+private const val COLOR_CACHE_LIMIT = 256
+
 /** A CSS color as ARGB, parsed by mason-core; null when invalid or `currentColor`. */
 fun parseColor(value: String): Int? {
-  val packed = Style.nativeParseColor(value.trimEnd(';'))
+  val packed = colorCache[value] ?: Style.nativeParseColor(value.trimEnd(';')).also {
+    if (colorCache.size >= COLOR_CACHE_LIMIT) colorCache.clear()
+    colorCache[value] = it
+  }
   return if (packed ushr 32 == 1L) packed.toInt() else null
 }
 

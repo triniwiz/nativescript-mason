@@ -465,10 +465,21 @@ func parseSize(_ value: String) -> BackgroundSize? {
 
 // MARK: - Parse Color
 
+/// Parsed colors by their text on the main thread: an app reuses a handful of colors.
+private var cssColorCache: [String: UInt32?] = [:]
+private let cssColorCacheLimit = 256
+
 /// A CSS color as ARGB, parsed by mason-core; nil when invalid or `currentColor`.
 func cssColorARGB(_ value: String) -> UInt32? {
+  let main = Thread.isMainThread
+  if main, let cached = cssColorCache[value] { return cached }
   var argb: UInt32 = 0
-  return mason_css_parse_color(value, &argb) == 1 ? argb : nil
+  let parsed: UInt32? = mason_css_parse_color(value, &argb) == 1 ? argb : nil
+  if main {
+    if cssColorCache.count >= cssColorCacheLimit { cssColorCache.removeAll(keepingCapacity: true) }
+    cssColorCache[value] = parsed
+  }
+  return parsed
 }
 
 func parseColor(_ value: String) -> UIColor? {

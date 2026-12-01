@@ -1455,8 +1455,8 @@ public class MasonStyle: NSObject {
   }
   
   public func setColor(css color: String) {
-    guard let color = UIColor(css: color) else {return}
-    self.color = color.toUInt32()
+    guard let argb = cssColorARGB(color) else { return }
+    self.color = argb
   }
   
   
@@ -1765,8 +1765,8 @@ public class MasonStyle: NSObject {
   }
   
   public func setDecorationColor(css color: String) {
-    guard let color = parseColor(color) else {return}
-    decorationColor = color.toUInt32()
+    guard let argb = cssColorARGB(color) else { return }
+    decorationColor = argb
   }
   
   
