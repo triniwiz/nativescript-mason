@@ -1521,7 +1521,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
       field = value
       val hadFilters = mFilter?.filters?.isNotEmpty() ?: false
-      mFilter = CSSFilters.parse(value)
+      mFilter = CSSFilters.parse(value, resolvedColor)
       if (mFilter?.filters?.isNotEmpty() == true || (value.isEmpty() && hadFilters)) {
         (node.view as? View)?.invalidate()
       }
@@ -3276,7 +3276,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       field = value
       mBackdropFilter = if (value.isNotEmpty() && value != "none") {
-        CSSFilters.parse(value)
+        CSSFilters.parse(value, resolvedColor)
       } else {
         null
       }
@@ -5917,6 +5917,9 @@ class Style internal constructor(@Transient internal var node: Node) {
 
     @JvmStatic
     external fun nativeSplitNineSlice(value: String, mask: Boolean): String?
+
+    @JvmStatic
+    external fun nativeParseFilter(value: String): ByteArray?
 
     @JvmStatic
     external fun nativeNonBufferData(
