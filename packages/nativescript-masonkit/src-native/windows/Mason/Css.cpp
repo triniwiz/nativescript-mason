@@ -472,6 +472,9 @@ namespace winrt::NativeScript::Mason::implementation
         double m11, double m12, double m21, double m22, double offsetX, double offsetY)
     {
         if (!element) return;
+        const muxm::Matrix matrix{ m11, m12, m21, m22, offsetX, offsetY };
+        // Re-seating a new transform costs far more than updating the one in place.
+        if (mason_position::UpdateCssMatrix(element, matrix)) return;
         // CSS transforms rotate/scale about the element CENTER by default; WinUI RenderTransform is
         // anchored at the top-left unless RenderTransformOrigin is set. Anchor at (0.5,0.5) so the JS
         // layer can pass a pure rotate*scale matrix (+ px translate in the offset) and have it match CSS.
@@ -480,7 +483,7 @@ namespace winrt::NativeScript::Mason::implementation
             fe.RenderTransformOrigin(winrt::Windows::Foundation::Point{ 0.5f, 0.5f });
         }
         muxm::MatrixTransform mt;
-        mt.Matrix(muxm::Matrix{ m11, m12, m21, m22, offsetX, offsetY });
+        mt.Matrix(matrix);
         mason_position::SetCssTransform(element, mt);
     }
 

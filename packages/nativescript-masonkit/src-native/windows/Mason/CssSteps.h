@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <winrt/Microsoft.UI.Xaml.h>
@@ -54,22 +55,43 @@ namespace mason_steps
         return u;
     }
 
-    // Filter steps (mason_css_filter_steps); empty for none or an invalid value.
-    inline std::wstring Filter(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value, uint32_t current, float em, float rem)
+    // Resolved steps by value and inputs: the same values recur across elements and re-renders.
+    template <typename Resolve>
+    inline std::wstring Cached(wchar_t kind, winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value,
+        uint32_t current, float em, float rem, Resolve&& resolve)
     {
         if (value.empty()) return {};
         const std::string css = winrt::to_string(value);
         const auto [vw, vh] = ViewportFor(element, css);
-        return Take(mason_css_filter_steps(css.c_str(), em, rem, vw, vh, current));
+        const float inputs[5]{ em, rem, vw, vh, 0.0f };
+        std::wstring key(1, kind);
+        key.append(reinterpret_cast<wchar_t const*>(inputs), sizeof inputs / sizeof(wchar_t));
+        key.append(reinterpret_cast<wchar_t const*>(&current), sizeof current / sizeof(wchar_t));
+        key.append(value.c_str(), value.size());
+        thread_local auto* cache = new std::unordered_map<std::wstring, std::wstring>();
+        if (auto it = cache->find(key); it != cache->end()) return it->second;
+        if (cache->size() > 512) cache->clear();
+        auto steps = Take(resolve(css, vw, vh));
+        cache->emplace(std::move(key), steps);
+        return steps;
+    }
+
+    // Filter steps (mason_css_filter_steps); empty for none or an invalid value.
+    inline std::wstring Filter(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value, uint32_t current, float em, float rem)
+    {
+        return Cached(L'f', element, value, current, em, rem, [&](std::string const& css, float vw, float vh)
+        {
+            return mason_css_filter_steps(css.c_str(), em, rem, vw, vh, current);
+        });
     }
 
     // Shadows, six floats each: inset, x, y, blur, spread, ARGB bits (mason_css_shadow_steps).
     inline std::wstring Shadows(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value, bool text, uint32_t current, float em, float rem)
     {
-        if (value.empty()) return {};
-        const std::string css = winrt::to_string(value);
-        const auto [vw, vh] = ViewportFor(element, css);
-        return Take(mason_css_shadow_steps(css.c_str(), text, em, rem, vw, vh, current));
+        return Cached(text ? L't' : L'b', element, value, current, em, rem, [&](std::string const& css, float vw, float vh)
+        {
+            return mason_css_shadow_steps(css.c_str(), text, em, rem, vw, vh, current);
+        });
     }
 
     inline std::wstring PackShadow(bool inset, float x, float y, float blur, float spread, uint32_t argb)
