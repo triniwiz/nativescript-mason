@@ -1,67 +1,9 @@
 package org.nativescript.mason.masonkit
 
-import android.graphics.Color
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-/**
- * Tokenise a CSS shadow value, keeping parenthesised groups (e.g.
- * `rgba(26, 26, 46, 0.4)`) as single tokens even when they contain
- * spaces after commas.
- */
-private fun tokenizeShadow(value: String): List<String> {
-  val tokens = mutableListOf<String>()
-  val sb = StringBuilder()
-  var depth = 0
-  for (ch in value) {
-    when {
-      ch == '(' -> {
-        depth++; sb.append(ch)
-      }
-
-      ch == ')' -> {
-        depth--; sb.append(ch)
-      }
-
-      ch.isWhitespace() && depth == 0 -> {
-        if (sb.isNotEmpty()) {
-          tokens.add(sb.toString()); sb.clear()
-        }
-      }
-
-      else -> sb.append(ch)
-    }
-  }
-  if (sb.isNotEmpty()) tokens.add(sb.toString())
-  return tokens
-}
-
-/**
- * Split multiple comma-separated shadow values while respecting
- * parenthesised groups like `rgba(0, 0, 0, 0.5)`.
- */
-private fun splitShadowLayers(value: String): List<String> {
-  val layers = mutableListOf<String>()
-  val sb = StringBuilder()
-  var depth = 0
-  for (ch in value) {
-    when {
-      ch == '(' -> {
-        depth++; sb.append(ch)
-      }
-
-      ch == ')' -> {
-        depth--; sb.append(ch)
-      }
-
-      ch == ',' && depth == 0 -> {
-        layers.add(sb.toString()); sb.clear()
-      }
-
-      else -> sb.append(ch)
-    }
-  }
-  if (sb.isNotEmpty()) layers.add(sb.toString())
-  return layers
-}
+private val SHADOW_UNITS = arrayOf("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")
 
 class Shadow {
   data class TextShadow(
@@ -81,109 +23,41 @@ class Shadow {
   )
 
   companion object {
-    fun parseTextShadow(style: Style, value: String): List<TextShadow> {
-      return splitShadowLayers(value).mapNotNull { shadow ->
-        try {
-          val tokens = tokenizeShadow(shadow.trim())
-
-          var offsetX: Float? = null
-          var offsetY: Float? = null
-          var blur = 0f
-          var color: Int? = null
-
-          for (token in tokens) {
-            // Try length first
-            val length = parseLength(style, token)
-            if (length != null) {
-              when {
-                offsetX == null -> offsetX = length
-                offsetY == null -> offsetY = length
-                else -> blur = length.coerceAtLeast(0f) // blur must be ≥ 0
-              }
-              continue
-            }
-
-            // Try color
-            val parsedColor = parseColor(token)
-            if (parsedColor != null) {
-              color = parsedColor
-            }
-          }
-
-          // Must have at least two lengths
-          if (offsetX == null || offsetY == null) return@mapNotNull null
-
-          TextShadow(
-            offsetX = offsetX,
-            offsetY = offsetY,
-            blurRadius = blur,
-            color = color ?: Color.BLACK
-          )
-        } catch (_: Exception) {
-          null
+    /** Shadows in device px; [text] parses `text-shadow`. An invalid value is no shadows. */
+    private inline fun <T> decode(style: Style, value: String, text: Boolean, make: (ByteBuffer, Int, (Int, Int) -> Float, Int) -> T): List<T> {
+      if (value.isBlank()) return emptyList()
+      val bytes = Style.nativeParseShadows(value, text) ?: return emptyList()
+      val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+      val s = ShadowBuffer.Shadow
+      val em = style.resolvedFontSize
+      val scale = Mason.shared.scale
+      return List(b.getInt(ShadowBuffer.Header.COUNT)) { i ->
+        val r = ShadowBuffer.Header.STRIDE + i * s.STRIDE
+        val px = { unitAt: Int, valueAt: Int ->
+          val unit = b.get(r + unitAt).toInt() and 0xFF
+          val v = b.getFloat(r + valueAt)
+          if (unit == BackgroundBuffer.Unit.DPPX) v else cssPxForUnit(v, SHADOW_UNITS.getOrNull(unit), em) * scale
         }
+        val flags = b.get(r + s.FLAGS).toInt()
+        val color = if (flags and ShadowBuffer.Flag.CURRENT_COLOR != 0) style.resolvedColor else b.getInt(r + s.ARGB)
+        make(b, r, px, color)
       }
     }
 
-    /**
-     * Parse CSS box-shadow value.
-     * Syntax: [inset] <offset-x> <offset-y> [blur-radius] [spread-radius] <color>
-     * Multiple shadows separated by commas are supported.
-     */
-    fun parseBoxShadow(style: Style, value: String): List<BoxShadow> {
-      return splitShadowLayers(value).mapNotNull { shadow ->
-        try {
-          val tokens = tokenizeShadow(shadow.trim())
-
-          var inset = false
-          var offsetX: Float? = null
-          var offsetY: Float? = null
-          var blur = 0f
-          var spread = 0f
-          var color: Int? = null
-          val lengths = mutableListOf<Float>()
-
-          for (token in tokens) {
-            // Check for inset keyword
-            if (token.equals("inset", ignoreCase = true)) {
-              inset = true
-              continue
-            }
-
-            // Try length first
-            val length = parseLength(style, token)
-            if (length != null) {
-              lengths.add(length)
-              continue
-            }
-
-            // Try color
-            val parsedColor = parseColor(token)
-            if (parsedColor != null) {
-              color = parsedColor
-            }
-          }
-
-          // Must have at least two lengths (offset-x and offset-y)
-          if (lengths.size < 2) return@mapNotNull null
-
-          offsetX = lengths[0]
-          offsetY = lengths[1]
-          if (lengths.size >= 3) blur = lengths[2].coerceAtLeast(0f)
-          if (lengths.size >= 4) spread = lengths[3]
-
-          BoxShadow(
-            offsetX = offsetX,
-            offsetY = offsetY,
-            blurRadius = blur,
-            spreadRadius = spread,
-            color = color ?: Color.BLACK,
-            inset = inset
-          )
-        } catch (_: Exception) {
-          null
-        }
+    fun parseTextShadow(style: Style, value: String): List<TextShadow> =
+      decode(style, value, true) { _, _, px, color ->
+        val s = ShadowBuffer.Shadow
+        TextShadow(px(s.X_UNIT, s.X), px(s.Y_UNIT, s.Y), px(s.BLUR_UNIT, s.BLUR), color)
       }
-    }
+
+    /** CSS `box-shadow`: `inset? <x> <y> <blur>? <spread>? <color>?`, comma separated. */
+    fun parseBoxShadow(style: Style, value: String): List<BoxShadow> =
+      decode(style, value, false) { b, r, px, color ->
+        val s = ShadowBuffer.Shadow
+        BoxShadow(
+          px(s.X_UNIT, s.X), px(s.Y_UNIT, s.Y), px(s.BLUR_UNIT, s.BLUR), px(s.SPREAD_UNIT, s.SPREAD), color,
+          b.get(r + s.FLAGS).toInt() and ShadowBuffer.Flag.INSET != 0,
+        )
+      }
   }
 }
