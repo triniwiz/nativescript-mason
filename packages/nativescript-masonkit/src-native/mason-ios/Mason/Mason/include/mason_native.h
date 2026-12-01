@@ -157,8 +157,15 @@ struct CMasonBuffer *mason_css_parse_mask(const char *const *longhands);
  */
 struct CMasonBuffer *mason_css_parse_clip_path(const char *value);
 
+/**
+ * `border-image-*` (or with `mask`, `mask-border-*`) longhands: source, slice, width, outset,
+ * repeat, mode. Null entries are initial values; null when nothing is drawn.
+ */
 struct CMasonBuffer *mason_css_parse_nine_slice(const char *const *longhands, bool mask);
 
+/**
+ * The `border-image` (or with `mask`, `mask-border`) shorthand; null when nothing is drawn.
+ */
 struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, bool mask);
 
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
