@@ -317,34 +317,6 @@ class Background {
   }
 }
 
-// MARK: - Color Map
-internal let colorMap: [String: UIColor] = [
-  "crimson": UIColor(red: 220/255, green: 20/255, blue: 60/255, alpha: 1),
-  "skyblue": UIColor(red: 135/255, green: 206/255, blue: 235/255, alpha: 1),
-  "black": .black,
-  "silver": UIColor(white: 0.75, alpha: 1),
-  "gray": UIColor(red: 128/255, green: 128/255, blue: 128/255, alpha: 1),
-  "grey": UIColor(red: 128/255, green: 128/255, blue: 128/255, alpha: 1),
-  "white": .white,
-  "maroon": UIColor(red: 0.5, green: 0, blue: 0, alpha: 1),
-  "red": .red,
-  "purple": UIColor(red: 0.5, green: 0, blue: 0.5, alpha: 1),
-  "fuchsia": .magenta,
-  "green": UIColor(red: 0, green: 128/255, blue: 0, alpha: 1),
-  "lime": UIColor(red: 0, green: 1, blue: 0, alpha: 1),
-  "olive": UIColor(red: 0.5, green: 0.5, blue: 0, alpha: 1),
-  "yellow": .yellow,
-  "navy": UIColor(red: 0, green: 0, blue: 0.5, alpha: 1),
-  "blue": .blue,
-  "teal": UIColor(red: 0, green: 0.5, blue: 0.5, alpha: 1),
-  "aqua": .cyan,
-  "orange": UIColor(red: 1, green: 165/255, blue: 0, alpha: 1),
-  "brown": UIColor(red: 0.65, green: 0.16, blue: 0.16, alpha: 1),
-  "pink": UIColor(red: 1, green: 192/255, blue: 203/255, alpha: 1),
-  "transparent": .clear,
-  "cyan": .cyan
-]
-
 // MARK: - Top-level splitters
 
 /// Split background layers by top-level commas (commas not inside parentheses or
@@ -492,11 +464,15 @@ func parseSize(_ value: String) -> BackgroundSize? {
 }
 
 // MARK: - Parse Color
+
+/// A CSS color as ARGB, parsed by mason-core; nil when invalid or `currentColor`.
+func cssColorARGB(_ value: String) -> UInt32? {
+  var argb: UInt32 = 0
+  return mason_css_parse_color(value, &argb) == 1 ? argb : nil
+}
+
 func parseColor(_ value: String) -> UIColor? {
-  let v = value.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ";"))
-  if v.isEmpty { return nil }
-  if let mapped = colorMap[v.lowercased()] { return mapped }
-  return UIColor(css: v)
+  cssColorARGB(value).map(UIColor.colorFromARGB)
 }
 
 extension UIColor {
@@ -519,101 +495,8 @@ extension UIColor {
       }
 
   convenience init?(css: String) {
-    let value = css
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .lowercased()
-    
-    // MARK: - Hex (#rgb, #rgba, #rrggbb, #rrggbbaa)
-    if value.hasPrefix("#") {
-      let hexString = String(value.dropFirst())
-      var hexValue = hexString
-      
-      // Expand #rgb → #rrggbb
-      if hexValue.count == 3 {
-        hexValue = hexValue.map { "\($0)\($0)" }.joined()
-      }
-      // Expand #rgba → #rrggbbaa
-      if hexValue.count == 4 {
-        hexValue = hexValue.map { "\($0)\($0)" }.joined()
-      }
-      
-      guard let hex = Int(hexValue, radix: 16) else { return nil }
-      
-      switch hexValue.count {
-      case 6: // RRGGBB
-        self.init(
-          red:   CGFloat((hex >> 16) & 0xFF) / 255,
-          green: CGFloat((hex >> 8)  & 0xFF) / 255,
-          blue:  CGFloat(hex & 0xFF)         / 255,
-          alpha: 1
-        )
-        return
-        
-      case 8: // RRGGBBAA
-        self.init(
-          red:   CGFloat((hex >> 24) & 0xFF) / 255,
-          green: CGFloat((hex >> 16) & 0xFF) / 255,
-          blue:  CGFloat((hex >> 8)  & 0xFF) / 255,
-          alpha: CGFloat(hex & 0xFF)         / 255
-        )
-        return
-        
-      default:
-        return nil
-      }
-    }
-    
-    // MARK: - rgb() / rgba()
-    if value.hasPrefix("rgb") {
-      // Remove "rgb(" or "rgba("
-      guard let open = value.firstIndex(of: "("),
-            let close = value.lastIndex(of: ")") else { return nil }
-      
-      let inside = value[value.index(after: open)..<close]
-        .trimmingCharacters(in: .whitespaces)
-      
-      // CSS4 allows: "rgb(255 0 0)" or "rgb(255, 0, 0)"
-      let parts = inside
-        .replacingOccurrences(of: "/", with: " ") // rgb(0 0 0 / 0.5)
-        .split(whereSeparator: { " ,".contains($0) })
-        .map { $0.trimmingCharacters(in: .whitespaces) }
-      
-      if parts.count < 3 { return nil }
-      
-      func parseComponent(_ s: String) -> CGFloat? {
-        if s.hasSuffix("%") {
-          let p = CGFloat(Double(s.dropLast()) ?? 0)
-          return max(0, min(1, p / 100))
-        }
-        if let v = Double(s) {
-          return max(0, min(1, CGFloat(v / 255)))
-        }
-        return nil
-      }
-      
-      let r = parseComponent(parts[0])
-      let g = parseComponent(parts[1])
-      let b = parseComponent(parts[2])
-      
-      let a: CGFloat
-      if parts.count >= 4 {
-        if parts[3].hasSuffix("%") {
-          a = CGFloat(Double(parts[3].dropLast()) ?? 100) / 100
-        } else {
-          a = CGFloat(Double(parts[3]) ?? 1)
-        }
-      } else {
-        a = 1
-      }
-      
-      guard let rr = r, let gg = g, let bb = b else { return nil }
-      
-      self.init(red: rr, green: gg, blue: bb, alpha: a)
-      return
-    }
-    
-    // MARK: - unsupported format
-    return nil
+    guard let argb = cssColorARGB(css) else { return nil }
+    self.init(cgColor: UIColor.cgColorFromARGB(argb))
   }
 }
 

@@ -1184,64 +1184,7 @@ public class HTMLParser: NSObject {
   }
 
   private func parseColor(_ value: String) -> UInt32? {
-    // Prefer the canonical CSS color parser (handles rgb()/rgba()/hsl() and the
-    // full named-color set); fall back to the local hex/named handling below.
-    if let color = UIColor(css: value.trimmingCharacters(in: .whitespaces)) {
-      return color.toUInt32()
-    }
-
-    var hex = value.trimmingCharacters(in: .whitespaces)
-    if hex.hasPrefix("#") {
-      hex = String(hex.dropFirst())
-    } else {
-      // Named colors
-      return namedColor(hex)
-    }
-
-    var rgba: UInt64 = 0
-    Scanner(string: hex).scanHexInt64(&rgba)
-
-    switch hex.count {
-    case 3:
-      // #RGB -> #RRGGBB
-      let r = (rgba >> 8) & 0xF
-      let g = (rgba >> 4) & 0xF
-      let b = rgba & 0xF
-      let red = (r * 0x11) << 16
-      let green = (g * 0x11) << 8
-      let blue = (b * 0x11)
-      return UInt32(0xFF000000 | red | green | blue)
-    case 6:
-      // #RRGGBB
-      return UInt32(0xFF000000 | rgba)
-    case 8:
-      // #RRGGBBAA
-      let r = (rgba >> 24) & 0xFF
-      let g = (rgba >> 16) & 0xFF
-      let b = (rgba >> 8) & 0xFF
-      let a = rgba & 0xFF
-      return UInt32(a << 24 | r << 16 | g << 8 | b)
-    default:
-      return nil
-    }
-  }
-
-  private func namedColor(_ name: String) -> UInt32? {
-    switch name.lowercased() {
-    case "black": return 0xFF000000
-    case "white": return 0xFFFFFFFF
-    case "red": return 0xFFFF0000
-    case "green": return 0xFF008000
-    case "blue": return 0xFF0000FF
-    case "yellow": return 0xFFFFFF00
-    case "cyan": return 0xFF00FFFF
-    case "magenta": return 0xFFFF00FF
-    case "gray", "grey": return 0xFF808080
-    case "orange": return 0xFFFFA500
-    case "purple": return 0xFF800080
-    case "transparent": return 0x00000000
-    default: return nil
-    }
+    cssColorARGB(value)
   }
 
   // MARK: - Input Type Mapping
