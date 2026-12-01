@@ -333,54 +333,10 @@ namespace mason_cssmask
         return image;
     }
 
-    // Stops arrive as [offset, argb] with exact argb integers, which JSON numbers hold.
-    inline Spec Parse(std::wstring_view text, Loader const& load)
+    // The 9-slice part (`mb`); stops arrive as [offset, argb] with exact argb integers, which JSON numbers hold.
+    inline Spec Parse(json::JsonObject const& root, Loader const& load)
     {
         Spec spec;
-        json::JsonObject root{ nullptr };
-        if (text.empty() || !json::JsonObject::TryParse(winrt::hstring{ text }, root)) return spec;
-        if (auto layers = Arr(root, L"l"))
-        {
-            for (auto const& v : layers)
-            {
-                if (v.ValueType() != json::JsonValueType::Object) continue;
-                auto o = v.GetObject();
-                Layer layer;
-                if (o.HasKey(L"i")) layer.image = ParseImage(o.GetNamedValue(L"i"), load);
-                if (auto sz = Arr(o, L"sz"))
-                {
-                    layer.sizeKind = static_cast<int>(Num(sz, 0));
-                    if (layer.sizeKind == 0)
-                    {
-                        if (Num(sz, 1) != 0.0f) layer.width = LenAt(sz, 2);
-                        if (Num(sz, 4) != 0.0f) layer.height = LenAt(sz, 5);
-                    }
-                }
-                if (auto p = Arr(o, L"p")) { layer.x = LenAt(p, 0); layer.y = LenAt(p, 2); }
-                if (auto r = Arr(o, L"r")) { layer.repeatX = static_cast<int>(Num(r, 0)); layer.repeatY = static_cast<int>(Num(r, 1)); }
-                layer.origin = static_cast<int>(o.GetNamedNumber(L"o", PaddingBox));
-                layer.clip = static_cast<int>(o.GetNamedNumber(L"c", BorderBox));
-                layer.mode = static_cast<int>(o.GetNamedNumber(L"m", 0));
-                layer.composite = static_cast<int>(o.GetNamedNumber(L"k", 0));
-                layer.blend = static_cast<int>(o.GetNamedNumber(L"b", 0));
-                layer.attachment = static_cast<int>(o.GetNamedNumber(L"a", 0));
-                if (layer.clip == TextClip) spec.hasTextClip = true;
-                spec.layers.push_back(std::move(layer));
-            }
-        }
-        if (root.HasKey(L"cp") && root.GetNamedValue(L"cp").ValueType() == json::JsonValueType::Object)
-        {
-            auto o = root.GetNamedObject(L"cp");
-            ClipShape clip;
-            clip.box = static_cast<int>(o.GetNamedNumber(L"b", BorderBox));
-            clip.shape = static_cast<int>(o.GetNamedNumber(L"s", 0));
-            if (auto v = Arr(o, L"v")) for (uint32_t i = 0; i + 1 < v.Size(); i += 2) clip.values.push_back(LenAt(v, i));
-            if (auto k = Arr(o, L"k")) for (uint32_t i = 0; i < k.Size(); ++i) clip.kinds.push_back(static_cast<int>(Num(k, i)));
-            clip.evenOdd = o.GetNamedBoolean(L"e", false);
-            clip.path = winrt::to_string(o.GetNamedString(L"d", L""));
-            if (auto pc = Arr(o, L"pc")) for (uint32_t i = 0; i < pc.Size(); ++i) clip.commands.push_back(Num(pc, i));
-            spec.clip = std::move(clip);
-        }
         if (root.HasKey(L"mb") && root.GetNamedValue(L"mb").ValueType() == json::JsonValueType::Object)
         {
             auto o = root.GetNamedObject(L"mb");
@@ -406,6 +362,13 @@ namespace mason_cssmask
             spec.border = std::move(nine);
         }
         return spec;
+    }
+
+    inline Spec Parse(std::wstring_view text, Loader const& load)
+    {
+        json::JsonObject root{ nullptr };
+        if (text.empty() || !json::JsonObject::TryParse(winrt::hstring{ text }, root)) return {};
+        return Parse(root, load);
     }
 
     // ---- Drawing -------------------------------------------------------------------------------

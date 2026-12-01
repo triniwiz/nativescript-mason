@@ -910,10 +910,11 @@ namespace winrt::NativeScript::Mason::implementation
     void Css::SetMask(mux::UIElement const& element, hstring const& spec)
     {
         if (!element) return;
-        auto parsed = std::make_shared<mason_cssmask::Spec>(mason_cssmask::Parse(spec, LoadMaskImage));
+        auto parsed = std::make_shared<mason_cssmask::Spec>();
         winrt::Windows::Data::Json::JsonObject root{ nullptr };
         if (!spec.empty() && winrt::Windows::Data::Json::JsonObject::TryParse(spec, root))
         {
+            *parsed = mason_cssmask::Parse(root, LoadMaskImage);
             mason_background::Viewport viewport;
             viewport.provider = [&element]() -> std::pair<float, float>
             {
@@ -958,17 +959,6 @@ namespace winrt::NativeScript::Mason::implementation
             mason_filter::Touch(element);
             element.InvalidateArrange();
         }
-    }
-
-    void Css::SetBackgroundLayers(mux::UIElement const& element, hstring const& spec)
-    {
-        if (!element) return;
-        const bool had = mason_cssmask::HasBackground(element);
-        auto parsed = std::make_shared<mason_cssmask::Spec>(mason_cssmask::Parse(spec, LoadMaskImage));
-        if (!had && !parsed->HasLayers()) return;
-        mason_cssmask::SetBackground(element, std::move(parsed));
-        mason_filter::Touch(element);
-        element.InvalidateArrange();
     }
 
     double Css::SetBackground(mux::UIElement const& element, int32_t property, hstring const& value)

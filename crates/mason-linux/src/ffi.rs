@@ -1105,13 +1105,6 @@ pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, valu
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_layers(el: W, spec: *const c_char) {
-    let Some(el) = element(el) else { return };
-    el.css().layers = css::parse_layers(&string(spec));
-    css_changed(&el, false);
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, spec: *const c_char) {
     let Some(el) = element(el) else { return };
     el.css().shadows = css::parse_shadows(&string(spec));

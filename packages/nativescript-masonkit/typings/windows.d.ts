@@ -244,7 +244,6 @@ declare namespace NativeScript.Mason {
     static SetBackdropFilter(element: any, filter: string): void;
     static SetMask(element: any, spec: string): void;
     static SetBorderImage(element: any, spec: string): void;
-    static SetBackgroundLayers(element: any, spec: string): void;
     /** -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none. */
     static SetBackground(element: any, property: number, value: string): number;
     static SetAppFolder(path: string): void;
