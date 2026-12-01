@@ -6,4 +6,6 @@ pub mod clip_keys;
 pub mod color;
 pub mod length;
 pub mod mask;
+pub mod nine_slice;
+pub mod nine_slice_keys;
 pub mod path;
