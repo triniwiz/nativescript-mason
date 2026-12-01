@@ -202,7 +202,6 @@ class BackgroundLayer {
   /// The stops `shader` was built from; a conic gradient samples them itself.
   var shaderColors: [CGColor] = []
   var shaderLocations: [CGFloat] = []
-  /// The `currentColor` the shader used (0 when no stop uses it).
   var shaderColor: UInt32 = 0
   var bitmap: UIImage? = nil
   /// A `data:image/svg+xml` image, parsed once; `bitmap` is its raster at the drawn size.
@@ -272,7 +271,6 @@ class Background {
     }
   }
 
-  /// Applies one background property through the shared parser; invalid values are ignored.
   func set(_ property: UInt8, _ value: String) {
     let node = style.node
     guard let data = BackgroundBufferReader.take(mason_style_set_background(node.mason.nativePtr, node.nativePtr, property, value)) else { return }

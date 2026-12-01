@@ -1,5 +1,4 @@
 #pragma once
-// Background buffers from mason-core (background-buffer.schema) as CssMask layers.
 
 #include "BackgroundBuffer.h"
 #include "CssMask.h"
@@ -12,7 +11,6 @@ namespace mason_background
 {
     namespace bb = mason_background_buffer;
 
-    // The window size for vw/vh, asked for only when a length uses them.
     struct Viewport
     {
         std::function<std::pair<float, float>()> provider;
@@ -30,7 +28,6 @@ namespace mason_background
         return folder;
     }
 
-    // `~/` is the app folder, as on the other platforms.
     inline std::wstring ImageSource(std::string_view url)
     {
         std::wstring src = winrt::to_hstring(url).c_str();
@@ -45,7 +42,6 @@ namespace mason_background
     inline uint32_t U32(uint8_t const* p, size_t at) { uint32_t v; std::memcpy(&v, p + at, 4); return v; }
     inline float F32(uint8_t const* p, size_t at) { float v; std::memcpy(&v, p + at, 4); return v; }
 
-    // DIPs for a non-percent length.
     inline float Dips(uint8_t unit, float value, Viewport const& vp)
     {
         switch (unit)
@@ -120,8 +116,7 @@ namespace mason_background
                 image.cyPx = U8(l, bb::layer::kCenterYUnit) == bb::unit::kAbsent ? 0.0f : Dips(U8(l, bb::layer::kCenterYUnit), F32(l, bb::layer::kCenterYOffset), vp);
                 const bool circle = U8(l, bb::layer::kShape) == bb::shape::kCircle;
                 const uint8_t radialSize = U8(l, bb::layer::kRadialSize);
-                // Buffer extents run closest-side, closest-corner, farthest-side, farthest-corner;
-                // CssMask's run closest-side, farthest-side, closest-corner, farthest-corner.
+                // CssMask orders extents closest-side, farthest-side, closest-corner, farthest-corner.
                 const int extent = radialSize == bb::radial_size::kClosestSide ? 0 : radialSize == bb::radial_size::kFarthestSide ? 1 : radialSize == bb::radial_size::kClosestCorner ? 2 : 3;
                 if (radialSize == bb::radial_size::kLengths)
                 {
@@ -184,7 +179,7 @@ namespace mason_background
                 // VisualApply only resolves the element's color for layers that ask for it.
                 image.currentColor = !image.stopCurrent.empty();
                 if (image.stops.empty()) continue;
-                // The conic painter samples stop offsets directly; its positions never need a line length.
+                // The conic painter reads stop offsets directly.
                 if (image.kind == mason_cssmask::Image::Kind::Conic)
                 {
                     const auto positions = mason_cssmask::StopPositions(image, 0.0f);

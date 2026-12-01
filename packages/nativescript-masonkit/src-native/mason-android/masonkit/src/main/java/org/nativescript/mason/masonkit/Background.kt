@@ -1022,7 +1022,7 @@ private fun linearGradientEndpoints(g: Gradient, width: Float, height: Float): F
   return ep
 }
 
-/** The ending shape's radii [rx, ry] in px, per CSS Images 3; the default is an ellipse to the farthest corner. */
+/** The ending shape's radii [rx, ry] in px, per CSS Images 3. */
 internal fun radialGradientRadii(g: Gradient, cx: Float, cy: Float, width: Float, height: Float): FloatArray {
   val rx = g.radiusX
   if (g.radialSize == BackgroundBuffer.RadialSize.LENGTHS && rx != null) {
@@ -1049,7 +1049,7 @@ private const val MIN_RADIAL_RADIUS = 1f
 private const val SQRT_2 = 1.4142135f
 private const val HINT_SAMPLES = 16
 
-/** Stop colours and positions along the line, with colour hints expanded into samples. */
+/** Stop colours and positions, colour hints expanded. */
 internal fun resolveGradientStops(g: Gradient, lineLength: Float, currentColor: Int): Pair<IntArray, FloatArray>? {
   fun fraction(o: BackgroundOffset): Float? = when {
     o.px == 0f -> o.fraction

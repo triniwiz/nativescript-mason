@@ -612,8 +612,7 @@ struct RadialGradientShape: Equatable {
   }
 }
 
-/// The ending shape of a radial gradient per CSS Images 3: explicit radii, or a size keyword
-/// (default `farthest-corner`) measured from the centre.
+/// The ending shape of a radial gradient, per CSS Images 3.
 func resolveRadialGradientShape(_ g: Gradient, width: CGFloat, height: CGFloat) -> RadialGradientShape {
   let center = CGPoint(x: g.center.x.resolve(area: width, drawSize: 0), y: g.center.y.resolve(area: height, drawSize: 0))
   let minRadius: CGFloat = 0.01
@@ -640,8 +639,7 @@ func resolveRadialGradientShape(_ g: Gradient, width: CGFloat, height: CGFloat) 
   return RadialGradientShape(center: center, rx: max(rx, minRadius), ry: max(ry, minRadius))
 }
 
-/// CSS position fix-up: the ends default to 0 and 1, a stop before an earlier one moves up
-/// to it, and runs without positions spread evenly between their neighbours.
+/// CSS stop position fix-up.
 func resolveStopPositions(_ given: [CGFloat?]) -> [CGFloat] {
   var positions = given
   let n = positions.count
@@ -672,8 +670,7 @@ func resolveStopPositions(_ given: [CGFloat?]) -> [CGFloat] {
 
 private let hintSamples = 16
 
-/// Stop colours and positions along the line (`lineLength` in points), with colour hints
-/// expanded into samples.
+/// Stop colours and positions (`lineLength` in points), colour hints expanded.
 func resolveGradientStops(_ g: Gradient, lineLength: CGFloat, currentColor: UInt32) -> (colors: [CGColor], locations: [CGFloat]) {
   func fraction(_ o: BackgroundOffset) -> CGFloat? {
     if o.px == 0 { return o.fraction }

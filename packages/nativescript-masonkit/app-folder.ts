@@ -1,9 +1,4 @@
-/**
- * The folder `~/` in a background or image url() resolves against.
- *
- * Defaults to the app folder core reports. Hosts that move it, such as the
- * NativeScript Preview app, can point it elsewhere with `setAppFolder`.
- */
+/** The folder `~/` in url()s names: core's app folder unless `setAppFolder` moves it. */
 import { knownFolders } from '@nativescript/core';
 
 let override: string | null = null;
@@ -15,7 +10,6 @@ export function setAppFolder(path: string | null): void {
   if (__APPLE__) (NSCMason as any).appFolder = path;
 }
 
-/** The folder `~/` names now. */
 export function appFolder(): string {
   if (override != null) return override;
   const app = knownFolders?.currentApp?.()?.path ?? '';

@@ -74,13 +74,13 @@ namespace mason_cssmask
         std::vector<float> stopPct, stopPx;
         // Per stop: the colour hint after it, as a fraction or DIPs (NaN when none).
         std::vector<float> hintPct, hintPx;
-        // DIPs added to the centre and to the radial radii (rx/ry stay fractions of the box).
+        // DIPs added to the centre and radii.
         float cxPx{ 0.0f }, cyPx{ 0.0f }, rxPx{ 0.0f }, ryPx{ 0.0f };
-        // An ellipse sized by keyword: 0 closest-side, 1 farthest-side, 2 closest-corner, 3 farthest-corner.
+        // Ellipse extent: 0 closest-side, 1 farthest-side, 2 closest-corner, 3 farthest-corner.
         int ellipse{ -1 };
         // Per stop: paints with the element's color (currentColor).
         std::vector<uint8_t> stopCurrent;
-        // The SVG or a gradient stop uses currentColor (an SVG keeps kCurrentColor until it's drawn).
+        // The SVG or a gradient stop uses currentColor.
         bool currentColor{ false };
         bool Drawable() const { return kind != Kind::None; }
     };

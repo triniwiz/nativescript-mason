@@ -237,7 +237,7 @@ pub struct BackgroundStyle {
     pub clips: List<BgBox>,
     pub blends: List<BlendMode>,
     pub raw_shorthand: Option<String>,
-    /// Longhands as set, replayed after the shorthand: core applies it last whatever the declaration order.
+    /// Longhands replayed after the shorthand, which core applies last.
     pub explicit: SmallVec<[(BgProperty, String); 2]>,
 }
 

@@ -25,7 +25,6 @@ enum BackgroundBufferReader {
     .hardLight, .softLight, .difference, .exclusion, .hue, .saturation, .color, .luminosity,
   ]
 
-  /// Copies and releases a buffer returned by the C API.
   static func take(_ buffer: UnsafeMutablePointer<CMasonBuffer>?) -> Data? {
     guard let buffer = buffer else { return nil }
     defer { mason_background_buffer_release(buffer) }
@@ -34,7 +33,6 @@ enum BackgroundBufferReader {
     return Data(bytes: data, count: Int(b.size))
   }
 
-  /// Device px for a non-percent length.
   private static func lengthPx(_ unit: UInt8, _ value: Float) -> CGFloat {
     let scale = NSCMason.scale
     switch unit {

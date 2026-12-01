@@ -73,11 +73,8 @@ namespace NativeScript.Mason
         // url() background layers (the mask layer spec), painted over background-color, which a
         // Panel's single Background brush can't otherwise show under an image.
         static void SetBackgroundLayers(Microsoft.UI.Xaml.UIElement element, String spec);
-        // background and its longhands (property per background-buffer.schema PROPERTY), parsed by
-        // mason-core. Returns -1 when invalid, else the shorthand's colour: 2^32 + argb, 2^33 for
-        // currentColor, 0 for none.
+        // -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none.
         static Double SetBackground(Microsoft.UI.Xaml.UIElement element, Int32 property, String value);
-        // `~/` in background url()s resolves against this folder.
         static void SetAppFolder(String path);
         static void ClearShadow(Microsoft.UI.Xaml.UIElement element);
     }

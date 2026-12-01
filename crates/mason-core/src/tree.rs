@@ -4206,7 +4206,7 @@ pub fn print_tree(tree: &impl PrintTree, root: NodeId) {
 static BACKGROUND_VERSION: AtomicU32 = AtomicU32::new(1);
 
 impl Tree {
-    /// Applies one background property; returns the new buffer, or `None` when the value is invalid.
+    /// The new background buffer, or `None` when the value is invalid.
     pub fn set_background(
         &mut self,
         node: Id,

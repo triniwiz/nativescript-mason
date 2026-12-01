@@ -1263,7 +1263,7 @@ impl NodeRef {
         self.id
     }
 
-    /// The id as a number, unique for the node's lifetime (the slot's version is part of it).
+    /// Unique for the node's lifetime.
     pub fn raw_id(&self) -> u64 {
         use slotmap::Key;
         self.id.data().as_ffi()

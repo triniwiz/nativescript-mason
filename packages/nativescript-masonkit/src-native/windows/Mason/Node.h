@@ -14,8 +14,7 @@ namespace winrt::NativeScript::Mason::implementation
             : m_engine(engineKeepAlive), m_mason(mason), m_node(node), m_id(node ? mason_node_id(node) : 0) {}
         ~Node();
 
-        // The live wrapper for `node` if there is one (freeing the duplicate handle), else a new one,
-        // so JS gets one object per node and the runtime reuses its wrapper.
+        // The live wrapper for `node`, so JS gets one object per node.
         static winrt::NativeScript::Mason::Node Wrap(winrt::Windows::Foundation::IInspectable const& engineKeepAlive, ::CMason* mason, ::CMasonNode* node);
 
         // tree mutation
@@ -121,7 +120,6 @@ namespace winrt::NativeScript::Mason::implementation
         ::CMason* m_mason{ nullptr };
         ::CMasonNode* m_node{ nullptr };
         winrt::NativeScript::Mason::MeasureFunc m_measure{ nullptr };
-        // One Style per node, so JS reuses its wrapper (the runtime caches by COM identity).
         winrt::NativeScript::Mason::Style m_style{ nullptr };
         uint64_t m_id{ 0 };
         bool m_destroyed{ false };

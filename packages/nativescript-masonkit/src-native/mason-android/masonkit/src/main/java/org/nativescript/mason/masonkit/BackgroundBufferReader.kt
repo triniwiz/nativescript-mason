@@ -27,7 +27,6 @@ internal object BackgroundBufferReader {
 
   private fun u8(b: ByteBuffer, at: Int) = b.get(at).toInt() and 0xFF
 
-  /** Device px for a non-percent length. */
   private fun lengthPx(unit: Int, value: Float): Float = when (unit) {
     BackgroundBuffer.Unit.DPPX -> value
     BackgroundBuffer.Unit.PX -> value * Mason.shared.scale
