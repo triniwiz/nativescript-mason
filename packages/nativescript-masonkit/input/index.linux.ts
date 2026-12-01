@@ -1,7 +1,7 @@
 import { Color, CSSType, fontInternalProperty } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base/editable-text-base-common';
 import { ViewBase, windowsFontSource } from '../common';
-import { acceptProperty, appearanceProperty, defaultValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
+import { acceptProperty, appearanceProperty, defaultValueProperty, defineOwnValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
 import { masonEngine } from '../panel-helpers';
 import { toCamelCase } from '../css-shorthands';
 import { style_, isMasonView_, native_ } from '../symbols';
@@ -294,3 +294,5 @@ export class Input extends InputElementBase {
     this.valueAsNumber = value ? value.getTime() : NaN;
   }
 }
+
+defineOwnValueProperty(Input);

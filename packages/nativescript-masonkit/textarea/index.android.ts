@@ -1,6 +1,6 @@
 import { CSSType, Utils } from '@nativescript/core';
 import { TextAreaBase, rowsProperty, colsProperty, maxLengthProperty } from './common';
-import { defaultValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
+import { defaultValueProperty, defineOwnValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
 import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
 import { Style } from '../style';
@@ -78,3 +78,5 @@ export class TextArea extends TextAreaBase {
     return this._view;
   }
 }
+
+defineOwnValueProperty(TextArea);

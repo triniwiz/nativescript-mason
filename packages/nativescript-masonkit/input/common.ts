@@ -145,6 +145,13 @@ export class InputBase extends ViewBase {
   }
 }
 
+const inputValueDescriptor = Object.getOwnPropertyDescriptor(InputBase.prototype, 'value')!;
+
+/** Define `value` directly on a leaf control prototype so `Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')` resolves it, matching HTMLInputElement / HTMLTextAreaElement. */
+export function defineOwnValueProperty(ctor: { prototype: object }) {
+  Object.defineProperty(ctor.prototype, 'value', inputValueDescriptor);
+}
+
 /** Loaded radios by `name`: checking one unchecks the others. */
 const radioGroups = new Map<string, Set<InputElementBase>>();
 
