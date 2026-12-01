@@ -257,6 +257,22 @@ pub extern "C" fn mason_css_apply_box(
     apply(property, &as_str(value).unwrap_or_default(), &basis, current_argb, buf)
 }
 
+/// A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_color(value: *const c_char, out_argb: *mut u32) -> u8 {
+    use mason_core::css::color::{parse_color_str, CssColor};
+    match parse_color_str(as_str(value).unwrap_or_default().trim()) {
+        Some(CssColor::Argb(argb)) => {
+            if !out_argb.is_null() {
+                unsafe { *out_argb = argb };
+            }
+            1
+        }
+        Some(CssColor::CurrentColor) => 2,
+        None => 0,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn mason_background_buffer_release(buffer: *mut CMasonBuffer) {
     crate::node::mason_node_release_float_rects_buffer(buffer);
