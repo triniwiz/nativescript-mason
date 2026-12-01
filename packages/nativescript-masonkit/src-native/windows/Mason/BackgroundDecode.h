@@ -2,6 +2,7 @@
 
 #include "BackgroundBuffer.h"
 #include "ClipPathBuffer.h"
+#include "NineSliceBuffer.h"
 #include "CssMask.h"
 #include <cstring>
 #include <functional>
@@ -330,5 +331,56 @@ namespace mason_background
         default: clip.shape = 0; break;
         }
         return clip;
+    }
+
+    namespace nb = mason_nine_slice_buffer;
+
+    // The 9-slice buffer as CssMask's border image.
+    inline std::optional<mason_cssmask::NineSlice> DecodeNineSlice(uint8_t const* p, size_t size, mason_cssmask::Loader const& load, Viewport const& vp)
+    {
+        const size_t imageAt = nb::header::kStride + 12 * nb::value::kStride;
+        if (!p || size < imageAt) return std::nullopt;
+        const uint32_t imageBytes = U32(p, nb::header::kImageBytes);
+        if (imageAt + imageBytes > size) return std::nullopt;
+        mason_cssmask::NineSlice nine;
+        auto side = [&](int i) { return p + nb::header::kStride + i * nb::value::kStride; };
+        for (int i = 0; i < 4; ++i)
+        {
+            const uint8_t* s = side(i);
+            const float v = F32(s, nb::value::kValue);
+            const bool number = U8(s, nb::value::kKind) == nb::kind::kNumber;
+            nine.slice[i] = number ? v : v * 100.0f;
+            nine.slicePct[i] = !number;
+
+            const uint8_t* w = side(4 + i);
+            switch (U8(w, nb::value::kKind))
+            {
+            case nb::kind::kAuto: nine.widthKind[i] = 2; break;
+            case nb::kind::kNumber: nine.widthKind[i] = 0; nine.width[i] = { F32(w, nb::value::kValue), 0.0f }; break;
+            default: nine.widthKind[i] = 1; nine.width[i] = LenOf(U8(w, nb::value::kUnit), F32(w, nb::value::kValue), vp).value_or(mason_cssmask::Len{}); break;
+            }
+
+            const uint8_t* o = side(8 + i);
+            const bool multiple = U8(o, nb::value::kKind) == nb::kind::kNumber;
+            nine.outsetKind[i] = multiple ? 0 : 1;
+            nine.outset[i] = multiple ? F32(o, nb::value::kValue) : Dips(U8(o, nb::value::kUnit), F32(o, nb::value::kValue), vp);
+        }
+        auto repeat = [](uint8_t r)
+        {
+            switch (r)
+            {
+            case nb::repeat::kRepeat: return static_cast<int>(mason_cssmask::RepeatTile);
+            case nb::repeat::kRound: return static_cast<int>(mason_cssmask::Round);
+            case nb::repeat::kSpace: return static_cast<int>(mason_cssmask::Space);
+            default: return static_cast<int>(mason_cssmask::Stretch);
+            }
+        };
+        nine.fill = U8(p, nb::header::kFill) != 0;
+        nine.repeatX = repeat(U8(p, nb::header::kRepeatX));
+        nine.repeatY = repeat(U8(p, nb::header::kRepeatY));
+        nine.luminance = U8(p, nb::header::kLuminance) != 0;
+        auto image = Decode(p + imageAt, imageBytes, load, vp, true);
+        if (!image.spec.layers.empty()) nine.image = std::move(image.spec.layers.front().image);
+        return nine;
     }
 }

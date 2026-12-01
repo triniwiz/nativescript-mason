@@ -5,12 +5,11 @@ import { isMasonView_, style_ } from './symbols';
 import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
-import { expandColorStops, resolveStopPositions } from './gradient-stops';
 import { encodeBoxShadows, parseBoxShadows } from './box-shadow';
 import { encodeCssFilter, parseCssFilter } from './css-filter';
 import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
-import { encodeWindowsBorderImage, encodeWindowsMask, WINDOWS_MASK_PROPERTIES, type WindowsMaskContext } from './mask';
+import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
 import { appFolder } from './app-folder';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
@@ -33,6 +32,15 @@ const BACKGROUND_PROPERTIES: Record<string, BackgroundProperty> = {
 const COLOR_SET = 2 ** 32;
 const COLOR_CURRENT = 2 ** 33;
 let appFolderSent: string | null = null;
+
+/** Windows and Linux resolve `~/` image URLs natively against the app folder. */
+function syncAppFolder() {
+  const folder = appFolder();
+  if (folder !== appFolderSent) {
+    NativeScript.Mason.Css.SetAppFolder(folder);
+    appFolderSent = folder;
+  }
+}
 
 // The Windows shell lays out in XAML DIPs, so its style buffer holds DIPs. Core's Windows density
 // is 1 until the window has a XamlRoot, so converting stored early styles unscaled and later ones scaled.
@@ -1011,182 +1019,6 @@ export function windowsAppFile(url: string): string {
   if (!url.startsWith('~/')) return url;
   if (__LINUX__) return appFolder() + '/' + url.slice(2);
   return appFolder() + '\\' + url.slice(2).replace(/\//g, '\\');
-}
-
-// Split a comma-separated list at top level only (commas inside parentheses, e.g. rgba(0,0,0,.5),
-// are kept with their token).
-function splitTopLevelCommas(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    else if (ch === ')') depth = Math.max(0, depth - 1);
-    if (ch === ',' && depth === 0) {
-      out.push(cur);
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur.trim().length) out.push(cur);
-  return out;
-}
-
-// Map a CSS gradient direction token to a CSS angle in degrees (0deg = to top, 90deg = to right).
-function parseGradientAngle(token: string): number {
-  const t = token.trim().toLowerCase();
-  const deg = /^(-?[\d.]+)deg$/.exec(t);
-  if (deg) return parseFloat(deg[1]);
-  if (/^(-?[\d.]+)turn$/.exec(t)) return parseFloat(t) * 360;
-  if (/^(-?[\d.]+)rad$/.exec(t)) return (parseFloat(t) * 180) / Math.PI;
-  if (t === 'to top') return 0;
-  if (t === 'to right') return 90;
-  if (t === 'to bottom') return 180;
-  if (t === 'to left') return 270;
-  if (t === 'to top right' || t === 'to right top') return 45;
-  if (t === 'to bottom right' || t === 'to right bottom') return 135;
-  if (t === 'to bottom left' || t === 'to left bottom') return 225;
-  if (t === 'to top left' || t === 'to left top') return 315;
-  return 180; // CSS default is 'to bottom'
-}
-
-function parseGradientCorner(token: string): [number, number] | undefined {
-  const words = token.trim().toLowerCase().split(/\s+/);
-  if (words.length !== 3 || words[0] !== 'to') return undefined;
-  let x = 0;
-  let y = 0;
-  for (const word of words.slice(1)) {
-    if (word === 'left' || word === 'right') x = word === 'left' ? -1 : 1;
-    else if (word === 'top' || word === 'bottom') y = word === 'top' ? -1 : 1;
-  }
-  return x && y ? [x, y] : undefined;
-}
-
-const LINEAR_GRADIENT = /linear-gradient/i;
-const LINEAR_GRADIENT_ARGS = /linear-gradient\s*\(([\s\S]*)\)\s*$/i;
-
-const INTERPOLATION_METHOD = /(?:^|\s)in\s+([a-z][a-z0-9-]*(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?)(?=\s|$)/i;
-
-// Parse `linear-gradient(<dir>? <in colorspace>?, <color> <stop>?, ...)` into a CSS angle, per-stop argb + offsets and the interpolation.
-export function parseLinearGradientCss(value: string): { angle: number; corner?: [number, number]; offsets: number[]; colors: number[]; interpolation: string; positions: Array<number | null>; lengths?: Array<number | null> } | null {
-  const m = LINEAR_GRADIENT_ARGS.exec(value.trim());
-  if (!m) return null;
-  const parts = splitTopLevelCommas(m[1])
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length < 2) return null;
-  let angle = 180;
-  let corner: [number, number] | undefined;
-  let start = 0;
-  let head = parts[0];
-  let interpolation = '';
-  const method = INTERPOLATION_METHOD.exec(head);
-  if (method) {
-    interpolation = method[1].toLowerCase().replace(/\s+/g, ' ');
-    head = (head.slice(0, method.index) + head.slice(method.index + method[0].length)).trim();
-    start = 1;
-  }
-  if (/^(to\s|-?[\d.]+(deg|rad|turn))/i.test(head)) {
-    angle = parseGradientAngle(head);
-    corner = parseGradientCorner(head);
-    start = 1;
-  }
-  const { colors, positions, lengths } = parseGradientStops(parts.slice(start));
-  if (colors.length < 1) return null;
-  return { angle, ...(corner && { corner }), offsets: resolveStopPositions(positions), colors, interpolation, positions, ...(lengths && { lengths }) };
-}
-
-// A length stop needs the gradient line's length, which only the painter knows.
-function parseGradientStops(stops: string[]): { colors: number[]; positions: Array<number | null>; lengths?: Array<number | null> } {
-  const colors: number[] = [];
-  const positions: Array<number | null> = [];
-  const lengths: Array<number | null> = [];
-  let anyLength = false;
-  for (const stop of expandColorStops(stops)) {
-    const pos = /\s+(-?[\d.]+)(%|[a-z]+)?\s*$/i.exec(stop);
-    const colorStr = pos ? stop.slice(0, pos.index).trim() : stop;
-    const argb = normalizeColorValue(colorStr);
-    if (argb == null) continue;
-    colors.push(argb >>> 0);
-    const percent = pos?.[2] === '%';
-    const length = pos && !percent ? cssLengthToDip(pos[1] + (pos[2] ?? 'px')) : undefined;
-    positions.push(percent ? parseFloat(pos[1]) / 100 : null);
-    lengths.push(length ?? null);
-    if (length != null) anyLength = true;
-  }
-  return { colors, positions, ...(anyLength && { lengths }) };
-}
-
-const RADIAL_GRADIENT_ARGS = /radial-gradient\s*\(([\s\S]*)\)\s*$/i;
-
-function positionFraction(token: string | undefined, axis: 'x' | 'y'): number | null {
-  if (token == null) return null;
-  const t = token.trim().toLowerCase();
-  if (t === 'center') return 0.5;
-  if (t === (axis === 'x' ? 'left' : 'top')) return 0;
-  if (t === (axis === 'x' ? 'right' : 'bottom')) return 1;
-  if (t.endsWith('%')) {
-    const n = parseFloat(t);
-    return Number.isFinite(n) ? n / 100 : null;
-  }
-  return null;
-}
-
-export function parseBoxPosition(value: string, fallback = 0.5): { x: number; y: number } {
-  const parts = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  let x: number | null = null;
-  let y: number | null = null;
-  for (const part of parts) {
-    if ((part === 'top' || part === 'bottom') && y == null) y = positionFraction(part, 'y');
-    else if ((part === 'left' || part === 'right') && x == null) x = positionFraction(part, 'x');
-    else if (x == null) x = positionFraction(part, 'x');
-    else if (y == null) y = positionFraction(part, 'y');
-  }
-  if (x != null || y != null) return { x: x ?? 0.5, y: y ?? 0.5 };
-  return { x: fallback, y: fallback };
-}
-
-export function parseRadialGradientCss(value: string): { cx: number; cy: number; rx: number; ry: number; offsets: number[]; colors: number[]; interpolation: string; positions: Array<number | null>; lengths?: Array<number | null>; circle?: number; circleRadius?: number } | null {
-  const m = RADIAL_GRADIENT_ARGS.exec(value.trim());
-  if (!m) return null;
-  const parts = splitTopLevelCommas(m[1])
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length < 2) return null;
-  let start = 0;
-  let cx = 0.5;
-  let cy = 0.5;
-  let size = 'farthest-corner';
-  let interpolation = '';
-  let head = parts[0];
-  const method = INTERPOLATION_METHOD.exec(head);
-  if (method) {
-    interpolation = method[1].toLowerCase().replace(/\s+/g, ' ');
-    head = (head.slice(0, method.index) + head.slice(method.index + method[0].length)).trim();
-    start = 1;
-  }
-  if (/\b(circle|ellipse|closest-side|farthest-side|closest-corner|farthest-corner|at)\b/i.test(head)) {
-    start = 1;
-    const at = /\bat\s+(.+)$/i.exec(head);
-    if (at) {
-      const p = parseBoxPosition(at[1]);
-      cx = p.x;
-      cy = p.y;
-    }
-    const sizeKeyword = /(closest-side|farthest-side|closest-corner|farthest-corner)/i.exec(head);
-    if (sizeKeyword) size = sizeKeyword[1].toLowerCase();
-  }
-  const shape = head.replace(/\bat\s+.+$/i, '');
-  const circleLength = /\bcircle\b/i.test(shape) || /^\s*-?[\d.]+[a-z]*\s*$/i.test(shape) ? /(-?[\d.]+(?:px|r?em|pt|[dsl]?(?:vw|vh|vmin|vmax))?)(?=\s|$)/i.exec(shape) : null;
-  const circleRadius = circleLength ? cssLengthToDip(/[a-z]$/i.test(circleLength[1]) ? circleLength[1] : circleLength[1] + 'px') : undefined;
-  const circle = /\bcircle\b/i.test(shape) || circleRadius != null ? ['closest-side', 'farthest-side', 'closest-corner', 'farthest-corner'].indexOf(size) : undefined;
-  const sideX = size.startsWith('closest') ? Math.min(cx, 1 - cx) : Math.max(cx, 1 - cx);
-  const sideY = size.startsWith('closest') ? Math.min(cy, 1 - cy) : Math.max(cy, 1 - cy);
-  const corner = size.endsWith('corner') ? Math.SQRT2 : 1;
-  const { colors, positions, lengths } = parseGradientStops(parts.slice(start));
-  if (colors.length < 1) return null;
-  return { cx, cy, rx: Math.max(sideX * corner, 0.001), ry: Math.max(sideY * corner, 0.001), offsets: resolveStopPositions(positions), colors, interpolation, positions, ...(lengths && { lengths }), ...(circle != null && { circle }), ...(circleRadius != null && { circleRadius }) };
 }
 
 const SIDE_TOKEN = /^(auto|[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(px|dip|dppx|rem|em|pt|[dsl]?(?:vw|vh|vmin|vmax)|%)?|[a-z-]+\(.*\))$/i;
@@ -2178,16 +2010,6 @@ export class Style {
   private _windowsMaskSpec = '';
   private _windowsMaskOverrides?: Map<string, string>;
 
-  private windowsMaskContext(): WindowsMaskContext {
-    return {
-      length: (token) => cssLengthToDip(token, this.emBasisFor(token)),
-      color: (color) => normalizeColorValue(color),
-      linear: parseLinearGradientCss,
-      radial: parseRadialGradientCss,
-      source: windowsAppFile,
-    };
-  }
-
   // The mask longhands arrive one setter at a time (a shorthand sets eight, a keyframe two), so
   // they're sent to Css.SetMask together once the current task is done.
   private scheduleWindowsMask(name: string, value: string) {
@@ -2202,12 +2024,10 @@ export class Style {
       // A pseudo-class state's values aren't in _windowsCss; they win over it while applied.
       const css = new Map(this._windowsCss);
       for (const [key, v] of overrides ?? []) css.set(key, v);
-      let spec = '';
-      try {
-        spec = encodeWindowsMask(css, this.windowsMaskContext());
-      } catch (_) {}
+      const spec = encodeWindowsMask(css);
       if (spec === this._windowsMaskSpec) return;
       this._windowsMaskSpec = spec;
+      syncAppFolder();
       NativeScript.Mason.Css.SetMask(view, spec);
     });
   }
@@ -2220,20 +2040,13 @@ export class Style {
     if (name === 'border-image') {
       const view: any = this.nativeView;
       if (!view) return;
-      let spec = '';
-      try {
-        spec = encodeWindowsBorderImage(typeof value === 'string' ? value : '', this.windowsMaskContext());
-      } catch (_) {}
-      NativeScript.Mason.Css.SetBorderImage(view, spec);
+      syncAppFolder();
+      NativeScript.Mason.Css.SetBorderImage(view, typeof value === 'string' ? value.trim() : '');
       return;
     }
     const property = BACKGROUND_PROPERTIES[name];
     if (property !== undefined) {
-      const folder = appFolder();
-      if (folder !== appFolderSent) {
-        NativeScript.Mason.Css.SetAppFolder(folder);
-        appFolderSent = folder;
-      }
+      syncAppFolder();
       const result = NativeScript.Mason.Css.SetBackground(this.nativeView, property, typeof value === 'string' ? value : String(value ?? ''));
       if (result >= COLOR_CURRENT) this.backgroundColor = (this.color as unknown as number) >>> 0;
       else if (result >= COLOR_SET) this.backgroundColor = (result - COLOR_SET) >>> 0;

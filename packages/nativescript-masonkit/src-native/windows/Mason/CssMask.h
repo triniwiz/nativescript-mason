@@ -27,7 +27,6 @@
 #include <d2d1svg.h>
 #include <d2d1effects.h>
 #include <shlwapi.h>
-#include <winrt/Windows.Data.Json.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
@@ -42,7 +41,6 @@ namespace mason_cssmask
     namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
     namespace mucomp = winrt::Microsoft::UI::Composition;
     namespace wf = winrt::Windows::Foundation;
-    namespace json = winrt::Windows::Data::Json;
 
     // px plus a percentage of whatever the value is resolved against.
     struct Len
@@ -257,119 +255,7 @@ namespace mason_cssmask
         return out;
     }
 
-    // ---- JSON spec -----------------------------------------------------------------------------
-
     using Loader = std::function<Image(std::wstring const& source)>;
-
-    inline float Num(json::JsonArray const& a, uint32_t i, float fallback = 0.0f)
-    {
-        if (!a || i >= a.Size()) return fallback;
-        auto v = a.GetAt(i);
-        return v.ValueType() == json::JsonValueType::Number ? static_cast<float>(v.GetNumber()) : fallback;
-    }
-
-    inline json::JsonArray Arr(json::JsonObject const& o, wchar_t const* key)
-    {
-        if (!o || !o.HasKey(key)) return nullptr;
-        auto v = o.GetNamedValue(key);
-        return v.ValueType() == json::JsonValueType::Array ? v.GetArray() : nullptr;
-    }
-
-    inline Len LenAt(json::JsonArray const& a, uint32_t i)
-    {
-        return Len{ Num(a, i), Num(a, i + 1) };
-    }
-
-    inline Image ParseImage(json::IJsonValue const& value, Loader const& load)
-    {
-        Image image;
-        if (!value || value.ValueType() != json::JsonValueType::Object) return image;
-        auto o = value.GetObject();
-        const auto type = o.GetNamedString(L"t", L"");
-        if (type == L"img")
-        {
-            if (load) image = load(std::wstring{ o.GetNamedString(L"src", L"") });
-            return image;
-        }
-        if (auto s = Arr(o, L"s"))
-        {
-            for (uint32_t i = 0; i + 1 < s.Size(); i += 2)
-            {
-                // A float can't hold a 32-bit colour, so it's read as the double JSON gives.
-                auto argb = s.GetAt(i + 1);
-                const double color = argb.ValueType() == json::JsonValueType::Number ? argb.GetNumber() : 0.0;
-                image.stops.emplace_back(Num(s, i), static_cast<uint32_t>(static_cast<int64_t>(color)));
-            }
-        }
-        if (image.stops.empty()) return image;
-        image.repeating = o.GetNamedNumber(L"rp", 0.0) != 0.0;
-        image.circle = static_cast<int>(o.GetNamedNumber(L"ci", -1.0));
-        image.circleRadius = static_cast<float>(o.GetNamedNumber(L"cr", -1.0));
-        auto numbers = [&](wchar_t const* key, std::vector<float>& out)
-        {
-            if (auto a = Arr(o, key))
-            {
-                for (uint32_t i = 0; i < a.Size(); ++i)
-                {
-                    auto v = a.GetAt(i);
-                    out.push_back(v.ValueType() == json::JsonValueType::Number ? static_cast<float>(v.GetNumber()) : std::numeric_limits<float>::quiet_NaN());
-                }
-            }
-        };
-        numbers(L"p", image.stopPct);
-        numbers(L"l", image.stopPx);
-        if (image.stopPct.size() != image.stops.size() || image.stopPx.size() != image.stops.size())
-        {
-            image.stopPct.clear();
-            image.stopPx.clear();
-        }
-        if (auto c = Arr(o, L"c")) { image.cx = Num(c, 0, 0.5f); image.cy = Num(c, 1, 0.5f); }
-        if (auto r = Arr(o, L"r")) { image.rx = Num(r, 0, 0.5f); image.ry = Num(r, 1, 0.5f); }
-        image.angle = static_cast<float>(o.GetNamedNumber(L"a", 180.0));
-        if (auto k = Arr(o, L"k")) { image.cornerX = Num(k, 0, 0.0f); image.cornerY = Num(k, 1, 0.0f); }
-        if (type == L"lin") image.kind = Image::Kind::Linear;
-        else if (type == L"rad") image.kind = Image::Kind::Radial;
-        else if (type == L"con") image.kind = Image::Kind::Conic;
-        return image;
-    }
-
-    // The 9-slice part (`mb`); stops arrive as [offset, argb] with exact argb integers, which JSON numbers hold.
-    inline Spec Parse(json::JsonObject const& root, Loader const& load)
-    {
-        Spec spec;
-        if (root.HasKey(L"mb") && root.GetNamedValue(L"mb").ValueType() == json::JsonValueType::Object)
-        {
-            auto o = root.GetNamedObject(L"mb");
-            NineSlice nine;
-            if (o.HasKey(L"i")) nine.image = ParseImage(o.GetNamedValue(L"i"), load);
-            auto sl = Arr(o, L"sl");
-            auto w = Arr(o, L"w");
-            auto out = Arr(o, L"o");
-            auto r = Arr(o, L"r");
-            for (int i = 0; i < 4; ++i)
-            {
-                nine.slice[i] = Num(sl, i * 2);
-                nine.slicePct[i] = Num(sl, i * 2 + 1) != 0.0f;
-                nine.widthKind[i] = static_cast<int>(Num(w, i * 3));
-                nine.width[i] = LenAt(w, i * 3 + 1);
-                nine.outsetKind[i] = static_cast<int>(Num(out, i * 2));
-                nine.outset[i] = Num(out, i * 2 + 1);
-            }
-            nine.fill = o.GetNamedBoolean(L"f", false);
-            nine.repeatX = static_cast<int>(Num(r, 0, Stretch));
-            nine.repeatY = static_cast<int>(Num(r, 1, Stretch));
-            nine.luminance = o.GetNamedBoolean(L"lum", false);
-            spec.border = std::move(nine);
-        }
-        return spec;
-    }
-
-    inline Spec Parse(std::wstring_view text, Loader const& load)
-    {
-        json::JsonObject root{ nullptr };
-        if (text.empty() || !json::JsonObject::TryParse(winrt::hstring{ text }, root)) return {};
-        return Parse(root, load);
-    }
 
     // ---- Drawing -------------------------------------------------------------------------------
 

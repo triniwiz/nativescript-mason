@@ -4,7 +4,7 @@ import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { setCssUnitContext } from './units';
 import { style_ } from './symbols';
-import { DECORATION_COLOR_UNSET, isSideList, parseBorderRadiusShorthand, parseCornerShape, parseLinearGradientCss, parseRadialGradientCss, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
+import { DECORATION_COLOR_UNSET, isSideList, parseBorderRadiusShorthand, parseCornerShape, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
 
 // The unit contract these tests encode:
 //
@@ -556,54 +556,6 @@ describe('text-decoration parsing', () => {
     expect(textDecorationLineToCss(5)).toBe('underline line-through');
     expect(textDecorationLineToCss(0)).toBe('none');
     expect(parseTextDecorationLine('sideways')).toBeNull();
-  });
-});
-
-describe('gradient length stops', () => {
-  it('keeps a length position apart and places that stop as if it had none', () => {
-    const g = parseLinearGradientCss('repeating-linear-gradient(0deg, red 0px 20px, transparent 20px 40px)')!;
-    expect(g.lengths).toEqual([0, 20, 20, 40]);
-    expect(g.positions).toEqual([null, null, null, null]);
-    expect(g.offsets).toEqual([0, 1 / 3, 2 / 3, 1]);
-    expect(parseLinearGradientCss('linear-gradient(red 10%, blue)')!.lengths).toBeUndefined();
-  });
-
-  it('marks a radial circle with its size keyword or radius', () => {
-    expect(parseRadialGradientCss('radial-gradient(circle, red, blue)')!.circle).toBe(3);
-    expect(parseRadialGradientCss('radial-gradient(circle closest-side at 20% 30%, red, blue)')!.circle).toBe(0);
-    expect(parseRadialGradientCss('radial-gradient(circle 20px, red, blue)')!.circleRadius).toBe(20);
-    expect(parseRadialGradientCss('radial-gradient(red, blue)')!.circle).toBeUndefined();
-    expect(parseRadialGradientCss('radial-gradient(ellipse at top, red, blue)')!.circle).toBeUndefined();
-  });
-});
-
-describe('parseLinearGradientCss', () => {
-  it('separates the interpolation method from the direction', () => {
-    const g = parseLinearGradientCss('linear-gradient(to bottom right in oklab, #6366f1 0%, #d946ef 100%)');
-    expect(g?.angle).toBe(135);
-    expect(g?.interpolation).toBe('oklab');
-    expect(g?.colors.length).toBe(2);
-    expect(g?.offsets).toEqual([0, 1]);
-  });
-
-  it('accepts the method before the direction, alone, or with a hue method', () => {
-    expect(parseLinearGradientCss('linear-gradient(in oklch to right, #f00, #00f)')).toMatchObject({ angle: 90, interpolation: 'oklch' });
-    expect(parseLinearGradientCss('linear-gradient(in oklab, #f00, #00f)')).toMatchObject({ angle: 180, interpolation: 'oklab' });
-    const hue = parseLinearGradientCss('linear-gradient(90deg in oklch longer hue, #f00, #00f)');
-    expect(hue).toMatchObject({ angle: 90, interpolation: 'oklch longer hue' });
-    expect(hue?.colors.length).toBe(2);
-  });
-
-  it('leaves gradients without a method interpolating in sRGB', () => {
-    expect(parseLinearGradientCss('linear-gradient(to right, #f00, #00f)')).toMatchObject({ angle: 90, interpolation: '' });
-  });
-
-  it('reports corner keywords, whose line depends on the box', () => {
-    expect(parseLinearGradientCss('linear-gradient(to bottom right, #f00, #00f)')?.corner).toEqual([1, 1]);
-    expect(parseLinearGradientCss('linear-gradient(to left top in oklab, #f00, #00f)')?.corner).toEqual([-1, -1]);
-    expect(parseLinearGradientCss('linear-gradient(to top right, #f00, #00f)')?.corner).toEqual([1, -1]);
-    expect(parseLinearGradientCss('linear-gradient(to right, #f00, #00f)')?.corner).toBeUndefined();
-    expect(parseLinearGradientCss('linear-gradient(135deg, #f00, #00f)')?.corner).toBeUndefined();
   });
 });
 
