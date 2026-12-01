@@ -187,6 +187,52 @@ pub extern "C" fn mason_css_shadow_steps(
     into_buffer(resolved_to_bytes(&resolve_shadows(&shadows, &basis, current_argb)))
 }
 
+/// A `transform` value as a transform buffer, or null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_transform(value: *const c_char) -> *mut CMasonBuffer {
+    match mason_core::css::transform::transform_buffer(&as_str(value).unwrap_or_default()) {
+        Some(bytes) => into_buffer(bytes),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// The style buffer bytes from `TRANSFORM_COUNT` to the end of `TRANSFORM_MATRIX`, or null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_transform_style_region(
+    value: *const c_char,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+) -> *mut CMasonBuffer {
+    use mason_core::css::transform::{parse_transform, style_region};
+    let Some(fns) = parse_transform(&as_str(value).unwrap_or_default()) else { return std::ptr::null_mut() };
+    into_buffer(style_region(&fns, &LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }))
+}
+
+/// The 2D affine part `[a, b, c, d, e, f]` for a box of `width` x `height` into `out`; false
+/// when the value is invalid or `none`.
+#[no_mangle]
+pub extern "C" fn mason_css_transform_affine(
+    value: *const c_char,
+    width: f32,
+    height: f32,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    out: *mut f32,
+) -> bool {
+    use mason_core::css::transform::{affine, parse_transform};
+    let Some(fns) = parse_transform(&as_str(value).unwrap_or_default()) else { return false };
+    if fns.is_empty() || out.is_null() {
+        return false;
+    }
+    let m = affine(&fns, &LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, (width, height));
+    unsafe { std::ptr::copy_nonoverlapping(m.as_ptr(), out, 6) };
+    true
+}
+
 #[no_mangle]
 pub extern "C" fn mason_background_buffer_release(buffer: *mut CMasonBuffer) {
     crate::node::mason_node_release_float_rects_buffer(buffer);
