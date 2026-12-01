@@ -25,6 +25,8 @@ This page is a map for contributors. `MASON_CONTEXT.md` at the repo root goes de
 
 The layout engine. It owns the node tree and style storage and runs flexbox, grid, block, inline flow and floats on top of [taffy](https://github.com/DioxusLabs/taffy). The workspace pins a fork of taffy (`Cargo.toml`, `[workspace.dependencies]`) that carries flexbox and out-of-flow sizing fixes not yet upstream.
 
+CSS values are parsed here too, in `crates/mason-core/src/css/`: backgrounds, gradients, masks, clip-path, border-image, filters, shadows, transforms and the box shorthands (padding, margin, inset, border, border-radius, corner-shape). The box shorthands are written straight into the node's style buffer; the others come back as compact buffers whose layouts are generated from the schemas in `tools/scripts/style-keys/`. Platforms only decode and draw.
+
 For text, Rust only sizes boxes. The platform breaks and draws lines, and reports sizes back through measure callbacks. That keeps text rendering native (CoreText on iOS, Android's text stack, DirectWrite on Windows, Pango on Linux).
 
 ### Bindings
@@ -51,7 +53,7 @@ Android's text view is a `ViewGroup` that draws its own text, so inline boxes (i
 - `style.ts`: the `Style` class that writes the shared style buffer.
 - `properties.ts`: CSS property registration on NativeScript's `Style`, so stylesheets cascade onto Mason elements.
 - `elements.ts`: the element registry (`getMasonKitElements()`).
-- `css-*.ts`, `box-shadow.ts`, `gradient-stops.ts`, `units.ts`: value parsers (colors, math functions, filters, transforms, keyframes, units).
+- `css-*.ts`, `units.ts`: the value handling left in TypeScript (colors, math functions, keyframes, units). Everything else is parsed in mason-core.
 - Windows-only modules use the platform suffix too: `mask.windows.ts` (collects the mask, clip-path and mask-border longhands for `Css.SetMask`), `panel-helpers.windows.ts` and `inner-html.windows.ts`. Import them without the suffix. Shared code (`common.ts`, `style.ts`, `web.ts`) imports `./mask` and `./panel-helpers`, so those two also have a base `mask.ts` / `panel-helpers.ts` that iOS and Android resolve to; it only declares the shared types and stubs that run behind `__WINDOWS__`.
 
 ## The style buffer
