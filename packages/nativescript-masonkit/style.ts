@@ -1039,6 +1039,9 @@ function expandSidesShorthand(value: string): [string, string, string, string] |
 /** One border-radius corner in the buffer's encoding: type 0 = device px, 1 = percent as a 0-1 fraction. */
 export type RadiusToken = { type: 0 | 1; value: number };
 
+/** Set in an ApplyStyle property code for a plain (non-Mason) view's leaf style. */
+const STYLE_WRITE_FOREIGN = 0x100;
+
 /** Shorthands mason-core parses straight into the style buffer on Windows and Linux. */
 const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   padding: StyleWriteProperty.Padding,
@@ -1817,12 +1820,11 @@ export class Style {
   /** Windows and Linux: mason-core parses a box shorthand straight into the style buffer. */
   private applyWindowsStyle(name: string, property: StyleWriteProperty, css: string) {
     if (!this.nativeView) return;
-    // mason-core reads every CSS color but no calc().
-    const value = hasCssMathFunction(css) ? resolveCssMathIn(css, this.emBasisFor(css)) : css;
+    // mason-core reads every CSS color but no calc(); currentColor is read natively.
+    const value = css.indexOf('(') !== -1 && hasCssMathFunction(css) ? resolveCssMathIn(css, this.emBasisFor(css)) : css;
     this.prepareMut();
-    const current = /urrent/i.test(value) ? (this.color as unknown as number) >>> 0 || 0xff000000 : 0;
-    const foreign = !!this.view_ && !this.view_[isMasonView_];
-    if (!NativeScript.Mason.Css.ApplyStyle(this.nativeView, foreign, property, value, this.emBasisFor(value) ?? 0, cssUnits.rootFontSize, current)) return;
+    const code = !!this.view_ && !this.view_[isMasonView_] ? property | STYLE_WRITE_FOREIGN : property;
+    if (!NativeScript.Mason.Css.ApplyStyle(this.nativeView, code, value, this.emBasisFor(value) ?? 0, cssUnits.rootFontSize)) return;
     switch (property) {
       case StyleWriteProperty.Padding:
       case StyleWriteProperty.Margin:

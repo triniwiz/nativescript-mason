@@ -250,7 +250,7 @@ declare namespace NativeScript.Mason {
     static SetBorderImage(element: any, spec: string): void;
     /** -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none. */
     static SetBackground(element: any, property: number, value: string): number;
-    static ApplyStyle(element: any, foreign: boolean, property: number, value: string, em: number, rem: number, currentColor: number): boolean;
+    static ApplyStyle(element: any, property: number, value: string, em: number, rem: number): boolean;
     static SetAppFolder(path: string): void;
     static SetTransformOrigin(element: any, x: number, y: number): void;
     static SetTransforms(element: any, scaleX: number, scaleY: number, angle: number, translateX: number, translateY: number, originX: number, originY: number): void;

@@ -386,12 +386,12 @@ describe('Windows CSS-string shorthands', () => {
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
     apply(t, 'padding', '1px 2px');
-    expect(calls[0].slice(1, 4)).toEqual([false, StyleWriteProperty.Padding, '1px 2px']);
+    expect(calls[0].slice(1, 3)).toEqual([StyleWriteProperty.Padding, '1px 2px']);
     // WinRT rejects undefined for a float, so every basis is a number.
-    expect(calls[0].slice(4).map((v) => typeof v)).toEqual(['number', 'number', 'number']);
+    expect(calls[0].slice(3).map((v) => typeof v)).toEqual(['number', 'number']);
     expect(t.dirty() & PADDING_BIT).toBe(PADDING_BIT);
     apply(t, 'corner-shape-bottom-left', 'notch');
-    expect(calls[1][2]).toBe(StyleWriteProperty.CornerShapeBottomLeft);
+    expect(calls[1][1]).toBe(StyleWriteProperty.CornerShapeBottomLeft);
     expect(t.dirty() & BORDER_RADIUS_BIT).toBe(BORDER_RADIUS_BIT);
   });
 
@@ -400,7 +400,7 @@ describe('Windows CSS-string shorthands', () => {
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
     apply(t, 'margin', 'calc(1px + 2px) 4px');
-    expect(calls[0][3]).toBe('3px 4px');
+    expect(calls[0][2]).toBe('3px 4px');
   });
 
   it('commits nothing when mason-core rejects the value', () => {
@@ -416,14 +416,14 @@ describe('Windows CSS-string shorthands', () => {
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
     apply(t, 'text-decoration', 'underline red');
-    expect(calls[0][2]).toBe(StyleWriteProperty.TextDecoration);
+    expect(calls[0][1]).toBe(StyleWriteProperty.TextDecoration);
     for (const bit of [51n, 52n, 62n, 67n]) expect(t.dirty() & (1n << bit)).toBe(1n << bit);
     apply(t, 'text-decoration-line', 'none');
-    expect(calls[1][2]).toBe(StyleWriteProperty.TextDecorationLine);
+    expect(calls[1][1]).toBe(StyleWriteProperty.TextDecorationLine);
     apply(t, 'border-color', 'red blue');
-    expect(calls[2][2]).toBe(StyleWriteProperty.BorderColor);
+    expect(calls[2][1]).toBe(StyleWriteProperty.BorderColor);
     apply(t, 'border-width', 'thin');
-    expect(calls[3][2]).toBe(StyleWriteProperty.BorderWidth);
+    expect(calls[3][1]).toBe(StyleWriteProperty.BorderWidth);
   });
 });
 
