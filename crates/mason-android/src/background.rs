@@ -192,3 +192,17 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeSplitNin
         None => std::ptr::null_mut(),
     }
 }
+
+/// Null when the value is invalid.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseFilter(
+    mut env: JNIEnv,
+    _: JClass,
+    value: JString,
+) -> jbyteArray {
+    let bytes = {
+        let value = get_string_lossy(&mut env, &value);
+        mason_core::css::filter::filter_buffer(value.as_deref().unwrap_or(""))
+    };
+    to_array(&mut env, bytes)
+}

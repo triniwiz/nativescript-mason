@@ -168,6 +168,15 @@ struct CMasonBuffer *mason_css_parse_nine_slice(const char *const *longhands, bo
  */
 struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, bool mask);
 
+struct CMasonBuffer *mason_css_parse_filter(const char *value);
+
+char *mason_css_filter_steps(const char *value,
+                             float em,
+                             float rem,
+                             float viewport_width,
+                             float viewport_height,
+                             uint32_t current_argb);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 void mason_node_set_segments(CMason *mason,
