@@ -17,13 +17,37 @@ pub(crate) const JAVA_ARRAY_TYPE: ReturnType = ReturnType::Array;
 pub(crate) const JAVA_LONG_TYPE: ReturnType =
     ReturnType::Primitive(jni::signature::Primitive::Long);
 
-pub(crate) fn get_string_lossy(env: &mut JNIEnv, value: &JString) -> Option<String> {
+/// A Java string as `&str`, borrowing JNI's buffer; only NUL or non-BMP text is copied.
+pub(crate) enum JStr<'local, 'other_local: 'obj_ref, 'obj_ref> {
+    Borrowed(jni::strings::JavaStr<'local, 'other_local, 'obj_ref>),
+    Owned(String),
+}
+
+impl std::ops::Deref for JStr<'_, '_, '_> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match self {
+            // Checked as UTF-8 when the guard was made.
+            JStr::Borrowed(chars) => unsafe { std::str::from_utf8_unchecked(chars.to_bytes()) },
+            JStr::Owned(s) => s,
+        }
+    }
+}
+
+/// Every caller is a native declared with a String parameter, so the String class check
+/// `get_string` makes is skipped.
+pub(crate) fn get_string_lossy<'local, 'other_local: 'obj_ref, 'obj_ref>(
+    env: &JNIEnv<'local>,
+    value: &'obj_ref JString<'other_local>,
+) -> Option<JStr<'local, 'other_local, 'obj_ref>> {
     if value.is_null() {
-        None
+        return None;
+    }
+    let chars = unsafe { env.get_string_unchecked(value) }.ok()?;
+    if std::str::from_utf8(chars.to_bytes()).is_ok() {
+        Some(JStr::Borrowed(chars))
     } else {
-        env.get_string(value)
-            .ok()
-            .map(|java_str| java_str.to_string_lossy().to_string())
+        Some(JStr::Owned(String::from(std::borrow::Cow::<str>::from(&*chars))))
     }
 }
 
