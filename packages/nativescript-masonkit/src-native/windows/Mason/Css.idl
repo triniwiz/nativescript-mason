@@ -63,8 +63,9 @@ namespace NativeScript.Mason
         // cornerRadius matches the element's border-radius. argb is 0xAARRGGBB.
         static void ApplyShadow(Microsoft.UI.Xaml.UIElement element, Double offsetX, Double offsetY, Double blurRadius, UInt32 argb, Double cornerRadius);
         static void SetBoxShadow(Microsoft.UI.Xaml.UIElement element, String shadows);
-        static void SetFilter(Microsoft.UI.Xaml.UIElement element, String filter);
-        static void SetBackdropFilter(Microsoft.UI.Xaml.UIElement element, String filter);
+        // The filter as written; lengths resolve against em and rem (DIPs), drop-shadows default to currentColor.
+        static void SetFilter(Microsoft.UI.Xaml.UIElement element, String filter, UInt32 currentColor, Single em, Single rem);
+        static void SetBackdropFilter(Microsoft.UI.Xaml.UIElement element, String filter, UInt32 currentColor, Single em, Single rem);
 
         // CSS masking, parsed by mason-core: SetMask takes the JSON mask.windows.ts builds from
         // the mask-*, clip-path and mask-border longhands as written; SetBorderImage takes the

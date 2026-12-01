@@ -177,12 +177,12 @@ struct CMasonBuffer *mason_css_parse_filter(const char *value);
  * The filter as drawing steps (see `steps_to_string`), empty for `none`, null when invalid.
  * Free with `mason_util_destroy_string`.
  */
-char *mason_css_filter_steps(const char *value,
-                             float em,
-                             float rem,
-                             float viewport_width,
-                             float viewport_height,
-                             uint32_t current_argb);
+struct CMasonBuffer *mason_css_filter_steps(const char *value,
+                                           float em,
+                                           float rem,
+                                           float viewport_width,
+                                           float viewport_height,
+                                           uint32_t current_argb);
 
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 

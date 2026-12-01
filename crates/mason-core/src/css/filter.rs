@@ -300,21 +300,25 @@ pub fn filter_steps(fns: &[FilterFn], basis: &LengthBasis, current_argb: u32) ->
     steps
 }
 
-/// The plan as `m,<20 numbers>`, `b,<sigma>` and `d,<dx>,<dy>,<sigma>,<argb>` steps joined by `;`.
-pub fn steps_to_string(steps: &[FilterStep]) -> String {
-    let round = |n: f32| {
-        let r = (n as f64 * 1e6).round() / 1e6;
-        if r == r.trunc() { format!("{}", r as i64) } else { format!("{r}") }
-    };
-    steps
-        .iter()
-        .map(|s| match s {
-            FilterStep::Matrix(m) => format!("m,{}", m.iter().map(|v| round(*v)).collect::<Vec<_>>().join(",")),
-            FilterStep::Blur(sigma) => format!("b,{}", round(*sigma)),
-            FilterStep::Shadow { dx, dy, sigma, argb } => format!("d,{},{},{},{}", round(*dx), round(*dy), round(*sigma), argb),
-        })
-        .collect::<Vec<_>>()
-        .join(";")
+pub const STEP_MATRIX: f32 = 0.0;
+pub const STEP_BLUR: f32 = 1.0;
+pub const STEP_SHADOW: f32 = 2.0;
+
+/// The plan as little-endian f32s, each step a tag then its values: `STEP_MATRIX` and 20
+/// numbers, `STEP_BLUR` and the deviation, `STEP_SHADOW` and dx, dy, deviation, ARGB bits.
+pub fn steps_to_bytes(steps: &[FilterStep]) -> Vec<u8> {
+    let mut out: Vec<f32> = Vec::new();
+    for s in steps {
+        match s {
+            FilterStep::Matrix(m) => {
+                out.push(STEP_MATRIX);
+                out.extend_from_slice(m);
+            }
+            FilterStep::Blur(sigma) => out.extend([STEP_BLUR, *sigma]),
+            FilterStep::Shadow { dx, dy, sigma, argb } => out.extend([STEP_SHADOW, *dx, *dy, *sigma, f32::from_bits(*argb)]),
+        }
+    }
+    out.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
 #[cfg(test)]
@@ -376,7 +380,11 @@ mod tests {
         assert!(filter_steps(&f("brightness(1) saturate(1)"), &basis, 0).is_empty());
         let FilterStep::Matrix(m) = filter_steps(&f("brightness(0.5)"), &basis, 0)[0] else { panic!() };
         assert_eq!(m[0], 0.5);
-        assert_eq!(steps_to_string(&filter_steps(&f("blur(2px) opacity(0.5)"), &basis, 0)), "b,2;m,1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0.5,0");
+        let bytes = steps_to_bytes(&filter_steps(&f("blur(2px) drop-shadow(red 1px 2px)"), &basis, 0));
+        let v: Vec<f32> = bytes.chunks(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+        assert_eq!(&v[..2], &[STEP_BLUR, 2.0]);
+        assert_eq!(&v[2..6], &[STEP_SHADOW, 1.0, 2.0, 0.0]);
+        assert_eq!(v[6].to_bits(), 0xffff0000);
     }
 
     #[test]

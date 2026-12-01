@@ -6,7 +6,6 @@ import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
 import { encodeBoxShadows, parseBoxShadows } from './box-shadow';
-import { encodeCssFilter, parseCssFilter } from './css-filter';
 import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
 import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
@@ -2055,13 +2054,11 @@ export class Style {
     if (name === 'filter' || name === 'backdrop-filter') {
       const view: any = this.nativeView;
       if (!view) return;
+      const css = typeof value === 'string' ? value.trim() : '';
       const current = (this.color as unknown as number) >>> 0 || 0xff000000;
-      const spec = encodeCssFilter(
-        parseCssFilter(typeof value === 'string' ? value : '', (token) => cssLengthToDip(token, this.emBasisFor(token))),
-        (color) => (color && color.toLowerCase() !== 'currentcolor' ? (normalizeColorValue(color) ?? current) : current),
-      );
-      if (name === 'filter') NativeScript.Mason.Css.SetFilter(view, spec);
-      else NativeScript.Mason.Css.SetBackdropFilter(view, spec);
+      const em = this.emBasis();
+      if (name === 'filter') NativeScript.Mason.Css.SetFilter(view, css, current, em, cssUnits.rootFontSize);
+      else NativeScript.Mason.Css.SetBackdropFilter(view, css, current, em, cssUnits.rootFontSize);
       return;
     }
 

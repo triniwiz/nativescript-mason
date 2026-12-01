@@ -3,7 +3,7 @@ use crate::{CMason, CMasonNode};
 use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
 use mason_core::css::clip::clip_path_buffer;
-use mason_core::css::filter::{filter_buffer, filter_steps, parse_filter, steps_to_string, LengthBasis};
+use mason_core::css::filter::{filter_buffer, filter_steps, parse_filter, steps_to_bytes, LengthBasis};
 use mason_core::css::mask::{mask_buffer, MaskLonghands};
 use mason_core::css::nine_slice::{nine_slice_buffer, nine_slice_shorthand_buffer, NineSliceLonghands};
 use std::ffi::{c_char, CStr, CString};
@@ -146,8 +146,7 @@ pub extern "C" fn mason_css_parse_filter(value: *const c_char) -> *mut CMasonBuf
     }
 }
 
-/// The filter as drawing steps (see `steps_to_string`), empty for `none`, null when invalid.
-/// Free with `mason_util_destroy_string`.
+/// The filter as drawing steps (see `steps_to_bytes`); empty for `none`, null when invalid.
 #[no_mangle]
 pub extern "C" fn mason_css_filter_steps(
     value: *const c_char,
@@ -156,10 +155,10 @@ pub extern "C" fn mason_css_filter_steps(
     viewport_width: f32,
     viewport_height: f32,
     current_argb: u32,
-) -> *mut c_char {
+) -> *mut CMasonBuffer {
     let Some(fns) = parse_filter(&as_str(value).unwrap_or_default()) else { return std::ptr::null_mut() };
     let basis = LengthBasis { em, rem, viewport: (viewport_width, viewport_height) };
-    CString::new(steps_to_string(&filter_steps(&fns, &basis, current_argb))).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    into_buffer(steps_to_bytes(&filter_steps(&fns, &basis, current_argb)))
 }
 
 #[no_mangle]

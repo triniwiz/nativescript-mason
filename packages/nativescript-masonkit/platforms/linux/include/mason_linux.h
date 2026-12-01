@@ -110,7 +110,12 @@ void mason_gtk_css_background_image(void *element, const char *source, int32_t f
 double mason_gtk_css_set_background(void *element, uint32_t property, const char *value);
 void mason_gtk_css_set_app_folder(const char *path);
 void mason_gtk_css_set_box_shadow(void *element, const char *spec);
-void mason_gtk_css_set_filter(void *element, const char *spec, bool backdrop);
+void mason_gtk_css_set_filter(void *element,
+                              const char *value,
+                              bool backdrop,
+                              uint32_t current_color,
+                              float em,
+                              float rem);
 void mason_gtk_css_set_mask(void *element, int32_t which, const char *spec);
 void mason_gtk_css_set_transforms(void *element, double scale_x, double scale_y, double angle, double translate_x, double translate_y, double origin_x, double origin_y);
 void mason_gtk_css_apply_transform(void *element, double m11, double m12, double m21, double m22, double dx, double dy);
