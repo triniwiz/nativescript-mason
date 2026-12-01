@@ -553,4 +553,17 @@ final class LayerPaintTests: XCTestCase {
     XCTAssertTrue((CSSFilters.BackdropPaint.layer(of: v.layer)?.contents as! CGImage?) === image)
   }
 
+
+  func testShadowParsing() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    view.style.color = 0xff00ff00
+    let box = ShadowParser.parseBoxShadow(style: view.style, value: "red 2px 3px 4px 5px inset, 1px 1px")
+    XCTAssertEqual(box.count, 2)
+    XCTAssertTrue(box[0].inset)
+    XCTAssertEqual([box[0].offsetX, box[0].offsetY, box[0].blurRadius, box[0].spreadRadius], [2, 3, 4, 5])
+    XCTAssertEqual(box[0].color, UIColor.colorFromARGB(0xffff0000))
+    XCTAssertEqual(box[1].color, UIColor.colorFromARGB(0xff00ff00), "the colour defaults to currentColor")
+    XCTAssertTrue(ShadowParser.parseBoxShadow(style: view.style, value: "1px 1px red blue").isEmpty)
+    XCTAssertTrue(ShadowParser.parseTextShadow(style: view.style, value: "inset 1px 1px").isEmpty)
+  }
 }

@@ -173,18 +173,20 @@ struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, boo
  */
 struct CMasonBuffer *mason_css_parse_filter(const char *value);
 
-struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
-
 /**
- * The filter as drawing steps (see `steps_to_string`), empty for `none`, null when invalid.
- * Free with `mason_util_destroy_string`.
+ * The filter as drawing steps (see `steps_to_bytes`); empty for `none`, null when invalid.
  */
 struct CMasonBuffer *mason_css_filter_steps(const char *value,
-                                           float em,
-                                           float rem,
-                                           float viewport_width,
-                                           float viewport_height,
-                                           uint32_t current_argb);
+                                            float em,
+                                            float rem,
+                                            float viewport_width,
+                                            float viewport_height,
+                                            uint32_t current_argb);
+
+/**
+ * `box-shadow` (or with `text`, `text-shadow`) as a shadow buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
 
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
