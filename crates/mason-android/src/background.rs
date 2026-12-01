@@ -235,3 +235,29 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseTra
     };
     to_array(&mut env, bytes)
 }
+
+/// Parses a box shorthand and writes it into `buffer`, the style's direct buffer; false when invalid.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplyBox(
+    mut env: JNIEnv,
+    _: JClass,
+    buffer: jni::objects::JByteBuffer,
+    property: jint,
+    value: JString,
+    em: jni::sys::jfloat,
+    rem: jni::sys::jfloat,
+    viewport_width: jni::sys::jfloat,
+    viewport_height: jni::sys::jfloat,
+    scale: jni::sys::jfloat,
+    current_argb: jint,
+) -> jboolean {
+    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::filter::LengthBasis;
+    let (Ok(ptr), Ok(len)) = (env.get_direct_buffer_address(&buffer), env.get_direct_buffer_capacity(&buffer)) else {
+        return 0;
+    };
+    let value = get_string_lossy(&mut env, &value);
+    let buf = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, scale };
+    apply(property as u8, value.as_deref().unwrap_or(""), &basis, current_argb as u32, buf) as jboolean
+}

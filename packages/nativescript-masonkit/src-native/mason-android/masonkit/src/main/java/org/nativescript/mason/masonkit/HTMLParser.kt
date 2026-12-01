@@ -758,21 +758,19 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
       "max-width" -> parseDimension(value)?.let { style.maxWidth = it }
       "max-height" -> parseDimension(value)?.let { style.maxHeight = it }
 
-      "border" -> parseBorderShorthand(style, value)
+      "border" -> style.border = value
 
-      "border-left" -> parseBorderSideShorthand(style, Border.Side.Left, value)
+      "border-left" -> style.borderLeft = value
 
-      "border-right" -> parseBorderSideShorthand(style, Border.Side.Right, value)
+      "border-right" -> style.borderRight = value
 
-      "border-top" -> parseBorderSideShorthand(style, Border.Side.Top, value)
+      "border-top" -> style.borderTop = value
 
-      "border-bottom" -> parseBorderSideShorthand(style, Border.Side.Bottom, value)
+      "border-bottom" -> style.borderBottom = value
 
       "border-radius" -> style.borderRadius = value
 
-      "padding" -> parseLengthPercentage(value)?.let { v ->
-        style.padding = Rect(v, v, v, v)
-      }
+      "padding" -> style.paddingCss = value
 
       "padding-left" -> parseLengthPercentage(value)?.let { v ->
         val current = style.padding
@@ -794,9 +792,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
         style.padding = Rect(current.top, current.right, v, current.left)
       }
 
-      "margin" -> parseLengthPercentageAuto(value)?.let { v ->
-        style.margin = Rect(v, v, v, v)
-      }
+      "margin" -> style.marginCss = value
 
       "margin-left" -> parseLengthPercentageAuto(value)?.let { style.marginLeft = it }
       "margin-right" -> parseLengthPercentageAuto(value)?.let { style.marginRight = it }
@@ -862,7 +858,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
 
       // region Positioning
 
-      "inset" -> applyInsetShorthand(value, style)
+      "inset" -> style.insetCss = value
       "top" -> parseLengthPercentageAuto(value)?.let { v ->
         val c = style.inset
         style.inset = Rect(v, c.right, c.bottom, c.left)
@@ -1154,17 +1150,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
   }
 
   /** Parses the `inset` shorthand (1–4 values, CSS order top / right / bottom / left). */
-  private fun applyInsetShorthand(value: String, style: Style) {
-    val parsed = value.split(WHITESPACE).filter { it.isNotEmpty() }
-      .mapNotNull { parseLengthPercentageAuto(it) }
-    if (parsed.isEmpty()) return
-    val top = parsed[0]
-    val right = if (parsed.size > 1) parsed[1] else top
-    val bottom = if (parsed.size > 2) parsed[2] else top
-    val left = if (parsed.size > 3) parsed[3] else right
-    style.inset = Rect(top, right, bottom, left)
-  }
-
   // endregion
 
   // region Input Type Mapping
