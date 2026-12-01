@@ -968,6 +968,19 @@ final class CSSFilterFunctionTests: XCTestCase {
     guard case .dropShadow(let x, let y, let blur, _) = CSSFilters.parse("drop-shadow(2px 3px 4px black)").first else { return XCTFail("drop-shadow") }
     XCTAssertEqual([x, y, blur], [2, 3, 4])
   }
+
+  func testFilterDefaultsAndShadowColor() {
+    guard case .grayscale(let g) = CSSFilters.parse("grayscale()").first, case .invert(let i) = CSSFilters.parse("invert()").first else {
+      return XCTFail("defaults")
+    }
+    XCTAssertEqual([g, i], [1, 1], "an omitted amount is 100%")
+    guard case .dropShadow(let x, _, _, let red) = CSSFilters.parse("drop-shadow(red 2px 3px)").first else { return XCTFail("color first") }
+    XCTAssertEqual(x, 2)
+    XCTAssertEqual(red, UIColor.colorFromARGB(0xffff0000))
+    guard case .dropShadow(_, _, _, let current) = CSSFilters.parse("drop-shadow(1px 1px)", currentColor: .green).first else { return XCTFail("currentColor") }
+    XCTAssertEqual(current, .green)
+    XCTAssertTrue(CSSFilters.parse("blur(-1px)").isEmpty)
+  }
 }
 
 final class ElementFilterTests: XCTestCase {

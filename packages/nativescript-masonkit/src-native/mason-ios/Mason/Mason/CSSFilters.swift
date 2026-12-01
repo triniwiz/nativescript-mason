@@ -263,9 +263,9 @@ public class CSSFilters {
       backdropView = nil
     }
 
-    public func parse(css: String) {
+    public func parse(css: String, currentColor: UIColor = .black) {
       let isEmpty = filters.count == 0
-      filters = CSSFilters.parse(css)
+      filters = CSSFilters.parse(css, currentColor: currentColor)
       if(!isEmpty && filters.count == 0){
         reset()
       }
@@ -1024,176 +1024,50 @@ public class CSSFilters {
     return CIImage(image: image)
   }
 
-  private static func splitCssArgs(_ input: String) -> [String] {
-    var result: [String] = []
-    var current = ""
-    var depth = 0
-    
-    for ch in input {
-      if ch == "(" { depth += 1 }
-      if ch == ")" { depth -= 1 }
-      
-      if ch.isWhitespace && depth == 0 {
-        if !current.isEmpty {
-          result.append(current)
-          current = ""
+  private static let unitNames = ["px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx"]
+
+  /// Points for a filter length.
+  private static func points(_ unit: UInt8, _ value: Float) -> CGFloat {
+    switch unit {
+    case BackgroundBuffer.Unit.PX: return CGFloat(value)
+    case BackgroundBuffer.Unit.DPPX: return CGFloat(value / NSCMason.scale)
+    default:
+      let name = Int(unit) < unitNames.count ? unitNames[Int(unit)] : nil
+      return CGFloat(cssPxForUnit(value, name, nil))
+    }
+  }
+
+  /// A `filter` / `backdrop-filter` value; `currentColor` fills a drop-shadow without a colour.
+  /// Invalid values are an empty list.
+  static func parse(_ value: String, currentColor: UIColor = .black) -> [Filter] {
+    if value.isEmpty { return [] }
+    return BackgroundBufferReader.read(mason_css_parse_filter(value)) { raw -> [Filter] in
+      typealias F = FilterBuffer.Func
+      guard raw.count >= FilterBuffer.Header.STRIDE else { return [] }
+      func u8(_ at: Int) -> UInt8 { raw.load(fromByteOffset: at, as: UInt8.self) }
+      func u32(_ at: Int) -> UInt32 { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
+      let count = Int(u32(FilterBuffer.Header.COUNT))
+      return (0..<count).map { i in
+        let r = FilterBuffer.Header.STRIDE + i * F.STRIDE
+        func v(_ at: Int) -> Float { Float(bitPattern: u32(r + at)) }
+        let amount = CGFloat(v(F.VALUE_0))
+        switch u8(r + F.KIND) {
+        case FilterBuffer.Kind.BLUR: return .blur(radius: points(u8(r + F.UNIT_0), v(F.VALUE_0)))
+        case FilterBuffer.Kind.BRIGHTNESS: return .brightness(value: amount)
+        case FilterBuffer.Kind.CONTRAST: return .contrast(value: amount)
+        case FilterBuffer.Kind.GRAYSCALE: return .grayscale(amount: amount)
+        case FilterBuffer.Kind.HUE_ROTATE: return .hueRotate(degrees: amount)
+        case FilterBuffer.Kind.INVERT: return .invert(amount: amount)
+        case FilterBuffer.Kind.OPACITY: return .opacity(amount: amount)
+        case FilterBuffer.Kind.SATURATE: return .saturate(value: amount)
+        case FilterBuffer.Kind.SEPIA: return .sepia(amount: amount)
+        default:
+          let color = u8(r + F.FLAGS) & FilterBuffer.Flag.CURRENT_COLOR != 0 ? currentColor : UIColor.colorFromARGB(u32(r + F.ARGB))
+          return .dropShadow(offsetX: points(u8(r + F.UNIT_0), v(F.VALUE_0)), offsetY: points(u8(r + F.UNIT_1), v(F.VALUE_1)),
+                             blur: points(u8(r + F.UNIT_2), v(F.VALUE_2)), color: color)
         }
-      } else {
-        current.append(ch)
       }
-    }
-    
-    if !current.isEmpty {
-      result.append(current)
-    }
-    
-    return result
+    } ?? []
   }
-  
-  
-  
-  static func parse(_ value: String) -> [Filter] {
-    var filters: [Filter] = []
-    var i = value.startIndex
-    
-    func skipSpaces() {
-      while i < value.endIndex && value[i].isWhitespace {
-        i = value.index(after: i)
-      }
-    }
-    
-    while i < value.endIndex {
-      skipSpaces()
-      
-      let nameStart = i
-      while i < value.endIndex && (value[i].isLetter || value[i] == "-") {
-        i = value.index(after: i)
-      }
-      
-      guard nameStart < i else { break }
-      let name = value[nameStart..<i].lowercased()
-      
-      skipSpaces()
-      guard i < value.endIndex, value[i] == "(" else { break }
-      i = value.index(after: i)
-      
-      var depth = 1
-      let argsStart = i
-      
-      while i < value.endIndex && depth > 0 {
-        if value[i] == "(" { depth += 1 }
-        if value[i] == ")" { depth -= 1 }
-        i = value.index(after: i)
-      }
-      
-      let args = value[argsStart..<value.index(before: i)]
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      
-      switch name {
-      case "blur":
-        filters.append(.blur(radius: parseCssFloat(String(args))))
-      case "brightness":
-        filters.append(.brightness(value: parseCssFloat(String(args), defaultValue: 1)))
-      case "contrast":
-        filters.append(.contrast(value: parseCssFloat(String(args), defaultValue: 1)))
-      case "saturate":
-        filters.append(.saturate(value: parseCssFloat(String(args), defaultValue: 1)))
-      case "hue-rotate":
-        filters.append(.hueRotate(degrees: parseCssAngle(String(args))))
-      case "invert":
-        filters.append(.invert(amount: parseCssFloat(String(args), defaultValue: 0)))
-      case "opacity":
-        filters.append(.opacity(amount: parseCssFloat(String(args), defaultValue: 1)))
-      case "sepia":
-        filters.append(.sepia(amount: parseCssFloat(String(args), defaultValue: 0)))
-      case "grayscale":
-        filters.append(.grayscale(amount: parseCssFloat(String(args), defaultValue: 0)))
-      case "drop-shadow":
-        if let shadow = parseDropShadow(String(args)) {
-          filters.append(shadow)
-        }
-      default:
-        break
-      }
-    }
-    
-    return filters
-  }
-  
-  
-  
-  // Parse a CSS float value like "5px" or "50%"
-  private static func parseCssFloat(_ value: String, defaultValue: CGFloat = 0) -> CGFloat {
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if trimmed.hasSuffix("px") {
-      // A CSS px is a point.
-      return CGFloat(Double(trimmed.dropLast(2)) ?? Double(defaultValue))
-    } else if trimmed.hasSuffix("%") {
-      return CGFloat((Double(trimmed.dropLast()) ?? Double(defaultValue)) / 100.0)
-    } else {
-      return CGFloat(Double(trimmed) ?? Double(defaultValue))
-    }
-  }
-  
-  // Parse CSS angle: "30deg", "0.5turn", "1.57rad"
-  private static func parseCssAngle(_ value: String) -> CGFloat {
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if trimmed.hasSuffix("deg") {
-      return CGFloat(Double(trimmed.dropLast(3)) ?? 0)
-    } else if trimmed.hasSuffix("grad") {
-      return CGFloat(Double(trimmed.dropLast(4)) ?? 0) * 0.9
-    } else if trimmed.hasSuffix("rad") {
-      return CGFloat(Double(trimmed.dropLast(3)) ?? 0) * 180 / .pi
-    } else if trimmed.hasSuffix("turn") {
-      return CGFloat(Double(trimmed.dropLast(4)) ?? 0) * 360
-    } else {
-      return CGFloat(Double(trimmed) ?? 0)
-    }
-  }
-  
-  // Parse drop-shadow: "5px 5px 10px #000"
-  private static func parseDropShadow(_ value: String) -> Filter? {
-    let parts = splitCssArgs(value.trimmingCharacters(in: .whitespacesAndNewlines))
-    guard parts.count >= 2 else { return nil }
-    
-    var offsetX: CGFloat = 0
-    var offsetY: CGFloat = 0
-    var blur: CGFloat = 0
-    var color: UIColor = .black
-    
-    var lengthValues: [CGFloat] = []
-    var colorParts: [String] = []
-    
-    for part in parts {
-      let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-      
-      let number = trimmed.hasSuffix("px") ? String(trimmed.dropLast(2)) : trimmed
-      if Double(number) != nil {
-        lengthValues.append(parseCssFloat(part))
-      } else {
-        colorParts.append(part)
-      }
-    }
-    
-    guard lengthValues.count >= 2 else { return nil }
-    
-    offsetX = lengthValues[0]
-    offsetY = lengthValues[1]
-    blur = lengthValues.count >= 3 ? max(0, lengthValues[2]) : 0   // CSS clamps blur to >= 0
-    
-    if !colorParts.isEmpty {
-      let colorString = colorParts.joined(separator: " ")
-      color = parseCssColor(colorString)
-    }
-    
-    return .dropShadow(offsetX: offsetX, offsetY: offsetY, blur: blur, color: color)
-  }
-  
-  // MARK: - Helpers
-  
-  static func parseCssColor(_ value: String) -> UIColor {
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return colorMap[trimmed] ?? UIColor(css: trimmed) ?? .black
-  }
-  
+
 }

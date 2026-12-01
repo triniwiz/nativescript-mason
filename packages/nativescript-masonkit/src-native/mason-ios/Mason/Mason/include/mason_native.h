@@ -168,8 +168,15 @@ struct CMasonBuffer *mason_css_parse_nine_slice(const char *const *longhands, bo
  */
 struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, bool mask);
 
+/**
+ * A `filter` / `backdrop-filter` value as a filter buffer, or null when invalid.
+ */
 struct CMasonBuffer *mason_css_parse_filter(const char *value);
 
+/**
+ * The filter as drawing steps (see `steps_to_string`), empty for `none`, null when invalid.
+ * Free with `mason_util_destroy_string`.
+ */
 char *mason_css_filter_steps(const char *value,
                              float em,
                              float rem,
