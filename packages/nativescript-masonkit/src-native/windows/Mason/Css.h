@@ -49,7 +49,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         static void ApplyShadow(winrt::Microsoft::UI::Xaml::UIElement const& element,
             double offsetX, double offsetY, double blurRadius, uint32_t argb, double cornerRadius);
-        static void SetBoxShadow(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& shadows);
+        static void SetBoxShadow(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& shadows, uint32_t currentColor, float em, float rem);
         static void SetFilter(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem);
         static void SetBackdropFilter(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem);
         static void SetMask(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& spec);

@@ -804,10 +804,25 @@ pub unsafe extern "C" fn mason_gtk_text_flag(el: W, which: i32) -> bool {
     }
 }
 
+/// `box-shadow` (or with `text`, `text-shadow`) as written, resolved for drawing.
+unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, current_color: u32, em: f32, rem: f32) -> Vec<css::Shadow> {
+    use mason_core::css::filter::LengthBasis;
+    use mason_core::css::shadow::{parse_shadows, resolve_shadows};
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    parse_shadows(&string(value), text)
+        .map(|s| resolve_shadows(&s, &basis, current_color))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s.argb >> 24 != 0)
+        .map(|s| css::Shadow { inset: s.inset, dx: s.x, dy: s.y, blur: s.blur, spread: s.spread, argb: s.argb })
+        .collect()
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, spec: *const c_char) {
+pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     if let Some(el) = element(el) {
-        el.css().text_shadows = css::parse_shadows(&string(spec));
+        el.css().text_shadows = resolved_shadows(&el, value, true, current_color, em, rem);
         crate::input::text_shadow_changed(&el);
         el.queue_draw();
     }
@@ -1105,9 +1120,9 @@ pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, valu
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, spec: *const c_char) {
+pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     let Some(el) = element(el) else { return };
-    el.css().shadows = css::parse_shadows(&string(spec));
+    el.css().shadows = resolved_shadows(&el, value, false, current_color, em, rem);
     css_changed(&el, false);
 }
 

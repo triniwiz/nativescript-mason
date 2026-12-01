@@ -49,7 +49,8 @@ namespace NativeScript.Mason
         // An <a>, exposed to UI Automation as a hyperlink.
         Boolean IsLink;
         Boolean IsListItem;
-        void SetTextShadow(String shadows);
+        // text-shadow as written; lengths resolve against em and rem (DIPs), colours default to currentColor.
+        void SetTextShadow(String shadows, UInt32 currentColor, Single em, Single rem);
         void SetFontFeatureSettings(String value);
     }
 }

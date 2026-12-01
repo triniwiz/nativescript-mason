@@ -1423,9 +1423,9 @@ namespace winrt::NativeScript::Mason::implementation
         return hstring{ out };
     }
 
-    void Text::SetTextShadow(hstring const& shadows)
+    void Text::SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem)
     {
-        auto parsed = mason_dwrite::ParseShadows(shadows);
+        auto parsed = mason_dwrite::ParseShadows(mason_steps::Shadows(*this, shadows, true, currentColor, em, rem));
         if (parsed == m_shadows) return;
         m_shadows = std::move(parsed);
         m_paragraphDirty = true;

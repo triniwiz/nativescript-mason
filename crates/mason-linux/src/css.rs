@@ -171,23 +171,6 @@ pub fn parse_stops(spec: &str) -> Vec<Stop> {
         .collect()
 }
 
-/// `inset,dx,dy,blur,spread,argb;...`
-pub fn parse_shadows(spec: &str) -> Vec<Shadow> {
-    spec.split(';')
-        .filter_map(|s| {
-            let v: Vec<f64> = s.split(',').filter_map(|n| n.trim().parse().ok()).collect();
-            (v.len() >= 6).then(|| Shadow {
-                inset: v[0] != 0.0,
-                dx: v[1] as f32,
-                dy: v[2] as f32,
-                blur: v[3] as f32,
-                spread: v[4] as f32,
-                argb: v[5] as u32,
-            })
-        })
-        .collect()
-}
-
 fn f(v: &Value) -> f32 {
     v.as_f64().unwrap_or(0.0) as f32
 }

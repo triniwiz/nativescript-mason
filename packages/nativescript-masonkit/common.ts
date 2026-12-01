@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/ban-ts-comment */
+import { cssUnits } from './units';
 import {
   AddChildFromBuilder,
   CustomLayoutView,
@@ -59,7 +60,6 @@ import { originXProperty, originYProperty } from '@nativescript/core/ui/core/vie
 import { animateTransforms } from './css-keyframes';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
 import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, resolveCssMathIn } from './style';
-import { encodeBoxShadows, parseBoxShadows } from './box-shadow';
 import { parseCssTransform } from './css-transform';
 import {
   alignContentProperty,
@@ -4012,19 +4012,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       style.boxShadow = value;
       if (__WINDOWS__ || __LINUX__) {
         const nv: any = (this as any).nativeViewProtected ?? (this as any)._view;
-        try {
-          const shadows = parseBoxShadows(typeof value === 'string' ? value : '', (token) => cssLengthToDip(token, style.emBasisFor(token)));
+        if (nv) {
           const current = (style as any).color >>> 0 || 0xff000000;
-          const spec = encodeBoxShadows(shadows, (color) => {
-            if (!color || color.toLowerCase() === 'currentcolor') return current;
-            try {
-              return new Color(color as never).argb >>> 0;
-            } catch (_) {
-              return current;
-            }
-          });
-          NativeScript.Mason.Css.SetBoxShadow(nv, spec);
-        } catch (_) {}
+          NativeScript.Mason.Css.SetBoxShadow(nv, typeof value === 'string' ? value.trim() : '', current, style.emBasis(), cssUnits.rootFontSize);
+        }
       }
     }
   }

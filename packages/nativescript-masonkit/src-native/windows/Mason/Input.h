@@ -37,7 +37,7 @@ namespace winrt::NativeScript::Mason::implementation
         void Accept(hstring const& value) { m_accept = value; }
         void SetPlaceholderColor(uint32_t argb);
         void ClearPlaceholderColor();
-        void SetTextShadow(hstring const& shadows);
+        void SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem);
 
         int64_t AddEventListener(hstring const& type, winrt::NativeScript::Mason::EventListener const& listener);
         bool RemoveEventListener(hstring const& type, int64_t id);

@@ -65,7 +65,7 @@ namespace winrt::NativeScript::Mason::implementation
         double FontSize() const;
         void FontSize(double value);
         void SetFontFamily(hstring const& families);
-        void SetTextShadow(hstring const& shadows);
+        void SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem);
         void SetFontFeatureSettings(hstring const& value);
         static hstring Transformed(hstring const& text, uint8_t transform);
         static hstring ResolveFontFamily(hstring const& families);

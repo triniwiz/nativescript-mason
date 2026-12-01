@@ -583,6 +583,14 @@ struct CMasonBuffer *mason_css_parse_filter(const char *value);
 
 struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
 
+struct CMasonBuffer *mason_css_shadow_steps(const char *value,
+                                           bool text,
+                                           float em,
+                                           float rem,
+                                           float viewport_width,
+                                           float viewport_height,
+                                           uint32_t current_argb);
+
 struct CMasonBuffer *mason_css_filter_steps(const char *value,
                                            float em,
                                            float rem,

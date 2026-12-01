@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CssSteps.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -121,21 +123,14 @@ namespace mason_filter
         return Make(kAffineTransform, { UInt(1), UInt(0), Floats({ 1.0f, 0.0f, 0.0f, 1.0f, x, y }), Float(1.0f) }, { input });
     }
 
-    // A filter spec is mason-core's step buffer (see `mason_css_filter_steps`) held in a wstring,
-    // which also keys the effect factories: a tag then its values, as floats.
-    inline std::vector<float> StepFloats(std::wstring_view spec)
-    {
-        std::vector<float> out(spec.size() * sizeof(wchar_t) / sizeof(float));
-        if (!out.empty()) std::memcpy(out.data(), spec.data(), out.size() * sizeof(float));
-        return out;
-    }
-
+    // A filter spec is mason-core's step buffer (mason_steps::Filter), which also keys the effect
+    // factories: a tag then its values, as floats.
     inline constexpr float kStepMatrix = 0.0f, kStepBlur = 1.0f, kStepShadow = 2.0f;
 
     template <typename Visit>
     inline void EachStep(std::wstring_view spec, Visit&& visit)
     {
-        const auto v = StepFloats(spec);
+        const auto v = mason_steps::StepFloats(spec);
         for (size_t i = 0; i < v.size();)
         {
             const float tag = v[i++];
@@ -173,8 +168,7 @@ namespace mason_filter
             }
             else
             {
-                uint32_t argb;
-                std::memcpy(&argb, &n[3], sizeof argb);
+                const uint32_t argb = mason_steps::Bits(n[3]);
                 const float a = ((argb >> 24) & 0xFF) / 255.0f, r = ((argb >> 16) & 0xFF) / 255.0f;
                 const float g = ((argb >> 8) & 0xFF) / 255.0f, b = (argb & 0xFF) / 255.0f;
                 std::array<float, 20> tint{ 0, 0, 0, 0, r, 0, 0, 0, 0, g, 0, 0, 0, 0, b, 0, 0, 0, a, 0 };

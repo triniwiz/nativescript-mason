@@ -33,7 +33,7 @@ declare function mason_gtk_css_linear_gradient(element: interop.Pointer | intero
 
 declare function mason_gtk_css_radial_gradient(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, center_x: number, center_y: number, radius_x: number, radius_y: number, stops: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, interpolation: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
-declare function mason_gtk_css_set_box_shadow(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_css_set_box_shadow(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, shadows: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, currentColor: number, em: number, rem: number): void;
 
 declare function mason_gtk_css_set_filter(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, backdrop: boolean, currentColor: number, em: number, rem: number): void;
 
@@ -196,7 +196,7 @@ declare function mason_gtk_text_set_inline_text(element: interop.Pointer | inter
 
 declare function mason_gtk_text_set_run(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, run: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, index: number): void;
 
-declare function mason_gtk_text_set_shadow(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_text_set_shadow(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, shadows: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, currentColor: number, em: number, rem: number): void;
 
 declare function mason_gtk_texture_loaded(url: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, data: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, length: number): void;
 

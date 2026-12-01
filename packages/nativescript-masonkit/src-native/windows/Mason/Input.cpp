@@ -744,9 +744,9 @@ namespace winrt::NativeScript::Mason::implementation
         ApplyPlaceholderColor();
     }
 
-    void Input::SetTextShadow(hstring const& shadows)
+    void Input::SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem)
     {
-        if (!m_textShadows.Set(mason_dwrite::ParseShadows(shadows))) return;
+        if (!m_textShadows.Set(mason_dwrite::ParseShadows(mason_steps::Shadows(*this, shadows, true, currentColor, em, rem)))) return;
         // Sync after the field's template is applied and arranged.
         InvalidateArrange();
     }

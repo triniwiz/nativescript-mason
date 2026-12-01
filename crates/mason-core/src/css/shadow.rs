@@ -1,5 +1,6 @@
 use super::background::parse_with;
 use super::color::{parse_color, CssColor};
+use super::filter::LengthBasis;
 use super::length::{len_from_dimension, Len};
 use super::shadow_keys::{flag, header, shadow};
 use cssparser::{ParseError, Parser, Token};
@@ -109,6 +110,40 @@ pub fn shadow_buffer(css: &str, text: bool) -> Option<Vec<u8>> {
     parse_shadows(css, text).map(|s| encode_shadows(&s))
 }
 
+/// A shadow with its lengths resolved, in the platform's px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedShadow {
+    pub inset: bool,
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub argb: u32,
+}
+
+pub fn resolve_shadows(shadows: &[Shadow], basis: &LengthBasis, current_argb: u32) -> Vec<ResolvedShadow> {
+    shadows
+        .iter()
+        .map(|s| ResolvedShadow {
+            inset: s.inset,
+            x: basis.px(s.x),
+            y: basis.px(s.y),
+            blur: basis.px(s.blur),
+            spread: basis.px(s.spread),
+            argb: s.color.map_or(current_argb, |c| c.argb()),
+        })
+        .collect()
+}
+
+/// Resolved shadows as little-endian f32s, six per shadow: inset (0 or 1), x, y, blur, spread, ARGB bits.
+pub fn resolved_to_bytes(shadows: &[ResolvedShadow]) -> Vec<u8> {
+    shadows
+        .iter()
+        .flat_map(|s| [if s.inset { 1.0 } else { 0.0 }, s.x, s.y, s.blur, s.spread, f32::from_bits(s.argb)])
+        .flat_map(|v: f32| v.to_le_bytes())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::buffer_keys::unit;
@@ -147,6 +182,18 @@ mod tests {
         for css in ["1px", "1px 1px -2px", "1px 1px red blue", "1px red 1px", "1px 1px, ", "bogus 1px 1px", "inset inset 1px 1px"] {
             assert_eq!(parse_shadows(css, false), None, "{css}");
         }
+    }
+
+    #[test]
+    fn resolved() {
+        let basis = LengthBasis { em: 10.0, rem: 16.0, viewport: (0.0, 0.0) };
+        let r = resolve_shadows(&box_("inset 1em 2px 1rem 3 red, 1px 1px"), &basis, 0xff00ff00);
+        assert_eq!(r[0], ResolvedShadow { inset: true, x: 10.0, y: 2.0, blur: 16.0, spread: 3.0, argb: 0xffff0000 });
+        assert_eq!(r[1].argb, 0xff00ff00);
+        let v: Vec<f32> = resolved_to_bytes(&r).chunks(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+        assert_eq!(v.len(), 12);
+        assert_eq!(&v[..5], &[1.0, 10.0, 2.0, 16.0, 3.0]);
+        assert_eq!(v[5].to_bits(), 0xffff0000);
     }
 
     #[test]
