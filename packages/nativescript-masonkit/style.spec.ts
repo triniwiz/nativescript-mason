@@ -5,7 +5,7 @@ import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { setCssUnitContext } from './units';
 import { style_ } from './symbols';
 import { StyleWriteProperty } from './style-write-property';
-import { DECORATION_COLOR_UNSET, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
+import { refreshViewportUnits, parseTransformOrigin, textDecorationLineToCss } from './style';
 
 const PADDING_BIT = 1n << 15n;
 const BORDER_RADIUS_BIT = 1n << 41n;
@@ -411,29 +411,19 @@ describe('Windows CSS-string shorthands', () => {
     expect(t.dirty()).toBe(-1n);
   });
 
-  it('writes the text-decoration shorthand and resets omitted longhands', () => {
+  it('routes text-decoration and the border side lists to mason-core', () => {
+    const calls = withApplyStyle(true);
     const t = styleUnderTest();
-    apply(t, 'text-decoration-style', 'wavy');
-    apply(t, 'text-decoration', 'underline line-through red');
-    expect(t.getUint8(K.DECORATION_LINE)).toBe(5);
-    expect(t.getUint8(K.DECORATION_STYLE)).toBe(0);
-    expect(t.view.getUint32(K.DECORATION_COLOR, true)).toBe(0xffff0000);
-    expect(t.getUint8(K.DECORATION_LINE_STATE)).toBe(1);
-  });
-
-  it('writes one longhand without touching the others', () => {
-    const t = styleUnderTest();
-    apply(t, 'text-decoration', 'overline dotted');
+    (t.style as any).nativeView = {};
+    apply(t, 'text-decoration', 'underline red');
+    expect(calls[0][2]).toBe(StyleWriteProperty.TextDecoration);
+    for (const bit of [51n, 52n, 62n, 67n]) expect(t.dirty() & (1n << bit)).toBe(1n << bit);
     apply(t, 'text-decoration-line', 'none');
-    expect(t.getUint8(K.DECORATION_LINE)).toBe(0);
-    expect(t.getUint8(K.DECORATION_STYLE)).toBe(2);
-  });
-
-  it('ignores a declaration with an unknown token', () => {
-    const t = styleUnderTest();
-    apply(t, 'text-decoration', 'underline');
-    apply(t, 'text-decoration', 'underline bogus');
-    expect(t.getUint8(K.DECORATION_LINE)).toBe(1);
+    expect(calls[1][2]).toBe(StyleWriteProperty.TextDecorationLine);
+    apply(t, 'border-color', 'red blue');
+    expect(calls[2][2]).toBe(StyleWriteProperty.BorderColor);
+    apply(t, 'border-width', 'thin');
+    expect(calls[3][2]).toBe(StyleWriteProperty.BorderWidth);
   });
 });
 
@@ -467,28 +457,11 @@ describe('resetting a color', () => {
   });
 });
 
-describe('text-decoration parsing', () => {
-  const px = (token: string) => (/^\d+px$/.test(token) ? parseFloat(token) : undefined);
-
-  it('reads tokens in any order', () => {
-    expect(parseTextDecoration('2px dashed #00ff00 overline', px)).toEqual({ line: 2, style: 3, color: 0xff00ff00, thickness: 2 });
-  });
-
-  it('treats currentcolor, auto and none as the initial values', () => {
-    expect(parseTextDecoration('none currentcolor auto', px)).toEqual({ line: 0, style: 0, color: DECORATION_COLOR_UNSET, thickness: 0 });
-  });
-
-  it('keeps spelling and grammar errors as standalone values', () => {
-    expect(parseTextDecorationLine('spelling-error')).toBe(8);
-    expect(parseTextDecorationLine('underline grammar-error')).toBe(16);
+describe('text-decoration serializing', () => {
+  it('names the line bit set', () => {
     expect(textDecorationLineToCss(16)).toBe('grammar-error');
-  });
-
-  it('round-trips the line bit set', () => {
-    expect(parseTextDecorationLine('line-through underline')).toBe(5);
     expect(textDecorationLineToCss(5)).toBe('underline line-through');
     expect(textDecorationLineToCss(0)).toBe('none');
-    expect(parseTextDecorationLine('sideways')).toBeNull();
   });
 });
 

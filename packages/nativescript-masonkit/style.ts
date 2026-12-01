@@ -1055,6 +1055,14 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'corner-shape-top-right': StyleWriteProperty.CornerShapeTopRight,
   'corner-shape-bottom-right': StyleWriteProperty.CornerShapeBottomRight,
   'corner-shape-bottom-left': StyleWriteProperty.CornerShapeBottomLeft,
+  'text-decoration': StyleWriteProperty.TextDecoration,
+  'text-decoration-line': StyleWriteProperty.TextDecorationLine,
+  'text-decoration-style': StyleWriteProperty.TextDecorationStyle,
+  'text-decoration-color': StyleWriteProperty.TextDecorationColor,
+  'text-decoration-thickness': StyleWriteProperty.TextDecorationThickness,
+  'border-color': StyleWriteProperty.BorderColor,
+  'border-style': StyleWriteProperty.BorderStyle,
+  'border-width': StyleWriteProperty.BorderWidth,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1146,31 +1154,7 @@ function splitTopLevelSpaces(value: string): string[] {
 export const DECORATION_COLOR_UNSET = 0xdeadbeef;
 
 const DECORATION_LINE_BITS: Record<string, number> = { underline: 1, overline: 2, 'line-through': 4 };
-const DECORATION_LINE_SOLO: Record<string, number> = { 'spelling-error': 8, 'grammar-error': 16 };
 const DECORATION_STYLES = ['solid', 'double', 'dotted', 'dashed', 'wavy'];
-
-/** `text-decoration-line` in the buffer's bit set; null when nothing valid was found. */
-export function parseTextDecorationLine(value: string): number | null {
-  let mask = 0;
-  let seen = false;
-  for (const token of String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)) {
-    if (token === '') continue;
-    if (token === 'none') {
-      seen = true;
-    } else if (token in DECORATION_LINE_BITS) {
-      mask |= DECORATION_LINE_BITS[token];
-      seen = true;
-    } else if (token in DECORATION_LINE_SOLO) {
-      return DECORATION_LINE_SOLO[token];
-    } else {
-      return null;
-    }
-  }
-  return seen ? mask : null;
-}
 
 export function textDecorationLineToCss(mask: number): string {
   if (mask === 8) return 'spelling-error';
@@ -1179,61 +1163,8 @@ export function textDecorationLineToCss(mask: number): string {
   return names.length ? names.join(' ') : 'none';
 }
 
-export function parseTextDecorationStyle(value: string): number | null {
-  const index = DECORATION_STYLES.indexOf(
-    String(value ?? '')
-      .trim()
-      .toLowerCase(),
-  );
-  return index === -1 ? null : index;
-}
-
 export function textDecorationStyleToCss(value: number): string {
   return DECORATION_STYLES[value] ?? 'solid';
-}
-
-export function parseTextDecorationColor(value: string): number | null {
-  if (
-    String(value ?? '')
-      .trim()
-      .toLowerCase() === 'currentcolor'
-  )
-    return DECORATION_COLOR_UNSET;
-  const argb = normalizeColorValue(value);
-  return argb == null ? null : argb >>> 0;
-}
-
-/**
- * The `text-decoration` shorthand, tokens in any order, the way Style.kt's setTextDecoration reads
- * it: omitted longhands reset, and an unknown token rejects the whole declaration (null).
- * `thickness` is in the units `resolveLength` returns; 0 means auto.
- */
-export function parseTextDecoration(value: string, resolveLength: (token: string) => number | undefined): { line: number; style: number; color: number; thickness: number } | null {
-  let mask = 0;
-  let solo: number | null = null;
-  let style = 0;
-  let color = DECORATION_COLOR_UNSET;
-  let thickness = 0;
-  for (const raw of splitTopLevelSpaces(String(value ?? '').trim())) {
-    const token = raw.toLowerCase();
-    if (token === 'none') continue;
-    if (token in DECORATION_LINE_BITS) {
-      mask |= DECORATION_LINE_BITS[token];
-    } else if (token in DECORATION_LINE_SOLO) {
-      solo = DECORATION_LINE_SOLO[token];
-    } else if (token === 'auto' || token === 'from-font') {
-      thickness = 0;
-    } else {
-      const parsedStyle = parseTextDecorationStyle(token);
-      const parsedColor = parsedStyle == null ? parseTextDecorationColor(raw) : null;
-      const parsedLength = parsedStyle == null && parsedColor == null ? resolveLength(token) : undefined;
-      if (parsedStyle != null) style = parsedStyle;
-      else if (parsedColor != null) color = parsedColor;
-      else if (parsedLength != null) thickness = parsedLength;
-      else return null;
-    }
-  }
-  return { line: solo ?? mask, style, color, thickness };
 }
 
 // Parse a 1-4 token `border-color` shorthand into per-side argb (CSS order top/right/bottom/left).
@@ -1908,6 +1839,33 @@ export class Style {
         this.commitState(StateKeys.BORDER_STYLE);
         this.commitState(StateKeys.BORDER_COLOR);
         break;
+      case StyleWriteProperty.BorderColor:
+        this.commitState(StateKeys.BORDER_COLOR);
+        break;
+      case StyleWriteProperty.BorderStyle:
+        this.commitState(StateKeys.BORDER_STYLE);
+        break;
+      case StyleWriteProperty.BorderWidth:
+        this.commitState(StateKeys.BORDER);
+        break;
+      case StyleWriteProperty.TextDecoration:
+        this.commitState(StateKeys.DECORATION_LINE);
+        this.commitState(StateKeys.DECORATION_STYLE);
+        this.commitState(StateKeys.DECORATION_COLOR);
+        this.commitState(StateKeys.DECORATION_THICKNESS);
+        break;
+      case StyleWriteProperty.TextDecorationLine:
+        this.commitState(StateKeys.DECORATION_LINE);
+        break;
+      case StyleWriteProperty.TextDecorationStyle:
+        this.commitState(StateKeys.DECORATION_STYLE);
+        break;
+      case StyleWriteProperty.TextDecorationColor:
+        this.commitState(StateKeys.DECORATION_COLOR);
+        break;
+      case StyleWriteProperty.TextDecorationThickness:
+        this.commitState(StateKeys.DECORATION_THICKNESS);
+        break;
       default:
         this.commitState(StateKeys.BORDER_RADIUS);
     }
@@ -2023,19 +1981,6 @@ export class Style {
     if (!this.style_view) {
       return;
     }
-    if (name === 'text-decoration' || name.startsWith('text-decoration-')) {
-      this.writeWindowsTextDecoration(name, value);
-      return;
-    }
-    if (name === 'border-color') {
-      const c = parseSidesColorShorthand(value);
-      this.writeBorderSide('top', null, null, c.t);
-      this.writeBorderSide('right', null, null, c.r);
-      this.writeBorderSide('bottom', null, null, c.b);
-      this.writeBorderSide('left', null, null, c.l);
-      this.commitState(StateKeys.BORDER_COLOR);
-      return;
-    }
   }
 
   // Write one side's border width/style/color into the style buffer; null components are skipped.
@@ -2054,57 +1999,13 @@ export class Style {
     if (color != null) setUint32(this.style_view, C, color >>> 0);
   }
 
-  private writeWindowsTextDecoration(name: string, value: string) {
-    let line: number | null = null;
-    let style: number | null = null;
-    let color: number | null = null;
-    let thickness: number | null = null;
-    switch (name) {
-      case 'text-decoration': {
-        const d = parseTextDecoration(value, (token) => cssLengthToDip(token, this.emBasisFor(token)));
-        if (!d) return;
-        ({ line, style, color, thickness } = d);
-        break;
-      }
-      case 'text-decoration-line':
-        line = parseTextDecorationLine(value);
-        break;
-      case 'text-decoration-style':
-        style = parseTextDecorationStyle(value);
-        break;
-      case 'text-decoration-color':
-        color = parseTextDecorationColor(value);
-        break;
-      case 'text-decoration-thickness':
-        thickness = cssLengthToDip(value, this.emBasisFor(value)) ?? null;
-        break;
-    }
-    if (line == null && style == null && color == null && thickness == null) return;
-    this.prepareMut();
-    if (line != null) {
-      setUint8(this.style_view, StyleKeys.DECORATION_LINE, line);
-      setUint8(this.style_view, StyleKeys.DECORATION_LINE_STATE, 1);
-      this.commitState(StateKeys.DECORATION_LINE);
-    }
-    if (style != null) {
-      setUint8(this.style_view, StyleKeys.DECORATION_STYLE, style);
-      setUint8(this.style_view, StyleKeys.DECORATION_STYLE_STATE, 1);
-      this.commitState(StateKeys.DECORATION_STYLE);
-    }
-    if (color != null) {
-      setUint32(this.style_view, StyleKeys.DECORATION_COLOR, color);
-      setUint8(this.style_view, StyleKeys.DECORATION_COLOR_STATE, 1);
-      this.commitState(StateKeys.DECORATION_COLOR);
-    }
-    if (thickness != null) {
-      setFloat32(this.style_view, StyleKeys.DECORATION_THICKNESS, thickness);
-      setUint8(this.style_view, StyleKeys.DECORATION_THICKNESS_STATE, 1);
-      this.commitState(StateKeys.DECORATION_THICKNESS);
-    }
-  }
-
   setBorderColor(value: string) {
-    if (!(__WINDOWS__ || __LINUX__ || __ANDROID__ || __APPLE__) || !this.style_view) return;
+    if (__WINDOWS__ || __LINUX__) {
+      this.applyWindowsStyle('border-color', StyleWriteProperty.BorderColor, String(value ?? ''));
+      return;
+    }
+    // Android and iOS write the buffer from JS here, which skips a bridge call.
+    if (!(__ANDROID__ || __APPLE__) || !this.style_view) return;
     const c = parseSidesColorShorthand(String(value ?? ''));
     this.writeBorderSide('top', null, null, c.t);
     this.writeBorderSide('right', null, null, c.r);
