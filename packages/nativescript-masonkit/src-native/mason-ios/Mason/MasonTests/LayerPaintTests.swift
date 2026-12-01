@@ -566,4 +566,24 @@ final class LayerPaintTests: XCTestCase {
     XCTAssertTrue(ShadowParser.parseBoxShadow(style: view.style, value: "1px 1px red blue").isEmpty)
     XCTAssertTrue(ShadowParser.parseTextShadow(style: view.style, value: "inset 1px 1px").isEmpty)
   }
+
+  func testTransformRegionFromCore() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    defer { withExtendedLifetime(view) {} }
+    let style = view.style
+    style.fontSize = 10
+    style.transform = "translate(50%, 2em) scale(150%)"
+    XCTAssertEqual(style.getUInt8(StyleKeys.TRANSFORM_COUNT), 2)
+    XCTAssertEqual(style.getUInt8(StyleKeys.TRANSFORM_FLAGS), StyleKeys.TRANSFORM_FLAG_HAS_PERCENT)
+    let op0 = StyleKeys.TRANSFORM_OP_0, op1 = StyleKeys.TRANSFORM_OP_0 + StyleKeys.TRANSFORM_OP_SIZE
+    XCTAssertEqual(style.getUInt8(op0 + 1), StyleKeys.TRANSFORM_OP_A_PERCENT)
+    XCTAssertEqual(style.getFloat(op0 + 4), 50)
+    XCTAssertEqual(style.getFloat(op0 + 8), 20, "em uses the element's font size")
+    XCTAssertEqual(style.getFloat(op1 + 4), 1.5, "a scale percentage is a fraction")
+    style.transform = "rotateX(45deg)"
+    XCTAssertEqual(style.getUInt8(StyleKeys.TRANSFORM_COUNT), 0)
+    XCTAssertEqual(style.getUInt8(StyleKeys.TRANSFORM_FLAGS), StyleKeys.TRANSFORM_FLAG_HAS_MATRIX | StyleKeys.TRANSFORM_FLAG_IS_3D)
+    style.transform = "bogus(1)"
+    XCTAssertEqual(style.getUInt8(StyleKeys.TRANSFORM_FLAGS), 0)
+  }
 }
