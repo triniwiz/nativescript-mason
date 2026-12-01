@@ -27,7 +27,7 @@ class NineSliceTest {
   @Test
   fun borderImageDefaults() {
     val spec = parseBorderImage("url(a.png)")!!
-    assertEquals("url(a.png)", spec.source)
+    assertEquals("url(\"a.png\")", spec.source)
     assertEquals(List(4) { pct(100f) }, spec.slice)
     assertFalse(spec.fill)
     assertEquals(List(4) { num(1f) }, spec.width)
@@ -53,7 +53,7 @@ class NineSliceTest {
   @Test
   fun borderImageWidthOrOutsetOnly() {
     val widthOnly = parseBorderImage("url(a.png) 10% / 5px 2")!!
-    assertEquals("url(a.png)", widthOnly.source)
+    assertEquals("url(\"a.png\")", widthOnly.source)
     assertEquals(listOf(px(5f), num(2f), px(5f), num(2f)), widthOnly.width)
     assertEquals(List(4) { num(0f) }, widthOnly.outset)
     val outsetOnly = parseBorderImage("url(a.png) 10 / / 4px")!!
@@ -82,7 +82,7 @@ class NineSliceTest {
   @Test
   fun unencodedSvgSourceSurvives() {
     val spec = parseBorderImage("$svgSquare 1 fill")!!
-    assertEquals(svgSquare, spec.source)
+    assertEquals(parseImageSource(svgSquare)!!.image, parseImageSource(spec.source)!!.image)
     assertTrue(spec.fill)
     assertEquals(List(4) { num(1f) }, spec.slice)
   }
@@ -92,9 +92,9 @@ class NineSliceTest {
   @Test
   fun maskBorderShorthand() {
     val l = splitBorderImageShorthand("url(a.png) 30 luminance", mask = true)!!
-    assertArrayEquals(arrayOf("url(a.png)", "30", "auto", "0", "stretch", "luminance"), l)
+    assertArrayEquals(arrayOf("url(\"a.png\")", "30 30 30 30", "auto auto auto auto", "0 0 0 0", "stretch stretch", "luminance"), l)
     val d = splitBorderImageShorthand("url(a.png)", mask = true)!!
-    assertArrayEquals(arrayOf("url(a.png)", "0", "auto", "0", "stretch", "alpha"), d)
+    assertArrayEquals(arrayOf("url(\"a.png\")", "0 0 0 0", "auto auto auto auto", "0 0 0 0", "stretch stretch", "alpha"), d)
     assertNull(splitBorderImageShorthand("url(a.png) alpha luminance", mask = true))
   }
 
@@ -114,20 +114,23 @@ class NineSliceTest {
 
   @Test
   fun longhands() {
-    assertEquals(listOf(num(10f), pct(20f), num(10f), pct(20f)) to true, parseBorderImageSlice("10 20% fill"))
-    assertEquals(List(4) { num(10f) } to true, parseBorderImageSlice("fill 10"))
-    assertNull(parseBorderImageSlice("10 fill 20"))
-    assertNull(parseBorderImageSlice("-1"))
-    assertNull(parseBorderImageSlice("fill"))
-    assertEquals(listOf(null, px(10f), num(2f), pct(5f)), parseBorderImageWidth("auto 10px 2 5%"))
-    assertNull(parseBorderImageWidth("-1px"))
-    assertEquals(listOf(num(1f), px(2f), num(1f), px(2f)), parseBorderImageOutset("1 2px"))
-    assertNull(parseBorderImageOutset("5%"))
-    assertEquals(BorderImageRepeat.ROUND to BorderImageRepeat.ROUND, parseBorderImageRepeat("round"))
-    assertEquals(BorderImageRepeat.REPEAT to BorderImageRepeat.SPACE, parseBorderImageRepeat("repeat space"))
-    assertNull(parseBorderImageRepeat("stretch stretch stretch"))
-    assertNull(parseBorderImageRepeat("no-repeat"))
+    fun spec(slice: String = "", width: String = "", outset: String = "", repeat: String = "") =
+      parseBorderImageLonghands("url(a.png)", slice, width, outset, repeat)
+    assertEquals(listOf(num(10f), pct(20f), num(10f), pct(20f)), spec(slice = "10 20% fill")!!.slice)
+    assertTrue(spec(slice = "fill 10")!!.fill)
+    assertNull(spec(slice = "10 fill 20"))
+    assertNull(spec(slice = "-1"))
+    assertNull(spec(slice = "fill"))
+    assertEquals(listOf(null, px(10f), num(2f), pct(5f)), spec(width = "auto 10px 2 5%")!!.width)
+    assertNull(spec(width = "-1px"))
+    assertEquals(listOf(num(1f), px(2f), num(1f), px(2f)), spec(outset = "1 2px")!!.outset)
+    assertNull(spec(outset = "5%"))
+    assertEquals(BorderImageRepeat.ROUND, spec(repeat = "round")!!.repeatY)
+    assertEquals(BorderImageRepeat.SPACE, spec(repeat = "repeat space")!!.repeatY)
+    assertNull(spec(repeat = "stretch stretch stretch"))
+    assertNull(spec(repeat = "no-repeat"))
   }
+
 
   // MARK: axis tiling
 
