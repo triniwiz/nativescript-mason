@@ -5743,6 +5743,10 @@ class Style internal constructor(@Transient internal var node: Node) {
     @JvmStatic
     external fun nativeParseTransform(value: String, out: ByteBuffer): Int
 
+    /** `1 << 32 | argb`, `2 << 32` for `currentColor`, 0 when invalid. */
+    @JvmStatic
+    external fun nativeParseColor(value: String): Long
+
     @JvmStatic
     external fun nativeApplyBox(
       buffer: ByteBuffer, property: Int, value: String, em: Float, rem: Float,
