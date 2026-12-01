@@ -2949,24 +2949,24 @@ class Style internal constructor(@Transient internal var node: Node) {
    * Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
    * False when the value is invalid; the buffer is then unchanged.
    */
-  internal fun applyBox(property: Int, value: String): Boolean {
+  internal fun applyStyle(property: Int, value: String): Boolean {
     val buffer = writableValue
     val mason = node.mason
     // Only the units a value names need their basis, which can walk the tree.
     val em = if (value.contains("em")) resolvedFontSize else 0f
     val viewport = value.contains('v')
     val current = if (value.contains("urrent", ignoreCase = true)) resolvedColor else 0
-    if (!nativeApplyBox(
+    if (!nativeApplyStyle(
         buffer, property, value, em, mason.rootFontSize,
         if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
         mason.scale, current
       )
     ) return false
     when (property) {
-      BoxShorthand.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
-      BoxShorthand.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
-      BoxShorthand.Property.INSET -> setOrAppendState(StateKeys.INSET)
-      in BoxShorthand.Property.BORDER..BoxShorthand.Property.BORDER_BOTTOM -> {
+      StyleWrite.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
+      StyleWrite.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
+      StyleWrite.Property.INSET -> setOrAppendState(StateKeys.INSET)
+      in StyleWrite.Property.BORDER..StyleWrite.Property.BORDER_BOTTOM -> {
         setOrAppendState(BORDER_STATES)
         invalidateBorderRenderer()
       }
@@ -2983,85 +2983,85 @@ class Style internal constructor(@Transient internal var node: Node) {
       return mBorder
     }
     set(value) {
-      if (applyBox(BoxShorthand.Property.BORDER, value)) mBorder = value
+      if (applyStyle(StyleWrite.Property.BORDER, value)) mBorder = value
     }
 
   var borderLeft: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_LEFT, value)
+      applyStyle(StyleWrite.Property.BORDER_LEFT, value)
     }
 
   var borderTop: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_TOP, value)
+      applyStyle(StyleWrite.Property.BORDER_TOP, value)
     }
 
   var borderRight: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_RIGHT, value)
+      applyStyle(StyleWrite.Property.BORDER_RIGHT, value)
     }
 
   var borderBottom: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_BOTTOM, value)
+      applyStyle(StyleWrite.Property.BORDER_BOTTOM, value)
     }
 
   var borderRadius: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_RADIUS, value)
+      applyStyle(StyleWrite.Property.BORDER_RADIUS, value)
     }
 
   var paddingCss: String
     get() = padding.cssValue
     set(value) {
-      applyBox(BoxShorthand.Property.PADDING, value)
+      applyStyle(StyleWrite.Property.PADDING, value)
     }
 
   var marginCss: String
     get() = margin.cssValue
     set(value) {
-      applyBox(BoxShorthand.Property.MARGIN, value)
+      applyStyle(StyleWrite.Property.MARGIN, value)
     }
 
   var insetCss: String
     get() = inset.cssValue
     set(value) {
-      applyBox(BoxShorthand.Property.INSET, value)
+      applyStyle(StyleWrite.Property.INSET, value)
     }
 
   var cornerShape: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.CORNER_SHAPE, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE, value)
     }
 
   var cornerShapeTopLeft: String
     get() = exponentToCornerShapeToken(mBorderTop.corner1Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_LEFT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_LEFT, value)
     }
 
   var cornerShapeTopRight: String
     get() = exponentToCornerShapeToken(mBorderTop.corner2Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_RIGHT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_RIGHT, value)
     }
 
   var cornerShapeBottomRight: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner2Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_RIGHT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_RIGHT, value)
     }
 
   var cornerShapeBottomLeft: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner1Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_LEFT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_LEFT, value)
     }
 
   // ============================================================
@@ -5748,7 +5748,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     external fun nativeParseColor(value: String): Long
 
     @JvmStatic
-    external fun nativeApplyBox(
+    external fun nativeApplyStyle(
       buffer: ByteBuffer, property: Int, value: String, em: Float, rem: Float,
       viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int
     ): Boolean

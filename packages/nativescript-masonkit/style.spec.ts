@@ -4,7 +4,7 @@ import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { setCssUnitContext } from './units';
 import { style_ } from './symbols';
-import { BoxProperty } from './box-property';
+import { StyleWriteProperty } from './style-write-property';
 import { DECORATION_COLOR_UNSET, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
 
 const PADDING_BIT = 1n << 15n;
@@ -371,9 +371,9 @@ describe('Windows CSS-string shorthands', () => {
   });
 
   // Box shorthands go to mason-core, which parses them straight into the buffer (tested in Rust).
-  function withApplyBox(result: boolean) {
+  function withApplyStyle(result: boolean) {
     const calls: unknown[][] = [];
-    (globalThis as any).NativeScript = { Mason: { Css: { ApplyBox: (...args: unknown[]) => (calls.push(args), result) } } };
+    (globalThis as any).NativeScript = { Mason: { Css: { ApplyStyle: (...args: unknown[]) => (calls.push(args), result) } } };
     return calls;
   }
 
@@ -382,21 +382,21 @@ describe('Windows CSS-string shorthands', () => {
   });
 
   it('hands box shorthands to mason-core with their property code', () => {
-    const calls = withApplyBox(true);
+    const calls = withApplyStyle(true);
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
     apply(t, 'padding', '1px 2px');
-    expect(calls[0].slice(1, 4)).toEqual([false, BoxProperty.Padding, '1px 2px']);
+    expect(calls[0].slice(1, 4)).toEqual([false, StyleWriteProperty.Padding, '1px 2px']);
     // WinRT rejects undefined for a float, so every basis is a number.
     expect(calls[0].slice(4).map((v) => typeof v)).toEqual(['number', 'number', 'number']);
     expect(t.dirty() & PADDING_BIT).toBe(PADDING_BIT);
     apply(t, 'corner-shape-bottom-left', 'notch');
-    expect(calls[1][2]).toBe(BoxProperty.CornerShapeBottomLeft);
+    expect(calls[1][2]).toBe(StyleWriteProperty.CornerShapeBottomLeft);
     expect(t.dirty() & BORDER_RADIUS_BIT).toBe(BORDER_RADIUS_BIT);
   });
 
   it('resolves calc() first, since mason-core reads none', () => {
-    const calls = withApplyBox(true);
+    const calls = withApplyStyle(true);
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
     apply(t, 'margin', 'calc(1px + 2px) 4px');
@@ -404,7 +404,7 @@ describe('Windows CSS-string shorthands', () => {
   });
 
   it('commits nothing when mason-core rejects the value', () => {
-    withApplyBox(false);
+    withApplyStyle(false);
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
     apply(t, 'border', '1px 2px');

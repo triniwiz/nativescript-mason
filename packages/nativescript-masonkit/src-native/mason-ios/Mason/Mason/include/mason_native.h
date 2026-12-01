@@ -227,10 +227,10 @@ bool mason_css_transform_affine(const char *value,
                                 float *out);
 
 /**
- * Parses a box shorthand (a `BoxShorthand` property code) and writes it into the `len`-byte
+ * Parses a box shorthand (a `StyleWrite` property code) and writes it into the `len`-byte
  * style buffer at `buffer`; false when the value is invalid, leaving the buffer as it was.
  */
-bool mason_css_apply_box(uint8_t property,
+bool mason_css_apply_style(uint8_t property,
                          const char *value,
                          float em,
                          float rem,

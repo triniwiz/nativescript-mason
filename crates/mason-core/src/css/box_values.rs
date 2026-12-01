@@ -4,7 +4,7 @@
 use super::background::parse_with;
 use super::color::{parse_color, CssColor};
 use super::filter::LengthBasis;
-use super::box_keys::property;
+use super::style_write_keys::property;
 use super::length::{len_from_dimension, Len, LenUnit};
 use crate::style::arena::STYLE_BUFFER_SIZE;
 use crate::style::StyleKeys;

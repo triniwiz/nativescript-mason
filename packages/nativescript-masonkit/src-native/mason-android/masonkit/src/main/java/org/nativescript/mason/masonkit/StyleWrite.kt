@@ -1,7 +1,7 @@
-// Generated from tools/scripts/style-keys/box-shorthand.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
+// Generated from tools/scripts/style-keys/style-write.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
 package org.nativescript.mason.masonkit
 
-object BoxShorthand {
+object StyleWrite {
   object Property {
     const val PADDING = 0
     const val MARGIN = 1

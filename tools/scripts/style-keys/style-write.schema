@@ -1,4 +1,4 @@
-# Box shorthand property codes for the native apply call, which writes the style buffer directly.
+# Property codes for values mason-core parses straight into the style buffer (the native apply call).
 # Regenerate with `npm run gen:style-keys`.
 
 [enum PROPERTY]

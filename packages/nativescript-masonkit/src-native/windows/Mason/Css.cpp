@@ -1033,7 +1033,7 @@ namespace winrt::NativeScript::Mason::implementation
         return 4294967296.0 + static_cast<double>(decoded.color);
     }
 
-    bool Css::ApplyBox(mux::UIElement const& element, bool foreign, int32_t property, hstring const& value, float em, float rem, uint32_t currentColor)
+    bool Css::ApplyStyle(mux::UIElement const& element, bool foreign, int32_t property, hstring const& value, float em, float rem, uint32_t currentColor)
     {
         if (!element) return false;
         nsm::Style handle{ nullptr };
@@ -1046,7 +1046,7 @@ namespace winrt::NativeScript::Mason::implementation
         const std::string css = winrt::to_string(value);
         const auto [vw, vh] = mason_steps::ViewportFor(element, css);
         // Windows lengths are DIPs, so CSS px are not scaled.
-        return mason_css_apply_box(static_cast<uint8_t>(property), css.c_str(), em, rem, vw, vh, 1.0f, currentColor, data, mason_style_keys::kStyleBufferSize);
+        return mason_css_apply_style(static_cast<uint8_t>(property), css.c_str(), em, rem, vw, vh, 1.0f, currentColor, data, mason_style_keys::kStyleBufferSize);
     }
 
     void Css::SetAppFolder(hstring const& path)

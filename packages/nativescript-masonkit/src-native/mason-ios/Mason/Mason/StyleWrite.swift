@@ -1,6 +1,6 @@
-// Generated from tools/scripts/style-keys/box-shorthand.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
+// Generated from tools/scripts/style-keys/style-write.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
 
-public enum BoxShorthand {
+public enum StyleWrite {
   public enum Property {
     public static let PADDING: UInt8 = 0
     public static let MARGIN: UInt8 = 1

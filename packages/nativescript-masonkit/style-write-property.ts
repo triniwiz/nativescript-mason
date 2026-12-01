@@ -1,7 +1,7 @@
-// Generated from tools/scripts/style-keys/box-shorthand.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
+// Generated from tools/scripts/style-keys/style-write.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
 
-/** Box shorthand property codes for the native setters. */
-export const enum BoxProperty {
+/** Style write property codes for the native setters. */
+export const enum StyleWriteProperty {
   Padding = 0,
   Margin = 1,
   Inset = 2,

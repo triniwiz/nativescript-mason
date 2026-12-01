@@ -9,7 +9,7 @@ import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
 import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
-import { BoxProperty } from './box-property';
+import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
@@ -1040,21 +1040,21 @@ function expandSidesShorthand(value: string): [string, string, string, string] |
 export type RadiusToken = { type: 0 | 1; value: number };
 
 /** Shorthands mason-core parses straight into the style buffer on Windows and Linux. */
-const BOX_PROPERTIES: Record<string, BoxProperty> = {
-  padding: BoxProperty.Padding,
-  margin: BoxProperty.Margin,
-  inset: BoxProperty.Inset,
-  border: BoxProperty.Border,
-  'border-left': BoxProperty.BorderLeft,
-  'border-right': BoxProperty.BorderRight,
-  'border-top': BoxProperty.BorderTop,
-  'border-bottom': BoxProperty.BorderBottom,
-  'border-radius': BoxProperty.BorderRadius,
-  'corner-shape': BoxProperty.CornerShape,
-  'corner-shape-top-left': BoxProperty.CornerShapeTopLeft,
-  'corner-shape-top-right': BoxProperty.CornerShapeTopRight,
-  'corner-shape-bottom-right': BoxProperty.CornerShapeBottomRight,
-  'corner-shape-bottom-left': BoxProperty.CornerShapeBottomLeft,
+const STYLE_WRITES: Record<string, StyleWriteProperty> = {
+  padding: StyleWriteProperty.Padding,
+  margin: StyleWriteProperty.Margin,
+  inset: StyleWriteProperty.Inset,
+  border: StyleWriteProperty.Border,
+  'border-left': StyleWriteProperty.BorderLeft,
+  'border-right': StyleWriteProperty.BorderRight,
+  'border-top': StyleWriteProperty.BorderTop,
+  'border-bottom': StyleWriteProperty.BorderBottom,
+  'border-radius': StyleWriteProperty.BorderRadius,
+  'corner-shape': StyleWriteProperty.CornerShape,
+  'corner-shape-top-left': StyleWriteProperty.CornerShapeTopLeft,
+  'corner-shape-top-right': StyleWriteProperty.CornerShapeTopRight,
+  'corner-shape-bottom-right': StyleWriteProperty.CornerShapeBottomRight,
+  'corner-shape-bottom-left': StyleWriteProperty.CornerShapeBottomLeft,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1884,26 +1884,26 @@ export class Style {
   }
 
   /** Windows and Linux: mason-core parses a box shorthand straight into the style buffer. */
-  private applyWindowsBox(name: string, property: BoxProperty, css: string) {
+  private applyWindowsStyle(name: string, property: StyleWriteProperty, css: string) {
     if (!this.nativeView) return;
     // mason-core reads every CSS color but no calc().
     const value = hasCssMathFunction(css) ? resolveCssMathIn(css, this.emBasisFor(css)) : css;
     this.prepareMut();
     const current = /urrent/i.test(value) ? (this.color as unknown as number) >>> 0 || 0xff000000 : 0;
     const foreign = !!this.view_ && !this.view_[isMasonView_];
-    if (!NativeScript.Mason.Css.ApplyBox(this.nativeView, foreign, property, value, this.emBasisFor(value) ?? 0, cssUnits.rootFontSize, current)) return;
+    if (!NativeScript.Mason.Css.ApplyStyle(this.nativeView, foreign, property, value, this.emBasisFor(value) ?? 0, cssUnits.rootFontSize, current)) return;
     switch (property) {
-      case BoxProperty.Padding:
-      case BoxProperty.Margin:
-      case BoxProperty.Inset:
+      case StyleWriteProperty.Padding:
+      case StyleWriteProperty.Margin:
+      case StyleWriteProperty.Inset:
         this.stampPhysical(name as LogicalGroupName, 0b1111);
-        this.commitState(property === BoxProperty.Padding ? StateKeys.PADDING : property === BoxProperty.Margin ? StateKeys.MARGIN : StateKeys.INSET);
+        this.commitState(property === StyleWriteProperty.Padding ? StateKeys.PADDING : property === StyleWriteProperty.Margin ? StateKeys.MARGIN : StateKeys.INSET);
         break;
-      case BoxProperty.Border:
-      case BoxProperty.BorderLeft:
-      case BoxProperty.BorderRight:
-      case BoxProperty.BorderTop:
-      case BoxProperty.BorderBottom:
+      case StyleWriteProperty.Border:
+      case StyleWriteProperty.BorderLeft:
+      case StyleWriteProperty.BorderRight:
+      case StyleWriteProperty.BorderTop:
+      case StyleWriteProperty.BorderBottom:
         this.commitState(StateKeys.BORDER);
         this.commitState(StateKeys.BORDER_STYLE);
         this.commitState(StateKeys.BORDER_COLOR);
@@ -2014,9 +2014,9 @@ export class Style {
       return;
     }
 
-    const box = BOX_PROPERTIES[name];
+    const box = STYLE_WRITES[name];
     if (box !== undefined) {
-      this.applyWindowsBox(name, box, typeof value === 'string' ? value : '');
+      this.applyWindowsStyle(name, box, typeof value === 'string' ? value : '');
       return;
     }
 

@@ -3176,7 +3176,7 @@ public class MasonStyle: NSObject {
   /// Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
   /// False when the value is invalid; the buffer is then unchanged.
   @discardableResult
-  internal func applyBox(_ property: UInt8, _ value: String) -> Bool {
+  internal func applyStyle(_ property: UInt8, _ value: String) -> Bool {
     prepareMut()
     // Only the units a value names need their basis: viewportSize walks the windows.
     let units = CssUnitScan(value)
@@ -3184,18 +3184,18 @@ public class MasonStyle: NSObject {
     let viewport = units.viewport ? NSCMason.viewportSize : .zero
     let current = units.currentColor ? resolvedColor : 0
     let buffer = values
-    guard mason_css_apply_box(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
+    guard mason_css_apply_style(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
                               NSCMason.scale, current, buffer.mutableBytes.assumingMemoryBound(to: UInt8.self), UInt(buffer.length)) else {
       return false
     }
     switch property {
-    case BoxShorthand.Property.PADDING: setOrAppendState(.padding)
-    case BoxShorthand.Property.MARGIN: setOrAppendState(.margin)
-    case BoxShorthand.Property.INSET: setOrAppendState(.inset)
-    case BoxShorthand.Property.BORDER...BoxShorthand.Property.BORDER_BOTTOM:
+    case StyleWrite.Property.PADDING: setOrAppendState(.padding)
+    case StyleWrite.Property.MARGIN: setOrAppendState(.margin)
+    case StyleWrite.Property.INSET: setOrAppendState(.inset)
+    case StyleWrite.Property.BORDER...StyleWrite.Property.BORDER_BOTTOM:
       mBorderRender.invalidateCache()
       setOrAppendState(MasonStyle.borderStates)
-    case BoxShorthand.Property.BORDER_RADIUS:
+    case StyleWrite.Property.BORDER_RADIUS:
       CSSBorderRenderer.syncBorderRadiusFromBuffer(self)
       setOrAppendState(.borderRadius)
     default:
@@ -3210,7 +3210,7 @@ public class MasonStyle: NSObject {
       setOrAppendState(.borderRadius)
     }
     // Radius-dependent drawing (background clip, overflow mask) must refresh at an unchanged size.
-    if property >= BoxShorthand.Property.BORDER { (node.view as? MasonUIView)?.invalidateDrawFlags() }
+    if property >= StyleWrite.Property.BORDER { (node.view as? MasonUIView)?.invalidateDrawFlags() }
     return true
   }
 
@@ -3218,7 +3218,7 @@ public class MasonStyle: NSObject {
 
   public var borderRadius: String = "" {
     didSet {
-      applyBox(BoxShorthand.Property.BORDER_RADIUS, borderRadius)
+      applyStyle(StyleWrite.Property.BORDER_RADIUS, borderRadius)
     }
   }
   
@@ -3228,7 +3228,7 @@ public class MasonStyle: NSObject {
     }
     set {
       _cornerShape = newValue
-      applyBox(BoxShorthand.Property.CORNER_SHAPE, newValue)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE, newValue)
     }
   }
   private var _cornerShape: String = ""
@@ -3238,7 +3238,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.topLeft.exponent))
     }
     set {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_LEFT, newValue)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_LEFT, newValue)
     }
   }
 
@@ -3247,7 +3247,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.topRight.exponent))
     }
     set {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_RIGHT, newValue)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_RIGHT, newValue)
     }
   }
 
@@ -3256,7 +3256,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.bottomRight.exponent))
     }
     set {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_RIGHT, newValue)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_RIGHT, newValue)
     }
   }
 
@@ -3265,7 +3265,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.bottomLeft.exponent))
     }
     set {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_LEFT, newValue)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_LEFT, newValue)
     }
   }
 
@@ -3274,7 +3274,7 @@ public class MasonStyle: NSObject {
       return mBorderRender.css
     }
     set {
-      if applyBox(BoxShorthand.Property.BORDER, newValue) { mBorderRender.css = newValue }
+      if applyStyle(StyleWrite.Property.BORDER, newValue) { mBorderRender.css = newValue }
     }
   }
 
@@ -3283,7 +3283,7 @@ public class MasonStyle: NSObject {
       return padding.cssValue
     }
     set {
-      applyBox(BoxShorthand.Property.PADDING, newValue)
+      applyStyle(StyleWrite.Property.PADDING, newValue)
     }
   }
 
@@ -3292,7 +3292,7 @@ public class MasonStyle: NSObject {
       return margin.cssValue
     }
     set {
-      applyBox(BoxShorthand.Property.MARGIN, newValue)
+      applyStyle(StyleWrite.Property.MARGIN, newValue)
     }
   }
 
@@ -3301,31 +3301,31 @@ public class MasonStyle: NSObject {
       return inset.cssValue
     }
     set {
-      applyBox(BoxShorthand.Property.INSET, newValue)
+      applyStyle(StyleWrite.Property.INSET, newValue)
     }
   }
 
   public var borderLeft: String = "" {
     didSet {
-      applyBox(BoxShorthand.Property.BORDER_LEFT, borderLeft)
+      applyStyle(StyleWrite.Property.BORDER_LEFT, borderLeft)
     }
   }
 
   public var borderTop: String = "" {
     didSet {
-      applyBox(BoxShorthand.Property.BORDER_TOP, borderTop)
+      applyStyle(StyleWrite.Property.BORDER_TOP, borderTop)
     }
   }
 
   public var borderRight: String = "" {
     didSet {
-      applyBox(BoxShorthand.Property.BORDER_RIGHT, borderRight)
+      applyStyle(StyleWrite.Property.BORDER_RIGHT, borderRight)
     }
   }
 
   public var borderBottom: String = "" {
     didSet {
-      applyBox(BoxShorthand.Property.BORDER_BOTTOM, borderBottom)
+      applyStyle(StyleWrite.Property.BORDER_BOTTOM, borderBottom)
     }
   }
 

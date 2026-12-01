@@ -1,8 +1,8 @@
-// Generated from tools/scripts/style-keys/box-shorthand.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
+// Generated from tools/scripts/style-keys/style-write.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
 #pragma once
 #include <cstdint>
 
-namespace mason_box_shorthand
+namespace mason_style_write
 {
     namespace property
     {

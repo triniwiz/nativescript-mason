@@ -253,7 +253,7 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseTra
 
 /// Parses a box shorthand and writes it into `buffer`, the style's direct buffer; false when invalid.
 #[no_mangle]
-pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplyBox(
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplyStyle(
     mut env: JNIEnv,
     _: JClass,
     buffer: jni::objects::JByteBuffer,

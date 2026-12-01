@@ -739,8 +739,8 @@ export class Css {
     return transformed(element) ? mason_gtk_css_set_background(element, property, value ?? '') : -1;
   }
 
-  static ApplyBox(element: any, foreign: boolean, property: number, value: string, em: number, rem: number, currentColor: number): boolean {
-    return !!element && mason_gtk_css_apply_box(element, !!foreign, property, value ?? '', em, rem, currentColor >>> 0);
+  static ApplyStyle(element: any, foreign: boolean, property: number, value: string, em: number, rem: number, currentColor: number): boolean {
+    return !!element && mason_gtk_css_apply_style(element, !!foreign, property, value ?? '', em, rem, currentColor >>> 0);
   }
 
   static SetBoxShadow(element: Element, shadows: string, currentColor: number, em: number, rem: number) {
