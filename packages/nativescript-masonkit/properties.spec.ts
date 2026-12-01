@@ -521,3 +521,37 @@ describe('text-wrap', () => {
     expect(under.getUint8(styleKey('TEXT_WRAP'))).toBe(1);
   });
 });
+
+describe('font-weight relative keywords', () => {
+  it('accepts bolder and lighter through CSS stylesheets and style writes', () => {
+    const { under, style } = masonHost();
+    (style as any)['font-weight'] = 'bolder';
+    expect((style as any).fontWeight).toBe('bold');
+
+    (style as any)['font-weight'] = 'lighter';
+    expect((style as any).fontWeight).toBe('100');
+
+    under.style.fontWeight = 'bolder' as never;
+    expect(under.getInt32(styleKey('FONT_WEIGHT'))).toBe(700);
+
+    under.style.fontWeight = 'lighter' as never;
+    expect(under.getInt32(styleKey('FONT_WEIGHT'))).toBe(100);
+  });
+
+  it('steps bolder and lighter from a parent style weight per CSS Fonts 4', () => {
+    const parent = masonHost();
+    const child = masonHost();
+    (child.view as any).parent = parent.view;
+
+    (parent.style as any)['font-weight'] = '700';
+    (child.style as any)['font-weight'] = 'bolder';
+    expect((child.style as any).fontWeight).toBe('900');
+
+    (child.style as any)['font-weight'] = 'lighter';
+    expect((child.style as any).fontWeight).toBe('normal');
+
+    (parent.style as any)['font-weight'] = '200';
+    (child.style as any)['font-weight'] = 'bolder';
+    expect((child.style as any).fontWeight).toBe('400');
+  });
+});
