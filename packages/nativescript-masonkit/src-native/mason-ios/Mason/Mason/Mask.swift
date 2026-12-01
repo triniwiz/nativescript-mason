@@ -25,10 +25,6 @@ enum MaskMode: String {
   case matchSource = "match-source"
   case alpha
   case luminance
-
-  static func parse(_ value: String) -> MaskMode? {
-    MaskMode(rawValue: value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-  }
 }
 
 /// How a layer combines with the layers below it (the layer is the source).
@@ -37,10 +33,6 @@ enum MaskComposite: String {
   case subtract
   case intersect
   case exclude
-
-  static func parse(_ value: String) -> MaskComposite? {
-    MaskComposite(rawValue: value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-  }
 
   var blendMode: CGBlendMode {
     switch self {
@@ -61,16 +53,6 @@ enum MaskBox: Equatable {
   /// `mask-clip: no-clip`: the layer is not clipped to any box.
   case noClip
 
-  static func parse(_ value: String, allowNoClip: Bool) -> MaskBox? {
-    switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-    case "border-box", "fill-box", "stroke-box", "view-box", "margin-box": return .borderBox
-    case "padding-box": return .paddingBox
-    case "content-box": return .contentBox
-    case "no-clip": return allowNoClip ? .noClip : nil
-    default: return nil
-    }
-  }
-
   var backgroundBox: BackgroundClip {
     switch self {
     case .paddingBox: return .paddingBox
@@ -78,11 +60,6 @@ enum MaskBox: Equatable {
     default: return .borderBox
     }
   }
-}
-
-/// `mask-repeat`, one or two keywords.
-func parseMaskRepeat(_ value: String) -> BackgroundRepeat? {
-  BackgroundRepeat.parse(value)
 }
 
 // MARK: - Mask layer
@@ -187,42 +164,17 @@ final class Mask {
   }
 
   /// Layers of a `mask-image` list with the per-layer longhands applied, each list repeating
-  /// cyclically as CSS does. Invalid entries keep their initial value.
+  /// cyclically as CSS does. An invalid list keeps its initial value.
   static func parseLayers(image: String, size: String = "", position: String = "", repeat: String = "",
                           origin: String = "", clip: String = "", mode: String = "", composite: String = "") -> [MaskLayer] {
-    let items = splitBackgroundLayers(image).filter { !$0.isEmpty }
-    let layers: [MaskLayer] = items.map { item in
-      let lower = item.lowercased()
-      if lower == "none" {
-        return MaskLayer(paint: BackgroundLayer(), isNone: true)
-      }
-      // An entry that is neither an image nor a gradient is invalid; it paints nothing.
-      let parsed = BackgroundBufferReader.parseImage(item)
-      let paint = parsed ?? BackgroundLayer()
-      let isImage = parsed != nil
-      paint.position = nil
-      paint.size = nil
-      paint.repeatType = .repeatXY
-      paint.attachment = .scroll
-      paint.origin = .borderBox
-      paint.clip = .borderBox
-      return MaskLayer(paint: paint, isNone: !isImage)
-    }
-    if layers.isEmpty { return [] }
-
-    func each(_ list: String, _ apply: (MaskLayer, String) -> Void) {
-      let parts = splitBackgroundLayers(list).filter { !$0.isEmpty }
-      if parts.isEmpty { return }
-      for (i, layer) in layers.enumerated() { apply(layer, parts[i % parts.count]) }
-    }
-    each(size) { layer, v in if let s = parseSize(v) { layer.paint.size = s } }
-    each(position) { layer, v in if let p = parsePosition(splitTopLevelWhitespace(v)) { layer.paint.position = p } }
-    each(`repeat`) { layer, v in if let r = parseMaskRepeat(v) { layer.paint.repeatType = r } }
-    each(origin) { layer, v in if let o = MaskBox.parse(v, allowNoClip: false) { layer.paint.origin = o.backgroundBox } }
-    each(clip) { layer, v in if let c = MaskBox.parse(v, allowNoClip: true) { layer.clip = c } }
-    each(mode) { layer, v in if let m = MaskMode.parse(v) { layer.mode = m } }
-    each(composite) { layer, v in if let c = MaskComposite.parse(v) { layer.composite = c } }
-    return layers
+    if image.isEmpty { return [] }
+    // Unset longhands go as null, so only the strings that were set are read.
+    let strings: [String] = [image, size, position, `repeat`, origin, clip, mode, composite]
+    let values: [UnsafeMutablePointer<CChar>?] = strings.map { (v: String) in v.isEmpty ? nil : strdup(v) }
+    defer { values.forEach { free($0) } }
+    let pointers: [UnsafePointer<CChar>?] = values.map { $0.map { UnsafePointer($0) } }
+    let data = pointers.withUnsafeBufferPointer { BackgroundBufferReader.take(mason_css_parse_mask($0.baseAddress)) }
+    return data.map(BackgroundBufferReader.decodeMask) ?? []
   }
 
   /// Device scale to rasterize a `size`-point mask at.

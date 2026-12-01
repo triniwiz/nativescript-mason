@@ -47,7 +47,7 @@ final class ClipPathTests: XCTestCase {
 
   func testInsetParsing() {
     XCTAssertEqual(parse("inset(10px)"), ClipPathValue(shape: .inset(Array(repeating: .points(10), count: 4), radii: nil), box: .borderBox))
-    XCTAssertEqual(parse("inset(1px 2%)")?.shape, .inset([.points(1), .percent(0.02), .points(1), .percent(0.02)], radii: nil))
+    XCTAssertEqual(parse("inset(1px 2%)")?.shape, .inset([.points(1), .percent(CGFloat(Float(0.02))), .points(1), .percent(CGFloat(Float(0.02)))], radii: nil))
     XCTAssertEqual(parse("inset(1em)")?.shape, .inset(Array(repeating: .points(20), count: 4), radii: nil), "em uses the element's font size")
     guard case let .inset(values, radii)? = parse("INSET(1px 2px 3px 4px round 5px 6px / 7px)")?.shape else {
       return XCTFail("inset with radii")
@@ -68,8 +68,7 @@ final class ClipPathTests: XCTestCase {
                    .circle(.closestSide, at: BackgroundPosition(x: BackgroundOffset(fraction: 0.25), y: BackgroundOffset(fraction: 0.75))))
     XCTAssertEqual(parse("ellipse()")?.shape, .ellipse(.closestSide, .closestSide, at: nil))
     XCTAssertEqual(parse("ellipse(10px 20% at center)")?.shape,
-                   .ellipse(.length(.points(10)), .length(.percent(0.2)),
-                            at: BackgroundPosition(x: BackgroundOffset(fraction: 0.5), y: BackgroundOffset(fraction: 0.5))))
+                   .ellipse(.length(.points(10)), .length(.percent(CGFloat(Float(0.2)))), at: nil), "an explicit centre is the default")
   }
 
   func testPolygonPathRectXywhParsing() {
@@ -88,7 +87,7 @@ final class ClipPathTests: XCTestCase {
     XCTAssertNotNil(parse("path(\"M 0,0 h 10 v 10 z\")"), "commas inside the quoted data are not separators")
 
     XCTAssertEqual(parse("rect(10px auto 90% 5px round 2px)")?.shape,
-                   .rect([.points(10), nil, .percent(0.9), .points(5)], radii: Array(repeating: ClipCorner(x: .points(2), y: .points(2)), count: 4)))
+                   .rect([.points(10), nil, .percent(CGFloat(Float(0.9))), .points(5)], radii: Array(repeating: ClipCorner(x: .points(2), y: .points(2)), count: 4)))
     XCTAssertEqual(parse("xywh(1px 2px 3px 50%)")?.shape, .xywh(x: .points(1), y: .points(2), width: .points(3), height: .percent(0.5), radii: nil))
   }
 
@@ -103,13 +102,15 @@ final class ClipPathTests: XCTestCase {
   }
 
   func testInvalidIsNone() {
-    for value in ["", "none", "url(#clip)", "url(\"shapes.svg#c\") border-box", "circle(", "circle() circle()",
+    for value in ["", "none", "url(#clip)", "url(\"shapes.svg#c\") border-box", "circle() circle()",
                   "border-box padding-box", "foo(1px)", "inset()", "inset(1px 2px 3px 4px 5px)", "circle(-10px)",
                   "circle(1px 2px)", "ellipse(10px)", "ellipse(1px 2px 3px)", "circle(at)", "polygon()",
                   "polygon(0 0, 10px)", "polygon(evenodd)", "path(M0 0)", "path('')", "rect(1px 2px 3px)",
                   "xywh(0 0 -1px 2px)", "inset(1px round)", "inset(1px round -2px)", "red", "circle(10px) red"] {
       XCTAssertNil(parse(value), value)
     }
+    // End of input closes an open function, as in CSS syntax.
+    XCTAssertEqual(parse("circle(")?.shape, .circle(.closestSide, at: nil))
   }
 
   // MARK: - Geometry

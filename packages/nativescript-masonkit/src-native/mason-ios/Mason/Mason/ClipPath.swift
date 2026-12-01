@@ -154,32 +154,14 @@ enum ClipBox: Equatable {
   case paddingBox
   case contentBox
   case marginBox
-
-  static func parse(_ value: String) -> ClipBox? {
-    switch value.lowercased() {
-    case "border-box", "fill-box", "stroke-box", "view-box": return .borderBox
-    case "padding-box": return .paddingBox
-    case "content-box": return .contentBox
-    case "margin-box": return .marginBox
-    default: return nil
-    }
-  }
 }
 
 enum ClipRadius: Equatable {
   case closestSide
   case farthestSide
+  case closestCorner
+  case farthestCorner
   case length(CssLength)
-
-  static func parse(_ token: String, em: CGFloat) -> ClipRadius? {
-    switch token.lowercased() {
-    case "closest-side": return .closestSide
-    case "farthest-side": return .farthestSide
-    default:
-      guard let l = CssLength.parse(token, em: em), !l.isNegative else { return nil }
-      return .length(l)
-    }
-  }
 }
 
 struct ClipCorner: Equatable {
@@ -208,129 +190,6 @@ enum ClipShape: Equatable {
     case .polygon(let e, _), .path(let e, _): return e
     default: return false
     }
-  }
-
-  static func parse(_ name: String, _ args: String, em: CGFloat) -> ClipShape? {
-    switch name {
-    case "inset":
-      guard let (lengths, radii) = splitRound(args, em: em), let values = expandCssBox(lengths) else { return nil }
-      return .inset(values, radii: radii)
-    case "rect":
-      guard let (tokens, radii) = splitRoundTokens(args, em: em), tokens.count == 4 else { return nil }
-      var edges: [CssLength?] = []
-      for t in tokens {
-        if t.lowercased() == "auto" { edges.append(nil); continue }
-        guard let l = CssLength.parse(t, em: em) else { return nil }
-        edges.append(l)
-      }
-      return .rect(edges, radii: radii)
-    case "xywh":
-      guard let (lengths, radii) = splitRound(args, em: em), lengths.count == 4,
-            !lengths[2].isNegative, !lengths[3].isNegative else { return nil }
-      return .xywh(x: lengths[0], y: lengths[1], width: lengths[2], height: lengths[3], radii: radii)
-    case "circle":
-      guard let (before, at) = splitAt(args) else { return nil }
-      guard before.count <= 1 else { return nil }
-      let radius = before.isEmpty ? .closestSide : ClipRadius.parse(before[0], em: em)
-      guard let r = radius else { return nil }
-      return .circle(r, at: at)
-    case "ellipse":
-      guard let (before, at) = splitAt(args) else { return nil }
-      if before.isEmpty { return .ellipse(.closestSide, .closestSide, at: at) }
-      guard before.count == 2, let rx = ClipRadius.parse(before[0], em: em),
-            let ry = ClipRadius.parse(before[1], em: em) else { return nil }
-      return .ellipse(rx, ry, at: at)
-    case "polygon":
-      var groups = splitCssCommaList(args).map { $0.trimmingCharacters(in: .whitespaces) }
-      let evenOdd = fillRule(&groups)
-      guard let evenOdd = evenOdd, !groups.isEmpty else { return nil }
-      var points: [ClipPoint] = []
-      for g in groups {
-        let pair = splitCssValue(g)
-        guard pair.count == 2, let x = CssLength.parse(pair[0], em: em), let y = CssLength.parse(pair[1], em: em) else { return nil }
-        points.append(ClipPoint(x: x, y: y))
-      }
-      return .polygon(evenOdd: evenOdd, points: points)
-    case "path":
-      var groups = splitCssCommaList(args).map { $0.trimmingCharacters(in: .whitespaces) }
-      guard let evenOdd = fillRule(&groups), groups.count == 1 else { return nil }
-      let quoted = groups[0]
-      guard quoted.count >= 2, let q = quoted.first, q == "\"" || q == "'", quoted.last == q else { return nil }
-      let commands = parseSvgPathData(String(quoted.dropFirst().dropLast()))
-      guard !commands.isEmpty else { return nil }
-      return .path(evenOdd: evenOdd, commands: commands)
-    default:
-      return nil
-    }
-  }
-
-  /// A leading `nonzero` / `evenodd` group is removed. Returns nil when the list is malformed
-  /// (an empty group), else whether the rule is even-odd.
-  private static func fillRule(_ groups: inout [String]) -> Bool? {
-    if groups.contains(where: { $0.isEmpty }) { return nil }
-    guard let first = groups.first?.lowercased() else { return nil }
-    if first == "evenodd" || first == "nonzero" {
-      groups.removeFirst()
-      return first == "evenodd"
-    }
-    return false
-  }
-
-  /// Arguments before `round` and the radii after it.
-  private static func splitRoundTokens(_ args: String, em: CGFloat) -> ([String], [ClipCorner]?)? {
-    let tokens = splitCssValue(args, separators: ["/"])
-    guard let round = tokens.firstIndex(where: { $0.lowercased() == "round" }) else {
-      if tokens.contains("/") { return nil }
-      return (tokens, nil)
-    }
-    let before = Array(tokens[..<round])
-    if before.contains("/") { return nil }
-    guard let radii = parseRadii(Array(tokens[(round + 1)...]), em: em) else { return nil }
-    return (before, radii)
-  }
-
-  private static func splitRound(_ args: String, em: CGFloat) -> ([CssLength], [ClipCorner]?)? {
-    guard let (tokens, radii) = splitRoundTokens(args, em: em), !tokens.isEmpty else { return nil }
-    var lengths: [CssLength] = []
-    for t in tokens {
-      guard let l = CssLength.parse(t, em: em) else { return nil }
-      lengths.append(l)
-    }
-    return (lengths, radii)
-  }
-
-  /// `<'border-radius'>`: 1-4 horizontal radii, optionally `/` 1-4 vertical ones; corners
-  /// come back top-left, top-right, bottom-right, bottom-left.
-  static func parseRadii(_ tokens: [String], em: CGFloat) -> [ClipCorner]? {
-    let slash = tokens.firstIndex(of: "/")
-    let hTokens = slash.map { Array(tokens[..<$0]) } ?? tokens
-    let vTokens = slash.map { Array(tokens[($0 + 1)...]) }
-    func lengths(_ ts: [String]) -> [CssLength]? {
-      var out: [CssLength] = []
-      for t in ts {
-        guard t != "/", let l = CssLength.parse(t, em: em), !l.isNegative else { return nil }
-        out.append(l)
-      }
-      return expandCssBox(out)
-    }
-    guard let h = lengths(hTokens) else { return nil }
-    let v: [CssLength]
-    if let vTokens = vTokens {
-      guard let parsed = lengths(vTokens) else { return nil }
-      v = parsed
-    } else {
-      v = h
-    }
-    return (0..<4).map { ClipCorner(x: h[$0], y: v[$0]) }
-  }
-
-  /// Tokens before `at`, and the position after it (nil when there is no `at`).
-  private static func splitAt(_ args: String) -> ([String], BackgroundPosition?)? {
-    let tokens = splitCssValue(args)
-    guard let at = tokens.firstIndex(where: { $0.lowercased() == "at" }) else { return (tokens, nil) }
-    let positionTokens = Array(tokens[(at + 1)...])
-    guard !positionTokens.isEmpty, let position = parsePosition(positionTokens) else { return nil }
-    return (Array(tokens[..<at]), position)
   }
 }
 
@@ -362,22 +221,8 @@ struct ClipPathValue: Equatable {
   var evenOdd: Bool { shape?.evenOdd ?? false }
 
   static func parse(_ value: String, em: CGFloat = 16) -> ClipPathValue? {
-    let tokens = splitCssValue(value.trimmingCharacters(in: .whitespacesAndNewlines))
-    guard !tokens.isEmpty, tokens.count <= 2 else { return nil }
-    var shape: ClipShape? = nil
-    var box: ClipBox? = nil
-    for t in tokens {
-      if let fn = cssFunction(t) {
-        guard shape == nil, fn.name != "url", let s = ClipShape.parse(fn.name, fn.args, em: em) else { return nil }
-        shape = s
-      } else if let b = ClipBox.parse(t) {
-        guard box == nil else { return nil }
-        box = b
-      } else {
-        return nil
-      }
-    }
-    return ClipPathValue(shape: shape, box: box ?? .borderBox)
+    guard let data = BackgroundBufferReader.take(mason_css_parse_clip_path(value)) else { return nil }
+    return ClipPathBufferReader.decode(data, em: em)
   }
 
   /// The clip path in the element's coordinates. `renderer` supplies the element's border radii
@@ -419,9 +264,12 @@ struct ClipPathValue: Equatable {
       let dx = [abs(c.x - ref.minX), abs(ref.maxX - c.x)]
       let dy = [abs(c.y - ref.minY), abs(ref.maxY - c.y)]
       let r: CGFloat
+      let corners = dx.flatMap { x in dy.map { y in (x * x + y * y).squareRoot() } }
       switch radius {
       case .closestSide: r = min(dx.min()!, dy.min()!)
       case .farthestSide: r = max(dx.max()!, dy.max()!)
+      case .closestCorner: r = corners.min()!
+      case .farthestCorner: r = corners.max()!
       // A percentage is of the box's normalized diagonal.
       case .length(let l): r = l.resolve((ref.width * ref.width + ref.height * ref.height).squareRoot() / 2.0.squareRoot())
       }
@@ -432,6 +280,9 @@ struct ClipPathValue: Equatable {
         switch value {
         case .closestSide: return min(near, far)
         case .farthestSide: return max(near, far)
+        // Corner keywords keep the box's aspect ratio (CSS Shapes 2).
+        case .closestCorner: return min(near, far) * 2.0.squareRoot()
+        case .farthestCorner: return max(near, far) * 2.0.squareRoot()
         case .length(let l): return l.resolve(basis)
         }
       }
@@ -483,6 +334,118 @@ struct ClipPathValue: Equatable {
   private static func center(_ at: BackgroundPosition?, _ ref: CGRect) -> CGPoint {
     guard let p = at else { return CGPoint(x: ref.midX, y: ref.midY) }
     return CGPoint(x: ref.minX + p.x.resolve(area: ref.width, drawSize: 0), y: ref.minY + p.y.resolve(area: ref.height, drawSize: 0))
+  }
+}
+
+// MARK: - Decoding
+
+enum ClipPathBufferReader {
+  private static let unitNames = ["px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx"]
+
+  private static func cssPx(_ unit: UInt8, _ value: Float, em: CGFloat) -> CGFloat {
+    switch unit {
+    case BackgroundBuffer.Unit.PX: return CGFloat(value)
+    case BackgroundBuffer.Unit.EM: return CGFloat(value) * em
+    case BackgroundBuffer.Unit.DPPX: return CGFloat(value / NSCMason.scale)
+    default:
+      let name = Int(unit) < unitNames.count ? unitNames[Int(unit)] : nil
+      return CGFloat(cssPxForUnit(value, name, nil))
+    }
+  }
+
+  private static func length(_ unit: UInt8, _ value: Float, em: CGFloat) -> CssLength? {
+    switch unit {
+    case BackgroundBuffer.Unit.ABSENT: return nil
+    case BackgroundBuffer.Unit.PERCENT: return .percent(CGFloat(value))
+    default: return .points(cssPx(unit, value, em: em))
+    }
+  }
+
+  static func decode(_ data: Data, em: CGFloat) -> ClipPathValue? {
+    data.withUnsafeBytes { raw -> ClipPathValue? in
+      typealias H = ClipPathBuffer.Header
+      guard raw.count >= H.STRIDE else { return nil }
+      func u8(_ at: Int) -> UInt8 { raw.load(fromByteOffset: at, as: UInt8.self) }
+      func u32(_ at: Int) -> UInt32 { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
+      func f32(_ at: Int) -> Float { Float(bitPattern: u32(at)) }
+      func len(_ unitAt: Int, _ valueAt: Int) -> CssLength? { length(u8(unitAt), f32(valueAt), em: em) }
+      func edges() -> [CssLength?] {
+        [len(H.EDGE_0_UNIT, H.EDGE_0), len(H.EDGE_1_UNIT, H.EDGE_1), len(H.EDGE_2_UNIT, H.EDGE_2), len(H.EDGE_3_UNIT, H.EDGE_3)]
+      }
+      func radii() -> [ClipCorner]? {
+        guard u8(H.ROUND) != 0 else { return nil }
+        let units = [H.CORNER_0_UNIT, H.CORNER_1_UNIT, H.CORNER_2_UNIT, H.CORNER_3_UNIT, H.CORNER_4_UNIT, H.CORNER_5_UNIT, H.CORNER_6_UNIT, H.CORNER_7_UNIT]
+        let values = [H.CORNER_0, H.CORNER_1, H.CORNER_2, H.CORNER_3, H.CORNER_4, H.CORNER_5, H.CORNER_6, H.CORNER_7]
+        let l = (0..<8).map { len(units[$0], values[$0]) ?? .points(0) }
+        return (0..<4).map { ClipCorner(x: l[$0 * 2], y: l[$0 * 2 + 1]) }
+      }
+      func radius(_ kindAt: Int, _ unitAt: Int, _ valueAt: Int) -> ClipRadius {
+        switch u8(kindAt) {
+        case ClipPathBuffer.Radius.FARTHEST_SIDE: return .farthestSide
+        case ClipPathBuffer.Radius.CLOSEST_CORNER: return .closestCorner
+        case ClipPathBuffer.Radius.FARTHEST_CORNER: return .farthestCorner
+        case ClipPathBuffer.Radius.LENGTH: return .length(len(unitAt, valueAt) ?? .points(0))
+        default: return .closestSide
+        }
+      }
+      func axis(_ fractionAt: Int, _ unitAt: Int, _ offsetAt: Int) -> BackgroundOffset {
+        let unit = u8(unitAt)
+        let px = unit == BackgroundBuffer.Unit.ABSENT ? 0 : cssPx(unit, f32(offsetAt), em: em) * CGFloat(NSCMason.scale)
+        return BackgroundOffset(fraction: CGFloat(f32(fractionAt)), px: px)
+      }
+      func center() -> BackgroundPosition? {
+        let p = BackgroundPosition(x: axis(H.CENTER_X_FRACTION, H.CENTER_X_UNIT, H.CENTER_X_OFFSET),
+                                   y: axis(H.CENTER_Y_FRACTION, H.CENTER_Y_UNIT, H.CENTER_Y_OFFSET))
+        // The centre is the default.
+        return p == BackgroundPosition(x: BackgroundOffset(fraction: 0.5), y: BackgroundOffset(fraction: 0.5)) ? nil : p
+      }
+      let evenOdd = u8(H.EVEN_ODD) == 1
+      let pointCount = Int(u32(H.POINT_COUNT))
+      let commandsAt = H.STRIDE + pointCount * ClipPathBuffer.Point.STRIDE
+      let shape: ClipShape?
+      switch u8(H.SHAPE) {
+      case ClipPathBuffer.Shape.INSET: shape = .inset(edges().map { $0 ?? .points(0) }, radii: radii())
+      case ClipPathBuffer.Shape.RECT: shape = .rect(edges(), radii: radii())
+      case ClipPathBuffer.Shape.XYWH:
+        let e = edges().map { $0 ?? .points(0) }
+        shape = .xywh(x: e[0], y: e[1], width: e[2], height: e[3], radii: radii())
+      case ClipPathBuffer.Shape.CIRCLE: shape = .circle(radius(H.RADIUS_X_KIND, H.RADIUS_X_UNIT, H.RADIUS_X), at: center())
+      case ClipPathBuffer.Shape.ELLIPSE:
+        shape = .ellipse(radius(H.RADIUS_X_KIND, H.RADIUS_X_UNIT, H.RADIUS_X), radius(H.RADIUS_Y_KIND, H.RADIUS_Y_UNIT, H.RADIUS_Y), at: center())
+      case ClipPathBuffer.Shape.POLYGON:
+        typealias P = ClipPathBuffer.Point
+        shape = .polygon(evenOdd: evenOdd, points: (0..<pointCount).map {
+          let p = H.STRIDE + $0 * P.STRIDE
+          return ClipPoint(x: len(p + P.X_UNIT, p + P.X) ?? .points(0), y: len(p + P.Y_UNIT, p + P.Y) ?? .points(0))
+        })
+      case ClipPathBuffer.Shape.PATH:
+        var commands: [SvgPathCommand] = []
+        let count = Int(u32(H.COMMAND_COUNT))
+        var i = 0
+        func f(_ k: Int) -> CGFloat { CGFloat(f32(commandsAt + (i + k) * 4)) }
+        while i < count {
+          switch UInt8(f32(commandsAt + i * 4)) {
+          case ClipPathBuffer.PathOp.MOVE: commands.append(.move(f(1), f(2))); i += 3
+          case ClipPathBuffer.PathOp.LINE: commands.append(.line(f(1), f(2))); i += 3
+          case ClipPathBuffer.PathOp.CUBIC:
+            commands.append(.cubic(f(1), f(2), f(3), f(4), f(5), f(6))); i += 7
+          case ClipPathBuffer.PathOp.QUAD: commands.append(.quad(f(1), f(2), f(3), f(4))); i += 5
+          default: commands.append(.close); i += 1
+          }
+        }
+        if commands.isEmpty { return nil }
+        shape = .path(evenOdd: evenOdd, commands: commands)
+      default: shape = nil
+      }
+      let box: ClipBox
+      switch u8(H.BOX) {
+      case ClipPathBuffer.GeometryBox.PADDING_BOX: box = .paddingBox
+      case ClipPathBuffer.GeometryBox.CONTENT_BOX: box = .contentBox
+      case ClipPathBuffer.GeometryBox.MARGIN_BOX: box = .marginBox
+      default: box = .borderBox
+      }
+      return ClipPathValue(shape: shape, box: box)
+    }
   }
 }
 

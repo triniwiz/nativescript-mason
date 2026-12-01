@@ -56,9 +56,38 @@ enum BackgroundBufferReader {
     }
   }
 
+  private struct RawLayer {
+    let paint: BackgroundLayer
+    let isNone: Bool
+    let clip: UInt8
+    let mode: UInt8
+    let composite: UInt8
+  }
+
   static func decode(_ data: Data) -> DecodedBackground {
-    data.withUnsafeBytes { raw -> DecodedBackground in
-      guard raw.count >= BackgroundBuffer.Header.STRIDE else { return DecodedBackground(layers: [], color: nil, colorSet: false) }
+    let (layers, color, colorSet) = decodeRaw(data)
+    return DecodedBackground(layers: layers.filter { !$0.isNone }.map { $0.paint }, color: color, colorSet: colorSet)
+  }
+
+  /// Mask layers; a `none` layer keeps its slot and geometry with no image.
+  static func decodeMask(_ data: Data) -> [MaskLayer] {
+    decodeRaw(data).0.map { raw in
+      let layer = MaskLayer(paint: raw.paint, isNone: raw.isNone)
+      switch raw.clip {
+      case BackgroundBuffer.BgBox.PADDING_BOX: layer.clip = .paddingBox
+      case BackgroundBuffer.BgBox.CONTENT_BOX: layer.clip = .contentBox
+      case BackgroundBuffer.BgBox.NO_CLIP: layer.clip = .noClip
+      default: layer.clip = .borderBox
+      }
+      layer.mode = [MaskMode.matchSource, .alpha, .luminance][Int(min(raw.mode, 2))]
+      layer.composite = [MaskComposite.add, .subtract, .intersect, .exclude][Int(min(raw.composite, 3))]
+      return layer
+    }
+  }
+
+  private static func decodeRaw(_ data: Data) -> ([RawLayer], UIColor?, Bool) {
+    data.withUnsafeBytes { raw -> ([RawLayer], UIColor?, Bool) in
+      guard raw.count >= BackgroundBuffer.Header.STRIDE else { return ([], nil, false) }
       func u8(_ at: Int) -> UInt8 { raw.load(fromByteOffset: at, as: UInt8.self) }
       func i8(_ at: Int) -> Int { Int(raw.load(fromByteOffset: at, as: Int8.self)) }
       func u32(_ at: Int) -> UInt32 { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
@@ -74,16 +103,21 @@ enum BackgroundBufferReader {
       let layersAt = BackgroundBuffer.Header.STRIDE
       let stopsAt = layersAt + layerCount * BackgroundBuffer.Layer.STRIDE
       let urlsAt = stopsAt + stopCount * BackgroundBuffer.Stop.STRIDE
-      var layers: [BackgroundLayer] = []
+      var layers: [RawLayer] = []
       for i in 0..<layerCount {
         let l = layersAt + i * BackgroundBuffer.Layer.STRIDE
         let kind = u8(l + BackgroundBuffer.Layer.IMAGE_KIND)
-        if kind == BackgroundBuffer.ImageKind.NONE { continue }
+        let clip = u8(l + BackgroundBuffer.Layer.CLIP)
+        let mode = u8(l + BackgroundBuffer.Layer.MASK_MODE)
+        let composite = u8(l + BackgroundBuffer.Layer.COMPOSITE)
         let layer = BackgroundLayer()
-        if kind == BackgroundBuffer.ImageKind.URL {
+        if kind == BackgroundBuffer.ImageKind.NONE {
+          // Keeps its slot and geometry in the longhand lists.
+        } else if kind == BackgroundBuffer.ImageKind.URL {
           let off = Int(u32(l + BackgroundBuffer.Layer.URL_OFFSET))
           let len = Int(u32(l + BackgroundBuffer.Layer.URL_LENGTH))
-          layer.image = String(decoding: UnsafeRawBufferPointer(rebasing: raw[(urlsAt + off)..<(urlsAt + off + len)]), as: UTF8.self)
+          // An empty url() is a transparent layer, like an image that fails to load.
+          if len > 0 { layer.image = String(decoding: UnsafeRawBufferPointer(rebasing: raw[(urlsAt + off)..<(urlsAt + off + len)]), as: UTF8.self) }
         } else {
           var stops: [GradientStop] = []
           let first = Int(u32(l + BackgroundBuffer.Layer.STOP_START))
@@ -124,7 +158,7 @@ enum BackgroundBufferReader {
         layer.repeatType = BackgroundRepeat(x: repeats[Int(u8(l + BackgroundBuffer.Layer.REPEAT_X))], y: repeats[Int(u8(l + BackgroundBuffer.Layer.REPEAT_Y))])
         layer.attachment = attachments[Int(u8(l + BackgroundBuffer.Layer.ATTACHMENT))]
         layer.origin = boxes[Int(u8(l + BackgroundBuffer.Layer.ORIGIN))]
-        layer.clip = boxes[Int(u8(l + BackgroundBuffer.Layer.CLIP))]
+        layer.clip = Int(clip) < boxes.count ? boxes[Int(clip)] : .borderBox
         if layer.clip == .text { Background.textClipsInUse = true }
         layer.blendMode = blends[Int(u8(l + BackgroundBuffer.Layer.BLEND))]
 
@@ -142,9 +176,9 @@ enum BackgroundBufferReader {
           )
         default: layer.size = nil
         }
-        layers.append(layer)
+        layers.append(RawLayer(paint: layer, isNone: kind == BackgroundBuffer.ImageKind.NONE, clip: clip, mode: mode, composite: composite))
       }
-      return DecodedBackground(layers: layers, color: color, colorSet: colorSet)
+      return (layers, color, colorSet)
     }
   }
 
