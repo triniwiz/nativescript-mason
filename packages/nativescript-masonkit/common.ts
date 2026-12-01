@@ -535,6 +535,7 @@ export function setWindowsInnerHTML(build: (view: any, html: string) => void) {
 }
 
 export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
+  textContent: string;
   _children: (NSView | { text?: string } | TextNode)[] = [];
   [isMasonView_] = false;
 
@@ -2773,6 +2774,33 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       // @ts-ignore
       this.textContent = value;
     }
+  }
+
+  [textContentProperty.setNative](value: string) {
+    const text = value == null ? '' : String(value);
+    const existing = (this as any)[emptyTextNode_];
+    if (text !== '' && existing && this._children.length === 1 && (this._children[0] as any)?.[textNode_]?.['__raw__'] === existing) {
+      existing.text = text;
+      this._updateTextNode(existing, null);
+      this.requestLayout();
+      return;
+    }
+
+    if (this._children.length > 0) {
+      this._masonRemoveChildren();
+    }
+
+    if (text === '') {
+      return;
+    }
+
+    let node = (this as any)[emptyTextNode_];
+    if (!node) {
+      node = {};
+      (this as any)[emptyTextNode_] = node;
+    }
+    node.text = text;
+    this._updateTextNode(node, { type: 'add', index: 0, isBreak: false });
   }
 
   get filter() {
