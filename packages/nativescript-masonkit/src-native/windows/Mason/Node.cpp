@@ -197,7 +197,8 @@ namespace winrt::NativeScript::Mason::implementation
 
     nsm::Style Node::Style()
     {
-        return winrt::make<implementation::Style>(m_engine, m_mason, m_node);
+        if (!m_style) m_style = winrt::make<implementation::Style>(m_engine, m_mason, m_node);
+        return m_style;
     }
 
     // --- measure ---
@@ -384,6 +385,7 @@ namespace winrt::NativeScript::Mason::implementation
             mason_node_destroy(m_node);
         }
         m_node = nullptr;
+        m_style = nullptr;
         m_destroyed = true;
     }
 }

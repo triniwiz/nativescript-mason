@@ -117,6 +117,8 @@ namespace winrt::NativeScript::Mason::implementation
         ::CMason* m_mason{ nullptr };
         ::CMasonNode* m_node{ nullptr };
         winrt::NativeScript::Mason::MeasureFunc m_measure{ nullptr };
+        // One Style per node, so JS reuses its wrapper (the runtime caches by COM identity).
+        winrt::NativeScript::Mason::Style m_style{ nullptr };
         bool m_destroyed{ false };
     };
 }
