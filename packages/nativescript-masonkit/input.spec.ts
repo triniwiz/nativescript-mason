@@ -120,6 +120,28 @@ describe('Input.value', () => {
 
     expect(native.setValue.mock.calls).toEqual([['true'], ['42'], ['']]);
   });
+
+  it.each([
+    ['Input', Input],
+    ['TextArea', TextArea],
+  ])('defines an own value accessor descriptor directly on %s.prototype', (_name, Element) => {
+    let state = '';
+    const el = new Element() as any;
+    el[native_] = {
+      getValue: vi.fn(() => state),
+      setValue: vi.fn((v: string) => (state = v)),
+    };
+
+    const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+    expect(desc).toBeDefined();
+    expect(typeof desc?.get).toBe('function');
+    expect(typeof desc?.set).toBe('function');
+    expect(desc?.configurable).toBe(true);
+
+    desc!.set!.call(el, 'hello');
+    expect(desc!.get!.call(el)).toBe('hello');
+    expect(el.value).toBe('hello');
+  });
 });
 
 describe('TextArea', () => {

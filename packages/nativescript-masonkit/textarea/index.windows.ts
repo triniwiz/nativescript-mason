@@ -2,7 +2,7 @@ import { Color, CSSType, fontInternalProperty } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base/editable-text-base-common';
 import { ViewBase, windowsFontSource } from '../common';
 import { TextAreaBase, rowsProperty, colsProperty, maxLengthProperty } from './common';
-import { defaultValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
+import { defaultValueProperty, defineOwnValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
 import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
 import { Style } from '../style';
@@ -93,3 +93,5 @@ export class TextArea extends TextAreaBase {
     this._view?.SetFontFamily(windowsFontSource(value));
   }
 }
+
+defineOwnValueProperty(TextArea);

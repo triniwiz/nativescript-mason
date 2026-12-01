@@ -90,4 +90,24 @@ describe('withVueModel', () => {
     a.checked = true;
     expect(a[MODEL_PROP]).toBe('a');
   });
+
+  it('forwards an own prototype value descriptor from Base onto the Vue subclass', () => {
+    class AccessorInput extends FakeInput {
+      #v = '';
+      override get value() {
+        return this.#v;
+      }
+      override set value(v: string) {
+        this.#v = v;
+      }
+    }
+    const Wrapped = withVueModel(AccessorInput);
+    const el = new Wrapped();
+    const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+    expect(desc).toBeDefined();
+    expect(typeof desc?.get).toBe('function');
+    expect(typeof desc?.set).toBe('function');
+    desc!.set!.call(el, 'hello');
+    expect(desc!.get!.call(el)).toBe('hello');
+  });
 });
