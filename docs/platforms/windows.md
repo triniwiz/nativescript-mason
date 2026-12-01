@@ -33,7 +33,7 @@ Plain XAML children of a Mason `View` are measured through a Mason measure callb
 
 ## Differences from iOS and Android
 
-- **Styling is parsed in TypeScript.** Masks, `clip-path`, `mask-border`, `border-image` and `url()` backgrounds are resolved in TS (`mask.windows.ts`) and handed to the native `Css` class as a spec. Rendering uses Direct2D and Composition.
+- **9-slice images are resolved in TypeScript.** Backgrounds, mask layers and `clip-path` are parsed by the shared Rust core, as on every platform; `mask-border` and `border-image` are still resolved in TS (`mask.windows.ts`) and handed to the native `Css` class as a spec. Rendering uses Direct2D and Composition.
 - **`innerHTML`** is parsed in TypeScript on Windows and builds the same element classes the templates use (`inner-html.windows.ts`). On iOS and Android a native HTML parser builds the tree.
 - **Text** is laid out and drawn with DirectWrite. Inline boxes (inline-blocks, buttons, images and inputs inside text) stay live XAML children, so they get real input and accessibility.
 - **Box shadows** are always drawn through Composition. `setBoxShadowRenderMode` and `setBoxShadowSoftwareRasterScale` exist but do nothing.
