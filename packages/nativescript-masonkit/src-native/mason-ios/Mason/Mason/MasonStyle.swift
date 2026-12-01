@@ -1048,7 +1048,8 @@ public class MasonStyle: NSObject {
     let written = BackgroundBufferReader.read(
       mason_css_transform_style_region(input, resolvedFontSize, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height))
     ) { raw -> Bool in
-      for i in 0..<raw.count { setUInt8(start + i, raw[i]) }
+      // One copy: each setUInt8 would fetch mutableBytes again.
+      if let src = raw.baseAddress { memcpy(values.mutableBytes.advanced(by: start), src, raw.count) }
       return true
     } ?? false
     if !written {
