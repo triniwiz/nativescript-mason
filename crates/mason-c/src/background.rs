@@ -161,6 +161,15 @@ pub extern "C" fn mason_css_filter_steps(
     into_buffer(steps_to_bytes(&filter_steps(&fns, &basis, current_argb)))
 }
 
+/// `box-shadow` (or with `text`, `text-shadow`) as a shadow buffer, or null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_shadows(value: *const c_char, text: bool) -> *mut CMasonBuffer {
+    match mason_core::css::shadow::shadow_buffer(&as_str(value).unwrap_or_default(), text) {
+        Some(bytes) => into_buffer(bytes),
+        None => std::ptr::null_mut(),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn mason_background_buffer_release(buffer: *mut CMasonBuffer) {
     crate::node::mason_node_release_float_rects_buffer(buffer);

@@ -498,6 +498,8 @@ struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, boo
 
 struct CMasonBuffer *mason_css_parse_filter(const char *value);
 
+struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
+
 struct CMasonBuffer *mason_css_filter_steps(const char *value,
                                            float em,
                                            float rem,
