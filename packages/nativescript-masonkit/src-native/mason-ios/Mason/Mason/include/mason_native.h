@@ -231,15 +231,15 @@ bool mason_css_transform_affine(const char *value,
  * style buffer at `buffer`; false when the value is invalid, leaving the buffer as it was.
  */
 bool mason_css_apply_style(uint8_t property,
-                         const char *value,
-                         float em,
-                         float rem,
-                         float viewport_width,
-                         float viewport_height,
-                         float scale,
-                         uint32_t current_argb,
-                         uint8_t *buffer,
-                         uintptr_t len);
+                           const char *value,
+                           float em,
+                           float rem,
+                           float viewport_width,
+                           float viewport_height,
+                           float scale,
+                           uint32_t current_argb,
+                           uint8_t *buffer,
+                           uintptr_t len);
 
 /**
  * A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
