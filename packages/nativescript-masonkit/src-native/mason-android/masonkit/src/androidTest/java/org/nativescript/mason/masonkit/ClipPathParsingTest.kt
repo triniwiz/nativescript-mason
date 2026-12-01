@@ -5,11 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
 
-/**
- * `clip-path` parsing and geometry (ClipPath.kt). Lengths resolve through an explicit
- * [LengthContext], since `Mason.shared` loads the native library.
- */
+/** `clip-path` parsed by mason-core, decoded and resolved (ClipPath.kt). */
+@RunWith(AndroidJUnit4::class)
 class ClipPathParsingTest {
 
   private val ctx1 = LengthContext(scale = 1f, emBasis = 10f, rootFontSize = 16f, viewportWidth = 400f, viewportHeight = 800f)
@@ -48,7 +48,7 @@ class ClipPathParsingTest {
   @Test
   fun invalidInputIsNoClip() {
     listOf(
-      "bogus", "circle(", "foo(1px)", "inset()", "inset(1px 2px 3px 4px 5px)", "inset(red)",
+      "bogus", "foo(1px)", "inset()", "inset(1px 2px 3px 4px 5px)", "inset(red)",
       "inset(10px round)", "inset(10px round -2px)", "inset(10px round 1px / 2px / 3px)",
       "circle(10px 20px)", "circle(-5px)", "circle(at)", "circle(at left left)", "circle(at top 10px)",
       "ellipse(10px)", "ellipse(1px 2px 3px)", "polygon()", "polygon(1px)", "polygon(evenodd)",
@@ -56,6 +56,8 @@ class ClipPathParsingTest {
       "path(winding, 'M0 0')", "rect(1px 2px 3px)", "xywh(0 0 -1px 2px)",
       "border-box padding-box", "circle(1px) inset(1px)", "circle(1px) bogus-box",
     ).forEach { assertNull(it, parseClipPath(it)) }
+    // End of input closes an open function, as in CSS syntax.
+    assertEquals(BasicShape.Circle(ShapeRadius.ClosestSide, ShapePosition.CENTER), parseClipPath("circle(")?.shape)
   }
 
   // MARK: geometry boxes
@@ -174,7 +176,7 @@ class ClipPathParsingTest {
     assertEquals(
       BasicShape.Circle(
         ShapeRadius.FarthestSide,
-        ShapePosition(PositionAxis(CssLength.ZERO), PositionAxis(CssLength.ZERO))
+        ShapePosition(PositionAxis(0f), PositionAxis(0f))
       ),
       shape("circle(farthest-side at left top)")
     )
@@ -213,15 +215,15 @@ class ClipPathParsingTest {
 
   @Test
   fun positions() {
-    fun pos(s: String) = parseShapePosition(s.split(" "))
-    assertEquals(ShapePosition(PositionAxis(CssLength.HUNDRED_PERCENT), PositionAxis.CENTER), pos("right"))
-    assertEquals(ShapePosition(PositionAxis.CENTER, PositionAxis(CssLength.HUNDRED_PERCENT)), pos("bottom"))
-    assertEquals(ShapePosition(PositionAxis(px(10f)), PositionAxis.CENTER), pos("10px"))
-    assertEquals(ShapePosition(PositionAxis(px(10f)), PositionAxis(pct(20f))), pos("10px 20%"))
-    assertEquals(ShapePosition(PositionAxis(px(10f), true), PositionAxis(pct(20f), true)), pos("right 10px bottom 20%"))
-    assertEquals(ShapePosition(PositionAxis(px(5f)), PositionAxis(CssLength.ZERO)), pos("top left 5px"))
-    assertEquals(ShapePosition(PositionAxis.CENTER, PositionAxis(px(5f), true)), pos("center bottom 5px"))
-    assertEquals(ShapePosition(PositionAxis(px(10f)), PositionAxis(CssLength.ZERO)), pos("10px top"))
+    fun pos(s: String) = (parseClipPath("circle(at $s)")?.shape as BasicShape.Circle?)?.position
+    assertEquals(ShapePosition(PositionAxis(1f), PositionAxis.CENTER), pos("right"))
+    assertEquals(ShapePosition(PositionAxis.CENTER, PositionAxis(1f)), pos("bottom"))
+    assertEquals(ShapePosition(PositionAxis(0f, px(10f)), PositionAxis.CENTER), pos("10px"))
+    assertEquals(ShapePosition(PositionAxis(0f, px(10f)), PositionAxis(0.2f)), pos("10px 20%"))
+    assertEquals(ShapePosition(PositionAxis(1f, px(-10f)), PositionAxis(0.8f)), pos("right 10px bottom 20%"))
+    assertEquals(ShapePosition(PositionAxis(0f, px(5f)), PositionAxis(0f)), pos("top left 5px"))
+    assertEquals(ShapePosition(PositionAxis.CENTER, PositionAxis(1f, px(-5f))), pos("center bottom 5px"))
+    assertEquals(ShapePosition(PositionAxis(0f, px(10f)), PositionAxis(0f)), pos("10px top"))
     assertNull(pos("top 10px"))
     assertNull(pos("left right"))
     assertNull(pos("center 5px top"))

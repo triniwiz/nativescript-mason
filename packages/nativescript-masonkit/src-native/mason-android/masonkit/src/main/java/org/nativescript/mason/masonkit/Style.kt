@@ -5899,6 +5899,15 @@ class Style internal constructor(@Transient internal var node: Node) {
     external fun nativeParseImages(value: String): ByteArray?
 
     @JvmStatic
+    external fun nativeParseMask(
+      image: String?, size: String?, position: String?, repeat: String?,
+      origin: String?, clip: String?, mode: String?, composite: String?,
+    ): ByteArray
+
+    @JvmStatic
+    external fun nativeParseClipPath(value: String): ByteArray?
+
+    @JvmStatic
     external fun nativeNonBufferData(
       mason: Long,
       node: Long,
