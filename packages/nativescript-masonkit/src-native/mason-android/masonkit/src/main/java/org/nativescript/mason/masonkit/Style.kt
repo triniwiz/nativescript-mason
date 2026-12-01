@@ -1444,9 +1444,9 @@ class Style internal constructor(@Transient internal var node: Node) {
   }
 
   private fun setBackgroundProperty(property: Int, value: String) {
-    val bytes = nativeSetBackground(node.mason.nativePtr, node.nativePtr, property, value) ?: return
+    val b = ParseScratch.parse { nativeSetBackground(node.mason.nativePtr, node.nativePtr, property, value, it) } ?: return
     val bg = ensureBackground()
-    bg.apply(BackgroundBufferReader.decode(bytes))
+    bg.apply(BackgroundBufferReader.decode(b))
     if (property == BackgroundBuffer.Property.SHORTHAND && value.isBlank()) bg.color = null
     isValueInitialized = true
   }
@@ -5705,42 +5705,43 @@ class Style internal constructor(@Transient internal var node: Node) {
 
 
     @JvmStatic
-    external fun nativeSetBackground(mason: Long, node: Long, property: Int, value: String): ByteArray?
+    external fun nativeSetBackground(mason: Long, node: Long, property: Int, value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeGetBackgroundCss(mason: Long, node: Long, property: Int): String?
 
     @JvmStatic
-    external fun nativeParseImages(value: String): ByteArray?
+    external fun nativeParseImages(value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeParseMask(
       image: String?, size: String?, position: String?, repeat: String?,
-      origin: String?, clip: String?, mode: String?, composite: String?,
-    ): ByteArray
+      origin: String?, clip: String?, mode: String?, composite: String?, out: ByteBuffer,
+    ): Int
 
     @JvmStatic
-    external fun nativeParseClipPath(value: String): ByteArray?
+    external fun nativeParseClipPath(value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeParseNineSlice(
       source: String?, slice: String?, width: String?, outset: String?, repeat: String?, mode: String?, mask: Boolean,
-    ): ByteArray?
+      out: ByteBuffer,
+    ): Int
 
     @JvmStatic
-    external fun nativeParseNineSliceShorthand(value: String, mask: Boolean): ByteArray?
+    external fun nativeParseNineSliceShorthand(value: String, mask: Boolean, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeSplitNineSlice(value: String, mask: Boolean): String?
 
     @JvmStatic
-    external fun nativeParseFilter(value: String): ByteArray?
+    external fun nativeParseFilter(value: String, out: ByteBuffer): Int
 
     @JvmStatic
-    external fun nativeParseShadows(value: String, text: Boolean): ByteArray?
+    external fun nativeParseShadows(value: String, text: Boolean, out: ByteBuffer): Int
 
     @JvmStatic
-    external fun nativeParseTransform(value: String): ByteArray?
+    external fun nativeParseTransform(value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeApplyBox(

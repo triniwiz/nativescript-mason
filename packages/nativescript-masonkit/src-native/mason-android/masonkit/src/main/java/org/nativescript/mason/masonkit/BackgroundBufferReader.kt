@@ -42,8 +42,7 @@ internal object BackgroundBufferReader {
     else -> BackgroundOffset(0f, lengthPx(unit, value))
   }
 
-  fun decode(bytes: ByteArray): DecodedBackground {
-    val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+  fun decode(b: ByteBuffer): DecodedBackground {
     val layerCount = b.getInt(BackgroundBuffer.Header.LAYER_COUNT)
     val stopCount = b.getInt(BackgroundBuffer.Header.STOP_COUNT)
     val flags = b.getInt(BackgroundBuffer.Header.COLOR_FLAGS)
@@ -57,12 +56,12 @@ internal object BackgroundBufferReader {
     for (i in 0 until layerCount) {
       val l = layersAt + i * BackgroundBuffer.Layer.STRIDE
       if (u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND) == BackgroundBuffer.ImageKind.NONE) continue
-      layers.add(layer(bytes, b, l, stopsAt, urlsAt))
+      layers.add(layer(b, l, stopsAt, urlsAt))
     }
     return DecodedBackground(layers, color, colorSet)
   }
 
-  private fun layer(bytes: ByteArray, b: ByteBuffer, l: Int, stopsAt: Int, urlsAt: Int): BackgroundLayer {
+  private fun layer(b: ByteBuffer, l: Int, stopsAt: Int, urlsAt: Int): BackgroundLayer {
     val kind = u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND)
     val layer = BackgroundLayer()
     when (kind) {
@@ -70,7 +69,7 @@ internal object BackgroundBufferReader {
         val off = b.getInt(l + BackgroundBuffer.Layer.URL_OFFSET)
         val len = b.getInt(l + BackgroundBuffer.Layer.URL_LENGTH)
         // An empty url() is a transparent layer, like an image that fails to load.
-        if (len > 0) layer.image = String(bytes, urlsAt + off, len, Charsets.UTF_8)
+        if (len > 0) layer.image = b.utf8(urlsAt + off, len)
       }
       else -> layer.gradient = gradient(b, l, kind, stopsAt)
     }
@@ -97,8 +96,7 @@ internal object BackgroundBufferReader {
   }
 
   /** Mask layers; a `none` layer has no source. */
-  fun decodeMask(bytes: ByteArray): List<MaskLayer> {
-    val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+  fun decodeMask(b: ByteBuffer): List<MaskLayer> {
     val layerCount = b.getInt(BackgroundBuffer.Header.LAYER_COUNT)
     val stopCount = b.getInt(BackgroundBuffer.Header.STOP_COUNT)
     val layersAt = BackgroundBuffer.Header.STRIDE
@@ -108,7 +106,7 @@ internal object BackgroundBufferReader {
       val l = layersAt + i * BackgroundBuffer.Layer.STRIDE
       val none = u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND) == BackgroundBuffer.ImageKind.NONE
       MaskLayer(
-        if (none) null else layer(bytes, b, l, stopsAt, urlsAt),
+        if (none) null else layer(b, l, stopsAt, urlsAt),
         when (u8(b, l + BackgroundBuffer.Layer.CLIP)) {
           BackgroundBuffer.BgBox.PADDING_BOX -> MaskClip.PADDING_BOX
           BackgroundBuffer.BgBox.CONTENT_BOX -> MaskClip.CONTENT_BOX
