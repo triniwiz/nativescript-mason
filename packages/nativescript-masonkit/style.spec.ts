@@ -1,10 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { styleUnderTest, type StyleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { setCssUnitContext } from './units';
 import { style_ } from './symbols';
-import { DECORATION_COLOR_UNSET, isSideList, parseBorderRadiusShorthand, parseCornerShape, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
+import { BoxProperty } from './box-property';
+import { DECORATION_COLOR_UNSET, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
+
+const PADDING_BIT = 1n << 15n;
+const BORDER_RADIUS_BIT = 1n << 41n;
 
 // The unit contract these tests encode:
 //
@@ -356,61 +360,6 @@ describe('CSS relative units', () => {
   });
 });
 
-describe('Windows border-radius parsing', () => {
-  // Since core 9.1's shorthand split hands mason the CSS text, a bare parseFloat
-  // turned `1rem` into 1 and `50%` into 50.
-  beforeEach(() => {
-    setCssUnitContext({ rootFontSize: 16, viewportWidth: 400, viewportHeight: 800 });
-  });
-
-  it.each(SCALES)('resolves lengths to dip at scale %i', (scale) => {
-    setScreenScale(scale);
-    const r = parseBorderRadiusShorthand('1rem 10px 12pt 4');
-    expect(r.tl).toEqual({ type: 0, value: 16 });
-    expect(r.tr.value).toBeCloseTo(10, 4);
-    expect(r.br.value).toBeCloseTo(16, 4);
-    expect(r.bl).toEqual({ type: 0, value: 4 });
-  });
-
-  it('keeps a percentage as a 0-1 fraction for native to resolve against the box', () => {
-    const r = parseBorderRadiusShorthand('50%');
-    expect(r.tl).toEqual({ type: 1, value: 0.5 });
-    expect(r.br).toEqual({ type: 1, value: 0.5 });
-  });
-
-  it('expands 2 and 3 values in CSS corner order', () => {
-    expect(parseBorderRadiusShorthand('1px 2px')).toMatchObject({ tl: { value: 1 }, tr: { value: 2 }, br: { value: 1 }, bl: { value: 2 } });
-    expect(parseBorderRadiusShorthand('1px 2px 3px')).toMatchObject({ tl: { value: 1 }, tr: { value: 2 }, br: { value: 3 }, bl: { value: 2 } });
-  });
-
-  it('ignores the vertical radii after a slash', () => {
-    expect(parseBorderRadiusShorthand('8px / 2px').tl).toEqual({ type: 0, value: 8 });
-  });
-});
-
-describe('Windows corner-shape parsing', () => {
-  it('maps keywords to their CSS superellipse parameter', () => {
-    expect(parseCornerShape('round')).toEqual([1, 1, 1, 1]);
-    expect(parseCornerShape('squircle')).toEqual([2, 2, 2, 2]);
-    expect(parseCornerShape('bevel scoop')).toEqual([0, -1, 0, -1]);
-    expect(parseCornerShape('notch square round')).toEqual([-Infinity, Infinity, 1, Infinity]);
-    expect(parseCornerShape('round bevel scoop squircle')).toEqual([1, 0, -1, 2]);
-  });
-
-  it('takes any number or infinity in superellipse()', () => {
-    expect(parseCornerShape('superellipse(1.5)')).toEqual([1.5, 1.5, 1.5, 1.5]);
-    expect(parseCornerShape('superellipse(-2) superellipse(infinity)')).toEqual([-2, Infinity, -2, Infinity]);
-    expect(parseCornerShape('superellipse(-infinity)')).toEqual([-Infinity, -Infinity, -Infinity, -Infinity]);
-  });
-
-  it('rejects unknown tokens', () => {
-    expect(parseCornerShape('superellipse')).toBeNull();
-    expect(parseCornerShape('superellipse(nan)')).toBeNull();
-    expect(parseCornerShape('round wobbly')).toBeNull();
-    expect(parseCornerShape('round round round round round')).toBeNull();
-  });
-});
-
 describe('Windows CSS-string shorthands', () => {
   // `__WINDOWS__` is compiled out here, so these call the handler setPseudoCssStringValue routes to.
   const apply = (t: StyleUnderTest, name: string, value: string) => (t.style as any).applyWindowsCssString(name, value);
@@ -421,46 +370,45 @@ describe('Windows CSS-string shorthands', () => {
     setCssUnitContext({ rootFontSize: 16, viewportWidth: 400, viewportHeight: 800 });
   });
 
-  it('reads the dip suffix paddingCss gives a number', () => {
-    const t = styleUnderTest();
-    apply(t, 'padding', '10dip');
-    expect(sides(t, 'PADDING')).toEqual([10, 10, 10, 10]);
+  // Box shorthands go to mason-core, which parses them straight into the buffer (tested in Rust).
+  function withApplyBox(result: boolean) {
+    const calls: unknown[][] = [];
+    (globalThis as any).NativeScript = { Mason: { Css: { ApplyBox: (...args: unknown[]) => (calls.push(args), result) } } };
+    return calls;
+  }
+
+  afterEach(() => {
+    delete (globalThis as any).NativeScript;
   });
 
-  it('resolves rem and keeps percentages as fractions', () => {
+  it('hands box shorthands to mason-core with their property code', () => {
+    const calls = withApplyBox(true);
     const t = styleUnderTest();
-    apply(t, 'margin', '1rem 5%');
-    expect(sides(t, 'MARGIN')[0]).toBe(16);
-    expect(sides(t, 'MARGIN')[1]).toBeCloseTo(0.05, 6);
-    expect(t.getInt8(K.MARGIN_RIGHT_TYPE)).toBe(TYPE_PERCENT_DIM);
+    (t.style as any).nativeView = {};
+    apply(t, 'padding', '1px 2px');
+    expect(calls[0].slice(1, 4)).toEqual([false, BoxProperty.Padding, '1px 2px']);
+    // WinRT rejects undefined for a float, so every basis is a number.
+    expect(calls[0].slice(4).map((v) => typeof v)).toEqual(['number', 'number', 'number']);
+    expect(t.dirty() & PADDING_BIT).toBe(PADDING_BIT);
+    apply(t, 'corner-shape-bottom-left', 'notch');
+    expect(calls[1][2]).toBe(BoxProperty.CornerShapeBottomLeft);
+    expect(t.dirty() & BORDER_RADIUS_BIT).toBe(BORDER_RADIUS_BIT);
   });
 
-  it('ignores a side list with an invalid token, as CSS does', () => {
+  it('resolves calc() first, since mason-core reads none', () => {
+    const calls = withApplyBox(true);
     const t = styleUnderTest();
-    apply(t, 'margin', '8px');
-    apply(t, 'margin', '1px 2p 3px 4px');
-    expect(sides(t, 'MARGIN')).toEqual([8, 8, 8, 8]);
+    (t.style as any).nativeView = {};
+    apply(t, 'margin', 'calc(1px + 2px) 4px');
+    expect(calls[0][3]).toBe('3px 4px');
   });
 
-  it('accepts lengths, percentages, auto and functions as sides', () => {
-    expect(isSideList('0 auto')).toBe(true);
-    expect(isSideList('1rem 5% -2px .5em')).toBe(true);
-    expect(isSideList('calc(1px + 2px) 4px')).toBe(true);
-    expect(isSideList('10dip')).toBe(true);
-    expect(isSideList('1px 2px 3px 4px 5px')).toBe(false);
-    expect(isSideList('red')).toBe(false);
-  });
-
-  it('applies inset', () => {
+  it('commits nothing when mason-core rejects the value', () => {
+    withApplyBox(false);
     const t = styleUnderTest();
-    apply(t, 'inset', '1px 2px 3px 4px');
-    expect(sides(t, 'INSET')).toEqual([1, 2, 3, 4]);
-  });
-
-  it('resolves border widths in em', () => {
-    const t = styleUnderTest();
-    apply(t, 'border', '0.5em solid red');
-    expect(t.getFloat32(K.BORDER_TOP_VALUE)).toBe(8);
+    (t.style as any).nativeView = {};
+    apply(t, 'border', '1px 2px');
+    expect(t.dirty()).toBe(-1n);
   });
 
   it('writes the text-decoration shorthand and resets omitted longhands', () => {
@@ -479,21 +427,6 @@ describe('Windows CSS-string shorthands', () => {
     apply(t, 'text-decoration-line', 'none');
     expect(t.getUint8(K.DECORATION_LINE)).toBe(0);
     expect(t.getUint8(K.DECORATION_STYLE)).toBe(2);
-  });
-
-  it('writes corner-shape exponents in CSS corner order', () => {
-    const t = styleUnderTest();
-    const corners = () => ['TOP_LEFT', 'TOP_RIGHT', 'BOTTOM_RIGHT', 'BOTTOM_LEFT'].map((c) => t.getFloat32(K[`BORDER_RADIUS_${c}_EXPONENT`]));
-    apply(t, 'corner-shape', 'squircle scoop');
-    expect(corners()).toEqual([2, -1, 2, -1]);
-    apply(t, 'corner-shape-bottom-left', 'notch');
-    expect(corners()).toEqual([2, -1, 2, -Infinity]);
-    apply(t, 'corner-shape-top-left', 'round bevel');
-    expect(corners()).toEqual([2, -1, 2, -Infinity]);
-    apply(t, 'corner-shape', 'round wobbly');
-    expect(corners()).toEqual([2, -1, 2, -Infinity]);
-    apply(t, 'corner-shape', '');
-    expect(corners()).toEqual([1, 1, 1, 1]);
   });
 
   it('ignores a declaration with an unknown token', () => {

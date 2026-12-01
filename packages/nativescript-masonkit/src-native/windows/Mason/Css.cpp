@@ -40,6 +40,8 @@
 #include "SvgSource.h"
 #include "BackgroundDecode.h"
 #include "CssSteps.h"
+#include "PanelCore.h"
+#include "StyleKeys.h"
 #include "Style.h"
 
 using namespace winrt;
@@ -1029,6 +1031,22 @@ namespace winrt::NativeScript::Mason::implementation
         if (!decoded.colorSet) return 0.0;
         if (decoded.currentColor) return 8589934592.0;
         return 4294967296.0 + static_cast<double>(decoded.color);
+    }
+
+    bool Css::ApplyBox(mux::UIElement const& element, bool foreign, int32_t property, hstring const& value, float em, float rem, uint32_t currentColor)
+    {
+        if (!element) return false;
+        nsm::Style handle{ nullptr };
+        if (foreign) handle = mason_panel::ForeignLeaf(nsm::Mason::Instance(), element).Style();
+        else if (auto masonElement = element.try_as<nsm::IMasonElement>()) handle = masonElement.Style();
+        if (!handle) return false;
+        auto style = winrt::get_self<implementation::Style>(handle);
+        uint8_t* data = mason_style_prepare_mut_ptr(style->MasonPtr(), style->NodePtr());
+        if (!data) return false;
+        const std::string css = winrt::to_string(value);
+        const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        // Windows lengths are DIPs, so CSS px are not scaled.
+        return mason_css_apply_box(static_cast<uint8_t>(property), css.c_str(), em, rem, vw, vh, 1.0f, currentColor, data, mason_style_keys::kStyleBufferSize);
     }
 
     void Css::SetAppFolder(hstring const& path)

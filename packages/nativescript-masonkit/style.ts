@@ -9,6 +9,7 @@ import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
 import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
+import { BoxProperty } from './box-property';
 import { appFolder } from './app-folder';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
@@ -1019,14 +1020,6 @@ export function windowsAppFile(url: string): string {
   return appFolder() + '\\' + url.slice(2).replace(/\//g, '\\');
 }
 
-const SIDE_TOKEN = /^(auto|[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(px|dip|dppx|rem|em|pt|[dsl]?(?:vw|vh|vmin|vmax)|%)?|[a-z-]+\(.*\))$/i;
-
-/** 1-4 lengths, percentages or `auto`. Anything else makes the whole declaration invalid, which CSS ignores. */
-export function isSideList(value: string): boolean {
-  const parts = splitTopLevelSpaces(String(value ?? '').trim());
-  return parts.length >= 1 && parts.length <= 4 && parts.every((part) => SIDE_TOKEN.test(part));
-}
-
 // Split a `margin`/`padding`/`inset` shorthand into its four sides in CSS order.
 // The raw token strings are handed to the longhand setters rather than parsed
 // here, so there stays exactly one place that knows how to read a length.
@@ -1043,8 +1036,26 @@ function expandSidesShorthand(value: string): [string, string, string, string] |
   }
 }
 
-/** One Windows border-radius corner in the buffer's encoding: type 0 = dip, 1 = percent as a 0-1 fraction. */
-export type WindowsRadius = { type: 0 | 1; value: number };
+/** One border-radius corner in the buffer's encoding: type 0 = device px, 1 = percent as a 0-1 fraction. */
+export type RadiusToken = { type: 0 | 1; value: number };
+
+/** Shorthands mason-core parses straight into the style buffer on Windows and Linux. */
+const BOX_PROPERTIES: Record<string, BoxProperty> = {
+  padding: BoxProperty.Padding,
+  margin: BoxProperty.Margin,
+  inset: BoxProperty.Inset,
+  border: BoxProperty.Border,
+  'border-left': BoxProperty.BorderLeft,
+  'border-right': BoxProperty.BorderRight,
+  'border-top': BoxProperty.BorderTop,
+  'border-bottom': BoxProperty.BorderBottom,
+  'border-radius': BoxProperty.BorderRadius,
+  'corner-shape': BoxProperty.CornerShape,
+  'corner-shape-top-left': BoxProperty.CornerShapeTopLeft,
+  'corner-shape-top-right': BoxProperty.CornerShapeTopRight,
+  'corner-shape-bottom-right': BoxProperty.CornerShapeBottomRight,
+  'corner-shape-bottom-left': BoxProperty.CornerShapeBottomLeft,
+};
 
 /** Corners in CSS shorthand order. */
 const RADIUS_KEYS = [
@@ -1056,11 +1067,11 @@ const RADIUS_KEYS = [
 
 const FAST_RADIUS_TOKEN = /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(px|dip|dppx|%)?$/;
 
-const radiusTokens = new Map<string, WindowsRadius[] | null>();
+const radiusTokens = new Map<string, RadiusToken[] | null>();
 let radiusTokensScale = NaN;
 
 /** Parsed tokens of one radius text, shared between every element that uses it: callers only read them. */
-function fastRadiusTokens(part: string, scale: number): WindowsRadius[] | null {
+function fastRadiusTokens(part: string, scale: number): RadiusToken[] | null {
   if (scale !== radiusTokensScale || radiusTokens.size >= 512) {
     radiusTokens.clear();
     radiusTokensScale = scale;
@@ -1073,8 +1084,8 @@ function fastRadiusTokens(part: string, scale: number): WindowsRadius[] | null {
   return tokens;
 }
 
-function parseRadiusTokens(part: string, scale: number): WindowsRadius[] | null {
-  const out: WindowsRadius[] = [];
+function parseRadiusTokens(part: string, scale: number): RadiusToken[] | null {
+  const out: RadiusToken[] = [];
   for (const token of part.split(/\s+/)) {
     if (!token) continue;
     const m = FAST_RADIUS_TOKEN.exec(token);
@@ -1109,75 +1120,6 @@ function deviceScale(): number {
   return deviceScaleCache || (deviceScaleCache = Screen.mainScreen.scale);
 }
 
-function parseWindowsRadius(token: string, emBasis?: number): WindowsRadius {
-  const t = token.trim();
-  if (t.endsWith('%')) {
-    return { type: 1, value: Math.max(0, finite(parseFloat(t)) / 100) };
-  }
-  const n = Number(t);
-  if (t !== '' && Number.isFinite(n)) {
-    return { type: 0, value: Math.max(0, n) };
-  }
-  return { type: 0, value: Math.max(0, cssLengthToDip(t, emBasis) ?? 0) };
-}
-
-// Parse a CSS `border-radius` shorthand into per-corner radii. Handles 1-4 space-separated
-// values (CSS order: top-left, top-right, bottom-right, bottom-left) and ignores the optional
-// `/ <vertical>` part (we treat radii as circular).
-export function parseBorderRadiusShorthand(value: string, emBasis?: number): { tl: WindowsRadius; tr: WindowsRadius; br: WindowsRadius; bl: WindowsRadius } {
-  const horizontal = String(value ?? '')
-    .split('/')[0]
-    .trim();
-  const vals = horizontal.length ? horizontal.split(/\s+/).map((v) => parseWindowsRadius(v, emBasis)) : [parseWindowsRadius('0')];
-  switch (vals.length) {
-    case 1:
-      return { tl: vals[0], tr: vals[0], br: vals[0], bl: vals[0] };
-    case 2:
-      return { tl: vals[0], tr: vals[1], br: vals[0], bl: vals[1] };
-    case 3:
-      return { tl: vals[0], tr: vals[1], br: vals[2], bl: vals[1] };
-    default:
-      return { tl: vals[0], tr: vals[1], br: vals[2], bl: vals[3] };
-  }
-}
-
-const CORNER_SHAPE_KEYWORDS: Record<string, number> = { round: 1, squircle: 2, bevel: 0, scoop: -1, notch: -Infinity, square: Infinity };
-const SUPERELLIPSE = /^superellipse\(\s*(-?infinity|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*\)$/;
-
-/** corner-shape as each corner's superellipse parameter K (TL TR BR BL), or null if a token is invalid. An empty value resets to round. */
-export function parseCornerShape(value: string): [number, number, number, number] | null {
-  const tokens = splitTopLevelSpaces(
-    String(value ?? '')
-      .trim()
-      .toLowerCase(),
-  );
-  if (!tokens.length || (tokens.length === 1 && /^(initial|unset|revert|none)$/.test(tokens[0]))) return [1, 1, 1, 1];
-  if (tokens.length > 4) return null;
-  const e: number[] = [];
-  for (const token of tokens) {
-    if (token in CORNER_SHAPE_KEYWORDS) {
-      e.push(CORNER_SHAPE_KEYWORDS[token]);
-      continue;
-    }
-    const m = SUPERELLIPSE.exec(token);
-    if (!m) return null;
-    e.push(m[1] === 'infinity' ? Infinity : m[1] === '-infinity' ? -Infinity : Number(m[1]));
-  }
-  switch (e.length) {
-    case 1:
-      return [e[0], e[0], e[0], e[0]];
-    case 2:
-      return [e[0], e[1], e[0], e[1]];
-    case 3:
-      return [e[0], e[1], e[2], e[1]];
-    default:
-      return [e[0], e[1], e[2], e[3]];
-  }
-}
-
-const CORNER_SHAPE_KEYS = [StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT, StyleKeys.BORDER_RADIUS_TOP_RIGHT_EXPONENT, StyleKeys.BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT, StyleKeys.BORDER_RADIUS_BOTTOM_LEFT_EXPONENT];
-const CORNER_SHAPE_LONGHANDS: Record<string, number> = { 'corner-shape-top-left': 0, 'corner-shape-top-right': 1, 'corner-shape-bottom-right': 2, 'corner-shape-bottom-left': 3 };
-
 // Split on top-level whitespace, keeping parenthesised groups (e.g. `rgba(0,0,0,.5)`) intact.
 function splitTopLevelSpaces(value: string): string[] {
   const out: string[] = [];
@@ -1198,42 +1140,6 @@ function splitTopLevelSpaces(value: string): string[] {
   }
   if (cur.length) out.push(cur);
   return out;
-}
-
-// Parse a `border` / `border-<side>` shorthand (`<width> <style> <color>`, any order) into px width,
-// border-style enum and argb color; each is null when absent.
-function parseBorderShorthand(value: string, emBasis?: number): { width: number | null; style: number | null; color: number | null } {
-  let width: number | null = null;
-  let style: number | null = null;
-  let color: number | null = null;
-  for (const tok of splitTopLevelSpaces(String(value ?? '').trim())) {
-    const s = borderStyleToEnum(tok);
-    if (s !== -1) {
-      style = s;
-      continue;
-    }
-    const lower = tok.toLowerCase();
-    if (lower === 'thin') {
-      width = 1;
-      continue;
-    }
-    if (lower === 'medium') {
-      width = 3;
-      continue;
-    }
-    if (lower === 'thick') {
-      width = 5;
-      continue;
-    }
-    const len = /^-?\d*\.?\d+(px|dip|dp|rem|em|pt)?$/i.exec(tok);
-    if (len) {
-      width = /^(r?em|pt)$/i.test(len[1] ?? '') ? (cssLengthToDip(tok, emBasis) ?? 0) : parseFloat(tok);
-      continue;
-    }
-    const c = normalizeColorValue(tok);
-    if (c != null) color = c;
-  }
-  return { width, style, color };
 }
 
 /** `currentcolor`, the decoration color's unset value (Constants.UNSET_COLOR on Android). */
@@ -1975,6 +1881,36 @@ export class Style {
     return String(value);
   }
 
+  /** Windows and Linux: mason-core parses a box shorthand straight into the style buffer. */
+  private applyWindowsBox(name: string, property: BoxProperty, css: string) {
+    if (!this.nativeView) return;
+    // mason-core reads every CSS color but no calc().
+    const value = hasCssMathFunction(css) ? resolveCssMathIn(css, this.emBasisFor(css)) : css;
+    this.prepareMut();
+    const current = /urrent/i.test(value) ? (this.color as unknown as number) >>> 0 || 0xff000000 : 0;
+    const foreign = !!this.view_ && !this.view_[isMasonView_];
+    if (!NativeScript.Mason.Css.ApplyBox(this.nativeView, foreign, property, value, this.emBasisFor(value) ?? 0, cssUnits.rootFontSize, current)) return;
+    switch (property) {
+      case BoxProperty.Padding:
+      case BoxProperty.Margin:
+      case BoxProperty.Inset:
+        this.stampPhysical(name as LogicalGroupName, 0b1111);
+        this.commitState(property === BoxProperty.Padding ? StateKeys.PADDING : property === BoxProperty.Margin ? StateKeys.MARGIN : StateKeys.INSET);
+        break;
+      case BoxProperty.Border:
+      case BoxProperty.BorderLeft:
+      case BoxProperty.BorderRight:
+      case BoxProperty.BorderTop:
+      case BoxProperty.BorderBottom:
+        this.commitState(StateKeys.BORDER);
+        this.commitState(StateKeys.BORDER_STYLE);
+        this.commitState(StateKeys.BORDER_COLOR);
+        break;
+      default:
+        this.commitState(StateKeys.BORDER_RADIUS);
+    }
+  }
+
   private setPseudoCssStringValue(name: string, value: string, applyAndroid: () => void, applyApple: () => void) {
     if (!this.nativeView) {
       return;
@@ -2076,11 +2012,9 @@ export class Style {
       return;
     }
 
-    if (name === 'padding' || name === 'margin' || name === 'inset') {
-      if (!isSideList(value)) return;
-      if (name === 'padding') this.padding = value as never;
-      else if (name === 'margin') this.margin = value as never;
-      else this.inset = value as never;
+    const box = BOX_PROPERTIES[name];
+    if (box !== undefined) {
+      this.applyWindowsBox(name, box, typeof value === 'string' ? value : '');
       return;
     }
 
@@ -2091,42 +2025,6 @@ export class Style {
       this.writeWindowsTextDecoration(name, value);
       return;
     }
-    if (name === 'border-radius') {
-      const r = parseBorderRadiusShorthand(value, this.emBasisFor(value));
-      this.prepareMut();
-      for (const [corner, keys] of RADIUS_KEYS) {
-        const { type, value: v } = r[corner];
-        setFloat32(this.style_view, keys.xValue, v);
-        setFloat32(this.style_view, keys.yValue, v);
-        setUint8(this.style_view, keys.xType, type);
-        setUint8(this.style_view, keys.yType, type);
-      }
-      this.commitState(StateKeys.BORDER_RADIUS);
-      return;
-    }
-    if (name === 'corner-shape' || name in CORNER_SHAPE_LONGHANDS) {
-      const text = typeof value === 'string' ? value : '';
-      const e = parseCornerShape(text);
-      if (!e || (name !== 'corner-shape' && splitTopLevelSpaces(text.trim()).length > 1)) return;
-      this.prepareMut();
-      if (name === 'corner-shape') for (let i = 0; i < 4; i++) setFloat32(this.style_view, CORNER_SHAPE_KEYS[i], e[i]);
-      else setFloat32(this.style_view, CORNER_SHAPE_KEYS[CORNER_SHAPE_LONGHANDS[name]], e[0]);
-      this.commitState(StateKeys.BORDER_RADIUS);
-      return;
-    }
-
-    if (name === 'border' || name === 'border-top' || name === 'border-right' || name === 'border-bottom' || name === 'border-left') {
-      const p = parseBorderShorthand(value, this.emBasisFor(value));
-      let style = p.style;
-      if (style == null && (p.width != null || p.color != null)) style = 4; // solid
-      const sides: ('left' | 'right' | 'top' | 'bottom')[] = name === 'border' ? ['left', 'right', 'top', 'bottom'] : name === 'border-left' ? ['left'] : name === 'border-right' ? ['right'] : name === 'border-top' ? ['top'] : ['bottom'];
-      for (const s of sides) this.writeBorderSide(s, p.width, style, p.color);
-      this.commitState(StateKeys.BORDER);
-      this.commitState(StateKeys.BORDER_STYLE);
-      this.commitState(StateKeys.BORDER_COLOR);
-      return;
-    }
-
     if (name === 'border-color') {
       const c = parseSidesColorShorthand(value);
       this.writeBorderSide('top', null, null, c.t);
