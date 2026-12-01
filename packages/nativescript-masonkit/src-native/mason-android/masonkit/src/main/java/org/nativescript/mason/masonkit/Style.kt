@@ -1862,14 +1862,14 @@ class Style internal constructor(@Transient internal var node: Node) {
   var textDecorationLine: String
     get() = decorationLine.cssValue
     set(value) {
-      Styles.DecorationLine.parse(value)?.let { decorationLine = it }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_LINE, value)
     }
 
   /** `text-decoration-style` as CSS text. */
   var textDecorationStyle: String
     get() = decorationStyle.cssValue
     set(value) {
-      Styles.DecorationStyle.parse(value)?.let { decorationStyle = it }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_STYLE, value)
     }
 
   /** `text-decoration-color` as CSS text. */
@@ -1879,11 +1879,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       return if (c == Constants.UNSET_COLOR.toInt()) "currentcolor" else c.argbToCssHex()
     }
     set(value) {
-      if (value.trim().lowercase() == "currentcolor") {
-        decorationColor = Constants.UNSET_COLOR.toInt()
-      } else {
-        parseColor(value)?.let { decorationColor = it }
-      }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_COLOR, value)
     }
 
   /**
@@ -1891,39 +1887,7 @@ class Style internal constructor(@Transient internal var node: Node) {
    * in any order. Omitted longhands reset, as on the web.
    */
   fun setTextDecoration(css: String) {
-    var mask = 0
-    var single: Styles.DecorationLine? = null
-    var lineStyle = Styles.DecorationStyle.Solid
-    var color = Constants.UNSET_COLOR.toInt()
-    var thickness = 0f
-    for (raw in splitTopLevelWhitespace(css.trim())) {
-      val token = raw.lowercase()
-      when (token) {
-        "", "none" -> {}
-        "underline" -> mask = mask or Styles.DecorationLine.UNDERLINE
-        "overline" -> mask = mask or Styles.DecorationLine.OVERLINE
-        "line-through" -> mask = mask or Styles.DecorationLine.LINE_THROUGH
-        "spelling-error" -> single = Styles.DecorationLine.SpellingError
-        "grammar-error" -> single = Styles.DecorationLine.GrammarError
-        "auto", "from-font" -> thickness = 0f
-        "currentcolor" -> color = Constants.UNSET_COLOR.toInt()
-        else -> {
-          val parsedStyle = Styles.DecorationStyle.parse(token)
-          val parsedColor = if (parsedStyle == null) parseColor(raw) else null
-          val parsedLength = if (parsedStyle == null && parsedColor == null) parseLength(this, token) else null
-          when {
-            parsedStyle != null -> lineStyle = parsedStyle
-            parsedColor != null -> color = parsedColor
-            parsedLength != null -> thickness = parsedLength
-            else -> return
-          }
-        }
-      }
-    }
-    decorationLine = single ?: Styles.DecorationLine.from(mask)
-    decorationStyle = lineStyle
-    decorationColor = color
-    decorationThickness = thickness
+    applyStyle(StyleWrite.Property.TEXT_DECORATION, css)
   }
 
   var decorationColor: Int
@@ -2970,12 +2934,34 @@ class Style internal constructor(@Transient internal var node: Node) {
         setOrAppendState(BORDER_STATES)
         invalidateBorderRenderer()
       }
+      StyleWrite.Property.BORDER_COLOR -> {
+        setOrAppendState(StateKeys.BORDER_COLOR)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_STYLE -> {
+        setOrAppendState(StateKeys.BORDER_STYLE)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_WIDTH -> {
+        setOrAppendState(StateKeys.BORDER)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.TEXT_DECORATION -> DECORATION_STATES.forEach { decorationChanged(it) }
+      StyleWrite.Property.TEXT_DECORATION_LINE -> decorationChanged(StateKeys.DECORATION_LINE)
+      StyleWrite.Property.TEXT_DECORATION_STYLE -> decorationChanged(StateKeys.DECORATION_STYLE)
+      StyleWrite.Property.TEXT_DECORATION_COLOR -> decorationChanged(StateKeys.DECORATION_COLOR)
+      StyleWrite.Property.TEXT_DECORATION_THICKNESS -> decorationChanged(StateKeys.DECORATION_THICKNESS)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
       }
     }
     return true
+  }
+
+  /** Decoration changes reach the text engine directly outside a batch, as the setters do. */
+  private fun decorationChanged(state: StateKeys) {
+    if (inBatch) setOrAppendState(state) else notifyTextStyleChanged(state)
   }
 
   var border: String
@@ -5754,6 +5740,9 @@ class Style internal constructor(@Transient internal var node: Node) {
     ): Boolean
 
     private val BORDER_STATES = arrayOf(StateKeys.BORDER, StateKeys.BORDER_STYLE, StateKeys.BORDER_COLOR)
+    private val DECORATION_STATES = arrayOf(
+      StateKeys.DECORATION_LINE, StateKeys.DECORATION_STYLE, StateKeys.DECORATION_COLOR, StateKeys.DECORATION_THICKNESS
+    )
 
     @JvmStatic
     external fun nativeNonBufferData(
