@@ -4,14 +4,24 @@
 #include "BackgroundBuffer.h"
 #include "CssMask.h"
 #include <cstring>
+#include <functional>
+#include <optional>
+#include <utility>
 
 namespace mason_background
 {
     namespace bb = mason_background_buffer;
 
+    // The window size for vw/vh, asked for only when a length uses them.
     struct Viewport
     {
-        float width{ 0.0f }, height{ 0.0f };
+        std::function<std::pair<float, float>()> provider;
+        mutable std::optional<std::pair<float, float>> size;
+        std::pair<float, float> Get() const
+        {
+            if (!size) size = provider ? provider() : std::pair<float, float>{ 0.0f, 0.0f };
+            return *size;
+        }
     };
 
     inline std::wstring& AppFolder()
@@ -36,21 +46,21 @@ namespace mason_background
     inline float F32(uint8_t const* p, size_t at) { float v; std::memcpy(&v, p + at, 4); return v; }
 
     // DIPs for a non-percent length.
-    inline float Dips(uint8_t unit, float value, Viewport vp)
+    inline float Dips(uint8_t unit, float value, Viewport const& vp)
     {
         switch (unit)
         {
         case bb::unit::kEm:
         case bb::unit::kRem: return value * 16.0f;
-        case bb::unit::kVw: return value / 100.0f * vp.width;
-        case bb::unit::kVh: return value / 100.0f * vp.height;
-        case bb::unit::kVmin: return value / 100.0f * (std::min)(vp.width, vp.height);
-        case bb::unit::kVmax: return value / 100.0f * (std::max)(vp.width, vp.height);
+        case bb::unit::kVw: return value / 100.0f * vp.Get().first;
+        case bb::unit::kVh: return value / 100.0f * vp.Get().second;
+        case bb::unit::kVmin: return value / 100.0f * (std::min)(vp.Get().first, vp.Get().second);
+        case bb::unit::kVmax: return value / 100.0f * (std::max)(vp.Get().first, vp.Get().second);
         default: return value;
         }
     }
 
-    inline std::optional<mason_cssmask::Len> LenOf(uint8_t unit, float value, Viewport vp)
+    inline std::optional<mason_cssmask::Len> LenOf(uint8_t unit, float value, Viewport const& vp)
     {
         if (unit == bb::unit::kAbsent) return std::nullopt;
         if (unit == bb::unit::kPercent) return mason_cssmask::Len{ 0.0f, value * 100.0f };
@@ -65,7 +75,7 @@ namespace mason_background
         uint32_t color{ 0 };
     };
 
-    inline Decoded Decode(uint8_t const* p, size_t size, mason_cssmask::Loader const& load, Viewport vp)
+    inline Decoded Decode(uint8_t const* p, size_t size, mason_cssmask::Loader const& load, Viewport const& vp)
     {
         Decoded out;
         if (!p || size < bb::header::kStride) return out;

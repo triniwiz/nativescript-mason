@@ -939,11 +939,13 @@ namespace winrt::NativeScript::Mason::implementation
         auto buffer = mason_style_set_background(impl->MasonPtr(), impl->NodePtr(), static_cast<uint8_t>(property), css.c_str());
         if (!buffer) return -1.0;
         mason_background::Viewport viewport;
-        if (auto root = element.XamlRoot())
+        viewport.provider = [&element]() -> std::pair<float, float>
         {
-            viewport.width = static_cast<float>(root.Size().Width);
-            viewport.height = static_cast<float>(root.Size().Height);
-        }
+            auto root = element.XamlRoot();
+            if (!root) return { 0.0f, 0.0f };
+            const auto size = root.Size();
+            return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
+        };
         auto decoded = mason_background::Decode(buffer->data, buffer->size, LoadMaskImage, viewport);
         mason_background_buffer_release(buffer);
 
