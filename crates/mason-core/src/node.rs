@@ -1262,6 +1262,12 @@ impl NodeRef {
     pub fn id(&self) -> Id {
         self.id
     }
+
+    /// The id as a number, unique for the node's lifetime (the slot's version is part of it).
+    pub fn raw_id(&self) -> u64 {
+        use slotmap::Key;
+        self.id.data().as_ffi()
+    }
 }
 
 impl PartialEq for NodeRef {

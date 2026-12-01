@@ -60,37 +60,37 @@ namespace winrt::NativeScript::Mason::implementation
     nsm::Node Mason::CreateNode(bool anonymous)
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_node(m_ptr, anonymous));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_node(m_ptr, anonymous));
     }
 
     nsm::Node Mason::CreateTextNode(bool anonymous)
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_text_node(m_ptr, anonymous));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_text_node(m_ptr, anonymous));
     }
 
     nsm::Node Mason::CreateImageNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_image_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_image_node(m_ptr));
     }
 
     nsm::Node Mason::CreateButtonNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_button_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_button_node(m_ptr));
     }
 
     nsm::Node Mason::CreateLineBreakNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_line_break_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_line_break_node(m_ptr));
     }
 
     nsm::Node Mason::CreateListItemNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_list_item_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_list_item_node(m_ptr));
     }
 
     void Mason::PrintTree(nsm::Node const& node)

@@ -1,5 +1,8 @@
 #include "pch.h"
 #include "Node.h"
+#include <mutex>
+#include <unordered_map>
+#include <utility>
 #include "Node.g.cpp"
 #include "Style.h"
 #include "Layout.h"
@@ -49,10 +52,56 @@ namespace
     }
 }
 
+namespace
+{
+    using NodeKey = std::pair<::CMason*, uint64_t>;
+    struct NodeKeyHash
+    {
+        size_t operator()(NodeKey const& k) const noexcept
+        {
+            return std::hash<uint64_t>{}(k.second) ^ (std::hash<void*>{}(k.first) << 1);
+        }
+    };
+
+    std::mutex g_nodesLock;
+    std::unordered_map<NodeKey, winrt::weak_ref<winrt::NativeScript::Mason::Node>, NodeKeyHash> g_nodes;
+}
+
 namespace winrt::NativeScript::Mason::implementation
 {
+    nsm::Node Node::Wrap(winrt::Windows::Foundation::IInspectable const& engineKeepAlive, ::CMason* mason, ::CMasonNode* node)
+    {
+        if (node == nullptr) return nullptr;
+        const NodeKey key{ mason, mason_node_id(node) };
+        {
+            std::lock_guard lock(g_nodesLock);
+            auto it = g_nodes.find(key);
+            if (it != g_nodes.end())
+            {
+                if (auto live = it->second.get())
+                {
+                    mason_node_destroy(node);
+                    return live;
+                }
+            }
+        }
+        nsm::Node made = winrt::make<Node>(engineKeepAlive, mason, node);
+        std::lock_guard lock(g_nodesLock);
+        g_nodes[key] = winrt::make_weak(made);
+        return made;
+    }
+
+    void Node::Unregister() noexcept
+    {
+        if (m_id == 0) return;
+        std::lock_guard lock(g_nodesLock);
+        auto it = g_nodes.find({ m_mason, m_id });
+        if (it != g_nodes.end() && !it->second.get()) g_nodes.erase(it);
+    }
+
     Node::~Node()
     {
+        Unregister();
         if (!m_destroyed && m_node != nullptr)
         {
             mason_node_destroy(m_node);
@@ -90,21 +139,21 @@ namespace winrt::NativeScript::Mason::implementation
     {
         auto* result = mason_node_replace_child_at(m_mason, m_node, NativeOf(child), index);
         if (result == nullptr) return nullptr;
-        return winrt::make<Node>(m_engine, m_mason, result);
+        return Wrap(m_engine, m_mason, result);
     }
 
     nsm::Node Node::RemoveChild(nsm::Node const& child)
     {
         auto* result = mason_node_remove_child(m_mason, m_node, NativeOf(child));
         if (result == nullptr) return nullptr;
-        return winrt::make<Node>(m_engine, m_mason, result);
+        return Wrap(m_engine, m_mason, result);
     }
 
     nsm::Node Node::RemoveChildAt(uint32_t index)
     {
         auto* result = mason_node_remove_child_at(m_mason, m_node, index);
         if (result == nullptr) return nullptr;
-        return winrt::make<Node>(m_engine, m_mason, result);
+        return Wrap(m_engine, m_mason, result);
     }
 
     void Node::RemoveChildren()
@@ -116,7 +165,7 @@ namespace winrt::NativeScript::Mason::implementation
     {
         auto* child = mason_node_get_child_at(m_mason, m_node, index);
         if (child == nullptr) return nullptr;
-        return winrt::make<Node>(m_engine, m_mason, child);
+        return Wrap(m_engine, m_mason, child);
     }
 
     void Node::SetChildren(array_view<nsm::Node const> children)

@@ -222,6 +222,15 @@ pub extern "C" fn mason_node_array_destroy(array: *mut NodeArray) {
     }
 }
 
+/// The node's identity; handles to the same node return the same value.
+#[no_mangle]
+pub extern "C" fn mason_node_id(node: *const CMasonNode) -> u64 {
+    if node.is_null() {
+        return 0;
+    }
+    unsafe { (*node).0.raw_id() }
+}
+
 #[no_mangle]
 pub extern "C" fn mason_node_destroy(node: *mut CMasonNode) {
     if node.is_null() {

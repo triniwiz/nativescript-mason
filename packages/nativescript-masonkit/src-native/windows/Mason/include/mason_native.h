@@ -110,6 +110,8 @@ void mason_node_array_destroy(struct NodeArray *array);
 
 void mason_node_destroy(struct CMasonNode *node);
 
+uint64_t mason_node_id(const struct CMasonNode *node);
+
 struct CMasonNode *mason_node_new_image_node(struct CMason *mason);
 
 struct CMasonNode *mason_node_new_button_node(struct CMason *mason);
