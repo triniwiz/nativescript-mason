@@ -6,6 +6,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.nativescript.mason.masonkit.SvgPathCommand.Close
 import org.nativescript.mason.masonkit.SvgPathCommand.CubicTo
 import org.nativescript.mason.masonkit.SvgPathCommand.LineTo
@@ -13,7 +15,8 @@ import org.nativescript.mason.masonkit.SvgPathCommand.MoveTo
 import org.nativescript.mason.masonkit.SvgPathCommand.QuadTo
 import kotlin.math.sqrt
 
-/** Mirrors `SvgParserTests.swift`; keep the two in step. */
+/** Mirrors `SvgParserTests.swift`; keep the two in step. Colors parse in mason-core, so this runs on a device. */
+@RunWith(AndroidJUnit4::class)
 class SvgParserTest {
 
   private val eps = 1e-3f

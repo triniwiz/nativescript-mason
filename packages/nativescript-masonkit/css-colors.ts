@@ -1,11 +1,9 @@
 /**
- * Resolves CSS colour functions the native parsers don't read.
+ * Resolves CSS colour functions to `rgba()` before a value reaches mason-core.
  *
- * String-valued properties (`box-shadow`, `background`, `border`, `filter`,
- * `text-shadow`, ...) reach Android, iOS and Windows as the CSS text, and
- * their parsers know hex, `rgb()`/`hsl()` and named colours only, so
- * `0 2px 4px color-mix(in oklch, #000 4%, transparent)` would draw opaque
- * black. Each colour function is replaced by its `rgba()` value first.
+ * mason-core reads every colour syntax except relative colours
+ * (`oklch(from #000 l c h / 0.04)`), so this only runs for values that hold
+ * one. Each colour function is replaced by its `rgba()` value.
  *
  * Values that still hold a `var()` are left alone: there's nothing to resolve
  * against yet.

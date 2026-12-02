@@ -1044,9 +1044,11 @@ final class ElementFilterTests: XCTestCase {
   }
 
   func testShadowColoursParseWithoutCrashing() {
-    for css in ["drop-shadow(1px 1px rgb(0 0 0 / 50%))", "drop-shadow(1px 1px #zzz)", "drop-shadow(1px 1px hsl(120 100% 50%))", "drop-shadow(#ff000080 1px 1px)"] {
+    for css in ["drop-shadow(1px 1px rgb(0 0 0 / 50%))", "drop-shadow(1px 1px hsl(120 100% 50%))", "drop-shadow(#ff000080 1px 1px)"] {
       XCTAssertEqual(CSSFilters.parse(css).count, 1, css)
     }
+    // An invalid colour makes the whole value invalid, as in CSS.
+    XCTAssertTrue(CSSFilters.parse("drop-shadow(1px 1px #zzz)").isEmpty)
     guard case .dropShadow(_, _, _, let color) = CSSFilters.parse("drop-shadow(#ff000080 1px 1px)").first else { return XCTFail("parse") }
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     color.getRed(&r, green: &g, blue: &b, alpha: &a)
@@ -1293,5 +1295,16 @@ final class ImgLocalSourceTests: XCTestCase {
     let (state, img) = load(NSTemporaryDirectory() + "mason-img-missing-\(UUID().uuidString).png")
     XCTAssertEqual(state, .Error)
     XCTAssertNil(img.image)
+  }
+
+  func testCssColorsParseInCore() {
+    XCTAssertEqual(cssColorARGB("#4f46e5"), 0xFF4F46E5)
+    XCTAssertEqual(cssColorARGB("rebeccapurple"), 0xFF663399)
+    XCTAssertEqual(cssColorARGB("hsl(120 100% 50%)"), 0xFF00FF00)
+    XCTAssertEqual(cssColorARGB("oklch(62.8% 0.2577 29.23)"), 0xFFFF0000)
+    XCTAssertEqual(cssColorARGB("color-mix(in srgb, red 30%, blue)"), 0xFF4D00B3)
+    XCTAssertNil(cssColorARGB("currentColor"))
+    XCTAssertNil(cssColorARGB("nope"))
+    XCTAssertEqual(UIColor(css: "rgb(0 0 0 / 50%)")?.toUInt32(), 0x80000000)
   }
 }

@@ -545,6 +545,8 @@ bool mason_css_apply_box(uint8_t property,
                          uint8_t *buffer,
                          uintptr_t len);
 
+uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 const uint8_t *mason_style_get_style_data(struct CMason *mason, struct CMasonNode *node, uintptr_t *out_len);

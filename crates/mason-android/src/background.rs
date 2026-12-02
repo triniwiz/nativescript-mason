@@ -276,3 +276,19 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplyBox
     let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, scale };
     apply(property as u8, value.as_deref().unwrap_or(""), &basis, current_argb as u32, buf) as jboolean
 }
+
+/// A CSS color: `1 << 32 | argb`, `2 << 32` for `currentColor`, 0 when invalid.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseColor(
+    mut env: JNIEnv,
+    _: JClass,
+    value: JString,
+) -> jlong {
+    use mason_core::css::color::{parse_color_str, CssColor};
+    let value = get_string_lossy(&mut env, &value);
+    match parse_color_str(value.as_deref().unwrap_or("").trim()) {
+        Some(CssColor::Argb(argb)) => (1 << 32) | argb as jlong,
+        Some(CssColor::CurrentColor) => 2 << 32,
+        None => 0,
+    }
+}

@@ -39,13 +39,6 @@ private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 private val bitmapDstRect = RectF()
 
 private val WHITESPACE_REGEX = Regex("""\s+""")
-private val COMMA_WHITESPACE_REGEX = Regex("""[\s,]+""")
-private val COLOR_REGEX = Regex("(?i)^#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})")
-private val RGBA_REGEX =
-  Regex(
-    """rgba?\(\s*([^)]+)\s*\)""",
-    RegexOption.IGNORE_CASE
-  )
 
 /**
  * CSS pseudo-state specificity order.
@@ -1116,28 +1109,6 @@ private fun cornerGradientEndpoints(ep: FloatArray, x: Float, y: Float, width: F
   return ep
 }
 
-/**
- * Parse a CSS angle string (e.g. "135deg", "0.75turn", "1.5rad", "200grad")
- * to radians. Returns null if the string cannot be parsed.
- */
-internal fun parseCssAngleToRadians(value: String): Double? {
-  val v = value.trim().lowercase()
-  return when {
-    v.endsWith("deg") -> v.removeSuffix("deg").toDoubleOrNull()
-      ?.let { it * Math.PI / 180.0 }
-
-    v.endsWith("grad") -> v.removeSuffix("grad").toDoubleOrNull()
-      ?.let { it * Math.PI / 200.0 }
-
-    v.endsWith("turn") -> v.removeSuffix("turn").toDoubleOrNull()
-      ?.let { it * 2.0 * Math.PI }
-
-    v.endsWith("rad") -> v.removeSuffix("rad").toDoubleOrNull()
-    else -> null
-  }
-}
-
-
 /** [drawW]/[drawH], when given, are the already-resolved tile size. */
 private fun drawBitmapLayer(
   bitmap: Bitmap, layer: BackgroundLayer, canvas: Canvas, paintRect: RectF, area: RectF,
@@ -1206,162 +1177,17 @@ internal fun resolveBitmapSize(size: BackgroundSize?, imgW: Float, imgH: Float, 
   }
 }
 
-fun parseHexColor(hex: String): Int? {
-  // extract a leading hex token like "#FFF", "#FFFF", "#RRGGBB" or "#RRGGBBAA"
-  val match = COLOR_REGEX.find(hex.trim())
-  val token = match?.value ?: return null
-  val s = token.removePrefix("#")
-  val len = s.length
+/** Parsed colors by their text, packed as the native call returns them: an app reuses a handful. */
+private val colorCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+private const val COLOR_CACHE_LIMIT = 256
 
-  fun hexCharToInt(c: Char): Int = when (c) {
-    in '0'..'9' -> c - '0'
-    in 'a'..'f' -> c - 'a' + 10
-    in 'A'..'F' -> c - 'A' + 10
-    else -> -1
-  }
-
-  fun twoChar(c1: Char, c2: Char): Int {
-    val hi = hexCharToInt(c1)
-    val lo = hexCharToInt(c2)
-    if (hi == -1 || lo == -1) return -1
-    return (hi shl 4) or lo
-  }
-
-  return when (len) {
-    3 -> { // RGB, alpha=255
-      val r = hexCharToInt(s[0])
-      val g = hexCharToInt(s[1])
-      val b = hexCharToInt(s[2])
-      if (r == -1 || g == -1 || b == -1) return null
-      (255 shl 24) or ((r shl 4 or r) shl 16) or ((g shl 4 or g) shl 8) or (b shl 4 or b)
-    }
-
-    4 -> { // RGBA
-      val r = hexCharToInt(s[0])
-      val g = hexCharToInt(s[1])
-      val b = hexCharToInt(s[2])
-      val a = hexCharToInt(s[3])
-      if (r == -1 || g == -1 || b == -1 || a == -1) return null
-      ((a shl 4 or a) shl 24) or ((r shl 4 or r) shl 16) or ((g shl 4 or g) shl 8) or (b shl 4 or b)
-    }
-
-    6 -> { // RRGGBB, alpha=255
-      val r = twoChar(s[0], s[1])
-      val g = twoChar(s[2], s[3])
-      val b = twoChar(s[4], s[5])
-      if (r == -1 || g == -1 || b == -1) return null
-      (255 shl 24) or (r shl 16) or (g shl 8) or b
-    }
-
-    8 -> { // RRGGBBAA
-      val r = twoChar(s[0], s[1])
-      val g = twoChar(s[2], s[3])
-      val b = twoChar(s[4], s[5])
-      val a = twoChar(s[6], s[7])
-      if (r == -1 || g == -1 || b == -1 || a == -1) return null
-      (a shl 24) or (r shl 16) or (g shl 8) or b
-    }
-
-    else -> null
-  }
-}
-
-private fun parseColorChannel(token: String): Int? {
-  val t = token.trim()
-
-  return when {
-    t.endsWith("%") -> {
-      val v = t.dropLast(1).toFloatOrNull() ?: return null
-      ((v.coerceIn(0f, 100f) / 100f) * 255f).toInt()
-    }
-
-    else -> {
-      val v = t.toFloatOrNull() ?: return null
-      v.coerceIn(0f, 255f).toInt()
-    }
-  }
-}
-
-private fun parseAlpha(token: String?): Int {
-  if (token == null) return 255
-
-  val t = token.trim()
-
-  val alpha = when {
-    t.endsWith("%") -> {
-      val v = t.dropLast(1).toFloatOrNull() ?: return 255
-      v.coerceIn(0f, 100f) / 100f
-    }
-
-    else -> {
-      val v = t.toFloatOrNull() ?: return 255
-      v.coerceIn(0f, 1f)
-    }
-  }
-
-  return (alpha * 255f).toInt()
-}
-
-fun parseRgbColor(input: String): Int? {
-  val match = RGBA_REGEX.find(input.trim()) ?: return null
-  val body = match.groupValues[1]
-
-  val (rgbPart, alphaPart) =
-    if (body.contains('/')) {
-      val parts = body.split('/', limit = 2)
-      parts[0] to parts[1]
-    } else {
-      body to null
-    }
-
-  val components = rgbPart
-    .trim()
-    .split(COMMA_WHITESPACE_REGEX)
-    .filter { it.isNotEmpty() }
-
-  return when (components.size) {
-    3 -> {
-      val r = parseColorChannel(components[0]) ?: return null
-      val g = parseColorChannel(components[1]) ?: return null
-      val b = parseColorChannel(components[2]) ?: return null
-      val a = parseAlpha(alphaPart)
-      (a shl 24) or (r shl 16) or (g shl 8) or b
-    }
-
-    4 -> {
-      // Legacy rgba(r, g, b, a) comma-separated format
-      val r = parseColorChannel(components[0]) ?: return null
-      val g = parseColorChannel(components[1]) ?: return null
-      val b = parseColorChannel(components[2]) ?: return null
-      val a = if (alphaPart != null) parseAlpha(alphaPart) else parseAlpha(components[3])
-      (a shl 24) or (r shl 16) or (g shl 8) or b
-    }
-
-    else -> null
-  }
-}
-
+/** A CSS color as ARGB, parsed by mason-core; null when invalid or `currentColor`. */
 fun parseColor(value: String): Int? {
-  return try {
-    val color = value.trim().trimEnd(';')
-    COLOR_MAP[color.lowercase()]?.let { return it }
-    parseHexColor(color) ?: parseRgbColor(color)
-  } catch (_: Exception) {
-    null
+  val packed = colorCache[value] ?: Style.nativeParseColor(value.trimEnd(';')).also {
+    if (colorCache.size >= COLOR_CACHE_LIMIT) colorCache.clear()
+    colorCache[value] = it
   }
-}
-
-/** One `<length>` or `<percentage>` of a background position/size, or null. */
-private fun parseBackgroundLength(token: String): BackgroundOffset? {
-  val t = token.trim().lowercase()
-  if (t.endsWith("%")) {
-    return t.dropLast(1).toFloatOrNull()?.let { BackgroundOffset(it / 100f, 0f) }
-  }
-  val match = lengthPercentageRegex.matchEntire(t) ?: return null
-  val num = match.groupValues[1].toFloatOrNull() ?: return null
-  val unit = match.groupValues.getOrNull(2)
-  val px = if (unit == "dppx") num else cssPxForUnit(num, unit, null) * Mason.shared.scale
-  return BackgroundOffset(0f, px)
+  return if (packed ushr 32 == 1L) packed.toInt() else null
 }
 
 private fun isHorizontalKeyword(t: String) = t == "left" || t == "right"
@@ -1372,124 +1198,5 @@ private fun keywordOffset(t: String): BackgroundOffset? = when (t) {
   "center" -> BackgroundOffset(0.5f, 0f)
   "right", "bottom" -> BackgroundOffset(1f, 0f)
   else -> null
-}
-
-/** `background-position-x`/`-y`: a keyword, a length, or `<edge> <offset>`. */
-fun parseAxisPosition(parts: List<String>, horizontal: Boolean): BackgroundOffset? {
-  val tokens = parts.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-  if (tokens.isEmpty()) return null
-  val first = tokens[0]
-  val edgeOk = if (horizontal) isHorizontalKeyword(first) || first == "center" else isVerticalKeyword(first) || first == "center"
-  if (tokens.size == 1) {
-    return if (edgeOk) keywordOffset(first) else parseBackgroundLength(first)
-  }
-  if (tokens.size == 2 && edgeOk && first != "center") {
-    val offset = parseBackgroundLength(tokens[1]) ?: return null
-    val edge = keywordOffset(first)!!
-    // `right 10px` means 10px in from the right: a negative device offset.
-    return if (edge.fraction == 1f) BackgroundOffset(1f - offset.fraction, -offset.px) else offset
-  }
-  return null
-}
-
-/** CSS `background-position` with the 1-, 2-, 3- and 4-value syntaxes. */
-fun parsePosition(parts: List<String>): BackgroundPosition? {
-  val tokens = parts.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-  if (tokens.isEmpty() || tokens.size > 4) return null
-  when (tokens.size) {
-    1 -> {
-      val t = tokens[0]
-      return when {
-        isVerticalKeyword(t) -> BackgroundPosition(BackgroundOffset(0.5f), keywordOffset(t)!!)
-        else -> BackgroundPosition(
-          keywordOffset(t) ?: parseBackgroundLength(t) ?: return null,
-          BackgroundOffset(0.5f)
-        )
-      }
-    }
-    2 -> {
-      var a = tokens[0]
-      var b = tokens[1]
-      // `top left` is legal: keywords may swap axes, lengths may not.
-      if (isVerticalKeyword(a) || isHorizontalKeyword(b)) {
-        val tmp = a; a = b; b = tmp
-      }
-      val x = keywordOffset(a)?.takeIf { !isVerticalKeyword(a) } ?: parseBackgroundLength(a) ?: return null
-      val y = keywordOffset(b)?.takeIf { !isHorizontalKeyword(b) } ?: parseBackgroundLength(b) ?: return null
-      return BackgroundPosition(x, y)
-    }
-    else -> {
-      // 3/4-value: edge keywords each optionally followed by an offset.
-      var x: BackgroundOffset? = null
-      var y: BackgroundOffset? = null
-      var i = 0
-      while (i < tokens.size) {
-        val kw = tokens[i]
-        val offset = tokens.getOrNull(i + 1)?.let { parseBackgroundLength(it) }
-        val pair = if (offset != null) listOf(kw, tokens[i + 1]) else listOf(kw)
-        when {
-          isHorizontalKeyword(kw) || (kw == "center" && x == null && !isVerticalKeyword(tokens.getOrNull(i + 1) ?: "")) ->
-            x = parseAxisPosition(pair, horizontal = true) ?: return null
-          isVerticalKeyword(kw) || kw == "center" ->
-            y = parseAxisPosition(pair, horizontal = false) ?: return null
-          else -> return null
-        }
-        i += pair.size
-      }
-      return BackgroundPosition(x ?: BackgroundOffset(0.5f), y ?: BackgroundOffset(0.5f))
-    }
-  }
-}
-
-fun parseSize(value: String): BackgroundSize? {
-  val s = value.trim().lowercase()
-  return when (s) {
-    "cover", "contain" -> BackgroundSize(keyword = s)
-    "auto", "auto auto" -> BackgroundSize()
-    else -> {
-      val tokens = s.split(WHITESPACE_REGEX)
-      if (tokens.isEmpty() || tokens.size > 2) return null
-      val w = if (tokens[0] == "auto") null else parseBackgroundLength(tokens[0]) ?: return null
-      val h = tokens.getOrNull(1)?.let { if (it == "auto") null else parseBackgroundLength(it) ?: return null }
-      BackgroundSize(w, h)
-    }
-  }
-}
-
-fun splitTopLevelCommas(input: String): List<String> {
-  val result = mutableListOf<String>()
-  val current = StringBuilder()
-  var depth = 0
-
-  for (c in input) {
-    when (c) {
-      '(' -> {
-        depth++
-        current.append(c)
-      }
-
-      ')' -> {
-        depth--
-        current.append(c)
-      }
-
-      ',' -> {
-        if (depth == 0) {
-          result += current.toString()
-          current.setLength(0)
-        } else {
-          current.append(c)
-        }
-      }
-
-      else -> current.append(c)
-    }
-  }
-
-  if (current.isNotEmpty()) {
-    result += current.toString()
-  }
-
-  return result
 }
 

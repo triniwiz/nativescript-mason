@@ -1572,6 +1572,9 @@ function cssInitialIfReset(value: string, initial: string): string {
  * as `rgba(...)`, or null. Core's `Color` resolves `color-mix()` through
  * @csstools' parser; any other function is handed over as an identity mix.
  */
+/** Relative color syntax, which mason-core does not read yet. */
+const RELATIVE_COLOR = /\(\s*from\s/i;
+
 export function cssColorToRgba(color: string): string | null {
   const color_ = new Color(/^color-mix\(/i.test(color) ? color : `color-mix(in srgb, ${color} 100%, transparent)`);
   if (color_.argb === -1) {
@@ -1867,13 +1870,12 @@ export class Style {
     }
   }
 
-  // Every string-valued property goes through here on its way to the platform,
-  // whose parsers don't read modern colour syntax; see css-colors.ts.
+  // Every string-valued property goes through here on its way to mason-core, which reads every
+  // color syntax except relative colors (`oklch(from ...)`) and evaluates no calc().
   private coerceCssStringValue(value: any): string {
     if (typeof value === 'string') {
-      // Nor do they evaluate calc()/min()/max()/clamp(); see css-math.ts.
       const resolved = hasCssMathFunction(value) ? resolveCssMathIn(value, this.emBasisFor(value)) : value;
-      return resolveCssColors(resolved, cssColorToRgba);
+      return RELATIVE_COLOR.test(resolved) ? resolveCssColors(resolved, cssColorToRgba) : resolved;
     }
     if (value == null) {
       return '';
