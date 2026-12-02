@@ -528,7 +528,10 @@ fn draw_image_cairo(el: &Element, cr: &cairo::Context, image: &Image, rect: &gra
     match image {
         Image::Gradient(_) => {}
         Image::Url { src } => {
-            if let Some(surface) = crate::image::texture_for(src, el.upcast_ref())
+            // SVG is drawn at the px size the rect lands at on this canvas.
+            let m = cr.matrix();
+            let (sx, sy) = (m.xx().hypot(m.yx()), m.xy().hypot(m.yy()));
+            if let Some(surface) = crate::image::texture_at(src, el, (w * sx) as f32, (h * sy) as f32)
                 .as_ref()
                 .and_then(texture_surface)
             {
@@ -641,7 +644,7 @@ pub fn sample_stops(stops: &[css::Stop], t: f32) -> u32 {
 }
 
 /// Luminance into alpha (mask-mode: luminance), on premultiplied ARGB32.
-fn luminance_to_alpha(surface: &mut cairo::ImageSurface) {
+pub(crate) fn luminance_to_alpha(surface: &mut cairo::ImageSurface) {
     surface.flush();
     let stride = surface.stride() as usize;
     let (w, h) = (surface.width() as usize, surface.height() as usize);
@@ -671,7 +674,7 @@ fn canvas_scale(area: &graphene::Rect, scale: f64) -> f64 {
     }
 }
 
-fn new_surface(w: i32, h: i32) -> Option<cairo::ImageSurface> {
+pub(crate) fn new_surface(w: i32, h: i32) -> Option<cairo::ImageSurface> {
     cairo::ImageSurface::create(cairo::Format::ARgb32, w.max(1), h.max(1)).ok()
 }
 
@@ -841,7 +844,7 @@ fn mask_surface(
     acc
 }
 
-fn surface_texture(mut surface: cairo::ImageSurface) -> Option<gdk::Texture> {
+pub(crate) fn surface_texture(mut surface: cairo::ImageSurface) -> Option<gdk::Texture> {
     surface.flush();
     let (w, h, stride) = (surface.width(), surface.height(), surface.stride() as usize);
     let bytes = {
