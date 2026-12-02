@@ -274,6 +274,43 @@ pub extern "C" fn mason_css_parse_color(value: *const c_char, out_argb: *mut u32
     }
 }
 
+/// A `style` attribute's declarations, parsed by mason-core: the ones stored in the style buffer
+/// are written into the `len`-byte `buffer`, and their state bits go to `out_state` (low, high).
+/// Returns the rest as `name US value RS ...` (ASCII 0x1F / 0x1E), freed with
+/// `mason_util_destroy_string`, or null when there is none.
+#[no_mangle]
+pub extern "C" fn mason_css_apply_declarations(
+    block: *const c_char,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    scale: f32,
+    current_argb: u32,
+    buffer: *mut u8,
+    len: usize,
+    out_state: *mut u64,
+) -> *mut c_char {
+    use mason_core::css::box_values::BoxBasis;
+    if buffer.is_null() || len < mason_core::style::arena::STYLE_BUFFER_SIZE {
+        return std::ptr::null_mut();
+    }
+    let buf = unsafe { std::slice::from_raw_parts_mut(buffer, len) };
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, scale };
+    let applied = mason_core::css::declarations::apply_block(&as_str(block).unwrap_or_default(), &basis, current_argb, buf);
+    if !out_state.is_null() {
+        unsafe {
+            *out_state = applied.state as u64;
+            *out_state.add(1) = (applied.state >> 64) as u64;
+        }
+    }
+    if applied.rest.is_empty() {
+        return std::ptr::null_mut();
+    }
+    let joined = mason_core::css::declarations::join(&applied.rest);
+    std::ffi::CString::new(joined).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
 #[no_mangle]
 pub extern "C" fn mason_background_buffer_release(buffer: *mut CMasonBuffer) {
     crate::node::mason_node_release_float_rects_buffer(buffer);

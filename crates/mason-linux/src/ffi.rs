@@ -1120,6 +1120,28 @@ pub unsafe extern "C" fn mason_gtk_css_apply_style(
     apply(property as u8, &css, &basis, if current == 0 { 0xff00_0000 } else { current }, buf)
 }
 
+/// An inline style attribute written into the element's style buffer by mason-core. Returns the
+/// committed state as four comma-separated words, a group separator (U+001D), then the
+/// declarations it doesn't store as `name US value RS ...`. Valid until the next returned string.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_apply_declarations(w: W, block: *const c_char, em: f32, rem: f32) -> *const c_char {
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::declarations::{apply_block, join};
+    use mason_core::css::filter::LengthBasis;
+    let css = string(block);
+    // Empty when `w` isn't a Mason element: the caller applies the block itself.
+    let Some(el) = element(w) else { return ret(String::new()) };
+    let viewport = if css.contains('v') { el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32)) } else { (0.0, 0.0) };
+    let buf = engine::style_mut(&el.node());
+    let at = StyleKeys::FONT_COLOR as usize;
+    let current = buf.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    // GTK lengths are logical pixels, so CSS px are not scaled.
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport }, scale: 1.0 };
+    let applied = apply_block(&css, &basis, if current == 0 { 0xff00_0000 } else { current }, buf);
+    let s = applied.state;
+    ret(format!("{},{},{},{}\u{1d}{}", s as u32, (s >> 32) as u32, (s >> 64) as u32, (s >> 96) as u32, join(&applied.rest)))
+}
+
 /// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {

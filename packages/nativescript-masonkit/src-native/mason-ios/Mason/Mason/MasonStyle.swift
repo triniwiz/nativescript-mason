@@ -3174,6 +3174,37 @@ public class MasonStyle: NSObject {
     return true
   }
 
+  /// A `style` attribute's declarations: mason-core writes the ones stored in this style's buffer
+  /// and the state is committed here; the rest come back for the caller's setters.
+  internal func applyDeclarations(_ block: String) -> [(String, String)] {
+    prepareMut()
+    let units = CssUnitScan(block)
+    let em = units.em ? resolvedFontSize : 0
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
+    let current = units.currentColor ? resolvedColor : 0
+    let buffer = values
+    var halves: [UInt64] = [0, 0]
+    let rest = mason_css_apply_declarations(block, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
+                                            NSCMason.scale, current, buffer.mutableBytes.assumingMemoryBound(to: UInt8.self),
+                                            UInt(buffer.length), &halves)
+    let state = StateKeys(low: halves[0], high: halves[1])
+    if state != .none {
+      if state.contains(.borderRadius) { CSSBorderRenderer.syncBorderRadiusFromBuffer(self) }
+      let border = MasonStyle.borderStates.union(.borderRadius)
+      if (state.low & border.low) != 0 || (state.high & border.high) != 0 {
+        mBorderRender.invalidateCache()
+        (node.view as? MasonUIView)?.invalidateDrawFlags()
+      }
+      setOrAppendState(state)
+    }
+    guard let rest else { return [] }
+    defer { mason_util_destroy_string(rest) }
+    return String(cString: rest).split(separator: "\u{1E}").compactMap { declaration in
+      let parts = declaration.split(separator: "\u{1F}", maxSplits: 1, omittingEmptySubsequences: false)
+      return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
+    }
+  }
+
   private static let borderStates = StateKeys.border.union(.borderStyle).union(.borderColor)
   private static let decorationStates: [StateKeys] = [.decorationLine, .decorationStyle, .decorationColor, .decorationThinkness]
 

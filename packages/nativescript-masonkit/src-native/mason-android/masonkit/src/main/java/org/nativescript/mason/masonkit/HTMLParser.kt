@@ -82,7 +82,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     private val VIEWPORT_UNIT = Regex("[0-9.](vw|vh|vmin|vmax)\\b", RegexOption.IGNORE_CASE)
 
     // Inline declarations that used vw/vh/vmin/vmax, applied again when the window resizes.
-    private val viewportStyles = java.util.WeakHashMap<Element, List<Pair<String, String>>>()
+    private val viewportStyles = java.util.WeakHashMap<Element, String>()
 
     /** True when CSS text holds a vw/vh/vmin/vmax length. */
     @JvmStatic
@@ -92,11 +92,9 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     /** Resolves parsed inline viewport units again against the current window. */
     internal fun refreshViewportStyles(mason: Mason) {
       if (viewportStyles.isEmpty()) return
-      for ((element, declarations) in viewportStyles.entries.toList()) {
+      for ((element, block) in viewportStyles.entries.toList()) {
         val parser = HTMLParser(mason, element.view.context)
-        element.configure { style ->
-          for ((property, value) in declarations) parser.applyStyleProperty(property, value, style)
-        }
+        element.configure { style -> parser.applyDeclarations(block, style) }
       }
     }
 
@@ -568,27 +566,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
 
   // region Inline Style Parsing
 
-  /**
-   * Split an inline `style` attribute into (property, value) pairs.
-   *
-   * Splits on `;` and `:` while ignoring both inside parentheses or quotes,
-   * so values like `url(data:image/png;base64,...)` and `"A;B"` stay intact.
-   */
-  private fun splitDeclarations(styleString: String): List<Pair<String, String>> {
-    val out = mutableListOf<Pair<String, String>>()
-    for (declaration in splitTopLevel(styleString, ';')) {
-      if (declaration.isBlank()) continue
-      val colon = indexOfTopLevel(declaration, ':')
-      if (colon <= 0) continue
-      val property = declaration.substring(0, colon).trim().lowercase()
-      val value = declaration.substring(colon + 1).trim()
-      if (property.isNotEmpty() && value.isNotEmpty()) {
-        out.add(property to value)
-      }
-    }
-    return out
-  }
-
   /** Split on [separator], ignoring occurrences inside quotes or parentheses. */
   private fun splitTopLevel(input: String, separator: Char): List<String> {
     val out = mutableListOf<String>()
@@ -641,255 +618,21 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
   }
 
   private fun applyInlineStyle(styleString: String, element: Element) {
-    val declarations = splitDeclarations(styleString)
-    element.configure { style ->
-      for ((property, value) in declarations) {
-        applyStyleProperty(property, value, style)
-      }
-    }
-    val viewport = declarations.filter { hasViewportUnit(it.second) }
-    if (viewport.isNotEmpty()) viewportStyles[element] = viewport
+    element.configure { style -> applyDeclarations(styleString, style) }
+    if (hasViewportUnit(styleString)) viewportStyles[element] = styleString
   }
 
+  /** mason-core applies the buffer properties; the rest go through the style's own setters. */
+  private fun applyDeclarations(block: String, style: Style) {
+    for ((property, value) in style.applyDeclarations(block)) applyStyleProperty(property, value, style)
+  }
+
+  /** The declarations mason-core leaves for the platform: non-buffer values with their own parsers. */
   private fun applyStyleProperty(property: String, value: String, style: Style) {
     when (property) {
-      "display" -> when (value) {
-        "flex" -> style.display = Display.Flex
-        "grid" -> style.display = Display.Grid
-        "block" -> style.display = Display.Block
-        "inline" -> style.display = Display.Inline
-        "inline-block" -> style.display = Display.InlineBlock
-        "inline-flex" -> style.display = Display.InlineFlex
-        "inline-grid" -> style.display = Display.InlineGrid
-        "none" -> style.display = Display.None
-      }
-
-      "flex-direction" -> when (value) {
-        "row" -> style.flexDirection = FlexDirection.Row
-        "column" -> style.flexDirection = FlexDirection.Column
-        "row-reverse" -> style.flexDirection = FlexDirection.RowReverse
-        "column-reverse" -> style.flexDirection = FlexDirection.ColumnReverse
-      }
-
-      "justify-content" -> when (value) {
-        "flex-start", "start" -> style.justifyContent = JustifyContent.Start
-        "flex-end", "end" -> style.justifyContent = JustifyContent.End
-        "center" -> style.justifyContent = JustifyContent.Center
-        "space-between" -> style.justifyContent = JustifyContent.SpaceBetween
-        "space-around" -> style.justifyContent = JustifyContent.SpaceAround
-        "space-evenly" -> style.justifyContent = JustifyContent.SpaceEvenly
-      }
-
-      "align-items" -> when (value) {
-        "flex-start", "start" -> style.alignItems = AlignItems.Start
-        "flex-end", "end" -> style.alignItems = AlignItems.End
-        "center" -> style.alignItems = AlignItems.Center
-        "stretch" -> style.alignItems = AlignItems.Stretch
-        "baseline" -> style.alignItems = AlignItems.Baseline
-      }
-
-      "align-self" -> when (value) {
-        "flex-start", "start" -> style.alignSelf = AlignSelf.Start
-        "flex-end", "end" -> style.alignSelf = AlignSelf.End
-        "center" -> style.alignSelf = AlignSelf.Center
-        "stretch" -> style.alignSelf = AlignSelf.Stretch
-        "baseline" -> style.alignSelf = AlignSelf.Baseline
-      }
-
-      "flex-wrap" -> when (value) {
-        "nowrap" -> style.flexWrap = FlexWrap.NoWrap
-        "wrap" -> style.flexWrap = FlexWrap.Wrap
-        "wrap-reverse" -> style.flexWrap = FlexWrap.WrapReverse
-      }
-
-      "flex-grow" -> value.toFloatOrNull()?.let { style.flexGrow = it }
-
-      "flex-shrink" -> value.toFloatOrNull()?.let { style.flexShrink = it }
-
-      "gap" -> {
-        // `gap` accepts one value (both axes) or two (`row-gap column-gap`).
-        val gapTokens = value.split(WHITESPACE).filter { it.isNotEmpty() }
-        if (gapTokens.size >= 2) {
-          val row = parseLengthPercentage(gapTokens[0])
-          val column = parseLengthPercentage(gapTokens[1])
-          if (row != null && column != null) style.gap = Size(row, column)
-        } else {
-          parseLengthPercentage(value)?.let { v -> style.gap = Size(v, v) }
-        }
-      }
-
-      "row-gap" -> parseLengthPercentage(value)?.let { v ->
-        style.gap = Size(v, style.gap.height)
-      }
-      "column-gap" -> parseLengthPercentage(value)?.let { v ->
-        style.gap = Size(style.gap.width, v)
-      }
-
-      "color" -> style.setColor(value)
-
       "background-color" -> style.setBackgroundColor(value)
-
-      "font-size" -> parseFloatValue(value)?.let { style.fontSize = it }
-
-      "font-weight" -> when (value) {
-        "bold", "700" -> style.fontWeight = FontWeight.Bold
-        "normal", "400" -> style.fontWeight = FontWeight.Normal
-        "100", "thin" -> style.fontWeight = FontWeight.Thin
-        "200" -> style.fontWeight = FontWeight.ExtraLight
-        "300", "light" -> style.fontWeight = FontWeight.Light
-        "500", "medium" -> style.fontWeight = FontWeight.Medium
-        "600", "semibold" -> style.fontWeight = FontWeight.SemiBold
-        "800" -> style.fontWeight = FontWeight.ExtraBold
-        "900", "black" -> style.fontWeight = FontWeight.Black
-      }
-
-      "width" -> parseDimension(value)?.let { d ->
-        val current = style.size
-        style.size = Size(d, current.height)
-      }
-
-      "height" -> parseDimension(value)?.let { d ->
-        val current = style.size
-        style.size = Size(current.width, d)
-      }
-
-      "min-width" -> parseDimension(value)?.let { style.minWidth = it }
-      "min-height" -> parseDimension(value)?.let { style.minHeight = it }
-      "max-width" -> parseDimension(value)?.let { style.maxWidth = it }
-      "max-height" -> parseDimension(value)?.let { style.maxHeight = it }
-
-      "border" -> style.border = value
-
-      "border-left" -> style.borderLeft = value
-
-      "border-right" -> style.borderRight = value
-
-      "border-top" -> style.borderTop = value
-
-      "border-bottom" -> style.borderBottom = value
-
-      "border-radius" -> style.borderRadius = value
-
-      "padding" -> style.paddingCss = value
-
-      "padding-left" -> parseLengthPercentage(value)?.let { v ->
-        val current = style.padding
-        style.padding = Rect(current.top, current.right, current.bottom, v)
-      }
-
-      "padding-right" -> parseLengthPercentage(value)?.let { v ->
-        val current = style.padding
-        style.padding = Rect(current.top, v, current.bottom, current.left)
-      }
-
-      "padding-top" -> parseLengthPercentage(value)?.let { v ->
-        val current = style.padding
-        style.padding = Rect(v, current.right, current.bottom, current.left)
-      }
-
-      "padding-bottom" -> parseLengthPercentage(value)?.let { v ->
-        val current = style.padding
-        style.padding = Rect(current.top, current.right, v, current.left)
-      }
-
-      "margin" -> style.marginCss = value
-
-      "margin-left" -> parseLengthPercentageAuto(value)?.let { style.marginLeft = it }
-      "margin-right" -> parseLengthPercentageAuto(value)?.let { style.marginRight = it }
-      "margin-top" -> parseLengthPercentageAuto(value)?.let { style.marginTop = it }
-      "margin-bottom" -> parseLengthPercentageAuto(value)?.let { style.marginBottom = it }
-
-      "position" -> when (value) {
-        "static" -> style.position = Position.Static
-        "relative" -> style.position = Position.Relative
-        "absolute" -> style.position = Position.Absolute
-        "fixed" -> style.position = Position.Fixed
-        "sticky" -> style.position = Position.Sticky
-      }
-
-      "overflow" -> parseOverflow(value)?.let { style.overflow = Point(it, it) }
-      "overflow-x" -> parseOverflow(value)?.let { style.overflowX = it }
-      "overflow-y" -> parseOverflow(value)?.let { style.overflowY = it }
-
-      "text-align" -> when (value) {
-        "left" -> style.textAlign = TextAlign.Left
-        "center" -> style.textAlign = TextAlign.Center
-        "right" -> style.textAlign = TextAlign.Right
-        "justify" -> style.textAlign = TextAlign.Justify
-        "start" -> style.textAlign = TextAlign.Start
-        "end" -> style.textAlign = TextAlign.End
-      }
-
-      // region Additional flex / grid alignment
-
-      "align-content" -> when (value) {
-        "flex-start", "start" -> style.alignContent = AlignContent.Start
-        "flex-end", "end" -> style.alignContent = AlignContent.End
-        "center" -> style.alignContent = AlignContent.Center
-        "stretch" -> style.alignContent = AlignContent.Stretch
-        "space-between" -> style.alignContent = AlignContent.SpaceBetween
-        "space-around" -> style.alignContent = AlignContent.SpaceAround
-        "space-evenly" -> style.alignContent = AlignContent.SpaceEvenly
-        "normal" -> style.alignContent = AlignContent.Normal
-      }
-
-      "justify-items" -> when (value) {
-        "flex-start", "start" -> style.justifyItems = JustifyItems.Start
-        "flex-end", "end" -> style.justifyItems = JustifyItems.End
-        "center" -> style.justifyItems = JustifyItems.Center
-        "stretch" -> style.justifyItems = JustifyItems.Stretch
-        "baseline" -> style.justifyItems = JustifyItems.Baseline
-        "normal" -> style.justifyItems = JustifyItems.Normal
-      }
-
-      "justify-self" -> when (value) {
-        "flex-start", "start" -> style.justifySelf = JustifySelf.Start
-        "flex-end", "end" -> style.justifySelf = JustifySelf.End
-        "center" -> style.justifySelf = JustifySelf.Center
-        "stretch" -> style.justifySelf = JustifySelf.Stretch
-        "baseline" -> style.justifySelf = JustifySelf.Baseline
-        "normal" -> style.justifySelf = JustifySelf.Normal
-      }
-
-      "flex" -> applyFlexShorthand(value, style)
-      "flex-basis" -> parseDimension(value)?.let { style.flexBasis = it }
-
-      // endregion
-
-      // region Positioning
-
-      "inset" -> style.insetCss = value
-      "top" -> parseLengthPercentageAuto(value)?.let { v ->
-        val c = style.inset
-        style.inset = Rect(v, c.right, c.bottom, c.left)
-      }
-      "right" -> parseLengthPercentageAuto(value)?.let { v ->
-        val c = style.inset
-        style.inset = Rect(c.top, v, c.bottom, c.left)
-      }
-      "bottom" -> parseLengthPercentageAuto(value)?.let { v ->
-        val c = style.inset
-        style.inset = Rect(c.top, c.right, v, c.left)
-      }
-      "left" -> parseLengthPercentageAuto(value)?.let { v ->
-        val c = style.inset
-        style.inset = Rect(c.top, c.right, c.bottom, v)
-      }
-
-      "aspect-ratio" -> style.aspectRatio = parseAspectRatio(value)
-
-      "box-sizing" -> when (value) {
-        "border-box" -> style.boxSizing = BoxSizing.BorderBox
-        "content-box" -> style.boxSizing = BoxSizing.ContentBox
-      }
-
-      "direction" -> when (value) {
-        "ltr" -> style.direction = Direction.LTR
-        "rtl" -> style.direction = Direction.RTL
-        "inherit" -> style.direction = Direction.Inherit
-      }
-
-      // endregion
+      "font-family" -> style.fontFamily = value
+      "font-variant-numeric" -> style.fontVariantNumericString = value
 
       // region Grid
 
@@ -916,7 +659,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
 
       // region Visual (pass-through CSS string parsers)
 
-      "corner-shape" -> style.cornerShape = value
       "box-shadow" -> style.boxShadow = value
       "text-shadow" -> style.textShadow = value
       "filter" -> style.filter = value
@@ -958,103 +700,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
       }
       "clip-path" -> style.clipPath = value
       "border-image" -> style.borderImage = value
-
-      "z-index" -> value.toIntOrNull()?.let { style.zIndex = it }
-
-      "float" -> when (value) {
-        "none" -> style.float = org.nativescript.mason.masonkit.enums.Float.None
-        "left" -> style.float = org.nativescript.mason.masonkit.enums.Float.Left
-        "right" -> style.float = org.nativescript.mason.masonkit.enums.Float.Right
-      }
-
-      "clear" -> when (value) {
-        "none" -> style.clear = Clear.None
-        "left" -> style.clear = Clear.Left
-        "right" -> style.clear = Clear.Right
-        "both" -> style.clear = Clear.Both
-      }
-
-      "object-fit" -> when (value) {
-        "fill" -> style.objectFit = ObjectFit.Fill
-        "contain" -> style.objectFit = ObjectFit.Contain
-        "cover" -> style.objectFit = ObjectFit.Cover
-        "none" -> style.objectFit = ObjectFit.None
-        "scale-down" -> style.objectFit = ObjectFit.ScaleDown
-      }
-
-      "list-style-type" -> when (value) {
-        "none" -> style.listStyleType = ListStyleType.None
-        "disc" -> style.listStyleType = ListStyleType.Disc
-        "circle" -> style.listStyleType = ListStyleType.Circle
-        "square" -> style.listStyleType = ListStyleType.Square
-        "decimal" -> style.listStyleType = ListStyleType.Decimal
-      }
-      "list-style-position" -> when (value) {
-        "inside" -> style.listStylePosition = ListStylePosition.Inside
-        "outside" -> style.listStylePosition = ListStylePosition.Outside
-      }
-
-      // endregion
-
-      // region Text / font
-
-      "font-family" -> style.fontFamily = value
-      "font-style" -> when (value) {
-        "italic" -> style.fontStyle = FontStyle.Italic
-        "oblique" -> style.fontStyle = FontStyle.Oblique()
-        "normal" -> style.fontStyle = FontStyle.Normal
-      }
-      "line-height" -> if (value != "normal") parseFloatValue(value)?.let { style.lineHeight = it }
-      "letter-spacing" -> if (value == "normal") {
-        style.letterSpacing = 0f
-      } else {
-        parseFloatValue(value)?.let { style.letterSpacing = it }
-      }
-      "font-variant-numeric" -> style.fontVariantNumericString = value
-
-      "text-decoration" -> style.setTextDecoration(value)
-      "text-decoration-line" -> style.textDecorationLine = value
-      "text-decoration-color" -> style.textDecorationColor = value
-      "text-decoration-style" -> style.textDecorationStyle = value
-      "text-decoration-thickness" -> parseLength(style, value)?.let { style.decorationThickness = it }
-
-      "text-transform" -> when (value) {
-        "none" -> style.textTransform = Styles.TextTransform.None
-        "capitalize" -> style.textTransform = Styles.TextTransform.Capitalize
-        "uppercase" -> style.textTransform = Styles.TextTransform.Uppercase
-        "lowercase" -> style.textTransform = Styles.TextTransform.Lowercase
-      }
-
-      "white-space" -> when (value) {
-        "normal" -> style.whiteSpace = Styles.WhiteSpace.Normal
-        "pre" -> style.whiteSpace = Styles.WhiteSpace.Pre
-        "pre-wrap" -> style.whiteSpace = Styles.WhiteSpace.PreWrap
-        "pre-line" -> style.whiteSpace = Styles.WhiteSpace.PreLine
-        "nowrap" -> style.whiteSpace = Styles.WhiteSpace.NoWrap
-        "break-spaces" -> style.whiteSpace = Styles.WhiteSpace.BreakSpaces
-      }
-
-      "text-wrap" -> when (value) {
-        "wrap" -> style.textWrap = Styles.TextWrap.Wrap
-        "nowrap" -> style.textWrap = Styles.TextWrap.NoWrap
-        "balance" -> style.textWrap = Styles.TextWrap.Balance
-        "pretty" -> style.textWrap = Styles.TextWrap.Pretty
-      }
-
-      "text-overflow" -> when (value) {
-        "clip" -> style.textOverflow = Styles.TextOverflow.Clip
-        "ellipsis" -> style.textOverflow = Styles.TextOverflow.Ellipse
-      }
-
-      "text-justify" -> when (value) {
-        "none" -> style.textJustify = Styles.TextJustify.None
-        "auto" -> style.textJustify = Styles.TextJustify.Auto
-        "inter-word" -> style.textJustify = Styles.TextJustify.InterWord
-        "inter-character" -> style.textJustify = Styles.TextJustify.InterCharacter
-        "distribute" -> style.textJustify = Styles.TextJustify.Distribute
-      }
-
-      // endregion
     }
   }
 
@@ -1077,77 +722,9 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     }
   }
 
-  private fun parseFloatValue(value: String): Float? {
-    return when {
-      value.endsWith("px") -> value.dropLast(2).toFloatOrNull()
-      value.endsWith("pt") -> value.dropLast(2).toFloatOrNull()
-      value.endsWith("em") -> value.dropLast(2).toFloatOrNull()?.let { it * 16f }
-      value.endsWith("rem") -> value.dropLast(3).toFloatOrNull()?.let { it * 16f }
-      else -> value.toFloatOrNull()
-    }
-  }
-
-  private fun parseOverflow(value: String): Overflow? = when (value) {
-    "visible" -> Overflow.Visible
-    "hidden" -> Overflow.Hidden
-    "scroll" -> Overflow.Scroll
-    "clip" -> Overflow.Clip
-    "auto" -> Overflow.Auto
-    else -> null
-  }
-
   /** First whitespace-delimited token (e.g. the line keyword of a `text-decoration` shorthand). */
   private fun firstToken(value: String): String =
     value.split(WHITESPACE).firstOrNull { it.isNotEmpty() } ?: value
-
-  /** Parses `aspect-ratio` as a ratio (`16 / 9`) or a single number (`1.5`). */
-  private fun parseAspectRatio(value: String): Float? {
-    val v = value.lowercase()
-    if (v == "auto") return null
-    if (v.contains("/")) {
-      val parts = v.split("/")
-      if (parts.size == 2) {
-        val w = parts[0].trim().toFloatOrNull()
-        val h = parts[1].trim().toFloatOrNull()
-        if (w != null && h != null && h != 0f) return w / h
-      }
-      return null
-    }
-    return v.toFloatOrNull()
-  }
-
-  /**
-   * Parses the `flex` shorthand (`none`, `auto`, `<grow>`, `<grow> <shrink>`,
-   * `<grow> <shrink> <basis>`, `<grow> <basis>`).
-   */
-  private fun applyFlexShorthand(value: String, style: Style) {
-    when (value.trim().lowercase()) {
-      "none" -> { style.flexGrow = 0f; style.flexShrink = 0f; style.flexBasis = Dimension.Auto; return }
-      "auto" -> { style.flexGrow = 1f; style.flexShrink = 1f; style.flexBasis = Dimension.Auto; return }
-      "initial" -> { style.flexGrow = 0f; style.flexShrink = 1f; style.flexBasis = Dimension.Auto; return }
-    }
-
-    var grow: Float? = null
-    var shrink: Float? = null
-    var basis: Dimension? = null
-    for (token in value.split(WHITESPACE).filter { it.isNotEmpty() }) {
-      // A plain unitless number is a grow/shrink factor; anything else is a basis.
-      if (token == "auto" || token.endsWith("%") || token.endsWith("px")) {
-        basis = parseDimension(token)
-      } else {
-        val n = token.toFloatOrNull()
-        if (n != null) {
-          if (grow == null) grow = n else if (shrink == null) shrink = n
-        } else {
-          basis = parseDimension(token)
-        }
-      }
-    }
-    style.flexGrow = grow ?: 1f
-    style.flexShrink = shrink ?: 1f
-    // `flex: 1` resolves basis to 0; an explicit basis token overrides that.
-    style.flexBasis = basis ?: Dimension.Points(0f)
-  }
 
   /** Parses the `inset` shorthand (1–4 values, CSS order top / right / bottom / left). */
   // endregion

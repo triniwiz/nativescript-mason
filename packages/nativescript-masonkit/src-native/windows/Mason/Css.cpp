@@ -1067,6 +1067,36 @@ namespace winrt::NativeScript::Mason::implementation
         return mason_css_apply_style(static_cast<uint8_t>(property & 0xff), css.data(), em, rem, vw, vh, 1.0f, current, data, mason_style_keys::kStyleBufferSize);
     }
 
+    // mason-core writes what the style buffer holds. Returns the committed state as four
+    // comma-separated words, U+001D, then the rest as `name US value RS ...`; empty when
+    // `element` isn't a Mason element.
+    hstring Css::ApplyDeclarations(mux::UIElement const& element, hstring const& block, float em, float rem)
+    {
+        auto masonElement = element ? element.try_as<nsm::IMasonElement>() : nullptr;
+        if (!masonElement) return {};
+        auto handle = masonElement.Style();
+        if (!handle) return {};
+        auto style = winrt::get_self<implementation::Style>(handle);
+        uint8_t* data = mason_style_prepare_mut_ptr(style->MasonPtr(), style->NodePtr());
+        if (!data) return {};
+        const std::string css = winrt::to_string(block);
+        const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        uint32_t current = 0;
+        std::memcpy(&current, data + mason_style_keys::kFontColor, sizeof current);
+        if (!current) current = 0xff000000;
+        uint64_t state[2]{};
+        // Windows lengths are DIPs, so CSS px are not scaled.
+        char* rest = mason_css_apply_declarations(css.c_str(), em, rem, vw, vh, 1.0f, current, data, mason_style_keys::kStyleBufferSize, state);
+        std::string out = std::to_string(static_cast<uint32_t>(state[0])) + ',' + std::to_string(static_cast<uint32_t>(state[0] >> 32)) + ','
+            + std::to_string(static_cast<uint32_t>(state[1])) + ',' + std::to_string(static_cast<uint32_t>(state[1] >> 32)) + '\x1d';
+        if (rest)
+        {
+            out += rest;
+            mason_util_destroy_string(rest);
+        }
+        return winrt::to_hstring(out);
+    }
+
     void Css::SetAppFolder(hstring const& path)
     {
         std::wstring folder{ path.c_str() };

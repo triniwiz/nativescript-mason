@@ -379,13 +379,15 @@ namespace mason_atlas
                         if (FAILED(factory->CreatePathGeometry(wave.put())) || FAILED(wave->Open(sink.put()))) break;
                         const float half = (std::max)(t * 3.0f, 2.0f / scale);
                         const float amplitude = t * 1.5f;
-                        sink->BeginFigure(D2D1::Point2F(x0, y), D2D1_FIGURE_BEGIN_HOLLOW);
+                        // An underline's wave hangs below its position, clear of the glyphs.
+                        const float mid = flag == 1 ? y + amplitude : y;
+                        sink->BeginFigure(D2D1::Point2F(x0, mid), D2D1_FIGURE_BEGIN_HOLLOW);
                         bool up = true;
                         for (float x = x0; x < x1; x += half)
                         {
                             const float end = (std::min)(x + half, x1);
-                            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F((x + end) * 0.5f, up ? y - amplitude * 2.0f : y + amplitude * 2.0f),
-                                D2D1::Point2F(end, y)));
+                            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F((x + end) * 0.5f, up ? mid - amplitude * 2.0f : mid + amplitude * 2.0f),
+                                D2D1::Point2F(end, mid)));
                             up = !up;
                         }
                         sink->EndFigure(D2D1_FIGURE_END_OPEN);

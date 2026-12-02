@@ -59,6 +59,8 @@ namespace winrt::NativeScript::Mason::implementation
         // Set in an ApplyStyle property code for a plain element's leaf style.
         static constexpr int32_t kStyleWriteForeign = 0x100;
         static bool ApplyStyle(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t property, hstring const& value, float em, float rem);
+        // An inline style attribute: see Css::ApplyDeclarations.
+        static hstring ApplyDeclarations(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& block, float em, float rem);
         static void SetAppFolder(hstring const& path);
         static void ClearShadow(winrt::Microsoft::UI::Xaml::UIElement const& element);
     };

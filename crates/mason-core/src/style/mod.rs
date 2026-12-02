@@ -3521,56 +3521,11 @@ impl Style {
     /// Marks the physical slots in `mask` (see `StyleKeys::LOGICAL_SEQ`) as written now, so they
     /// win over older logical values. Free while the group has none.
     fn stamp_physical(&mut self, order: StyleKeys, len: usize, mask: u32) {
-        let at = order as usize;
-        let half = len / 2;
-        if self.data()[at + half..at + len].iter().all(|&s| s == 0) {
-            return;
-        }
-        let stamp = self.next_logical_stamp();
-        let data = self.data_mut();
-        for slot in 0..half {
-            if mask & (1 << slot) != 0 {
-                data[at + slot] = stamp;
-            }
-        }
+        stamp_physical(self.data_mut(), order, len, mask);
     }
 
-    /// The next write stamp. At the counter's end the stamps are renumbered by rank, which
-    /// keeps their order.
     fn next_logical_stamp(&mut self) -> u8 {
-        const GROUPS: [(StyleKeys, usize); 4] = [
-            (StyleKeys::MARGIN_ORDER, 8),
-            (StyleKeys::PADDING_ORDER, 8),
-            (StyleKeys::INSET_ORDER, 8),
-            (StyleKeys::SIZE_ORDER, 12),
-        ];
-        let data = self.data_mut();
-        let mut seq = data[StyleKeys::LOGICAL_SEQ as usize];
-        if seq == u8::MAX {
-            let mut used = [false; 256];
-            for (order, len) in GROUPS {
-                for &stamp in &data[order as usize..order as usize + len] {
-                    used[stamp as usize] = true;
-                }
-            }
-            let mut rank = [0u8; 256];
-            let mut next = 0u8;
-            for stamp in 1..256 {
-                if used[stamp] {
-                    next += 1;
-                    rank[stamp] = next;
-                }
-            }
-            for (order, len) in GROUPS {
-                for stamp in &mut data[order as usize..order as usize + len] {
-                    *stamp = rank[*stamp as usize];
-                }
-            }
-            seq = next;
-        }
-        seq += 1;
-        data[StyleKeys::LOGICAL_SEQ as usize] = seq;
-        seq
+        next_logical_stamp(self.data_mut())
     }
 
     fn set_logical_side(
@@ -3673,4 +3628,57 @@ impl Style {
     pub fn get_max_size(&self) -> Size<Dimension> {
         self.with_logical_size(self.physical_max_size(), 2)
     }
+}
+
+/// Marks the physical slots in `mask` (see `StyleKeys::LOGICAL_SEQ`) of a style buffer as written
+/// now, so they win over older logical values. Free while the group has none.
+pub(crate) fn stamp_physical(data: &mut [u8], order: StyleKeys, len: usize, mask: u32) {
+    let at = order as usize;
+    let half = len / 2;
+    if data[at + half..at + len].iter().all(|&s| s == 0) {
+        return;
+    }
+    let stamp = next_logical_stamp(data);
+    for slot in 0..half {
+        if mask & (1 << slot) != 0 {
+            data[at + slot] = stamp;
+        }
+    }
+}
+
+/// The next write stamp. At the counter's end the stamps are renumbered by rank, which
+/// keeps their order.
+fn next_logical_stamp(data: &mut [u8]) -> u8 {
+    const GROUPS: [(StyleKeys, usize); 4] = [
+        (StyleKeys::MARGIN_ORDER, 8),
+        (StyleKeys::PADDING_ORDER, 8),
+        (StyleKeys::INSET_ORDER, 8),
+        (StyleKeys::SIZE_ORDER, 12),
+    ];
+    let mut seq = data[StyleKeys::LOGICAL_SEQ as usize];
+    if seq == u8::MAX {
+        let mut used = [false; 256];
+        for (order, len) in GROUPS {
+            for &stamp in &data[order as usize..order as usize + len] {
+                used[stamp as usize] = true;
+            }
+        }
+        let mut rank = [0u8; 256];
+        let mut next = 0u8;
+        for stamp in 1..256 {
+            if used[stamp] {
+                next += 1;
+                rank[stamp] = next;
+            }
+        }
+        for (order, len) in GROUPS {
+            for stamp in &mut data[order as usize..order as usize + len] {
+                *stamp = rank[*stamp as usize];
+            }
+        }
+        seq = next;
+    }
+    seq += 1;
+    data[StyleKeys::LOGICAL_SEQ as usize] = seq;
+    seq
 }

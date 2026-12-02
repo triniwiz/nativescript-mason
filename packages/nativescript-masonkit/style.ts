@@ -1873,6 +1873,28 @@ export class Style {
     }
   }
 
+  /**
+   * An inline style attribute on Windows and Linux: mason-core writes every declaration the style
+   * buffer holds. Returns the others as [name, value] pairs, or null when nothing was applied.
+   */
+  applyInlineDeclarations(block: string): [string, string][] | null {
+    if (!this.nativeView || this._pseudo) return null;
+    this.prepareMut();
+    const out: string = NativeScript.Mason.Css.ApplyDeclarations(this.nativeView, block, this.emBasisFor(block) ?? 0, cssUnits.rootFontSize);
+    const at = out.indexOf('\u001d');
+    if (at < 0) return null;
+    const words = out.slice(0, at).split(',');
+    const state = { w0: Number(words[0]) | 0, w1: Number(words[1]) | 0, w2: Number(words[2]) | 0, w3: Number(words[3]) | 0 };
+    if (state.w0 | state.w1 | state.w2 | state.w3) this.setOrAppendState(state as unknown as StateKeys);
+    const rest = out.slice(at + 1);
+    return rest
+      ? rest.split('\u001e').map((declaration) => {
+          const split = declaration.indexOf('\u001f');
+          return [declaration.slice(0, split), declaration.slice(split + 1)] as [string, string];
+        })
+      : [];
+  }
+
   private setPseudoCssStringValue(name: string, value: string, applyAndroid: () => void, applyApple: () => void) {
     if (!this.nativeView) {
       return;

@@ -1206,6 +1206,25 @@ final class HTMLParserTests: XCTestCase {
     }
   }
 
+  func testInlineStyleAppliesInCore() throws {
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<div style=\"display: flex; flex-direction: column; justify-content: space-between; padding: 4px 8px; " +
+      "width: 50%; gap: 6px; color: #ff0000; border: 2px dashed blue; background: linear-gradient(red, blue)\"></div>")
+    let style = try XCTUnwrap(roots.first?.style)
+    let scale = NSCMason.scale
+    XCTAssertEqual(style.display, .Flex)
+    XCTAssertEqual(style.flexDirection, .Column)
+    XCTAssertEqual(style.justifyContent, .SpaceBetween)
+    XCTAssertEqual(style.padding.top, .Points(4 * scale))
+    XCTAssertEqual(style.padding.left, .Points(8 * scale))
+    XCTAssertEqual(style.size.width, .Percent(0.5))
+    XCTAssertEqual(style.gap.width, .Points(6 * scale))
+    XCTAssertEqual(style.color, 0xFFFF0000)
+    XCTAssertEqual(style.mBorderTop.width, .Points(2 * scale))
+    XCTAssertFalse(style.mBackground.layers.isEmpty, "background is left for the platform's parser")
+    withExtendedLifetime(roots) {}
+  }
+
   func testPreKeepsWhitespace() {
     let parser = HTMLParser(mason: NSCMason.shared)
     let roots = parser.parse("<pre>\n  a  b\n<code>  c\n    d</code></pre><p>  e   f  </p>")

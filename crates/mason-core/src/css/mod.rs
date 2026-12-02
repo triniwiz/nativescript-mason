@@ -2,6 +2,7 @@ pub mod background;
 pub mod style_write;
 pub mod style_write_keys;
 pub mod box_values;
+pub mod declarations;
 pub mod decoration;
 pub mod buffer;
 pub mod buffer_keys;

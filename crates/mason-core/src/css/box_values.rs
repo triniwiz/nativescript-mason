@@ -29,13 +29,13 @@ pub const LPA_LENGTH: i8 = 1;
 pub const LPA_PERCENT: i8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Auto,
     Len(Len),
 }
 
 /// A length-percentage; a bare number is px, as elsewhere in Mason.
-fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, Value> {
+pub(super) fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, Value> {
     let location = input.current_source_location();
     match *input.next()? {
         Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit).map(Value::Len),
@@ -50,7 +50,7 @@ fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, Value> {
 /// Lengths past this many CSS px are clamped (`calc(infinity * 1px)` arrives as f32::MAX).
 const MAX_PX: f32 = 9999.0;
 
-fn encode(v: Value, basis: &BoxBasis) -> Encoded {
+pub(super) fn encode(v: Value, basis: &BoxBasis) -> Encoded {
     match v {
         Value::Auto => (LPA_AUTO, 0.0),
         Value::Len(l) if l.unit == LenUnit::Percent => (LPA_PERCENT, l.value),

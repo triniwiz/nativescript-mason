@@ -166,3 +166,26 @@ fn decorations_and_border_sides_write_the_style_buffer() {
         assert_eq!(f32_at(style(), StyleKeys::BORDER_RIGHT_VALUE), 20.0);
     });
 }
+
+#[test]
+fn inline_declarations_write_the_style_buffer() {
+    on_gtk(|| {
+        let el = element();
+        let style = || engine::style(&el.node());
+        let block = "display: flex; padding: 4px 1em; color: rgb(0 0 255); border-left: 2px solid currentColor; background-color: red; font-family: serif";
+        let out = unsafe { std::ffi::CStr::from_ptr(mason_gtk_css_apply_declarations(ptr(&el), c(block).as_ptr(), 10.0, 20.0)) }.to_str().unwrap().to_owned();
+        let (state, rest) = out.split_once('\u{1d}').expect("state, then the rest");
+        let words: Vec<u32> = state.split(',').map(|w| w.parse().unwrap()).collect();
+        let bits = words.iter().enumerate().fold(0u128, |acc, (i, w)| acc | (*w as u128) << (32 * i));
+        assert!(bits & mason_core::style::StateKeys::PADDING.bits() != 0, "{words:?}");
+        assert_eq!(rest, "background-color\u{1f}red\u{1e}font-family\u{1f}serif");
+        assert_eq!(f32_at(style(), StyleKeys::PADDING_LEFT_VALUE), 10.0);
+        assert_eq!(u32_at(style(), StyleKeys::FONT_COLOR), 0xff00_00ff);
+        assert_eq!(u32_at(style(), StyleKeys::BORDER_LEFT_COLOR), 0xff00_00ff, "currentColor is the color set earlier in the block");
+
+        let label = gtk::Label::new(None);
+        let widget: *mut gtk::ffi::GtkWidget = label.upcast_ref::<gtk::Widget>().to_glib_none().0;
+        let out = unsafe { std::ffi::CStr::from_ptr(mason_gtk_css_apply_declarations(widget, c(block).as_ptr(), 10.0, 20.0)) };
+        assert!(out.to_bytes().is_empty(), "a plain widget is left to the caller");
+    });
+}

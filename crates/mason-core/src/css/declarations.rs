@@ -1,0 +1,720 @@
+//! A `style` attribute's declarations in one call: the properties stored in the style buffer are
+//! written into it, with the encodings the TS `Style` setters use; the rest come back for the
+//! platform's own setters (backgrounds, masks, shadows, filters, transforms, fonts, grid).
+
+use super::background::parse_with;
+use super::box_values::{encode, value, BoxBasis, Value, LPA_AUTO};
+use super::color::{parse_color, CssColor};
+use super::length::{len_from_dimension, Len, LenUnit};
+use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
+use super::style_write_keys::property;
+use crate::style::{stamp_physical, StateKeys, StyleKeys as K};
+use cssparser::{ParseError, Parser, Token};
+
+type PResult<'i, T> = Result<T, ParseError<'i, ()>>;
+
+/// What a block wrote: the state bits to commit, and the declarations left for the platform.
+#[derive(Debug, Default, PartialEq)]
+pub struct Applied {
+    pub state: u128,
+    pub rest: Vec<(String, String)>,
+}
+
+/// `name: value` pairs split on top-level `;`, names lowercased; `!important` is dropped.
+pub fn split(block: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0usize);
+    let mut push = |part: &str| {
+        if let Some((name, value)) = part.split_once(':') {
+            let name = name.trim().to_ascii_lowercase();
+            let mut value = value.trim();
+            if let Some(i) = value.to_ascii_lowercase().rfind("!important") {
+                value = value[..i].trim_end();
+            }
+            if !name.is_empty() {
+                out.push((name, value.to_string()));
+            }
+        }
+    };
+    for (i, c) in block.char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => depth = (depth - 1).max(0),
+            (None, ';') if depth == 0 => {
+                push(&block[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    push(&block[start..]);
+    out
+}
+
+/// Declarations for the platform as `name 0x1F value 0x1E ...`: no CSS left to parse.
+pub fn join(declarations: &[(String, String)]) -> String {
+    let mut out = String::new();
+    for (i, (name, value)) in declarations.iter().enumerate() {
+        if i > 0 {
+            out.push('\u{1e}');
+        }
+        out.push_str(name);
+        out.push('\u{1f}');
+        out.push_str(value);
+    }
+    out
+}
+
+pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Applied {
+    let mut applied = Applied::default();
+    let declarations = split(block);
+    // `currentColor` anywhere in the block is the block's own color when it sets one.
+    let mut current = current_argb;
+    if let Some((_, value)) = declarations.iter().rev().find(|(name, _)| name == "color") {
+        if let Some(CssColor::Argb(argb)) = parse_with(value, parse_color) {
+            current = argb;
+        }
+    }
+    for (name, value) in declarations {
+        match apply_one(&name, &value, basis, current, buf) {
+            Some(bits) => {
+                if let Some((order, len, mask)) = physical_slots(&name) {
+                    stamp_physical(buf, order, len, mask);
+                }
+                applied.state |= bits;
+            }
+            None => applied.rest.push((name, value)),
+        }
+    }
+    applied
+}
+
+/// The logical group and physical slots a declaration writes, so it wins over older logical values.
+fn physical_slots(name: &str) -> Option<(K, usize, u32)> {
+    let side = |side: &str| match side {
+        "" => Some(0b1111),
+        "-top" => Some(0b1),
+        "-right" => Some(0b10),
+        "-bottom" => Some(0b100),
+        "-left" => Some(0b1000),
+        _ => None,
+    };
+    if let Some(rest) = name.strip_prefix("margin") {
+        return side(rest).map(|mask| (K::MARGIN_ORDER, 8, mask));
+    }
+    if let Some(rest) = name.strip_prefix("padding") {
+        return side(rest).map(|mask| (K::PADDING_ORDER, 8, mask));
+    }
+    Some(match name {
+        "inset" => (K::INSET_ORDER, 8, 0b1111),
+        "top" => (K::INSET_ORDER, 8, 0b1),
+        "right" => (K::INSET_ORDER, 8, 0b10),
+        "bottom" => (K::INSET_ORDER, 8, 0b100),
+        "left" => (K::INSET_ORDER, 8, 0b1000),
+        "width" => (K::SIZE_ORDER, 12, 0b1),
+        "height" => (K::SIZE_ORDER, 12, 0b10),
+        "min-width" => (K::SIZE_ORDER, 12, 0b100),
+        "min-height" => (K::SIZE_ORDER, 12, 0b1000),
+        "max-width" => (K::SIZE_ORDER, 12, 0b10000),
+        "max-height" => (K::SIZE_ORDER, 12, 0b100000),
+        _ => return None,
+    })
+}
+
+/// The StyleWrite property behind a box or decoration declaration, and the state it touches.
+fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
+    let border = StateKeys::BORDER | StateKeys::BORDER_STYLE | StateKeys::BORDER_COLOR;
+    let decoration = StateKeys::DECORATION_LINE | StateKeys::DECORATION_STYLE | StateKeys::DECORATION_COLOR | StateKeys::DECORATION_THICKNESS;
+    Some(match name {
+        "padding" => (property::PADDING, StateKeys::PADDING),
+        "margin" => (property::MARGIN, StateKeys::MARGIN),
+        "inset" => (property::INSET, StateKeys::INSET),
+        "border" => (property::BORDER, border),
+        "border-left" => (property::BORDER_LEFT, border),
+        "border-right" => (property::BORDER_RIGHT, border),
+        "border-top" => (property::BORDER_TOP, border),
+        "border-bottom" => (property::BORDER_BOTTOM, border),
+        "border-radius" => (property::BORDER_RADIUS, StateKeys::BORDER_RADIUS),
+        "corner-shape" => (property::CORNER_SHAPE, StateKeys::BORDER_RADIUS),
+        "border-color" => (property::BORDER_COLOR, StateKeys::BORDER_COLOR),
+        "border-style" => (property::BORDER_STYLE, StateKeys::BORDER_STYLE),
+        "border-width" => (property::BORDER_WIDTH, StateKeys::BORDER),
+        "text-decoration" => (property::TEXT_DECORATION, decoration),
+        "text-decoration-line" => (property::TEXT_DECORATION_LINE, StateKeys::DECORATION_LINE),
+        "text-decoration-style" => (property::TEXT_DECORATION_STYLE, StateKeys::DECORATION_STYLE),
+        "text-decoration-color" => (property::TEXT_DECORATION_COLOR, StateKeys::DECORATION_COLOR),
+        "text-decoration-thickness" => (property::TEXT_DECORATION_THICKNESS, StateKeys::DECORATION_THICKNESS),
+        _ => return None,
+    })
+}
+
+fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
+    table.iter().find(|(k, _)| value.eq_ignore_ascii_case(k)).map(|(_, v)| *v)
+}
+
+const DISPLAY: [(&str, (i8, i8)); 8] = [
+    ("none", (0, 0)),
+    ("flex", (1, 0)),
+    ("grid", (2, 0)),
+    ("block", (3, 0)),
+    ("inline", (1, 1)),
+    ("inline-block", (3, 2)),
+    ("inline-flex", (1, 2)),
+    ("inline-grid", (2, 2)),
+];
+const POSITION: [(&str, i8); 5] = [("static", 0), ("relative", 1), ("absolute", 2), ("fixed", 3), ("sticky", 4)];
+const OVERFLOW: [(&str, i8); 5] = [("visible", 0), ("hidden", 1), ("scroll", 2), ("clip", 3), ("auto", 4)];
+const FLEX_DIRECTION: [(&str, i8); 4] = [("row", 0), ("column", 1), ("row-reverse", 2), ("column-reverse", 3)];
+const FLEX_WRAP: [(&str, i8); 3] = [("nowrap", 0), ("wrap", 1), ("wrap-reverse", 2)];
+const ALIGN_ITEMS: [(&str, i8); 12] = [
+    ("start", 0),
+    ("end", 1),
+    ("center", 2),
+    ("baseline", 3),
+    ("stretch", 4),
+    ("flex-start", 5),
+    ("flex-end", 6),
+    ("self-start", 7),
+    ("self-end", 8),
+    ("normal", -1),
+    ("auto", -1),
+    ("left", 0),
+];
+const ALIGN_CONTENT: [(&str, i8); 10] = [
+    ("start", 0),
+    ("end", 1),
+    ("center", 2),
+    ("stretch", 3),
+    ("space-between", 4),
+    ("space-around", 5),
+    ("space-evenly", 6),
+    ("flex-start", 7),
+    ("flex-end", 8),
+    ("normal", -1),
+];
+const WHITE_SPACE: [(&str, u8); 6] = [("normal", 0), ("pre", 1), ("pre-wrap", 2), ("pre-line", 3), ("nowrap", 4), ("break-spaces", 5)];
+const TEXT_TRANSFORM: [(&str, i8); 7] = [
+    ("none", 0),
+    ("capitalize", 1),
+    ("uppercase", 2),
+    ("lowercase", 3),
+    ("full-width", 4),
+    ("full-size-kana", 5),
+    ("math-auto", 6),
+];
+const TEXT_WRAP: [(&str, u8); 5] = [("wrap", 0), ("stable", 0), ("nowrap", 1), ("balance", 2), ("pretty", 3)];
+const TEXT_JUSTIFY: [(&str, i8); 5] = [("none", -1), ("auto", 0), ("inter-word", 1), ("inter-character", 2), ("distribute", 3)];
+const TEXT_ALIGN: [(&str, i8); 6] = [("left", 1), ("right", 2), ("center", 3), ("justify", 4), ("start", 5), ("end", 6)];
+const LIST_STYLE_TYPE: [(&str, u8); 5] = [("none", 0), ("disc", 2), ("circle", 3), ("square", 4), ("decimal", 5)];
+const OBJECT_FIT: [(&str, u8); 5] = [("contain", 0), ("cover", 1), ("fill", 2), ("none", 3), ("scale-down", 4)];
+const FONT_WEIGHT: [(&str, i32); 2] = [("normal", 400), ("bold", 700)];
+const FONT_STYLE: [(&str, i8); 3] = [("normal", 0), ("italic", 1), ("oblique", 2)];
+
+fn number(css: &str) -> Option<f32> {
+    css.trim().parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
+/// A length, percentage or `auto` in the buffer's length-percentage-auto encoding.
+fn lpa(css: &str, basis: &BoxBasis, auto: bool) -> Option<(i8, f32)> {
+    parse_with(css.trim(), |i| value(i, auto)).map(|v| encode(v, basis))
+}
+
+/// A width or height: `auto`, a length, a percentage or a content keyword (`max-*` take `none`).
+fn dimension(css: &str, basis: &BoxBasis, none_is_auto: bool) -> Option<(i8, f32)> {
+    let t = css.trim();
+    match t.to_ascii_lowercase().as_str() {
+        "none" if none_is_auto => return Some((LPA_AUTO, 0.0)),
+        "min-content" => return Some((3, 0.0)),
+        "max-content" => return Some((4, 0.0)),
+        "fit-content" => return Some((5, 0.0)),
+        _ => {}
+    }
+    lpa(t, basis, true)
+}
+
+/// A length-percentage (`padding`, gaps): types 0 length, 1 percent.
+fn lp(css: &str, basis: &BoxBasis) -> Option<(i8, f32)> {
+    match lpa(css, basis, false)? {
+        (2, v) => Some((1, v)),
+        (_, v) => Some((0, v)),
+    }
+}
+
+/// A length in CSS px, resolved against the basis but not scaled.
+fn css_px<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, Len> {
+    let location = i.current_source_location();
+    match *i.next()? {
+        Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit),
+        Token::Number { value, .. } => Some(Len::px(value)),
+        _ => None,
+    }
+    .map(|l| match l.unit {
+        LenUnit::Dppx => Len::px(l.value / basis.scale.max(f32::MIN_POSITIVE)),
+        LenUnit::Percent => l,
+        _ => Len::px(basis.lengths.px(l)),
+    })
+    .ok_or_else(|| location.new_custom_error(()))
+}
+
+fn put_lpa(buf: &mut [u8], (ty, v): (i8, f32), keys: (K, K)) {
+    put_i8(buf, keys.0, ty);
+    put_f32(buf, keys.1, v);
+}
+
+/// Writes one declaration; `None` when the property isn't stored in the buffer. A known
+/// property with an invalid value is ignored, as in CSS (no state).
+fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Option<u128> {
+    if let Some((prop, state)) = style_write_of(name) {
+        return Some(if style_write::apply(prop, css, basis, current_argb, buf) { state.bits() } else { 0 });
+    }
+    let v = css.trim();
+    let done = |state: StateKeys| Some(state.bits());
+    macro_rules! or_ignore {
+        ($e:expr) => {
+            match $e {
+                Some(x) => x,
+                None => return Some(0),
+            }
+        };
+    }
+    match name {
+        "display" => {
+            let (display, mode) = or_ignore!(keyword(v, &DISPLAY));
+            put_i8(buf, K::DISPLAY, display);
+            put_i8(buf, K::DISPLAY_MODE, mode);
+            done(StateKeys::DISPLAY | StateKeys::DISPLAY_MODE)
+        }
+        "position" => {
+            put_i8(buf, K::POSITION, or_ignore!(keyword(v, &POSITION)));
+            done(StateKeys::POSITION)
+        }
+        "box-sizing" => {
+            put_i8(buf, K::BOX_SIZING, or_ignore!(keyword(v, &[("border-box", 0), ("content-box", 1)])));
+            done(StateKeys::BOX_SIZING)
+        }
+        "overflow" => {
+            let mut parts = v.split_whitespace();
+            let x = or_ignore!(parts.next().and_then(|p| keyword(p, &OVERFLOW)));
+            let y = match parts.next() {
+                Some(p) => or_ignore!(keyword(p, &OVERFLOW)),
+                None => x,
+            };
+            if parts.next().is_some() {
+                return Some(0);
+            }
+            put_i8(buf, K::OVERFLOW_X, x);
+            put_i8(buf, K::OVERFLOW_Y, y);
+            done(StateKeys::OVERFLOW_X | StateKeys::OVERFLOW_Y | StateKeys::OVERFLOW)
+        }
+        "overflow-x" => {
+            put_i8(buf, K::OVERFLOW_X, or_ignore!(keyword(v, &OVERFLOW)));
+            done(StateKeys::OVERFLOW_X | StateKeys::OVERFLOW)
+        }
+        "overflow-y" => {
+            put_i8(buf, K::OVERFLOW_Y, or_ignore!(keyword(v, &OVERFLOW)));
+            done(StateKeys::OVERFLOW_Y | StateKeys::OVERFLOW)
+        }
+        "float" => {
+            put_i8(buf, K::FLOAT, or_ignore!(keyword(v, &[("none", 0), ("left", 1), ("right", 2)])));
+            done(StateKeys::FLOAT)
+        }
+        "clear" => {
+            put_i8(buf, K::CLEAR, or_ignore!(keyword(v, &[("none", 0), ("left", 1), ("right", 2), ("both", 3)])));
+            done(StateKeys::CLEAR)
+        }
+        "direction" => {
+            put_i8(buf, K::DIRECTION, or_ignore!(keyword(v, &[("ltr", 1), ("rtl", 2)])));
+            done(StateKeys::DIRECTION)
+        }
+        "flex-direction" => {
+            put_i8(buf, K::FLEX_DIRECTION, or_ignore!(keyword(v, &FLEX_DIRECTION)));
+            done(StateKeys::FLEX_DIRECTION)
+        }
+        "flex-wrap" => {
+            put_i8(buf, K::FLEX_WRAP, or_ignore!(keyword(v, &FLEX_WRAP)));
+            done(StateKeys::FLEX_WRAP)
+        }
+        "flex-grow" => {
+            put_f32(buf, K::FLEX_GROW, or_ignore!(number(v).filter(|n| *n >= 0.0)));
+            done(StateKeys::FLEX_GROW)
+        }
+        "flex-shrink" => {
+            put_f32(buf, K::FLEX_SHRINK, or_ignore!(number(v).filter(|n| *n >= 0.0)));
+            done(StateKeys::FLEX_SHRINK)
+        }
+        "flex-basis" => {
+            let basis_value = if v.eq_ignore_ascii_case("content") { (9, 0.0) } else { or_ignore!(dimension(v, basis, false)) };
+            put_lpa(buf, basis_value, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE));
+            done(StateKeys::FLEX_BASIS)
+        }
+        "flex" => {
+            let (grow, shrink, flex_basis) = or_ignore!(flex(v, basis));
+            put_f32(buf, K::FLEX_GROW, grow);
+            put_f32(buf, K::FLEX_SHRINK, shrink);
+            put_lpa(buf, flex_basis, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE));
+            done(StateKeys::FLEX_GROW | StateKeys::FLEX_SHRINK | StateKeys::FLEX_BASIS)
+        }
+        "align-items" | "align-self" | "justify-items" | "justify-self" => {
+            let code = or_ignore!(keyword(v, &ALIGN_ITEMS));
+            let (key, state) = match name {
+                "align-items" => (K::ALIGN_ITEMS, StateKeys::ALIGN_ITEMS),
+                "align-self" => (K::ALIGN_SELF, StateKeys::ALIGN_SELF),
+                "justify-items" => (K::JUSTIFY_ITEMS, StateKeys::JUSTIFY_ITEMS),
+                _ => (K::JUSTIFY_SELF, StateKeys::JUSTIFY_SELF),
+            };
+            put_i8(buf, key, code);
+            done(state)
+        }
+        "align-content" | "justify-content" => {
+            let code = or_ignore!(keyword(v, &ALIGN_CONTENT));
+            let (key, state) = if name == "align-content" {
+                (K::ALIGN_CONTENT, StateKeys::ALIGN_CONTENT)
+            } else {
+                (K::JUSTIFY_CONTENT, StateKeys::JUSTIFY_CONTENT)
+            };
+            put_i8(buf, key, code);
+            done(state)
+        }
+        "gap" | "row-gap" | "column-gap" => {
+            let mut parts = v.split_whitespace();
+            let first = or_ignore!(parts.next().and_then(|p| lp(p, basis)));
+            let second = match parts.next() {
+                Some(p) => or_ignore!(lp(p, basis)),
+                None => first,
+            };
+            if parts.next().is_some() || (name != "gap" && second != first) {
+                return Some(0);
+            }
+            if name != "column-gap" {
+                put_lpa(buf, first, (K::GAP_ROW_TYPE, K::GAP_ROW_VALUE));
+            }
+            if name != "row-gap" {
+                put_lpa(buf, if name == "gap" { second } else { first }, (K::GAP_COLUMN_TYPE, K::GAP_COLUMN_VALUE));
+            }
+            done(StateKeys::GAP)
+        }
+        "width" | "height" | "min-width" | "min-height" | "max-width" | "max-height" => {
+            let size = or_ignore!(dimension(v, basis, name.starts_with("max-")));
+            let (keys, state) = match name {
+                "width" => ((K::WIDTH_TYPE, K::WIDTH_VALUE), StateKeys::SIZE),
+                "height" => ((K::HEIGHT_TYPE, K::HEIGHT_VALUE), StateKeys::SIZE),
+                "min-width" => ((K::MIN_WIDTH_TYPE, K::MIN_WIDTH_VALUE), StateKeys::MIN_SIZE),
+                "min-height" => ((K::MIN_HEIGHT_TYPE, K::MIN_HEIGHT_VALUE), StateKeys::MIN_SIZE),
+                "max-width" => ((K::MAX_WIDTH_TYPE, K::MAX_WIDTH_VALUE), StateKeys::MAX_SIZE),
+                _ => ((K::MAX_HEIGHT_TYPE, K::MAX_HEIGHT_VALUE), StateKeys::MAX_SIZE),
+            };
+            put_lpa(buf, size, keys);
+            done(state)
+        }
+        "top" | "right" | "bottom" | "left" => {
+            let side = or_ignore!(lpa(v, basis, true));
+            let keys = match name {
+                "top" => (K::INSET_TOP_TYPE, K::INSET_TOP_VALUE),
+                "right" => (K::INSET_RIGHT_TYPE, K::INSET_RIGHT_VALUE),
+                "bottom" => (K::INSET_BOTTOM_TYPE, K::INSET_BOTTOM_VALUE),
+                _ => (K::INSET_LEFT_TYPE, K::INSET_LEFT_VALUE),
+            };
+            put_lpa(buf, side, keys);
+            done(StateKeys::INSET)
+        }
+        "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => {
+            let side = or_ignore!(lpa(v, basis, true));
+            let keys = match name {
+                "margin-top" => (K::MARGIN_TOP_TYPE, K::MARGIN_TOP_VALUE),
+                "margin-right" => (K::MARGIN_RIGHT_TYPE, K::MARGIN_RIGHT_VALUE),
+                "margin-bottom" => (K::MARGIN_BOTTOM_TYPE, K::MARGIN_BOTTOM_VALUE),
+                _ => (K::MARGIN_LEFT_TYPE, K::MARGIN_LEFT_VALUE),
+            };
+            put_lpa(buf, side, keys);
+            done(StateKeys::MARGIN)
+        }
+        "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => {
+            let side = or_ignore!(lp(v, basis).filter(|(_, x)| *x >= 0.0));
+            let keys = match name {
+                "padding-top" => (K::PADDING_TOP_TYPE, K::PADDING_TOP_VALUE),
+                "padding-right" => (K::PADDING_RIGHT_TYPE, K::PADDING_RIGHT_VALUE),
+                "padding-bottom" => (K::PADDING_BOTTOM_TYPE, K::PADDING_BOTTOM_VALUE),
+                _ => (K::PADDING_LEFT_TYPE, K::PADDING_LEFT_VALUE),
+            };
+            put_lpa(buf, side, keys);
+            done(StateKeys::PADDING)
+        }
+        "aspect-ratio" => {
+            let ratio = if v.eq_ignore_ascii_case("auto") {
+                f32::NAN
+            } else if let Some((w, h)) = v.split_once('/') {
+                let (w, h) = (or_ignore!(number(w)), or_ignore!(number(h)));
+                if w <= 0.0 || h <= 0.0 {
+                    return Some(0);
+                }
+                w / h
+            } else {
+                or_ignore!(number(v).filter(|n| *n > 0.0))
+            };
+            put_f32(buf, K::ASPECT_RATIO, ratio);
+            done(StateKeys::ASPECT_RATIO)
+        }
+        "z-index" => {
+            let z = or_ignore!(v.parse::<i32>().ok());
+            put_u32(buf, K::Z_INDEX, z as u32);
+            done(StateKeys::Z_INDEX)
+        }
+        "color" => {
+            match or_ignore!(parse_with(v, parse_color)) {
+                CssColor::Argb(argb) => {
+                    put_u32(buf, K::FONT_COLOR, argb);
+                    put_i8(buf, K::FONT_COLOR_STATE, 1);
+                }
+                // Follows the parent's color.
+                CssColor::CurrentColor => put_i8(buf, K::FONT_COLOR_STATE, 0),
+            }
+            done(StateKeys::FONT_COLOR)
+        }
+        "font-size" => {
+            let (size, percent) = or_ignore!(font_size(v, basis));
+            put_f32(buf, K::FONT_SIZE, size);
+            put_i8(buf, K::FONT_SIZE_TYPE, percent as i8);
+            put_i8(buf, K::FONT_SIZE_STATE, 1);
+            done(StateKeys::FONT_SIZE)
+        }
+        "font-weight" => {
+            let weight = or_ignore!(keyword(v, &FONT_WEIGHT).or_else(|| v.parse::<i32>().ok().filter(|w| (1..=1000).contains(w))));
+            put_u32(buf, K::FONT_WEIGHT, weight as u32);
+            put_i8(buf, K::FONT_WEIGHT_STATE, 1);
+            done(StateKeys::FONT_WEIGHT)
+        }
+        "font-style" => {
+            let first = v.split_whitespace().next().unwrap_or("");
+            put_i8(buf, K::FONT_STYLE_TYPE, or_ignore!(keyword(first, &FONT_STYLE)));
+            put_i8(buf, K::FONT_STYLE_STATE, 1);
+            done(StateKeys::FONT_STYLE)
+        }
+        "line-height" => {
+            if v.eq_ignore_ascii_case("normal") {
+                put_u8(buf, K::LINE_HEIGHT_STATE, 0);
+            } else if let Some(n) = number(v) {
+                put_f32(buf, K::LINE_HEIGHT, n.max(0.0));
+                put_u8(buf, K::LINE_HEIGHT_TYPE, 0);
+                put_u8(buf, K::LINE_HEIGHT_STATE, 1);
+            } else {
+                let len = or_ignore!(parse_with(v, |i| css_px(i, basis)));
+                // A percentage is of the font size, the same as a number.
+                let (value, ty) = if len.unit == LenUnit::Percent { (len.value, 0) } else { (len.value, 1) };
+                put_f32(buf, K::LINE_HEIGHT, value.max(0.0));
+                put_u8(buf, K::LINE_HEIGHT_TYPE, ty);
+                put_u8(buf, K::LINE_HEIGHT_STATE, 1);
+            }
+            done(StateKeys::LINE_HEIGHT)
+        }
+        "letter-spacing" => {
+            let spacing = if v.eq_ignore_ascii_case("normal") {
+                0.0
+            } else {
+                match or_ignore!(parse_with(v, |i| value(i, false))) {
+                    Value::Len(l) if l.unit != LenUnit::Percent => encode(Value::Len(l), basis).1,
+                    _ => return Some(0),
+                }
+            };
+            put_f32(buf, K::LETTER_SPACING, spacing);
+            put_u8(buf, K::LETTER_SPACING_STATE, 1);
+            done(StateKeys::LETTER_SPACING)
+        }
+        "white-space" => {
+            put_u8(buf, K::WHITE_SPACE, or_ignore!(keyword(v, &WHITE_SPACE)));
+            put_i8(buf, K::WHITE_SPACE_STATE, 1);
+            done(StateKeys::WHITE_SPACE)
+        }
+        "text-transform" => {
+            put_i8(buf, K::TEXT_TRANSFORM, or_ignore!(keyword(v, &TEXT_TRANSFORM)));
+            put_i8(buf, K::TEXT_TRANSFORM_STATE, 1);
+            done(StateKeys::TEXT_TRANSFORM)
+        }
+        "text-overflow" => {
+            put_u8(buf, K::TEXT_OVERFLOW, or_ignore!(keyword(v, &[("clip", 0u8), ("ellipsis", 1)])));
+            put_i8(buf, K::TEXT_OVERFLOW_STATE, 1);
+            done(StateKeys::TEXT_OVERFLOW)
+        }
+        "text-wrap" => {
+            put_u8(buf, K::TEXT_WRAP, or_ignore!(keyword(v, &TEXT_WRAP)));
+            put_i8(buf, K::TEXT_WRAP_STATE, 1);
+            done(StateKeys::TEXT_WRAP)
+        }
+        "text-justify" => {
+            put_i8(buf, K::TEXT_JUSTIFY, or_ignore!(keyword(v, &TEXT_JUSTIFY)));
+            put_i8(buf, K::TEXT_JUSTIFY_STATE, 1);
+            done(StateKeys::TEXT_JUSTIFY)
+        }
+        "text-align" => {
+            put_i8(buf, K::TEXT_ALIGN, or_ignore!(keyword(v, &TEXT_ALIGN)));
+            put_i8(buf, K::TEXT_ALIGN_STATE, 1);
+            done(StateKeys::TEXT_ALIGN)
+        }
+        "list-style-type" => {
+            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &LIST_STYLE_TYPE)));
+            put_i8(buf, K::LIST_STYLE_TYPE_STATE, 1);
+            done(StateKeys::LIST_STYLE_TYPE)
+        }
+        "list-style-position" => {
+            put_u8(buf, K::LIST_STYLE_POSITION, or_ignore!(keyword(v, &[("outside", 0u8), ("inside", 1)])));
+            put_i8(buf, K::LIST_STYLE_POSITION_STATE, 1);
+            done(StateKeys::LIST_STYLE_POSITION)
+        }
+        "object-fit" => {
+            put_u8(buf, K::OBJECT_FIT, or_ignore!(keyword(v, &OBJECT_FIT)));
+            done(StateKeys::OBJECT_FIT)
+        }
+        _ => None,
+    }
+}
+
+/// `none | auto | initial | <grow> <shrink>? <basis>? | <basis>`, as grow, shrink and basis.
+fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, (i8, f32))> {
+    let auto = (LPA_AUTO, 0.0);
+    match css.to_ascii_lowercase().as_str() {
+        "none" => return Some((0.0, 0.0, auto)),
+        "auto" => return Some((1.0, 1.0, auto)),
+        "initial" => return Some((0.0, 1.0, auto)),
+        _ => {}
+    }
+    let parts: Vec<&str> = css.split_whitespace().collect();
+    let numbers: Vec<f32> = parts.iter().map_while(|p| number(p)).collect();
+    let rest = &parts[numbers.len()..];
+    if numbers.len() > 2 || rest.len() > 1 || numbers.iter().any(|n| *n < 0.0) {
+        return None;
+    }
+    let flex_basis = match rest.first() {
+        Some(p) => dimension(p, basis, false)?,
+        // A unitless shorthand's basis is 0%.
+        None => (2, 0.0),
+    };
+    match numbers.as_slice() {
+        [] => Some((1.0, 1.0, flex_basis)),
+        [grow] => Some((*grow, 1.0, flex_basis)),
+        [grow, shrink] => Some((*grow, *shrink, flex_basis)),
+        _ => None,
+    }
+}
+
+/// The font size in CSS px, or a percentage of the parent's (`em` too), as the TS setter stores it.
+fn font_size(css: &str, basis: &BoxBasis) -> Option<(f32, bool)> {
+    let len = parse_with(css, |i| {
+        let location = i.current_source_location();
+        match *i.next()? {
+            Token::Dimension { value, ref unit, .. } if unit.eq_ignore_ascii_case("em") => Some(Len::percent(value)),
+            Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit),
+            Token::Percentage { unit_value, .. } => Some(Len::percent(unit_value)),
+            Token::Number { value, .. } => Some(Len::px(value)),
+            _ => None,
+        }
+        .ok_or_else(|| location.new_custom_error::<(), ()>(()))
+    })?;
+    if len.value < 0.0 {
+        return None;
+    }
+    Some(match len.unit {
+        LenUnit::Percent => (len.value * 100.0, true),
+        LenUnit::Dppx => (len.value / basis.scale.max(f32::MIN_POSITIVE), false),
+        _ => (basis.lengths.px(len), false),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::css::filter::LengthBasis;
+    use crate::style::arena::STYLE_BUFFER_SIZE;
+
+    const BASIS: BoxBasis = BoxBasis { lengths: LengthBasis { em: 10.0, rem: 16.0, viewport: (400.0, 800.0) }, scale: 2.0 };
+
+    fn f32_at(buf: &[u8], k: K) -> f32 {
+        f32::from_le_bytes(buf[k as usize..][..4].try_into().unwrap())
+    }
+
+    #[test]
+    fn splits_on_top_level_semicolons() {
+        let d = split("Color: red; background: url(\"a;b.png\") ; width:10px !important;; bad");
+        assert_eq!(d, vec![
+            ("color".into(), "red".into()),
+            ("background".into(), "url(\"a;b.png\")".into()),
+            ("width".into(), "10px".into()),
+        ]);
+    }
+
+    #[test]
+    fn writes_buffer_properties_and_returns_the_rest() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let a = apply_block(
+            "display: inline-flex; flex: 2; gap: 4px 10%; width: 50%; max-width: none; padding: 1px 2px; \
+             color: #ff0000; font-size: 1.5em; font-weight: bold; line-height: 1.4; text-align: center; \
+             background: red; font-family: serif; z-index: 3",
+            &BASIS,
+            0,
+            &mut buf,
+        );
+        assert_eq!((buf[K::DISPLAY as usize], buf[K::DISPLAY_MODE as usize]), (1, 2));
+        assert_eq!((f32_at(&buf, K::FLEX_GROW), f32_at(&buf, K::FLEX_SHRINK)), (2.0, 1.0));
+        assert_eq!((buf[K::FLEX_BASIS_TYPE as usize], f32_at(&buf, K::FLEX_BASIS_VALUE)), (2, 0.0), "flex: 2 has a 0% basis");
+        assert_eq!((buf[K::GAP_ROW_TYPE as usize], f32_at(&buf, K::GAP_ROW_VALUE)), (0, 8.0));
+        assert_eq!((buf[K::GAP_COLUMN_TYPE as usize], f32_at(&buf, K::GAP_COLUMN_VALUE)), (1, 0.1));
+        assert_eq!((buf[K::WIDTH_TYPE as usize], f32_at(&buf, K::WIDTH_VALUE)), (2, 0.5));
+        assert_eq!(buf[K::MAX_WIDTH_TYPE as usize], 0);
+        assert_eq!(f32_at(&buf, K::PADDING_LEFT_VALUE), 4.0);
+        assert_eq!(u32::from_le_bytes(buf[K::FONT_COLOR as usize..][..4].try_into().unwrap()), 0xffff0000);
+        assert_eq!((f32_at(&buf, K::FONT_SIZE), buf[K::FONT_SIZE_TYPE as usize]), (150.0, 1));
+        assert_eq!(u32::from_le_bytes(buf[K::FONT_WEIGHT as usize..][..4].try_into().unwrap()), 700);
+        assert_eq!((f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize]), (1.4, 0));
+        assert_eq!(buf[K::TEXT_ALIGN as usize], 3);
+        assert_eq!(u32::from_le_bytes(buf[K::Z_INDEX as usize..][..4].try_into().unwrap()), 3);
+        assert_eq!(a.rest, vec![("background".to_string(), "red".to_string()), ("font-family".to_string(), "serif".to_string())]);
+        let expected = StateKeys::DISPLAY | StateKeys::DISPLAY_MODE | StateKeys::FLEX_GROW | StateKeys::GAP | StateKeys::SIZE | StateKeys::MAX_SIZE
+            | StateKeys::PADDING | StateKeys::FONT_COLOR | StateKeys::FONT_SIZE | StateKeys::FONT_WEIGHT | StateKeys::LINE_HEIGHT | StateKeys::TEXT_ALIGN | StateKeys::Z_INDEX;
+        assert_eq!(a.state & expected.bits(), expected.bits());
+    }
+
+    #[test]
+    fn current_color_is_the_block_color() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("border-left: 1px solid currentColor; color: rgb(0 0 255)", &BASIS, 0xff00_0000, &mut buf);
+        let at = K::BORDER_LEFT_COLOR as usize;
+        assert_eq!(u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()), 0xff00_00ff, "in either order");
+        apply_block("border-left: 1px solid currentColor", &BASIS, 0xff11_2233, &mut buf);
+        assert_eq!(u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()), 0xff11_2233, "else the element's color");
+    }
+
+    #[test]
+    fn physical_sides_win_over_older_logical_ones() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let order = K::MARGIN_ORDER as usize;
+        // A UA margin-block-start written before the attribute.
+        buf[order + 4] = 1;
+        buf[K::LOGICAL_SEQ as usize] = 1;
+        apply_block("margin: 4px 8px; width: 10px", &BASIS, 0, &mut buf);
+        assert_eq!(&buf[order..order + 4], &[2, 2, 2, 2]);
+        assert_eq!(buf[K::SIZE_ORDER as usize], 0, "a group without logical values isn't stamped");
+        apply_block("margin-left: 1px", &BASIS, 0, &mut buf);
+        assert_eq!(&buf[order..order + 4], &[2, 2, 2, 3]);
+    }
+
+    #[test]
+    fn invalid_values_are_ignored() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("display: flex; width: 10px", &BASIS, 0, &mut buf);
+        let before = buf.clone();
+        let a = apply_block("display: wobbly; width: red; flex: 1 2 3 4; aspect-ratio: 0/1; padding-left: -2px", &BASIS, 0, &mut buf);
+        assert_eq!(buf, before);
+        assert_eq!(a, Applied::default());
+    }
+
+    #[test]
+    fn units() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("font-size: 1rem; line-height: 20px; letter-spacing: 1px; height: 10vh", &BASIS, 0, &mut buf);
+        assert_eq!((f32_at(&buf, K::FONT_SIZE), buf[K::FONT_SIZE_TYPE as usize]), (16.0, 0), "font sizes are CSS px");
+        assert_eq!((f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize]), (20.0, 1), "line heights are CSS px");
+        assert_eq!(f32_at(&buf, K::LETTER_SPACING), 2.0, "letter spacing is device px");
+        assert_eq!(f32_at(&buf, K::HEIGHT_VALUE), 160.0);
+    }
+}

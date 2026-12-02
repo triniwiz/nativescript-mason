@@ -358,6 +358,7 @@ pub struct TextStyle {
     pub italic: bool,
     pub family: String,
     pub decoration: u8,
+    pub decoration_style: u8,
     pub decoration_color: Option<u32>,
     pub letter_spacing: f32,
     pub line_height: Option<(u8, f32)>,
@@ -436,6 +437,7 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         italic: first(FONT_STYLE_STATE).is_some_and(|s| s.i8(FONT_STYLE_TYPE) != 0),
         family,
         decoration: own.u8(DECORATION_LINE),
+        decoration_style: own.u8(DECORATION_STYLE),
         decoration_color: (own.u8(DECORATION_COLOR_STATE) != 0
             && own.u32(DECORATION_COLOR) != 0xdead_beef)
             .then(|| own.u32(DECORATION_COLOR)),
@@ -487,6 +489,16 @@ fn font_desc(style: &TextStyle) -> pango::FontDescription {
     desc
 }
 
+/// Pango draws solid and double underlines; a wavy one is marked with Pango's error underline and
+/// drawn by `append_layout`. Dotted and dashed draw solid.
+fn underline_of(style: u8) -> pango::Underline {
+    match style {
+        1 => pango::Underline::Double,
+        4 => pango::Underline::Error,
+        _ => pango::Underline::Single,
+    }
+}
+
 fn rgb16(argb: u32) -> (u16, u16, u16, u16) {
     let c = |shift: u32| (((argb >> shift) & 0xff) as u16) * 257;
     (c(16), c(8), c(0), c(24))
@@ -523,7 +535,7 @@ fn span_attrs(list: &pango::AttrList, style: &TextStyle, start: u32, end: u32, n
     if style.decoration & 1 != 0 {
         insert(
             list,
-            pango::AttrInt::new_underline(pango::Underline::Single),
+            pango::AttrInt::new_underline(underline_of(style.decoration_style)),
             start,
             end,
         );
@@ -1432,14 +1444,14 @@ fn draw_paragraph(
             s.save();
             s.translate(&graphene::Point::new(0.0, block - y0 - y1));
             s.push_clip(&graphene::Rect::new(-1e5, y0, 2e5, y1 - y0));
-            s.append_layout(layout, color);
+            append_layout(s, layout, color);
             s.pop();
             s.restore();
         }
         return;
     }
     let Some(bands) = bands else {
-        s.append_layout(layout, color);
+        append_layout(s, layout, color);
         return;
     };
     for band in bands {
@@ -1453,12 +1465,112 @@ fn draw_paragraph(
                 band.height,
             ));
         }
-        s.append_layout(&band.layout, color);
+        append_layout(s, &band.layout, color);
         if band.lines > 0 {
             s.pop();
         }
         s.restore();
     }
+}
+
+/// A layout with its wavy underlines: Pango has none, so marked runs get a wave drawn under them.
+fn append_layout(s: &gtk::Snapshot, layout: &pango::Layout, color: &gtk::gdk::RGBA) {
+    let waves = wavy_runs(layout);
+    if waves.is_empty() {
+        s.append_layout(layout, color);
+        return;
+    }
+    let plain = layout.copy();
+    if let Some(attrs) = plain.attributes().and_then(|a| a.copy()) {
+        let _ = attrs.filter(|a| is_wavy(a));
+        plain.set_attributes(Some(&attrs));
+    }
+    s.append_layout(&plain, color);
+    for wave in waves {
+        let (r, g, b) = wave.color.map_or(
+            (
+                color.red() as f64,
+                color.green() as f64,
+                color.blue() as f64,
+            ),
+            |c| {
+                (
+                    c.red() as f64 / 65535.0,
+                    c.green() as f64 / 65535.0,
+                    c.blue() as f64 / 65535.0,
+                )
+            },
+        );
+        let (t, amp) = (wave.thickness, wave.thickness * 1.5);
+        let cr = s.append_cairo(&graphene::Rect::new(
+            wave.x,
+            wave.y - amp - t,
+            wave.width,
+            2.0 * (amp + t),
+        ));
+        cr.set_source_rgba(r, g, b, color.alpha() as f64);
+        cr.set_line_width(t as f64);
+        // A sine with a period of 6 thicknesses, at least 4px.
+        let k = std::f32::consts::TAU / (6.0 * t).max(4.0);
+        cr.move_to(wave.x as f64, wave.y as f64);
+        let mut dx = 0.0f32;
+        while dx < wave.width {
+            dx = (dx + 0.5).min(wave.width);
+            cr.line_to((wave.x + dx) as f64, (wave.y - amp * (k * dx).sin()) as f64);
+        }
+        let _ = cr.stroke();
+    }
+}
+
+struct Wave {
+    x: f32,
+    y: f32,
+    width: f32,
+    thickness: f32,
+    color: Option<pango::Color>,
+}
+
+fn is_wavy(attr: &pango::Attribute) -> bool {
+    attr.type_() == pango::AttrType::Underline
+        && attr
+            .downcast_ref::<pango::AttrInt>()
+            .is_some_and(|a| a.value() == pango::Underline::Error.into_glib())
+}
+
+/// Where each run marked wavy draws its underline, in layout pixels.
+fn wavy_runs(layout: &pango::Layout) -> Vec<Wave> {
+    let unit = pango::SCALE as f32;
+    let mut waves = Vec::new();
+    let mut iter = layout.iter();
+    loop {
+        if let Some(run) = iter.run_readonly() {
+            let item = run.item();
+            let analysis = item.analysis();
+            let attrs = analysis.extra_attrs();
+            if attrs.iter().any(is_wavy) {
+                let color = attrs
+                    .iter()
+                    .find(|a| a.type_() == pango::AttrType::UnderlineColor)
+                    .and_then(|a| a.downcast_ref::<pango::AttrColor>().map(|c| c.color()));
+                let metrics = analysis.font().metrics(None);
+                let thickness = (metrics.underline_thickness() as f32 / unit).max(1.0);
+                let (_, logical) = iter.run_extents();
+                // The wave's top on the underline's.
+                waves.push(Wave {
+                    x: logical.x() as f32 / unit,
+                    y: (iter.baseline() - metrics.underline_position()) as f32 / unit
+                        + thickness * 1.5,
+                    width: logical.width() as f32 / unit,
+                    thickness,
+                    color,
+                });
+            }
+        }
+        if !iter.next_run() {
+            break;
+        }
+    }
+    waves
 }
 
 /// Where a byte index lands: its rectangle in the band holding it, and that band's offset.
@@ -1502,12 +1614,8 @@ pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
             (y - content.y() as f64, ly)
         }
         None => {
-            let (dx, dy) =
-                paragraph_offset(host, &layout, None, content.width(), content.height());
-            (
-                x - (content.x() + dx) as f64,
-                y - (content.y() + dy) as f64,
-            )
+            let (dx, dy) = paragraph_offset(host, &layout, None, content.width(), content.height());
+            (x - (content.x() + dx) as f64, y - (content.y() + dy) as f64)
         }
     };
     let (inside, index, _) = layout.xy_to_index(
@@ -1576,6 +1684,22 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn underline_styles() {
+        use pango::Underline;
+        let styles: Vec<Underline> = (0..5).map(super::underline_of).collect();
+        assert_eq!(
+            styles,
+            [
+                Underline::Single,
+                Underline::Double,
+                Underline::Single,
+                Underline::Single,
+                Underline::Error
+            ]
+        );
+    }
+
     #[test]
     fn empty_lines_advance_whole_chars() {
         let text = "x\u{2029}y";

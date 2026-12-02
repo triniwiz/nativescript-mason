@@ -251,6 +251,7 @@ declare namespace NativeScript.Mason {
     /** -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none. */
     static SetBackground(element: any, property: number, value: string): number;
     static ApplyStyle(element: any, property: number, value: string, em: number, rem: number): boolean;
+    static ApplyDeclarations(element: any, block: string, em: number, rem: number): string;
     static SetAppFolder(path: string): void;
     static SetTransformOrigin(element: any, x: number, y: number): void;
     static SetTransforms(element: any, scaleX: number, scaleY: number, angle: number, translateX: number, translateY: number, originX: number, originY: number): void;
