@@ -1146,3 +1146,18 @@ fn only_svg_white_space_is_trimmed() {
     assert_eq!(s[2].fill, SvgPaint::Color(0xFFFF0000));
     assert_eq!(parse_font_weight("\u{a0}bold", 400), None);
 }
+
+#[test]
+fn repeated_text_is_shaped_once() {
+    struct Counting(usize);
+    impl TextShaper for Counting {
+        fn shape(&mut self, text: &str, font: &SvgFont<'_>, _: f32, _: f32) -> SvgTextRun {
+            self.0 += 1;
+            SvgTextRun { commands: vec![], advance: text.len() as f32 * font.size, ascent: 1.0, descent: 1.0, x_height: 1.0 }
+        }
+    }
+    let mut shaper = Counting(0);
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text y="1">a</text><text y="2">a</text><text y="3" font-size="20">a</text></svg>"#;
+    parse_document(svg, &mut shaper).unwrap();
+    assert_eq!(shaper.0, 2, "the same text in the same font is shaped once");
+}

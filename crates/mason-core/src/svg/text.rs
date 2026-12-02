@@ -32,6 +32,38 @@ pub trait TextShaper {
     fn shape(&mut self, text: &str, font: &SvgFont<'_>, letter_spacing: f32, word_spacing: f32) -> SvgTextRun;
 }
 
+/// A [`TextShaper`] that shapes each distinct (text, font, spacing) once per document.
+pub(super) struct CachedShaper<'a> {
+    inner: &'a mut dyn TextShaper,
+    runs: std::collections::HashMap<(String, Vec<String>, u32, i32, bool, u32, u32), SvgTextRun>,
+}
+
+impl<'a> CachedShaper<'a> {
+    pub fn new(inner: &'a mut dyn TextShaper) -> Self {
+        Self { inner, runs: std::collections::HashMap::new() }
+    }
+}
+
+impl TextShaper for CachedShaper<'_> {
+    fn shape(&mut self, text: &str, font: &SvgFont<'_>, letter_spacing: f32, word_spacing: f32) -> SvgTextRun {
+        let key = (
+            text.to_owned(),
+            font.families.to_vec(),
+            font.size.to_bits(),
+            font.weight,
+            font.italic,
+            letter_spacing.to_bits(),
+            word_spacing.to_bits(),
+        );
+        if let Some(run) = self.runs.get(&key) {
+            return run.clone();
+        }
+        let run = self.inner.shape(text, font, letter_spacing, word_spacing);
+        self.runs.insert(key, run.clone());
+        run
+    }
+}
+
 /// One shaped run of a `<text>`: glyph outlines in the text's user space, with the style of the element they came from.
 pub(super) struct TextPiece {
     pub commands: Vec<f32>,

@@ -63,7 +63,8 @@ pub fn parse_document(svg: &str, shaper: &mut dyn TextShaper) -> Option<SvgDocum
         return None;
     }
 
-    let mut builder = Builder::new(&tree, shaper, vb_w, vb_h);
+    let mut shaper = text::CachedShaper::new(shaper);
+    let mut builder = Builder::new(&tree, &mut shaper, vb_w, vb_h);
     let initial = builder.initial_style();
     builder.walk(xml::Tree::ROOT, &initial, &IDENTITY, 0);
     let uses_current_color = builder.uses_current_color;
