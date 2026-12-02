@@ -13,7 +13,7 @@ import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
-import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, _parseGridAutoRowsColumns, _setGridAutoRows, _setGridAutoColumns, _parseGridLine, JustifyItems, GridTemplates, _parseGridTemplates, _setGridTemplateColumns, _setGridTemplateRows, _getGridTemplateRows, _getGridTemplateColumns, Float, Clear } from './utils';
+import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
 
 const BACKGROUND_PROPERTIES: Record<string, BackgroundProperty> = {
   background: BackgroundProperty.Shorthand,
