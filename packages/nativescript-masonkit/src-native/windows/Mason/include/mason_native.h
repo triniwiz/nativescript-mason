@@ -21,6 +21,25 @@ typedef struct CMason CMason;
 
 typedef struct CMasonNode CMasonNode;
 
+/**
+ * A shaped run being reported by a `CSvgShapeFn`.
+ */
+typedef struct CSvgShapeResult CSvgShapeResult;
+
+/**
+ * Shapes `text` for `<text>` layout and reports the run with `mason_svg_shape_result`. `families`
+ * is the font-family list joined by U+001F.
+ */
+typedef void (*CSvgShapeFn)(void *ctx,
+                            const char *text,
+                            const char *families,
+                            float size,
+                            int32_t weight,
+                            bool italic,
+                            float letter_spacing,
+                            float word_spacing,
+                            struct CSvgShapeResult *out);
+
 typedef struct CMasonInlineTextSegment {
   float width;
   float ascent;
@@ -591,8 +610,28 @@ struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int3
 
 void mason_util_destroy_string(char *string);
 
+/**
+ * Reports a shaped run: metrics, then the outline as css::path tags and coordinates.
+ */
+void mason_svg_shape_result(struct CSvgShapeResult *out,
+                            float advance,
+                            float ascent,
+                            float descent,
+                            float x_height,
+                            const float *commands,
+                            uintptr_t count);
+
+/**
+ * Parses an SVG document into an svg-buffer.schema buffer, shaping `<text>` through `shape`.
+ * Null when it isn't a usable SVG; release with `mason_svg_buffer_release`.
+ */
+struct CMasonBuffer *mason_svg_parse(const char *svg, CSvgShapeFn shape, void *ctx);
+
+void mason_svg_buffer_release(struct CMasonBuffer *buffer);
+
 #if defined(__cplusplus)
 }  // extern "C"
 #endif
+
 
 #endif  /* MASON_C_H */

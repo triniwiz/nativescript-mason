@@ -25,6 +25,7 @@
 #include <vector>
 #include <d2d1_3.h>
 #include <d2d1svg.h>
+#include "SvgDraw.h"
 #include <d2d1effects.h>
 #include <shlwapi.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
@@ -54,7 +55,7 @@ namespace mason_cssmask
     struct Image
     {
         enum class Kind { None, Svg, Raster, Linear, Radial, Conic } kind{ Kind::None };
-        std::string svg;
+        std::shared_ptr<mason_svgdraw::Document> svg;
         std::vector<uint8_t> pixels;
         uint32_t pixelWidth{ 0 }, pixelHeight{ 0 };
         // Linear: CSS angle. Conic: start angle. Radial/conic centre and radial radii are fractions
@@ -182,79 +183,6 @@ namespace mason_cssmask
         bool operator==(Boxes const& o) const { return std::memcmp(this, &o, sizeof(Boxes)) == 0; }
     };
 
-    // currentColor in an SVG, as a placeholder that's swapped for the element's colour at paint
-    // time (the SVG is parsed again for every paint anyway).
-    inline constexpr std::string_view kCurrentColor = "#c0c0c1";
-
-    inline std::string MarkCurrentColor(std::string svg, bool& used)
-    {
-        constexpr std::string_view keyword = "currentcolor";
-        std::string out;
-        out.reserve(svg.size());
-        for (size_t i = 0; i < svg.size();)
-        {
-            bool match = i + keyword.size() <= svg.size();
-            for (size_t k = 0; match && k < keyword.size(); ++k)
-            {
-                match = std::tolower(static_cast<unsigned char>(svg[i + k])) == keyword[k];
-            }
-            if (match)
-            {
-                out += kCurrentColor;
-                i += keyword.size();
-                used = true;
-            }
-            else
-            {
-                out.push_back(svg[i++]);
-            }
-        }
-        return out;
-    }
-
-    // Direct2D's SVG renderer doesn't pass paint set on the root <svg> (Bootstrap Icons'
-    // fill="currentColor") down to the shapes, so it moves to a <g> around them.
-    inline std::string HoistRootPaint(std::string svg)
-    {
-        const size_t open = svg.find("<svg");
-        if (open == std::string::npos) return svg;
-        const size_t end = svg.find('>', open);
-        const size_t close = svg.rfind("</svg>");
-        if (end == std::string::npos || close == std::string::npos || close < end || svg[end - 1] == '/') return svg;
-        std::string attrs;
-        for (std::string_view name : { "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "opacity" })
-        {
-            const std::string tag = svg.substr(open, end - open);
-            for (size_t at = tag.find(name); at != std::string::npos; at = tag.find(name, at + 1))
-            {
-                const bool startOk = at > 0 && std::isspace(static_cast<unsigned char>(tag[at - 1]));
-                size_t eq = at + name.size();
-                while (eq < tag.size() && tag[eq] == ' ') ++eq;
-                if (!startOk || eq >= tag.size() || tag[eq] != '=') continue;
-                size_t q = eq + 1;
-                while (q < tag.size() && tag[q] == ' ') ++q;
-                if (q >= tag.size() || (tag[q] != '"' && tag[q] != '\'')) break;
-                const size_t qe = tag.find(tag[q], q + 1);
-                if (qe == std::string::npos) break;
-                attrs += " " + std::string(name) + "=" + tag.substr(q, qe - q + 1);
-                break;
-            }
-        }
-        if (attrs.empty()) return svg;
-        svg.insert(close, "</g>");
-        svg.insert(end + 1, "<g" + attrs + ">");
-        return svg;
-    }
-
-    inline std::string WithCurrentColor(std::string const& svg, uint32_t argb)
-    {
-        char hex[8];
-        std::snprintf(hex, sizeof(hex), "#%02x%02x%02x", (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
-        std::string out = svg;
-        for (size_t at = out.find(kCurrentColor); at != std::string::npos; at = out.find(kCurrentColor, at + 7)) out.replace(at, kCurrentColor.size(), hex);
-        return out;
-    }
-
     using Loader = std::function<Image(std::wstring const& source)>;
 
     // ---- Drawing -------------------------------------------------------------------------------
@@ -292,194 +220,13 @@ namespace mason_cssmask
         return doc;
     }
 
-    // The SVG's own size in CSS px: its width/height, else its viewBox. 0 when it has neither.
-    inline D2D1_SIZE_F SvgSize(ID2D1SvgDocument* doc)
-    {
-        winrt::com_ptr<ID2D1SvgElement> root;
-        doc->GetRoot(root.put());
-        if (!root) return {};
-        D2D1_SVG_LENGTH w{}, h{};
-        const bool hasW = root->IsAttributeSpecified(L"width") && SUCCEEDED(root->GetAttributeValue(L"width", &w)) && w.units == D2D1_SVG_LENGTH_UNITS_NUMBER;
-        const bool hasH = root->IsAttributeSpecified(L"height") && SUCCEEDED(root->GetAttributeValue(L"height", &h)) && h.units == D2D1_SVG_LENGTH_UNITS_NUMBER;
-        D2D1_SVG_VIEWBOX box{};
-        const bool hasBox = root->IsAttributeSpecified(L"viewBox") && SUCCEEDED(root->GetAttributeValue(L"viewBox", D2D1_SVG_ATTRIBUTE_POD_TYPE_VIEWBOX, &box, sizeof(box)));
-        D2D1_SIZE_F size{ hasW ? w.value : 0.0f, hasH ? h.value : 0.0f };
-        if (hasBox && box.width > 0.0f && box.height > 0.0f)
-        {
-            if (!hasW && !hasH) size = { box.width, box.height };
-            else if (!hasW) size.width = size.height * box.width / box.height;
-            else if (!hasH) size.height = size.width * box.height / box.width;
-        }
-        return size;
-    }
-
     inline winrt::com_ptr<ID2D1Image> Luminance(ID2D1DeviceContext* ctx, ID2D1Image* input);
-
-    // A drawn element of an SVG document and the mask segment it is in (ids from SvgRewrite.h).
-    struct SvgLeaf
-    {
-        winrt::com_ptr<ID2D1SvgElement> element;
-        int kind{ 0 }; // 0 outside masks, 1 masked element `index`, 2 mask content `index`
-        int index{ 0 };
-        bool shown{ true };
-    };
-
-    struct SvgMaskContent
-    {
-        winrt::com_ptr<ID2D1SvgElement> group;
-        bool luminance{ true };
-    };
-
-    inline std::wstring SvgTag(ID2D1SvgElement* element)
-    {
-        const UINT32 n = element->GetTagNameLength();
-        std::wstring s(n + 1, L'\0');
-        if (FAILED(element->GetTagName(s.data(), n + 1))) return {};
-        s.resize(n);
-        return s;
-    }
-
-    inline std::wstring SvgId(ID2D1SvgElement* element)
-    {
-        UINT32 n = 0;
-        if (!element->IsAttributeSpecified(L"id") || FAILED(element->GetAttributeValueLength(L"id", D2D1_SVG_ATTRIBUTE_STRING_TYPE_ID, &n))) return {};
-        std::wstring s(n + 1, L'\0');
-        if (FAILED(element->GetAttributeValue(L"id", D2D1_SVG_ATTRIBUTE_STRING_TYPE_ID, s.data(), n + 1))) return {};
-        s.resize(n);
-        return s;
-    }
-
-    // Leaves in document order; outside masks, `index` counts the masked elements before them.
-    inline void CollectSvgLeaves(ID2D1SvgElement* parent, int kind, int index, int& masks, std::vector<SvgLeaf>& leaves,
-        std::unordered_map<int, SvgMaskContent>& contents)
-    {
-        winrt::com_ptr<ID2D1SvgElement> child;
-        parent->GetFirstChild(child.put());
-        while (child)
-        {
-            const std::wstring tag = SvgTag(child.get());
-            const std::wstring id = SvgId(child.get());
-            if (id.rfind(L"__mason_mask_", 0) == 0)
-            {
-                const int k = static_cast<int>(std::wcstol(id.c_str() + 13, nullptr, 10));
-                CollectSvgLeaves(child.get(), 1, k, masks, leaves, contents);
-                masks = (std::max)(masks, k + 1);
-            }
-            else if (id.rfind(L"__mason_maskc_", 0) == 0 || id.rfind(L"__mason_maska_", 0) == 0)
-            {
-                const int k = static_cast<int>(std::wcstol(id.c_str() + 14, nullptr, 10));
-                contents[k] = { child, id[12] == L'c' };
-                CollectSvgLeaves(child.get(), 2, k, masks, leaves, contents);
-            }
-            else if (tag == L"path" || tag == L"rect" || tag == L"circle" || tag == L"ellipse" || tag == L"line" || tag == L"polyline"
-                || tag == L"polygon" || tag == L"image" || tag == L"use")
-            {
-                D2D1_SVG_DISPLAY display = D2D1_SVG_DISPLAY_INLINE;
-                if (child->IsAttributeSpecified(L"display")) child->GetAttributeValue(L"display", D2D1_SVG_ATTRIBUTE_POD_TYPE_DISPLAY, &display, sizeof(display));
-                leaves.push_back({ child, kind, kind == 0 ? masks : index, display != D2D1_SVG_DISPLAY_NONE });
-            }
-            else if (tag == L"g" || tag == L"svg" || tag == L"a" || tag == L"switch")
-            {
-                CollectSvgLeaves(child.get(), kind, index, masks, leaves, contents);
-            }
-            winrt::com_ptr<ID2D1SvgElement> next;
-            parent->GetNextChild(child.get(), next.put());
-            child = next;
-        }
-    }
-
-    inline void SetSvgDisplay(ID2D1SvgElement* element, bool shown)
-    {
-        const D2D1_SVG_DISPLAY display = shown ? D2D1_SVG_DISPLAY_INLINE : D2D1_SVG_DISPLAY_NONE;
-        element->SetAttributeValue(L"display", D2D1_SVG_ATTRIBUTE_POD_TYPE_DISPLAY, &display, sizeof(display));
-    }
-
-    // Draws the document in document order, each masked element and its mask's content drawn
-    // offscreen and composited (Direct2D's SVG renderer has no masks). The target must be a bitmap
-    // with nothing pushed, as DrawImage's tiles are.
-    inline void DrawSvgSegments(ID2D1DeviceContext* ctx, ID2D1DeviceContext5* ctx5, ID2D1SvgDocument* doc, ID2D1SvgElement* root)
-    {
-        std::vector<SvgLeaf> leaves;
-        std::unordered_map<int, SvgMaskContent> contents;
-        int masks = 0;
-        CollectSvgLeaves(root, 0, 0, masks, leaves, contents);
-        winrt::com_ptr<ID2D1Image> target;
-        ctx->GetTarget(target.put());
-        auto bitmap = target.try_as<ID2D1Bitmap>();
-        if (masks == 0 || !bitmap)
-        {
-            ctx5->DrawSvgDocument(doc);
-            return;
-        }
-        const D2D1_SIZE_U px = bitmap->GetPixelSize();
-        D2D1_MATRIX_3X2_F transform;
-        ctx->GetTransform(&transform);
-        auto show = [&](int kind, int index)
-        {
-            for (auto& leaf : leaves) SetSvgDisplay(leaf.element.get(), leaf.shown && leaf.kind == kind && leaf.index == index);
-        };
-        for (int k = 0; k <= masks; ++k)
-        {
-            show(0, k);
-            ctx5->DrawSvgDocument(doc);
-            if (k == masks) break;
-            auto it = contents.find(k);
-            auto drawn = TargetBitmap(ctx, px.width, px.height);
-            auto mask = TargetBitmap(ctx, px.width, px.height);
-            if (it == contents.end() || !drawn || !mask) continue;
-            show(1, k);
-            ctx->SetTarget(drawn.get());
-            ctx->Clear(D2D1::ColorF(0, 0, 0, 0));
-            ctx5->DrawSvgDocument(doc);
-            show(2, k);
-            SetSvgDisplay(it->second.group.get(), true);
-            ctx->SetTarget(mask.get());
-            ctx->Clear(D2D1::ColorF(0, 0, 0, 0));
-            ctx5->DrawSvgDocument(doc);
-            SetSvgDisplay(it->second.group.get(), false);
-            winrt::com_ptr<ID2D1Image> coverage = mask;
-            if (it->second.luminance) if (auto lum = Luminance(ctx, mask.get())) coverage = lum;
-            ctx->SetTransform(D2D1::Matrix3x2F::Identity());
-            ctx->SetTarget(drawn.get());
-            ctx->DrawImage(coverage.get(), D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_DESTINATION_IN);
-            ctx->SetTarget(target.get());
-            ctx->DrawImage(drawn.get(), D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
-            ctx->SetTransform(transform);
-        }
-        for (auto& leaf : leaves) SetSvgDisplay(leaf.element.get(), leaf.shown);
-    }
-
-    // Draws an SVG to fill `size` (its viewBox maps onto it as the SVG asks).
-    inline void DrawSvg(ID2D1DeviceContext* ctx, ID2D1SvgDocument* doc, D2D1_SIZE_F size)
-    {
-        winrt::com_ptr<ID2D1SvgElement> root;
-        doc->GetRoot(root.put());
-        if (!root) return;
-        // Without a viewBox the content wouldn't scale to the tile; give it one from its own size.
-        if (!root->IsAttributeSpecified(L"viewBox"))
-        {
-            const D2D1_SIZE_F own = SvgSize(doc);
-            if (own.width > 0.0f && own.height > 0.0f)
-            {
-                const D2D1_SVG_VIEWBOX box{ 0.0f, 0.0f, own.width, own.height };
-                root->SetAttributeValue(L"viewBox", D2D1_SVG_ATTRIBUTE_POD_TYPE_VIEWBOX, &box, sizeof(box));
-            }
-        }
-        const D2D1_SVG_LENGTH full{ 100.0f, D2D1_SVG_LENGTH_UNITS_PERCENTAGE };
-        root->SetAttributeValue(L"width", full);
-        root->SetAttributeValue(L"height", full);
-        doc->SetViewportSize(size);
-        if (auto ctx5 = Svg5(ctx)) DrawSvgSegments(ctx, ctx5.get(), doc, root.get());
-    }
 
     // An image's natural size in CSS px, 0 on an axis it lacks. Gradients have none.
     inline D2D1_SIZE_F NaturalSize(ID2D1DeviceContext* ctx, Image const& image)
     {
         if (image.kind == Image::Kind::Raster) return { static_cast<float>(image.pixelWidth), static_cast<float>(image.pixelHeight) };
-        if (image.kind == Image::Kind::Svg)
-        {
-            if (auto doc = SvgDocument(ctx, image.svg, { 1.0f, 1.0f })) return SvgSize(doc.get());
-        }
+        if (image.kind == Image::Kind::Svg && image.svg) return { image.svg->width, image.svg->height };
         return {};
     }
 
@@ -633,7 +380,7 @@ namespace mason_cssmask
         {
             D2D1_MATRIX_3X2_F transform;
             ctx->GetTransform(&transform);
-            if (auto doc = SvgDocument(ctx, image.currentColor ? WithCurrentColor(image.svg, color) : image.svg, { w, h })) DrawSvg(ctx, doc.get(), { w, h });
+            if (image.svg) mason_svgdraw::Draw(ctx, *image.svg, { w, h }, color);
             ctx->SetTransform(transform);
             break;
         }

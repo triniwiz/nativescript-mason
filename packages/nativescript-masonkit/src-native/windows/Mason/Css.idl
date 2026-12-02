@@ -46,7 +46,6 @@ namespace NativeScript.Mason
         static void ApplyLinearGradient(Microsoft.UI.Xaml.UIElement element, Double angleDegrees, Int32 cornerX, Int32 cornerY, String stops, String interpolation);
         static void ApplyRadialGradient(Microsoft.UI.Xaml.UIElement element, String stops, String interpolation);
         static void ApplyRadialGradientAt(Microsoft.UI.Xaml.UIElement element, Double centerX, Double centerY, Double radiusX, Double radiusY, String stops, String interpolation);
-        static void ApplyBackgroundImage(Microsoft.UI.Xaml.UIElement element, String source, Int32 fit, Int32 alignX, Int32 alignY);
 
         // Robustly (re)parent a native child: detach it from its current logical parent panel (if
         // different) before inserting into `parent` at `index` (or appending when index is out of

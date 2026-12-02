@@ -226,7 +226,6 @@ declare namespace NativeScript.Mason {
     static ApplyBackground(element: any, argb: number): void;
     static ClearBackground(element: any): void;
     static ApplyRadialGradientAt(element: any, centerX: number, centerY: number, radiusX: number, radiusY: number, stops: string, interpolation: string): void;
-    static ApplyBackgroundImage(element: any, source: string, fit: number, alignX: number, alignY: number): void;
     static ApplyOpacity(element: any, opacity: number): void;
     static ApplyTransform(element: any, m11: number, m12: number, m21: number, m22: number, offsetX: number, offsetY: number): void;
     static ClearTransform(element: any): void;

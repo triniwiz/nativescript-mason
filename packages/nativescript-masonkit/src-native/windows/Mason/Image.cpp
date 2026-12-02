@@ -10,7 +10,6 @@
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include "VisualApply.h"
-#include "SvgPrepare.h"
 #include "SvgSource.h"
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Windows.Web.Http.h>
@@ -218,9 +217,9 @@ namespace winrt::NativeScript::Mason::implementation
 
     void Image::SvgLoaded(uint64_t generation, std::shared_ptr<mason_cssmask::Image> svg)
     {
-        if (generation != m_generation || !svg || svg->kind != mason_cssmask::Image::Kind::Svg) return;
+        if (generation != m_generation || !svg || svg->kind != mason_cssmask::Image::Kind::Svg || !svg->svg) return;
         m_svg = std::move(svg);
-        const auto [width, height] = mason_svg::IntrinsicSize(m_svg->svg);
+        const float width = m_svg->svg->width, height = m_svg->svg->height;
         Loaded(generation, width, height);
     }
 
