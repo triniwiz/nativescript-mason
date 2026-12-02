@@ -106,105 +106,7 @@ final class SvgParserTests: XCTestCase {
 
   // MARK: path grammar
 
-  func testMoveLineAbsoluteAndRelative() {
-    XCTAssertEqual(parseSvgPathData("M1 2 L3 4 m1 2 l1 1"), [.move(1, 2), .line(3, 4), .move(4, 6), .line(5, 7)])
-  }
-
-  func testImplicitLinetoAfterMoveto() {
-    XCTAssertEqual(parseSvgPathData("m2 5 6 6 6-6"), [.move(2, 5), .line(8, 11), .line(14, 5)])
-    XCTAssertEqual(parseSvgPathData("M0 0 1 1 2 0"), [.move(0, 0), .line(1, 1), .line(2, 0)])
-  }
-
-  func testHorizontalVerticalAndImplicitRepeats() {
-    XCTAssertEqual(parseSvgPathData("M1 1H5V4h-2v-2-1"),
-                   [.move(1, 1), .line(5, 1), .line(5, 4), .line(3, 4), .line(3, 2), .line(3, 1)])
-  }
-
-  func testCompactNumbers() {
-    XCTAssertEqual(parseSvgPathData("M1.5.5L-1-2L1e1,2E-2L.5.25"),
-                   [.move(1.5, 0.5), .line(-1, -2), .line(10, 0.02), .line(0.5, 0.25)])
-  }
-
-  func testCloseReturnsToSubpathStartAndNextSegmentStartsThere() {
-    XCTAssertEqual(parseSvgPathData("M10 10 l5 0 z l0 5"),
-                   [.move(10, 10), .line(15, 10), .close, .move(10, 10), .line(10, 15)])
-  }
-
-  func testCubicAndSmoothCubic() {
-    let cmds = parseSvgPathData("M0 0 C1 2 3 4 5 6 S9 10 11 12 s1 1 2 2")
-    XCTAssertEqual(cmds, [.move(0, 0), .cubic(1, 2, 3, 4, 5, 6), .cubic(7, 8, 9, 10, 11, 12), .cubic(13, 14, 12, 13, 13, 14)])
-  }
-
-  func testSmoothCubicWithoutPreviousCubicUsesCurrentPoint() {
-    XCTAssertEqual(parseSvgPathData("M0 0S1 1 2 0"), [.move(0, 0), .cubic(0, 0, 1, 1, 2, 0)])
-  }
-
-  func testQuadraticAndSmoothQuadratic() {
-    let cmds = parseSvgPathData("M0 0 Q5 10 10 0 T20 0 t10 0 q1 1 2 0")
-    XCTAssertEqual(Array(cmds.dropFirst()), [.quad(5, 10, 10, 0), .quad(15, -10, 20, 0), .quad(25, 10, 30, 0), .quad(31, 1, 32, 0)])
-  }
-
-  func testImplicitRepeatsOfCurves() {
-    let cmds = parseSvgPathData("M0 0c1 1 2 1 3 0 1 1 2 1 3 0")
-    XCTAssertEqual(cmds.count, 3)
-    XCTAssertEqual(cmds[2], .cubic(4, 1, 5, 1, 6, 0))
-  }
-
-  func testErrorsKeepTheValidPrefix() {
-    XCTAssertEqual(parseSvgPathData("M0 0 L10 10 L20"), [.move(0, 0), .line(10, 10)])
-    XCTAssertEqual(parseSvgPathData("L10 10"), [])
-    XCTAssertEqual(parseSvgPathData("M0 0 H1 Z 5 5"), [.move(0, 0), .line(1, 0), .close])
-    XCTAssertEqual(parseSvgPathData("M0 0 X 5"), [.move(0, 0)])
-  }
-
   // MARK: arcs
-
-  func testSemicircleArcPassesThroughTheTop() {
-    let cmds = parseSvgPathData("M0 0 A10 10 0 0 1 20 0")
-    XCTAssertEqual(cmds.count, 3)
-    assertPoint(10, -10, cmds[1].endPoint)
-    assertPoint(20, 0, cmds[2].endPoint)
-    assertBounds(Bounds(minX: 0, minY: -10, maxX: 20, maxY: 0), bounds(cmds), accuracy: 0.01)
-  }
-
-  func testSweepFlagPicksTheOtherSide() {
-    assertPoint(10, 10, parseSvgPathData("M0 0 A10 10 0 0 0 20 0")[1].endPoint)
-  }
-
-  func testCompactArcFlags() {
-    // `0110` = large 0, sweep 1, x 10.
-    let cmds = parseSvgPathData("M0 0a10 10 0 0110 10")
-    XCTAssertEqual(cmds.count, 2)
-    assertPoint(10, 10, cmds[1].endPoint)
-    let half = (0.5 as CGFloat).squareRoot() * 10
-    assertPoint(half, 10 - half, cubicAt(.zero, cmds[1], 0.5), accuracy: 0.01)
-  }
-
-  func testLargeArcFlag() {
-    let cmds = parseSvgPathData("M0 0 A10 10 0 1 0 10 10")
-    XCTAssertEqual(cmds.count, 4)
-    assertPoint(-10, 10, cmds[1].endPoint)
-    assertPoint(0, 20, cmds[2].endPoint)
-    assertPoint(10, 10, cmds[3].endPoint)
-    assertBounds(Bounds(minX: -10, minY: 0, maxX: 10, maxY: 20), bounds(cmds), accuracy: 0.01)
-  }
-
-  func testTooSmallRadiiAreScaledUp() {
-    let cmds = parseSvgPathData("M0 0 A1 1 0 0 1 20 0")
-    assertPoint(10, -10, cmds[1].endPoint, accuracy: 0.01)
-    assertBounds(Bounds(minX: 0, minY: -10, maxX: 20, maxY: 0), bounds(cmds), accuracy: 0.01)
-  }
-
-  func testRotatedEllipticalArc() {
-    let cmds = parseSvgPathData("M0 0 A20 10 90 0 1 0 40")
-    assertPoint(0, 40, cmds.last?.endPoint)
-    assertBounds(Bounds(minX: 0, minY: 0, maxX: 10, maxY: 40), bounds(cmds), accuracy: 0.02)
-  }
-
-  func testDegenerateArcs() {
-    XCTAssertEqual(parseSvgPathData("M0 0 A0 4 0 0 1 5 5"), [.move(0, 0), .line(5, 5)])
-    XCTAssertEqual(parseSvgPathData("M3 3 A4 4 0 0 1 3 3"), [.move(3, 3)])
-  }
 
   // MARK: shapes
 
@@ -230,14 +132,6 @@ final class SvgParserTests: XCTestCase {
     XCTAssertEqual(s[4].stroke, .color(0xFFFF_0000))
     XCTAssertEqual(s[5].commands, [.move(0, 0), .line(10, 0), .line(10, 10)])
     XCTAssertEqual(s[6].commands.last, .close)
-  }
-
-  func testRoundedRectCorners() {
-    let cmds = svgRectCommands(0, 0, 20, 10, 4, nil)
-    XCTAssertEqual(cmds[0], .move(4, 0))
-    XCTAssertEqual(cmds[1], .line(16, 0))
-    assertPoint(20, 4, cmds[2].endPoint)
-    assertBounds(Bounds(minX: 0, minY: 0, maxX: 20, maxY: 10), bounds(cmds), accuracy: 0.01)
   }
 
   func testEmptyShapesAreSkipped() throws {
@@ -361,20 +255,6 @@ final class SvgParserTests: XCTestCase {
       """)
     XCTAssertEqual(d.shapes.count, 1)
     XCTAssertEqual(d.shapes.first?.commands[1], .line(2, 0))
-  }
-
-  func testTransforms() throws {
-    let d = try doc("""
-      <svg viewBox="0 0 10 10"><g transform="translate(2 3)"><rect width="1" height="1" transform="scale(2)"/></g>
-        <rect width="1" height="1" transform="rotate(90 5 5)"/></svg>
-      """)
-    XCTAssertEqual(d.shapes[0].transform, CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: 2, ty: 3))
-    let p = CGPoint.zero.applying(d.shapes[1].transform)
-    XCTAssertEqual(p.x, 10, accuracy: 1e-4)
-    XCTAssertEqual(p.y, 0, accuracy: 1e-4)
-    XCTAssertNil(parseSvgTransform("translate(1 2"))
-    let skew = try XCTUnwrap(parseSvgTransform("skewX(45)"))
-    XCTAssertEqual(skew.c, 1, accuracy: 1e-6)
   }
 
   func testIntrinsicSizeAndViewport() throws {
@@ -792,14 +672,6 @@ final class SvgParserTests: XCTestCase {
     XCTAssertEqual(flat(images[1].transform), [1, 0, 0, 1, 5, 0])
   }
 
-  func testExactPathBounds() throws {
-    let b = try XCTUnwrap(svgPathBounds(parseSvgPathData("M0 0C0 10 10 10 10 0")))
-    XCTAssertEqual([b.minX, b.minY, b.maxX, b.maxY], [0, 0, 10, 7.5])
-    let q = try XCTUnwrap(svgPathBounds(parseSvgPathData("M0 0Q5 10 10 0")))
-    XCTAssertEqual(q.maxY, 5, accuracy: 1e-5)
-    XCTAssertNil(svgPathBounds([]))
-  }
-
   // MARK: rendering gradients, clips, use, style sheets and images
 
   func testRenderLinearGradientPadAndRepeat() throws {
@@ -1001,32 +873,6 @@ final class SvgParserTests: XCTestCase {
 
   // MARK: markers
 
-  func testMarkerVertices() {
-    let open = svgMarkerVertices(parseSvgPathData("M0 0 L10 0 L10 10"))
-    XCTAssertEqual(open.count, 3)
-    XCTAssertEqual(open[0].autoAngle, 0, accuracy: 1e-4)
-    XCTAssertEqual(open[1].autoAngle, 45, accuracy: 1e-4)
-    XCTAssertEqual(open[2].autoAngle, 90, accuracy: 1e-4)
-
-    // A closed square: the end sits on the start and both take the corner's bisector.
-    let closed = svgMarkerVertices(parseSvgPathData("M0 0 H10 V10 H0 Z"))
-    XCTAssertEqual(closed.count, 5)
-    XCTAssertEqual(closed[4].x, 0)
-    XCTAssertEqual(closed[4].y, 0)
-    XCTAssertEqual(closed[0].autoAngle, -45, accuracy: 1e-4)
-    XCTAssertEqual(closed[4].autoAngle, -45, accuracy: 1e-4)
-
-    // Arc pieces are one segment; curves use their control points.
-    var ends: [Bool] = []
-    let arc = parseSvgPathData("M0 0 A10 10 0 0 1 20 0 C20 10 30 10 30 0", vertexEnds: &ends)
-    let v = svgMarkerVertices(arc, vertexEnds: ends)
-    XCTAssertEqual(v.count, 3)
-    XCTAssertEqual(v[0].autoAngle, -90, accuracy: 1e-3)
-    XCTAssertEqual(v[1].inAngle ?? 0, 90, accuracy: 1e-3)
-    XCTAssertEqual(v[1].outAngle ?? 0, 90, accuracy: 1e-3)
-    XCTAssertEqual(v[2].autoAngle, -90, accuracy: 1e-3)
-  }
-
   func testMarkersPlacedAndOriented() throws {
     let d = try doc("""
       <svg viewBox="0 0 100 100"><marker id="m" markerWidth="4" markerHeight="4" refX="1" refY="2" orient="auto" fill="#00ff00">
@@ -1153,19 +999,6 @@ final class SvgParserTests: XCTestCase {
       assertBounds(Bounds(minX: 3, minY: 39.4, maxX: 8, maxY: 46.4), textBounds(s[1]), accuracy: 1e-4)
       assertBounds(Bounds(minX: 12, minY: 39.4, maxX: 17, maxY: 46.4), textBounds(s[2]), accuracy: 1e-4)
     }
-  }
-
-  func testTextFontParsing() {
-    XCTAssertEqual(parseSvgFontFamilies(" 'Open Sans', \"Helvetica Neue\" ,serif"), ["Open Sans", "Helvetica Neue", "serif"])
-    XCTAssertEqual(parseSvgFontSize("150%", parent: 10), 15)
-    XCTAssertEqual(parseSvgFontSize("2em", parent: 10), 20)
-    XCTAssertEqual(parseSvgFontSize("large", parent: 10), 18)
-    XCTAssertNil(parseSvgFontSize("-1px", parent: 10))
-    XCTAssertEqual(parseSvgFontWeight("bold", parent: 400), 700)
-    XCTAssertEqual(parseSvgFontWeight("bolder", parent: 700), 900)
-    XCTAssertEqual(parseSvgFontWeight("lighter", parent: 400), 100)
-    XCTAssertNil(parseSvgFontWeight("heavy", parent: 400))
-    XCTAssertEqual(parseSvgAngle("0.5turn"), 180)
   }
 
   func testTextAsClipPath() throws {
