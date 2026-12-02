@@ -70,8 +70,16 @@ pub fn join(declarations: &[(String, String)]) -> String {
 
 pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Applied {
     let mut applied = Applied::default();
-    for (name, value) in split(block) {
-        match apply_one(&name, &value, basis, current_argb, buf) {
+    let declarations = split(block);
+    // `currentColor` anywhere in the block is the block's own color when it sets one.
+    let mut current = current_argb;
+    if let Some((_, value)) = declarations.iter().rev().find(|(name, _)| name == "color") {
+        if let Some(CssColor::Argb(argb)) = parse_with(value, parse_color) {
+            current = argb;
+        }
+    }
+    for (name, value) in declarations {
+        match apply_one(&name, &value, basis, current, buf) {
             Some(bits) => applied.state |= bits,
             None => applied.rest.push((name, value)),
         }
@@ -627,6 +635,16 @@ mod tests {
         let expected = StateKeys::DISPLAY | StateKeys::DISPLAY_MODE | StateKeys::FLEX_GROW | StateKeys::GAP | StateKeys::SIZE | StateKeys::MAX_SIZE
             | StateKeys::PADDING | StateKeys::FONT_COLOR | StateKeys::FONT_SIZE | StateKeys::FONT_WEIGHT | StateKeys::LINE_HEIGHT | StateKeys::TEXT_ALIGN | StateKeys::Z_INDEX;
         assert_eq!(a.state & expected.bits(), expected.bits());
+    }
+
+    #[test]
+    fn current_color_is_the_block_color() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("border-left: 1px solid currentColor; color: rgb(0 0 255)", &BASIS, 0xff00_0000, &mut buf);
+        let at = K::BORDER_LEFT_COLOR as usize;
+        assert_eq!(u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()), 0xff00_00ff, "in either order");
+        apply_block("border-left: 1px solid currentColor", &BASIS, 0xff11_2233, &mut buf);
+        assert_eq!(u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()), 0xff11_2233, "else the element's color");
     }
 
     #[test]
