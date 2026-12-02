@@ -1066,6 +1066,21 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'border-color': StyleWriteProperty.BorderColor,
   'border-style': StyleWriteProperty.BorderStyle,
   'border-width': StyleWriteProperty.BorderWidth,
+  'transform-origin': StyleWriteProperty.TransformOrigin,
+  'object-position': StyleWriteProperty.ObjectPosition,
+  'text-indent': StyleWriteProperty.TextIndent,
+  'word-spacing': StyleWriteProperty.WordSpacing,
+  'font-stretch': StyleWriteProperty.FontStretch,
+  'font-variant-numeric': StyleWriteProperty.FontVariantNumeric,
+};
+
+const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
+  [StyleWriteProperty.TransformOrigin]: StateKeys.TRANSFORM_ORIGIN,
+  [StyleWriteProperty.ObjectPosition]: StateKeys.OBJECT_POSITION,
+  [StyleWriteProperty.TextIndent]: StateKeys.TEXT_INDENT,
+  [StyleWriteProperty.WordSpacing]: StateKeys.WORD_SPACING,
+  [StyleWriteProperty.FontStretch]: StateKeys.FONT_STRETCH,
+  [StyleWriteProperty.FontVariantNumeric]: StateKeys.FONT_VARIANT_NUMERIC,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1301,61 +1316,6 @@ function borderStyleFromEnum(value: number): string {
   return BORDER_STYLE_VALUES[value] ?? 'none';
 }
 
-// hoisted so it's not rebuilt on every parseObjectPosition call
-const OBJECT_POSITION_KEYWORDS: Record<string, { type: number; val: number }> = {
-  left: { type: 1, val: 0 },
-  center: { type: 1, val: 50 },
-  right: { type: 1, val: 100 },
-  top: { type: 1, val: 0 },
-  bottom: { type: 1, val: 100 },
-};
-
-function parseObjectPosition(value: string): { xType: number; xVal: number; yType: number; yVal: number } | null {
-  const parts = value.trim().split(/\s+/);
-  if (parts.length === 0) return null;
-
-  function parseComponent(s: string): { type: number; val: number } | null {
-    const kw = OBJECT_POSITION_KEYWORDS[s];
-    if (kw) return kw;
-    if (s.endsWith('%')) return { type: 1, val: parseFloat(s) };
-    return { type: 0, val: parseFloat(s) };
-  }
-
-  if (parts.length === 1) {
-    const c = parseComponent(parts[0]);
-    if (!c) return null;
-    return { xType: c.type, xVal: c.val, yType: 1, yVal: 50 };
-  }
-
-  const x = parseComponent(parts[0]);
-  const y = parseComponent(parts[1]);
-  if (!x || !y) return null;
-  return { xType: x.type, xVal: x.val, yType: y.type, yVal: y.val };
-}
-
-const ORIGIN_X_KEYWORDS: Record<string, number> = { left: 0, center: 50, right: 100 };
-const ORIGIN_Y_KEYWORDS: Record<string, number> = { top: 0, center: 50, bottom: 100 };
-
-/** `transform-origin` as two (type, value) pairs: type 0 is device px, 1 is percent. A z offset is ignored. */
-export function parseTransformOrigin(value: string, emBasis?: number): { xType: number; x: number; yType: number; y: number } | null {
-  const parts = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (parts.length === 0 || parts.length > 3) return null;
-  const length = (token: string): { type: number; value: number } | null => {
-    const n = parseFloat(token);
-    if (!Number.isFinite(n)) return null;
-    return token.endsWith('%') ? { type: 1, value: n } : { type: 0, value: tokenToDevicePx(token, n, emBasis) };
-  };
-  let [first, second = 'center'] = parts;
-  // Keywords may come in either order (`top left`); lengths are always x then y.
-  if (ORIGIN_Y_KEYWORDS[first] !== undefined && first !== 'center' && (ORIGIN_X_KEYWORDS[second] !== undefined || parts.length === 1)) {
-    [first, second] = [second, first];
-  }
-  const x = ORIGIN_X_KEYWORDS[first] !== undefined ? { type: 1, value: ORIGIN_X_KEYWORDS[first] } : length(first);
-  const y = ORIGIN_Y_KEYWORDS[second] !== undefined ? { type: 1, value: ORIGIN_Y_KEYWORDS[second] } : length(second);
-  if (!x || !y) return null;
-  return { xType: x.type, x: x.value, yType: y.type, y: y.value };
-}
-
 const FONT_STRETCH_KEYWORDS: Record<string, number> = {
   'ultra-condensed': 5000,
   'extra-condensed': 6250,
@@ -1367,18 +1327,6 @@ const FONT_STRETCH_KEYWORDS: Record<string, number> = {
   'extra-expanded': 15000,
   'ultra-expanded': 20000,
 };
-
-function fontStretchToValue(value: string): number {
-  const trimmed = value.trim();
-  const kw = FONT_STRETCH_KEYWORDS[trimmed];
-  if (kw !== undefined) return kw;
-  if (trimmed.endsWith('%')) {
-    const pct = parseFloat(trimmed);
-    if (isNaN(pct) || pct < 0) return -1;
-    return Math.round(pct * 100);
-  }
-  return -1;
-}
 
 // built once instead of scanning FONT_STRETCH_KEYWORDS on every getter read
 const FONT_STRETCH_REVERSE = new Map<number, string>(Object.entries(FONT_STRETCH_KEYWORDS).map(([kw, val]) => [val, kw]));
@@ -1868,6 +1816,18 @@ export class Style {
       case StyleWriteProperty.TextDecorationThickness:
         this.commitState(StateKeys.DECORATION_THICKNESS);
         break;
+      case StyleWriteProperty.TransformOrigin:
+        this.commitState(StateKeys.TRANSFORM_ORIGIN);
+        // The origin is applied with the transform; it isn't read from the buffer. applies the origin with the transform; it isn't read from the buffer.
+        (this.view as any)?._applyWindowsTransform?.();
+        break;
+      case StyleWriteProperty.ObjectPosition:
+      case StyleWriteProperty.TextIndent:
+      case StyleWriteProperty.WordSpacing:
+      case StyleWriteProperty.FontStretch:
+      case StyleWriteProperty.FontVariantNumeric:
+        this.commitState(STYLE_WRITE_STATES[property]);
+        break;
       default:
         this.commitState(StateKeys.BORDER_RADIUS);
     }
@@ -1893,6 +1853,23 @@ export class Style {
           return [declaration.slice(0, split), declaration.slice(split + 1)] as [string, string];
         })
       : [];
+  }
+
+  /** A value mason-core parses into the style buffer on every platform, including pseudo-class buffers. */
+  private applyStyleWrite(name: string, property: StyleWriteProperty, value: string | number) {
+    const css = typeof value === 'number' ? `${value}px` : this.coerceCssStringValue(value);
+    if (__WINDOWS__ || __LINUX__) {
+      this.applyWindowsStyle(name, property, css);
+      return;
+    }
+    if (!this.nativeView) return;
+    if (this._pseudo) {
+      if (this.nativeNode.applyPseudoStyle(this._pseudo, property, css)) this.markPseudoSet(STYLE_WRITE_STATES[property]);
+    } else if (__ANDROID__) {
+      nodeHelper().applyStyle(this.nativeView, property, css);
+    } else if (__APPLE__) {
+      this.appleStyle.applyCss(property, css);
+    }
   }
 
   private setPseudoCssStringValue(name: string, value: string, applyAndroid: () => void, applyApple: () => void) {
@@ -6646,29 +6623,18 @@ export class Style {
   }
 
   get objectPosition(): string {
-    if (!this.style_view) return '50% 50%';
-    const state = getUint8(this.style_view, StyleKeys.OBJECT_POSITION_STATE);
-    if (!state) return '50% 50%';
-    const xType = getUint8(this.style_view, StyleKeys.OBJECT_POSITION_X_TYPE);
-    const yType = getUint8(this.style_view, StyleKeys.OBJECT_POSITION_Y_TYPE);
-    const xVal = getFloat32(this.style_view, StyleKeys.OBJECT_POSITION_X_VALUE);
-    const yVal = getFloat32(this.style_view, StyleKeys.OBJECT_POSITION_Y_VALUE);
-    const x = xType === 1 ? `${xVal}%` : `${xVal}px`;
-    const y = yType === 1 ? `${yVal}%` : `${yVal}px`;
-    return `${x} ${y}`;
+    if (!this.style_view || !getUint8(this.style_view, StyleKeys.OBJECT_POSITION_STATE)) return '50% 50%';
+    return `${this.positionSide(StyleKeys.OBJECT_POSITION_X_TYPE, StyleKeys.OBJECT_POSITION_X_VALUE)} ${this.positionSide(StyleKeys.OBJECT_POSITION_Y_TYPE, StyleKeys.OBJECT_POSITION_Y_VALUE)}`;
   }
 
   set objectPosition(value: string) {
-    if (!this.style_view) return;
-    const parsed = parseObjectPosition(value);
-    if (!parsed) return;
-    this.prepareMut();
-    setUint8(this.style_view, StyleKeys.OBJECT_POSITION_X_TYPE, parsed.xType);
-    setUint8(this.style_view, StyleKeys.OBJECT_POSITION_Y_TYPE, parsed.yType);
-    setFloat32(this.style_view, StyleKeys.OBJECT_POSITION_X_VALUE, parsed.xVal);
-    setFloat32(this.style_view, StyleKeys.OBJECT_POSITION_Y_VALUE, parsed.yVal);
-    setUint8(this.style_view, StyleKeys.OBJECT_POSITION_STATE, 1);
-    this.commitState(StateKeys.OBJECT_POSITION);
+    this.applyStyleWrite('object-position', StyleWriteProperty.ObjectPosition, value);
+  }
+
+  // A stored position axis: type 1 is a percentage, 0 device px.
+  private positionSide(typeKey: StyleKeys, valueKey: StyleKeys): string {
+    const value = getFloat32(this.style_view, valueKey);
+    return getUint8(this.style_view, typeKey) === 1 ? `${value}%` : `${layout.toDeviceIndependentPixels(value)}px`;
   }
 
   set 'object-position'(value: string) {
@@ -6821,13 +6787,7 @@ export class Style {
   }
 
   set fontStretch(value: string) {
-    if (!this.style_view) return;
-    const pct = fontStretchToValue(value);
-    if (pct === -1) return;
-    this.prepareMut();
-    setInt32(this.style_view, StyleKeys.FONT_STRETCH, pct);
-    setUint8(this.style_view, StyleKeys.FONT_STRETCH_STATE, 1);
-    this.commitState(StateKeys.FONT_STRETCH);
+    this.applyStyleWrite('font-stretch', StyleWriteProperty.FontStretch, value);
   }
 
   set 'font-stretch'(value: string) {
@@ -6874,33 +6834,11 @@ export class Style {
     const type = getUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE);
     if (type === 2) return 'normal';
     const value = getFloat32(this.style_view, StyleKeys.WORD_SPACING);
-    return type === 1 ? `${value}%` : `${value}px`;
+    return type === 1 ? `${value}%` : `${layout.toDeviceIndependentPixels(value)}px`;
   }
 
   set wordSpacing(value: string | number) {
-    if (!this.style_view) return;
-    this.prepareMut();
-    if (value === 'normal') {
-      setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 2);
-      setFloat32(this.style_view, StyleKeys.WORD_SPACING, 0);
-    } else if (typeof value === 'number') {
-      setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 0);
-      setFloat32(this.style_view, StyleKeys.WORD_SPACING, layout.toDevicePixels(value));
-    } else {
-      const trimmed = value.trim();
-      if (trimmed === 'normal') {
-        setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 2);
-        setFloat32(this.style_view, StyleKeys.WORD_SPACING, 0);
-      } else if (trimmed.endsWith('%')) {
-        setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 1);
-        setFloat32(this.style_view, StyleKeys.WORD_SPACING, parseFloat(trimmed));
-      } else {
-        setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 0);
-        setFloat32(this.style_view, StyleKeys.WORD_SPACING, layout.toDevicePixels(parseFloat(trimmed)));
-      }
-    }
-    setUint8(this.style_view, StyleKeys.WORD_SPACING_STATE, 1);
-    this.commitState(StateKeys.WORD_SPACING);
+    this.applyStyleWrite('word-spacing', StyleWriteProperty.WordSpacing, value);
   }
 
   set 'word-spacing'(value: string | number) {
@@ -6954,32 +6892,7 @@ export class Style {
   }
 
   set textIndent(value: string | number) {
-    if (!this.style_view) return;
-    let type = 0;
-    let indent: number;
-    if (typeof value === 'number') {
-      indent = layout.toDevicePixels(value);
-    } else {
-      // `each-line` and `hanging` are not supported; the length still applies.
-      const token = String(value ?? '')
-        .trim()
-        .split(/\s+/)
-        .find((t) => t !== 'each-line' && t !== 'hanging');
-      if (!token) return;
-      const n = parseFloat(token);
-      if (!Number.isFinite(n)) return;
-      if (token.endsWith('%')) {
-        type = 1;
-        indent = n;
-      } else {
-        indent = tokenToDevicePx(token, n, this.emBasisFor(token));
-      }
-    }
-    this.prepareMut();
-    setFloat32(this.style_view, StyleKeys.TEXT_INDENT, indent);
-    setUint8(this.style_view, StyleKeys.TEXT_INDENT_TYPE, type);
-    setUint8(this.style_view, StyleKeys.TEXT_INDENT_STATE, 1);
-    this.commitState(StateKeys.TEXT_INDENT);
+    this.applyStyleWrite('text-indent', StyleWriteProperty.TextIndent, value);
   }
 
   set 'text-indent'(value: string | number) {
@@ -7024,26 +6937,11 @@ export class Style {
 
   get transformOrigin(): string {
     if (!this.style_view || !getUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_STATE)) return '50% 50%';
-    const side = (typeKey: StyleKeys, valueKey: StyleKeys) => {
-      const value = getFloat32(this.style_view, valueKey);
-      return getUint8(this.style_view, typeKey) === 1 ? `${value}%` : `${layout.toDeviceIndependentPixels(value)}px`;
-    };
-    return `${side(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}`;
+    return `${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}`;
   }
 
   set transformOrigin(value: string) {
-    if (!this.style_view) return;
-    const parsed = parseTransformOrigin(String(value ?? ''), this.emBasisFor(value));
-    if (!parsed) return;
-    this.prepareMut();
-    setUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_X_TYPE, parsed.xType);
-    setUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, parsed.yType);
-    setFloat32(this.style_view, StyleKeys.TRANSFORM_ORIGIN_X_VALUE, parsed.x);
-    setFloat32(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE, parsed.y);
-    setUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_STATE, 1);
-    this.commitState(StateKeys.TRANSFORM_ORIGIN);
-    // Windows applies the origin with the transform, natively it isn't read from the buffer.
-    if (__WINDOWS__ || __LINUX__) (this.view as any)?._applyWindowsTransform?.();
+    this.applyStyleWrite('transform-origin', StyleWriteProperty.TransformOrigin, value);
   }
 
   /** transform-origin as fractions of a `width` x `height` box, or null when it isn't set. */

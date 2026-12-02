@@ -1865,6 +1865,8 @@ declare class MasonNode extends NSObject {
 
 	preparePseudoBuffer(flags: number): NSMutableData;
 
+	applyPseudoStyle(flags: number, property: number, value: string): boolean;
+
 	removeAllChildren(): void;
 
 	setChildrenWithValue(value: NSArray<MasonNode> | MasonNode[]): void;
@@ -2230,6 +2232,8 @@ declare class MasonStyle extends NSObject {
 	fontStyle: MasonFontStyle;
 
 	fontVariantNumericString: string;
+
+	applyCss(property: number, value: string): boolean;
 
 	fontWeight: string;
 

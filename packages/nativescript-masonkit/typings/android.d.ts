@@ -3438,6 +3438,7 @@ declare module org {
 					public getChildAt(index: number): org.nativescript.mason.masonkit.Node;
 					public getComputeCache(): any;
 					public preparePseudoBuffer(index: number): java.nio.ByteBuffer;
+					public applyPseudoStyle(flags: number, property: number, value: string): boolean;
 					public getAvailableHeight$masonkit_release(): java.lang.Float;
 					public getComputedBorderRight(): number;
 					public nativePtr(): number;
@@ -3678,6 +3679,7 @@ declare module org {
 					public setTextDecorationLine(this_: globalAndroid.view.View, view: string): void;
 					public getTextDecorationStyle(this_: globalAndroid.view.View): string;
 					public setTextDecorationStyle(this_: globalAndroid.view.View, view: string): void;
+					public applyStyle(view: globalAndroid.view.View, property: number, value: string): boolean;
 					public getTextDecorationColor(this_: globalAndroid.view.View): string;
 					public setTextDecorationColor(this_: globalAndroid.view.View, view: string): void;
 					public getMaxSizeJsonValue(this_: globalAndroid.view.View): string;
