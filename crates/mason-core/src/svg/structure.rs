@@ -26,8 +26,6 @@ fn rect_clip(x: f32, y: f32, w: f32, h: f32, transform: Affine) -> SvgClip {
 }
 
 impl Builder<'_> {
-    // MARK: clipping
-
     /// The clip for `props`' `clip-path` at `ctm`.
     fn resolve_clip(&mut self, props: &Props, ctm: &Affine, bounds: &mut LazyBounds) -> Resolved<SvgClip> {
         let tree = self.tree;
@@ -118,8 +116,6 @@ impl Builder<'_> {
         }
     }
 
-    // MARK: masking
-
     /// The mask for `props`' `mask`.
     fn resolve_mask(&mut self, props: &Props, ctm: &Affine, bounds: &mut LazyBounds, depth: usize) -> Resolved<SvgMask> {
         let tree = self.tree;
@@ -200,8 +196,6 @@ impl Builder<'_> {
         }
     }
 
-    // MARK: use and symbol
-
     pub(super) fn walk_use(&mut self, node: usize, parent: &StyleState, parent_ctm: &Affine, depth: usize) {
         let Some(target) = self.use_target(node) else { return };
         let props = self.cascade(node);
@@ -274,8 +268,6 @@ impl Builder<'_> {
             self.ops.push(SvgOp::EndClip);
         }
     }
-
-    // MARK: markers
 
     /// The vertices markers sit on; a `<path>` is re-read so arc pieces don't count as vertices.
     pub(super) fn marker_vertices_of(&self, node: usize, commands: &[f32]) -> Vec<MarkerVertex> {

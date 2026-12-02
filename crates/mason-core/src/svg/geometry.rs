@@ -101,8 +101,6 @@ pub fn parse_preserve_aspect_ratio(raw: Option<&str>) -> (Option<i8>, Option<i8>
     (Some(0), Some(0), slice)
 }
 
-// MARK: transforms
-
 /// `m * n`: apply n first, then m.
 pub fn multiply(m: &Affine, n: &Affine) -> Affine {
     [
@@ -174,8 +172,6 @@ pub fn parse_transform(value: &str) -> Option<Affine> {
     }
     Some(result)
 }
-
-// MARK: basic shapes
 
 pub fn ellipse_commands(cx: f32, cy: f32, rx: f32, ry: f32) -> Vec<f32> {
     if rx <= 0.0 || ry <= 0.0 {
@@ -278,8 +274,6 @@ pub(super) fn translate_commands(commands: &mut [f32], dx: f32, dy: f32) {
         i += 1 + n;
     }
 }
-
-// MARK: bounds
 
 /// Roots in (0, 1) of a t^2 + b t + c.
 fn unit_roots(a: f64, b: f64, c: f64) -> ([f64; 2], usize) {
@@ -390,8 +384,6 @@ pub(super) fn union_bounds(a: Option<Bounds>, b: Option<Bounds>) -> Option<Bound
         (Some(a), Some(b)) => Some([java_min(a[0], b[0]), java_min(a[1], b[1]), java_max(a[2], b[2]), java_max(a[3], b[3])]),
     }
 }
-
-// MARK: marker vertices
 
 /// A vertex markers sit on, with the directions (degrees) of the segments into and out of it;
 /// `None` where there is none or it has no length.

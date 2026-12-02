@@ -27,8 +27,6 @@ const BS_CHECK: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 
 const BS_ACCORDION: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='#00000080' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/></svg>";
 const BS_NAVBAR_TOGGLER: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke='rgba(33, 37, 41, 0.75)' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg>";
 
-// MARK: helpers
-
 /// Each character a 0.5em x 0.7em box sitting on the baseline; spaces draw nothing.
 struct BoxShaper;
 
@@ -186,8 +184,6 @@ fn apply(t: &Affine, x: f32, y: f32) -> Option<(f32, f32)> {
     Some((t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]))
 }
 
-// MARK: path grammar
-
 #[test]
 fn move_line_absolute_and_relative() {
     assert_eq!(path("M1 2 L3 4 m1 2 l1 1"), vec![Move(1.0, 2.0), Line(3.0, 4.0), Move(4.0, 6.0), Line(5.0, 7.0)]);
@@ -258,8 +254,6 @@ fn errors_keep_the_valid_prefix() {
     assert_eq!(path("M0 0 X 5"), vec![Move(0.0, 0.0)]);
 }
 
-// MARK: arcs
-
 #[test]
 fn semicircle_arc_passes_through_the_top() {
     let d = parse_path_data("M0 0 A10 10 0 0 1 20 0");
@@ -319,8 +313,6 @@ fn degenerate_arcs() {
     assert_eq!(path("M3 3 A4 4 0 0 1 3 3"), vec![Move(3.0, 3.0)]);
 }
 
-// MARK: shapes
-
 #[test]
 fn rect_circle_ellipse_line_polys() {
     let d = doc(r#"<svg viewBox="0 0 100 100">
@@ -362,8 +354,6 @@ fn empty_shapes_are_skipped() {
     let d = doc(r#"<svg viewBox="0 0 10 10"><rect width="0" height="5"/><circle r="0"/><path d=""/></svg>"#);
     assert_eq!(d.shapes().count(), 0);
 }
-
-// MARK: paint
 
 #[test]
 fn fill_rule_even_odd_and_nonzero() {
@@ -470,8 +460,6 @@ fn invalid_paint_keeps_the_inherited_one() {
     assert_eq!(shapes(&d)[0].fill, SvgPaint::Color(0xFFFF0000));
 }
 
-// MARK: document structure
-
 #[test]
 fn non_rendered_content_is_skipped() {
     let d = doc(r#"<?xml version="1.0"?><!DOCTYPE svg><!-- <path d="M0 0h9v9z"/> -->
@@ -519,8 +507,6 @@ fn intrinsic_size_and_viewport() {
     let slice = doc(r#"<svg viewBox="0 0 20 10" preserveAspectRatio="xMinYMin slice"><path d="M0 0h1v1z"/></svg>"#);
     assert_eq!(slice.viewport_transform(40.0, 40.0), [4.0, 0.0, 0.0, 4.0, 0.0, 0.0]);
 }
-
-// MARK: real icons
 
 fn check_icon(svg: &str, subpaths: usize, closes: usize, expected: Bounds, tol: f32) {
     let d = doc(svg);
@@ -584,8 +570,6 @@ fn two_path_icon_keeps_both_shapes() {
     assert_bounds([0.002, 0.0, 16.002, 16.0], bounds(&s[1].commands), 0.01);
 }
 
-// MARK: Bootstrap's own data URIs
-
 #[test]
 fn bootstrap_chevron_is_a_stroke_not_a_fill() {
     let d = doc(BS_SELECT_CHEVRON);
@@ -622,8 +606,6 @@ fn bootstrap_check_and_accordion_and_toggler() {
     assert_eq!(t.miter_limit, 10.0);
     assert_eq!(segs(&t.commands).iter().filter(|s| matches!(s, Move(..))).count(), 3);
 }
-
-// MARK: gradients
 
 #[test]
 fn linear_gradient_in_bounding_box_units() {
@@ -740,8 +722,6 @@ fn gradient_current_color_stop() {
     assert_eq!(gradient_of(&shapes(&own)[0].fill).stops[0], SvgGradientStop { offset: 0.0, argb: 0x7F00FF00, current_color: false });
 }
 
-// MARK: use and symbol
-
 #[test]
 fn use_references_with_offset_and_inheritance() {
     let d = doc(r##"<svg viewBox="0 0 10 10"><defs><rect id="r" width="2" height="2"/></defs>
@@ -774,8 +754,6 @@ fn symbol_view_box_and_clip() {
     assert_eq!(shapes_in(ops)[0].transform, [2.0, 0.0, 0.0, 2.0, 5.0, 5.0]);
     assert_eq!(ops[2], SvgOp::EndClip);
 }
-
-// MARK: clip paths
 
 #[test]
 fn clip_path_user_space_and_rule() {
@@ -817,8 +795,6 @@ fn clip_path_edge_cases() {
     assert_eq!(ops[4], SvgOp::EndClip);
     assert_eq!(ops.len(), 5);
 }
-
-// MARK: style sheets
 
 #[test]
 fn style_sheet_selectors_and_precedence() {
@@ -864,8 +840,6 @@ fn style_sheet_in_cdata_and_applies_to_stops() {
     );
 }
 
-// MARK: images
-
 #[test]
 fn image_data_url() {
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII=";
@@ -901,8 +875,6 @@ fn exact_path_bounds() {
     assert_close(5.0, q[3], 1e-5);
     assert_eq!(path_bounds(&[]), None);
 }
-
-// MARK: patterns
 
 #[test]
 fn pattern_user_space_tile_and_transform() {
@@ -964,8 +936,6 @@ fn pattern_edge_cases() {
     assert_eq!(shapes_in(&p.ops)[0].fill, SvgPaint::Color(0xFFFF0000));
 }
 
-// MARK: masks
-
 #[test]
 fn mask_region_content_and_type() {
     let d = doc(r#"<svg viewBox="0 0 100 100"><mask id="m"><rect width="50" height="100" fill="white"/></mask>
@@ -1001,8 +971,6 @@ fn mask_edge_cases() {
     assert_eq!(d.ops.len(), 1);
     assert!(matches!(d.ops[0], SvgOp::Shape(_)));
 }
-
-// MARK: markers
 
 #[test]
 fn marker_vertices_follow_the_path() {
@@ -1072,8 +1040,6 @@ fn marker_view_box_and_shorthand() {
     assert_eq!(s[2].transform, [0.5, 0.0, 0.0, 0.5, 27.5, 7.5]);
 }
 
-// MARK: text
-
 #[test]
 fn text_positions_white_space_and_anchor() {
     let d = doc(r#"<svg viewBox="0 0 200 100"><text x="10" y="50" font-size="20">
@@ -1131,8 +1097,6 @@ fn text_as_clip_path() {
     assert_eq!(clip.paths.len(), 1);
     assert_bounds([10.0, 36.0, 30.0, 50.0], bounds(&clip.paths[0].commands), 1e-4);
 }
-
-// MARK: entities and numbers
 
 #[test]
 fn entity_references() {

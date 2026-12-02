@@ -220,8 +220,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    // MARK: bounds
-
     pub fn use_target(&self, node: usize) -> Option<usize> {
         self.tree.by_id(self.tree.node(node).href()?.strip_prefix('#')?)
     }
@@ -299,8 +297,6 @@ impl<'a> Builder<'a> {
         b.value = Some(v);
         v
     }
-
-    // MARK: walk
 
     pub fn walk(&mut self, node: usize, parent: &StyleState, ctm: &Affine, depth: usize) {
         if depth > MAX_DEPTH {

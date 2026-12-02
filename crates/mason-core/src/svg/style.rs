@@ -42,8 +42,6 @@ const SHORTHANDS: [(&str, &[&str]); 2] = [
     ("marker", &["marker-start", "marker-mid", "marker-end"]),
 ];
 
-// MARK: style sheets
-
 pub(super) struct Declaration {
     pub name: String,
     pub value: String,
@@ -245,8 +243,6 @@ pub(super) fn put_declaration(out: &mut Props, d: &Declaration) {
     out.insert(d.name.clone(), d.value.clone());
 }
 
-// MARK: fonts and angles
-
 /// The families of a `font-family` list, unquoted.
 pub fn parse_font_families(raw: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -340,8 +336,6 @@ pub fn parse_angle(raw: &str) -> Option<f32> {
         _ => None,
     }
 }
-
-// MARK: presentation state
 
 /// Inherited presentation state.
 #[derive(Clone, Debug)]
