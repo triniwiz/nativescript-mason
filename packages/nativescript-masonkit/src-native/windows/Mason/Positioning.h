@@ -150,6 +150,16 @@ namespace mason_position
         element.RenderTransform(parts.group);
     }
 
+    // Updates the CSS transform in place; false when there isn't one to update yet.
+    inline bool UpdateCssMatrix(mux::UIElement const& element, muxm::Matrix const& matrix)
+    {
+        auto& parts = PartsOf(element);
+        auto mt = parts.css ? parts.css.try_as<muxm::MatrixTransform>() : nullptr;
+        if (!mt) return false;
+        mt.Matrix(matrix);
+        return true;
+    }
+
     inline void SetCssTransform(mux::UIElement const& element, muxm::MatrixTransform const& css)
     {
         auto& parts = PartsOf(element);

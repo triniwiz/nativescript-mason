@@ -771,6 +771,10 @@ export class Css {
     if (transformed(element)) mason_gtk_css_clear_transform(element);
   }
 
+  static SetTransform(element: Element, value: string, width: number, height: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_transform(element, value ?? '', width, height, em, rem);
+  }
+
   static SetTransformOrigin(element: Element, x: number, y: number) {
     if (transformed(element)) mason_gtk_css_set_transform_origin(element, x, y);
   }

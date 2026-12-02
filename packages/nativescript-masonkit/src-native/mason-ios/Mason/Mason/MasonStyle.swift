@@ -591,7 +591,6 @@ struct FontMetrics {
 @objcMembers
 public class MasonStyle: NSObject {
   fileprivate static let visibilityCollapse: UInt8 = 2
-  private static let transformFnRegex: NSRegularExpression? = try? NSRegularExpression(pattern: "(\\w+)\\(([^)]*)\\)", options: [])
 
   public internal(set) var font: NSCFontFace!
   private var _cachedResolvedFont: NSCFontFace? = nil
@@ -1037,163 +1036,26 @@ public class MasonStyle: NSObject {
 
   // Transform (buffer-backed)
 
-  private struct TransformOp {
-    let type: UInt8
-    let a: Float
-    let b: Float
-    var percent: UInt8 = 0
-  }
-
+  /// mason-core parses the value and lays out the buffer's transform region: up to six 2D ops
+  /// (percent translations stay ops for the box), else a matrix. An invalid value clears it.
   private func writeTransformToBuffer(_ input: String) {
-    var ops = parseTransformOps(input)
     prepareMut()
-
-    if ops.isEmpty {
+    let lower = input.lowercased()
+    // viewportSize walks the scenes' windows, so only viewport units read it.
+    let viewport = lower.contains("vw") || lower.contains("vh") || lower.contains("vmin") || lower.contains("vmax")
+      ? NSCMason.viewportSize : .zero
+    let start = StyleKeys.TRANSFORM_COUNT
+    let written = BackgroundBufferReader.read(
+      mason_css_transform_style_region(input, resolvedFontSize, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height))
+    ) { raw -> Bool in
+      // One copy: each setUInt8 would fetch mutableBytes again.
+      if let src = raw.baseAddress { memcpy(values.mutableBytes.advanced(by: start), src, raw.count) }
+      return true
+    } ?? false
+    if !written {
       setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
       setUInt8(StyleKeys.TRANSFORM_FLAGS, 0)
-      return
     }
-
-    // Sentinel check: matrix/matrix3d already written by parser
-    if ops.count == 1 && ops[0].type == 255 { return }
-
-    // Percentages need the box size, so a long list keeps only its first inline ops.
-    if ops.count > StyleKeys.MAX_INLINE_TRANSFORM_OPS && !ops.contains(where: { $0.percent != 0 }) {
-      flattenOpsToMatrix(ops)
-      return
-    }
-    ops = Array(ops.prefix(StyleKeys.MAX_INLINE_TRANSFORM_OPS))
-
-    // Write inline ops
-    let hasPercent = ops.contains { $0.percent != 0 }
-    setUInt8(StyleKeys.TRANSFORM_COUNT, UInt8(ops.count))
-    setUInt8(StyleKeys.TRANSFORM_FLAGS, hasPercent ? StyleKeys.TRANSFORM_FLAG_HAS_PERCENT : 0)
-    for i in 0..<ops.count {
-      let base = StyleKeys.TRANSFORM_OP_0 + i * StyleKeys.TRANSFORM_OP_SIZE
-      setUInt8(base, ops[i].type)
-      setUInt8(base + 1, ops[i].percent)
-      setUInt8(base + 2, 0)
-      setUInt8(base + 3, 0)
-      setFloat(base + 4, ops[i].a)
-      setFloat(base + 8, ops[i].b)
-    }
-    // Zero remaining slots
-    for i in ops.count..<StyleKeys.MAX_INLINE_TRANSFORM_OPS {
-      let base = StyleKeys.TRANSFORM_OP_0 + i * StyleKeys.TRANSFORM_OP_SIZE
-      setUInt8(base, 0)
-      setUInt8(base + 1, 0)
-      setUInt8(base + 2, 0)
-      setUInt8(base + 3, 0)
-      setFloat(base + 4, 0)
-      setFloat(base + 8, 0)
-    }
-  }
-
-  private func parseTransformOps(_ input: String) -> [TransformOp] {
-    if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
-    var ops: [TransformOp] = []
-    let fnRegex = MasonStyle.transformFnRegex
-    let ns = input as NSString
-    guard let matches = fnRegex?.matches(in: input, options: [], range: NSRange(location: 0, length: ns.length)) else { return [] }
-    for m in matches {
-      guard m.numberOfRanges >= 3 else { continue }
-      let name = ns.substring(with: m.range(at: 1)).lowercased()
-      let rawArgs = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
-      let args = rawArgs.replacingOccurrences(of: ",", with: " ").split(separator: " ").map { String($0) }
-      switch name {
-      case "translate", "translate3d":
-        let x = parseTransformLength(args, 0), y = parseTransformLength(args, 1)
-        ops.append(TransformOp(type: TransformOpType.translate.rawValue, a: x.value, b: y.value,
-                               percent: (x.percent ? StyleKeys.TRANSFORM_OP_A_PERCENT : 0) | (y.percent ? StyleKeys.TRANSFORM_OP_B_PERCENT : 0)))
-      case "translatex":
-        let x = parseTransformLength(args, 0)
-        ops.append(TransformOp(type: TransformOpType.translateX.rawValue, a: x.value, b: 0, percent: x.percent ? StyleKeys.TRANSFORM_OP_A_PERCENT : 0))
-      case "translatey":
-        let y = parseTransformLength(args, 0)
-        ops.append(TransformOp(type: TransformOpType.translateY.rawValue, a: 0, b: y.value, percent: y.percent ? StyleKeys.TRANSFORM_OP_B_PERCENT : 0))
-      case "scale":
-        let sx = parseTransformNumber(args, 0, 1.0)
-        let sy = parseTransformNumber(args, 1, Double(sx))
-        ops.append(TransformOp(type: TransformOpType.scale.rawValue, a: sx, b: sy))
-      case "scalex":
-        ops.append(TransformOp(type: TransformOpType.scaleX.rawValue, a: parseTransformNumber(args, 0, 1.0), b: 1))
-      case "scaley":
-        ops.append(TransformOp(type: TransformOpType.scaleY.rawValue, a: 1, b: parseTransformNumber(args, 0, 1.0)))
-      case "rotate":
-        ops.append(TransformOp(type: TransformOpType.rotate.rawValue, a: parseTransformAngleDeg(args.first ?? "0"), b: 0))
-      case "skewx":
-        ops.append(TransformOp(type: TransformOpType.skewX.rawValue, a: parseTransformAngleDeg(args.first ?? "0"), b: 0))
-      case "skewy":
-        ops.append(TransformOp(type: TransformOpType.skewY.rawValue, a: parseTransformAngleDeg(args.first ?? "0"), b: 0))
-      case "matrix":
-        let nums = args.compactMap { Float($0.replacingOccurrences(of: "px", with: "")) }
-        if nums.count >= 6 {
-          writeMatrixToBuffer(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])
-          return [TransformOp(type: 255, a: 0, b: 0)] // sentinel
-        }
-      case "matrix3d":
-        let nums = args.compactMap { Float($0.replacingOccurrences(of: "px", with: "")) }
-        if nums.count >= 16 {
-          writeMatrix3dToBuffer(nums)
-          return [TransformOp(type: 255, a: 0, b: 0)] // sentinel
-        }
-      default: break
-      }
-    }
-    return ops
-  }
-
-  private func writeMatrixToBuffer(_ a: Float, _ b: Float, _ c: Float, _ d: Float, _ tx: Float, _ ty: Float) {
-    prepareMut()
-    setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
-    setUInt8(StyleKeys.TRANSFORM_FLAGS, StyleKeys.TRANSFORM_FLAG_HAS_MATRIX)
-    let base = StyleKeys.TRANSFORM_MATRIX
-    // Column 0: [a, b, 0, 0]
-    setFloat(base, a); setFloat(base + 4, b); setFloat(base + 8, 0); setFloat(base + 12, 0)
-    // Column 1: [c, d, 0, 0]
-    setFloat(base + 16, c); setFloat(base + 20, d); setFloat(base + 24, 0); setFloat(base + 28, 0)
-    // Column 2: [0, 0, 1, 0]
-    setFloat(base + 32, 0); setFloat(base + 36, 0); setFloat(base + 40, 1); setFloat(base + 44, 0)
-    // Column 3: [tx, ty, 0, 1]
-    setFloat(base + 48, tx); setFloat(base + 52, ty); setFloat(base + 56, 0); setFloat(base + 60, 1)
-  }
-
-  private func writeMatrix3dToBuffer(_ nums: [Float]) {
-    prepareMut()
-    setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
-    setUInt8(StyleKeys.TRANSFORM_FLAGS, StyleKeys.TRANSFORM_FLAG_HAS_MATRIX | StyleKeys.TRANSFORM_FLAG_IS_3D)
-    let base = StyleKeys.TRANSFORM_MATRIX
-    for i in 0..<16 { setFloat(base + i * 4, nums[i]) }
-  }
-
-  private func flattenOpsToMatrix(_ ops: [TransformOp]) {
-    var a: Float = 1; var b: Float = 0; var c: Float = 0; var d: Float = 1; var tx: Float = 0; var ty: Float = 0
-    for op in ops {
-      switch TransformOpType(rawValue: op.type) ?? .none {
-      case .translate: tx += a * op.a + c * op.b; ty += b * op.a + d * op.b
-      case .translateX: tx += a * op.a; ty += b * op.a
-      case .translateY: tx += c * op.b; ty += d * op.b
-      case .scale: a *= op.a; b *= op.a; c *= op.b; d *= op.b
-      case .scaleX: a *= op.a; b *= op.a
-      case .scaleY: c *= op.b; d *= op.b
-      case .rotate:
-        let rad = op.a * .pi / 180.0
-        let cosV = cos(rad); let sinV = sin(rad)
-        let na = a * cosV + c * sinV; let nb = b * cosV + d * sinV
-        let nc = a * (-sinV) + c * cosV; let nd = b * (-sinV) + d * cosV
-        a = na; b = nb; c = nc; d = nd
-      case .skewX:
-        let t = tan(op.a * .pi / 180.0)
-        let nc = a * t + c; let nd = b * t + d
-        c = nc; d = nd
-      case .skewY:
-        let t = tan(op.a * .pi / 180.0)
-        let na = a + c * t; let nb = b + d * t
-        a = na; b = nb
-      case .none: break
-      }
-    }
-    writeMatrixToBuffer(a, b, c, d, tx, ty)
   }
 
   internal func applyTransformFromBuffer() {
@@ -1321,27 +1183,8 @@ public class MasonStyle: NSObject {
   }
 
   /// A translate length in CSS px, or a percentage of the border box (`percent`).
-  private func parseTransformLength(_ args: [String], _ index: Int) -> (value: Float, percent: Bool) {
-    guard index < args.count else { return (0, false) }
-    let s = args[index].trimmingCharacters(in: .whitespaces)
-    if s.hasSuffix("px") { return (Float(s.dropLast(2)) ?? 0, false) }
-    if s.hasSuffix("%") { return (Float(s.dropLast(1)) ?? 0, true) }
-    return (Float(s) ?? 0, false)
-  }
 
-  private func parseTransformAngleDeg(_ s: String) -> Float {
-    let v = s.trimmingCharacters(in: .whitespaces)
-    if v.hasSuffix("deg") { return Float(v.dropLast(3)) ?? 0 }
-    if v.hasSuffix("rad") { return (Float(v.dropLast(3)) ?? 0) * 180.0 / .pi }
-    return Float(v) ?? 0
-  }
 
-  private func parseTransformNumber(_ args: [String], _ index: Int, _ defaultValue: Double) -> Float {
-    guard index < args.count else { return Float(defaultValue) }
-    let s = args[index].trimmingCharacters(in: .whitespaces)
-    let cleaned = s.replacingOccurrences(of: "px", with: "").replacingOccurrences(of: "%", with: "")
-    return Float(cleaned) ?? Float(defaultValue)
-  }
   
   
   internal func getUInt8(_ index: Int) -> UInt8 {

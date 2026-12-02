@@ -218,6 +218,7 @@ const BG = recordSchema('background-buffer.schema', ['header', 'layer', 'stop'],
 const CLIP = recordSchema('clip-path-buffer.schema', ['header', 'point'], 'ClipPathBuffer', 'ClipPathBuffer', 'mason_clip_path_buffer');
 const FILTER = recordSchema('filter-buffer.schema', ['header', 'func'], 'FilterBuffer', 'FilterBuffer', 'mason_filter_buffer');
 const SHADOW = recordSchema('shadow-buffer.schema', ['header', 'shadow'], 'ShadowBuffer', 'ShadowBuffer', 'mason_shadow_buffer');
+const TRANSFORM = recordSchema('transform-buffer.schema', ['header', 'func'], 'TransformBuffer', 'TransformBuffer', 'mason_transform_buffer');
 const NINE = recordSchema('nine-slice-buffer.schema', ['header', 'value'], 'NineSliceBuffer', 'NineSliceBuffer', 'mason_nine_slice_buffer');
 
 export function parseRecordSchema(text, def = BG) {
@@ -365,6 +366,8 @@ const RECORD_FILES = [
   [NINE, 'crates/mason-core/src/css/nine_slice_keys.rs', recRust],
   [FILTER, 'crates/mason-core/src/css/filter_keys.rs', recRust],
   [SHADOW, 'crates/mason-core/src/css/shadow_keys.rs', recRust],
+  [TRANSFORM, 'crates/mason-core/src/css/transform_keys.rs', recRust],
+  [TRANSFORM, `${KOTLIN_DIR}/TransformBuffer.kt`, recKotlin],
   [SHADOW, `${KOTLIN_DIR}/ShadowBuffer.kt`, recKotlin],
   [SHADOW, `${NATIVE}/mason-ios/Mason/Mason/ShadowBuffer.swift`, recSwift],
   [SHADOW, `${NATIVE}/windows/Mason/ShadowBuffer.h`, recCpp],
@@ -406,7 +409,7 @@ function main() {
     const before = existsSync(path) ? read(path) : '';
     outputs.push({ file, path, before, after: render(schema) });
   }
-  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW].map((def) => [def, parseRecordSchema(read(def.path), def)]));
+  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW, TRANSFORM].map((def) => [def, parseRecordSchema(read(def.path), def)]));
   for (const [def, file, render] of RECORD_FILES) {
     const path = resolve(root, file);
     const before = existsSync(path) ? read(path) : '';

@@ -1,0 +1,24 @@
+# Transform buffer layout (little-endian): header | functions | 4x4 matrices (column-major).
+# Lengths use the background buffer's UNIT codes. Regenerate with `npm run gen:style-keys`.
+
+[header]
+COUNT                  u32
+
+[func]
+KIND                   u8       # KIND
+UNIT_0                 u8       # translate x, perspective
+UNIT_1                 u8       # translate y
+UNIT_2                 u8       # translate z
+VALUE_0                f32      # translate x, scale x, rotate axis x, skew x, perspective
+VALUE_1                f32      # translate y, scale y, rotate axis y, skew y
+VALUE_2                f32      # translate z, scale z, rotate axis z
+VALUE_3                f32      # rotate degrees
+MATRIX                 u32      # index of the matrix after the functions
+
+[enum KIND]
+TRANSLATE
+SCALE
+ROTATE
+SKEW                            # degrees
+MATRIX
+PERSPECTIVE                     # UNIT_0 ABSENT is none

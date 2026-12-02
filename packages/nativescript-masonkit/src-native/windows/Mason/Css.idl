@@ -18,6 +18,8 @@ namespace NativeScript.Mason
         // RenderTransform from a 2D affine matrix (CSS transform).
         static void ApplyTransform(Microsoft.UI.Xaml.UIElement element, Double m11, Double m12, Double m21, Double m22, Double offsetX, Double offsetY);
         static void ClearTransform(Microsoft.UI.Xaml.UIElement element);
+        // A CSS transform as written, for a width x height box; lengths resolve against em and rem.
+        static void SetTransform(Microsoft.UI.Xaml.UIElement element, String value, Double width, Double height, Single em, Single rem);
         static void SetTransformOrigin(Microsoft.UI.Xaml.UIElement element, Double x, Double y);
         // Core's View.scale/rotate/translate on a Mason element (degrees, DIPs; the origin in
         // fractions of the box), composed with the CSS transform and positioning offset. Core's own

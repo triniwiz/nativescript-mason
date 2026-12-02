@@ -60,7 +60,6 @@ import { originXProperty, originYProperty } from '@nativescript/core/ui/core/vie
 import { animateTransforms } from './css-keyframes';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
 import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, resolveCssMathIn } from './style';
-import { parseCssTransform } from './css-transform';
 import {
   alignContentProperty,
   aspectRatioProperty,
@@ -4088,11 +4087,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._windowsTransformValue = value;
     if (!style || !nv) return;
     try {
-      const size = { width: nv.ActualWidth ?? 0, height: nv.ActualHeight ?? 0 };
-      const m = parseCssTransform(typeof value === 'string' ? value : '', (token) => cssLengthToDip(token, style.emBasisFor(token)), size);
       const origin = this._windowsTransformOrigin(nv);
-      if (!m) NativeScript.Mason.Css.ClearTransform(nv);
-      else NativeScript.Mason.Css.ApplyTransform(nv, m[0], m[1], m[2], m[3], m[4], m[5]);
+      NativeScript.Mason.Css.SetTransform(nv, typeof value === 'string' ? value.trim() : '', nv.ActualWidth ?? 0, nv.ActualHeight ?? 0, style.emBasis(), cssUnits.rootFontSize);
       NativeScript.Mason.Css.SetTransformOrigin(nv, origin.x, origin.y);
     } catch (_) {}
   }

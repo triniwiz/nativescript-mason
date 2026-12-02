@@ -188,13 +188,43 @@ struct CMasonBuffer *mason_css_filter_steps(const char *value,
  */
 struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
 
+/**
+ * Shadows resolved for drawing (see `resolved_to_bytes`); empty for `none`, null when invalid.
+ */
 struct CMasonBuffer *mason_css_shadow_steps(const char *value,
-                                           bool text,
-                                           float em,
-                                           float rem,
-                                           float viewport_width,
-                                           float viewport_height,
-                                           uint32_t current_argb);
+                                            bool text,
+                                            float em,
+                                            float rem,
+                                            float viewport_width,
+                                            float viewport_height,
+                                            uint32_t current_argb);
+
+/**
+ * A `transform` value as a transform buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_transform(const char *value);
+
+/**
+ * The style buffer bytes from `TRANSFORM_COUNT` to the end of `TRANSFORM_MATRIX`, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_transform_style_region(const char *value,
+                                                      float em,
+                                                      float rem,
+                                                      float viewport_width,
+                                                      float viewport_height);
+
+/**
+ * The 2D affine part `[a, b, c, d, e, f]` for a box of `width` x `height` into `out`; false
+ * when the value is invalid or `none`.
+ */
+bool mason_css_transform_affine(const char *value,
+                                float width,
+                                float height,
+                                float em,
+                                float rem,
+                                float viewport_width,
+                                float viewport_height,
+                                float *out);
 
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
