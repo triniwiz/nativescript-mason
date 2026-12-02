@@ -743,6 +743,10 @@ export class Css {
     return !!element && mason_gtk_css_apply_style(element, (property & 0x100) !== 0, property & 0xff, value ?? '', em, rem);
   }
 
+  static ApplyDeclarations(element: any, block: string, em: number, rem: number): string {
+    return element ? (mason_gtk_css_apply_declarations(element, block ?? '', em, rem) ?? '') : '';
+  }
+
   static SetBoxShadow(element: Element, shadows: string, currentColor: number, em: number, rem: number) {
     if (transformed(element)) mason_gtk_css_set_box_shadow(element, shadows ?? '', currentColor, em, rem);
   }

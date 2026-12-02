@@ -80,6 +80,7 @@ namespace NativeScript.Mason
         // A StyleWrite property code (0x100 set for a plain element's leaf style) parsed by mason-core
         // into the element's style; false when invalid. currentColor is the element's color.
         static Boolean ApplyStyle(Microsoft.UI.Xaml.UIElement element, Int32 property, String value, Single em, Single rem);
+        static String ApplyDeclarations(Microsoft.UI.Xaml.UIElement element, String block, Single em, Single rem);
         static void SetAppFolder(String path);
         static void ClearShadow(Microsoft.UI.Xaml.UIElement element);
     }

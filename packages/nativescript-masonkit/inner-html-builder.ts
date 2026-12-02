@@ -118,7 +118,10 @@ function applyAttributes(view: any, el: HtmlElement) {
   if (a.href && 'href' in view) view.href = a.href;
   if (a.width && /^\d+(\.\d+)?$/.test(a.width)) view.style.width = Number(a.width);
   if (a.height && /^\d+(\.\d+)?$/.test(a.height)) view.style.height = Number(a.height);
-  if (a.style) view.setInlineStyle(a.style);
+  if (a.style) {
+    const rest: string = view._styleHelper?.applyInlineDeclarations?.(a.style) ?? a.style;
+    if (rest) view.setInlineStyle(rest);
+  }
   // Boolean attributes are on whenever present, whatever their value.
   if ('disabled' in a) view.isEnabled = false;
   if ('open' in a && el.tag === 'details') view.open = true;
