@@ -1,0 +1,68 @@
+# SVG document buffer (little-endian): header, then the root op list as a stream.
+# Regenerate with `npm run gen:style-keys`.
+#
+# ops     = u32 count, op*
+# op      = u8 OP, then by OP:
+#   SHAPE        path, affine, paint fill, f32 fill opacity, u8 even-odd, paint stroke,
+#                f32 stroke opacity, f32 stroke width, u8 CAP, u8 JOIN, f32 miter limit,
+#                u32 dash count (0 for none), f32 dash*, f32 dash offset
+#   BEGIN_GROUP  f32 opacity
+#   BEGIN_CLIP   clip
+#   IMAGE        string href, f32 x, f32 y, f32 width, f32 height (NaN for the image's own size),
+#                i8 align x, i8 align y, u8 slice, affine, f32 opacity
+#   MASKED       ops mask content, clip mask region, u8 luminance, ops masked content
+#   END_GROUP, END_CLIP  no payload
+# path    = u32 float count, f32* (css::path tags with their coordinates)
+# affine  = f32 a, b, c, d, e, f
+# clip    = u32 path count, (path, affine, u8 even-odd)*
+# paint   = u8 PAINT, then COLOR: u32 ARGB; GRADIENT: gradient; PATTERN: f32 width, f32 height, affine, ops
+# gradient = u8 radial, f32 x1, y1, x2, y2, cx, cy, r, fx, fy, u8 SPREAD, affine,
+#            u32 stop count, (f32 offset, u32 ARGB, u8 current color)*
+# string  = u32 byte length, UTF-8
+
+[header]
+WIDTH                  f32      # intrinsic size, CSS px
+HEIGHT                 f32
+VIEWBOX_X              f32
+VIEWBOX_Y              f32
+VIEWBOX_WIDTH          f32
+VIEWBOX_HEIGHT         f32
+HAS_VIEWBOX            u8
+ALIGN_X                i8       # -1, 0 or 1; ALIGN_NONE for preserveAspectRatio none
+ALIGN_Y                i8
+SLICE                  u8
+USES_CURRENT_COLOR     u8
+
+[enum OP]
+SHAPE
+BEGIN_GROUP
+END_GROUP
+BEGIN_CLIP
+END_CLIP
+IMAGE
+MASKED
+
+[enum PAINT]
+NONE
+CURRENT_COLOR
+COLOR
+GRADIENT
+PATTERN
+
+[enum CAP]
+BUTT
+ROUND
+SQUARE
+
+[enum JOIN]
+MITER
+ROUND
+BEVEL
+
+[enum SPREAD]
+PAD
+REFLECT
+REPEAT
+
+[enum ALIGN]
+NONE @127

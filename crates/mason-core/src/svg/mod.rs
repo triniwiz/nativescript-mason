@@ -2,6 +2,7 @@
 //! nested `<svg>` or remote references.
 
 mod builder;
+mod encode;
 mod geometry;
 mod lexical;
 mod model;
@@ -18,6 +19,7 @@ pub use geometry::{
     ellipse_commands, marker_vertices, multiply, parse_length, parse_number_list, parse_preserve_aspect_ratio, parse_transform,
     path_bounds, poly_commands, rect_commands, MarkerVertex, IDENTITY,
 };
+pub use encode::encode_document;
 pub use model::*;
 pub use style::{parse_angle, parse_font_families, parse_font_size, parse_font_weight};
 pub use text::{SvgFont, SvgTextRun, TextShaper};

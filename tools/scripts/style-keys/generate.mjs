@@ -220,6 +220,7 @@ const FILTER = recordSchema('filter-buffer.schema', ['header', 'func'], 'FilterB
 const SHADOW = recordSchema('shadow-buffer.schema', ['header', 'shadow'], 'ShadowBuffer', 'ShadowBuffer', 'mason_shadow_buffer');
 const TRANSFORM = recordSchema('transform-buffer.schema', ['header', 'func'], 'TransformBuffer', 'TransformBuffer', 'mason_transform_buffer');
 const STYLE_WRITE = recordSchema('style-write.schema', [], 'StyleWrite', 'StyleWrite', 'mason_style_write');
+const SVG = recordSchema('svg-buffer.schema', ['header'], 'SvgBuffer', 'SvgBuffer', 'mason_svg_buffer');
 const NINE = recordSchema('nine-slice-buffer.schema', ['header', 'value'], 'NineSliceBuffer', 'NineSliceBuffer', 'mason_nine_slice_buffer');
 
 export function parseRecordSchema(text, def = BG) {
@@ -377,6 +378,10 @@ const RECORD_FILES = [
   [SHADOW, `${NATIVE}/windows/Mason/ShadowBuffer.h`, recCpp],
   [FILTER, `${KOTLIN_DIR}/FilterBuffer.kt`, recKotlin],
   [FILTER, `${NATIVE}/mason-ios/Mason/Mason/FilterBuffer.swift`, recSwift],
+  [SVG, 'crates/mason-core/src/css/svg_keys.rs', recRust],
+  [SVG, `${KOTLIN_DIR}/SvgBuffer.kt`, recKotlin],
+  [SVG, `${NATIVE}/mason-ios/Mason/Mason/SvgBuffer.swift`, recSwift],
+  [SVG, `${NATIVE}/windows/Mason/SvgBuffer.h`, recCpp],
   [STYLE_WRITE, 'crates/mason-core/src/css/style_write_keys.rs', recRust],
   [STYLE_WRITE, `${KOTLIN_DIR}/StyleWrite.kt`, recKotlin],
   [STYLE_WRITE, `${NATIVE}/mason-ios/Mason/Mason/StyleWrite.swift`, recSwift],
@@ -418,7 +423,7 @@ function main() {
     const before = existsSync(path) ? read(path) : '';
     outputs.push({ file, path, before, after: render(schema) });
   }
-  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW, TRANSFORM, STYLE_WRITE].map((def) => [def, parseRecordSchema(read(def.path), def)]));
+  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW, TRANSFORM, STYLE_WRITE, SVG].map((def) => [def, parseRecordSchema(read(def.path), def)]));
   for (const [def, file, render] of RECORD_FILES) {
     const path = resolve(root, file);
     const before = existsSync(path) ? read(path) : '';
