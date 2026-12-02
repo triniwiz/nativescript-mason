@@ -1,4 +1,4 @@
-import { setWindowsInnerHTML } from './common';
+import { applyInlineStyle, setWindowsInnerHTML } from './common';
 import { parseHtml, type HtmlElement, type HtmlNode } from './html';
 import { textNode_ } from './symbols';
 import * as web from './web';
@@ -118,10 +118,7 @@ function applyAttributes(view: any, el: HtmlElement) {
   if (a.href && 'href' in view) view.href = a.href;
   if (a.width && /^\d+(\.\d+)?$/.test(a.width)) view.style.width = Number(a.width);
   if (a.height && /^\d+(\.\d+)?$/.test(a.height)) view.style.height = Number(a.height);
-  if (a.style) {
-    const rest: string = view._styleHelper?.applyInlineDeclarations?.(a.style) ?? a.style;
-    if (rest) view.setInlineStyle(rest);
-  }
+  if (a.style) applyInlineStyle(view, a.style);
   // Boolean attributes are on whenever present, whatever their value.
   if ('disabled' in a) view.isEnabled = false;
   if ('open' in a && el.tag === 'details') view.open = true;

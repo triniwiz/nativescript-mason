@@ -121,7 +121,7 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, breakRun_, anonymousText_, windowsFontSource_, hostsRuns_, needsAnonymousText_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, runMember_, runsInline_, runsSettled_, blockified_, touchAction_, pointerEvents_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, breakRun_, anonymousText_, windowsFontSource_, hostsRuns_, needsAnonymousText_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, runMember_, runsInline_, runsSettled_, blockified_, touchAction_, pointerEvents_, inlineNative_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine, removeNativeChild } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -4123,9 +4123,122 @@ export function windowsFontSource(font: any): string {
   return String((font && typeof font === 'object' ? font.fontFamily : '') ?? '');
 }
 
+// core's ValueSource.Local
+const LOCAL_SOURCE = 3;
+
+const SIDES = ['top', 'right', 'bottom', 'left'];
+const BORDER_SIDES = SIDES.flatMap((side) => [`border-${side}`, `border-${side}-width`, `border-${side}-style`, `border-${side}-color`]);
+
+/** The longhands a style attribute's shorthand also sets. */
+const INLINE_LONGHANDS: Record<string, readonly string[]> = {
+  margin: SIDES.map((side) => `margin-${side}`),
+  padding: SIDES.map((side) => `padding-${side}`),
+  inset: SIDES,
+  border: ['border-width', 'border-style', 'border-color', ...BORDER_SIDES],
+  'border-width': SIDES.map((side) => `border-${side}-width`),
+  'border-style': SIDES.map((side) => `border-${side}-style`),
+  'border-color': SIDES.map((side) => `border-${side}-color`),
+  ...Object.fromEntries(SIDES.map((side) => [`border-${side}`, [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]])),
+  'border-radius': ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'],
+  flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
+  gap: ['row-gap', 'column-gap'],
+  overflow: ['overflow-x', 'overflow-y'],
+  'text-decoration': ['text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness'],
+};
+
+/** Inherited properties, by core style name: core also holds the attribute's value, so it hands it to descendants. */
+const INLINE_INHERITED: Record<string, string> = {
+  color: 'color',
+  'font-size': 'fontSize',
+  'font-weight': 'fontWeight',
+  'font-style': 'fontStyle',
+  'line-height': 'lineHeight',
+  'letter-spacing': 'letterSpacing',
+  'text-align': 'textAlignment',
+  'text-transform': 'textTransform',
+  'white-space': 'whiteSpace',
+  'list-style-type': 'listStyleType',
+  'list-style-position': 'listStylePosition',
+};
+
+const IMPORTANT = /\s*!important\s*$/i;
+
+// The view whose own inherited values are being set in core: mason-core already wrote them.
+let inlineMirroring: any = null;
+
+/** Applies a style attribute: mason-core writes what the style buffer holds, core the rest. */
+export function applyInlineStyle(view: any, block: string) {
+  const rest: [string, string][] | null = view._styleHelper?.applyInlineDeclarations?.(block) ?? null;
+  if (!rest) {
+    view.setInlineStyle(block);
+    return;
+  }
+  const left = new Set(rest.map(([name]) => name));
+  const guard = new Set<string>();
+  const inherited: [string, string][] = [];
+  for (const [name, value] of splitDeclarations(block)) {
+    if (left.has(name)) continue;
+    guard.add(name);
+    const longhands = INLINE_LONGHANDS[name];
+    if (longhands) for (const longhand of longhands) guard.add(longhand);
+    const key = INLINE_INHERITED[name];
+    if (key) inherited.push([key, value.replace(IMPORTANT, '')]);
+  }
+  if (guard.size) view[inlineNative_] = guard;
+  if (inherited.length) {
+    inlineMirroring = view;
+    try {
+      for (const [key, value] of inherited) {
+        try {
+          view.style[key] = value;
+        } catch (_) {}
+      }
+    } finally {
+      inlineMirroring = null;
+    }
+  }
+  if (rest.length) view.setInlineStyle(rest.map(([name, value]) => `${name}:${value}`).join(';'));
+}
+
+/** `name: value` pairs split on top-level `;`, names lowercased. */
+function splitDeclarations(block: string): [string, string][] {
+  const out: [string, string][] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  const push = (end: number) => {
+    const part = block.slice(start, end);
+    const colon = part.indexOf(':');
+    const name = colon > 0 ? part.slice(0, colon).trim().toLowerCase() : '';
+    if (name) out.push([name, part.slice(colon + 1).trim()]);
+    start = end + 1;
+  };
+  for (let i = 0; i < block.length; i++) {
+    const c = block[i];
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === ';' && depth === 0) push(i);
+  }
+  push(block.length);
+  return out;
+}
+
+/** Whether a style attribute wrote `name` natively and core's value ranks below it. An app's own value lifts the guard. */
+function inlineGuarded(view: any, name: string, sourceKey: symbol): boolean {
+  const guard: Set<string> | undefined = view[inlineNative_];
+  if (!guard?.has(name)) return false;
+  if (view === inlineMirroring || (view.style?.[sourceKey] ?? 0) < LOCAL_SOURCE) return true;
+  guard.delete(name);
+  return false;
+}
+
 // Logical margins, padding, insets and sizes: see properties.ts.
-for (const { property, group, slot } of logicalLonghands) {
+for (const { property, group, slot, physical } of logicalLonghands) {
   ViewBase.prototype[property.setNative] = function (this: ViewBase, value: unknown) {
+    if (this[inlineNative_] && inlineGuarded(this, physical, property.sourceKey)) return;
     // @ts-ignore
     this._styleHelper?.setLogical(group, slot, value === property.defaultValue ? undefined : value);
   };
@@ -4196,6 +4309,96 @@ export class TextBase extends ViewBase {
 textContentProperty.register(ViewBase);
 
 export class ButtonBase extends TextBase {}
+
+if (__WINDOWS__ || __LINUX__) {
+  const guarded = [
+    displayProperty,
+    positionProperty,
+    boxSizingProperty,
+    overflowXProperty,
+    overflowYProperty,
+    floatProperty,
+    clearProperty,
+    directionProperty,
+    flexDirectionProperty,
+    flexWrapProperty,
+    flexGrowProperty,
+    flexShrinkProperty,
+    flexBasisProperty,
+    alignItemsProperty,
+    alignSelfProperty,
+    alignContentProperty,
+    justifyItemsProperty,
+    justifySelfProperty,
+    justifyContentProperty,
+    rowGapProperty,
+    columnGapProperty,
+    widthProperty,
+    heightProperty,
+    minWidthProperty,
+    minHeightProperty,
+    maxWidthProperty,
+    maxHeightProperty,
+    topProperty,
+    rightProperty,
+    bottomProperty,
+    leftProperty,
+    aspectRatioProperty,
+    zIndexProperty,
+    marginProperty,
+    marginTopProperty,
+    marginRightProperty,
+    marginBottomProperty,
+    marginLeftProperty,
+    paddingProperty,
+    paddingTopProperty,
+    paddingRightProperty,
+    paddingBottomProperty,
+    paddingLeftProperty,
+    borderTopWidthProperty,
+    borderRightWidthProperty,
+    borderBottomWidthProperty,
+    borderLeftWidthProperty,
+    borderTopStyleProperty,
+    borderRightStyleProperty,
+    borderBottomStyleProperty,
+    borderLeftStyleProperty,
+    borderColorProperty,
+    borderTopColorProperty,
+    borderRightColorProperty,
+    borderBottomColorProperty,
+    borderLeftColorProperty,
+    borderRadiusProperty,
+    borderTopLeftRadiusProperty,
+    borderTopRightRadiusProperty,
+    borderBottomRightRadiusProperty,
+    borderBottomLeftRadiusProperty,
+    cornerShapeProperty,
+    colorProperty,
+    fontSizeProperty,
+    fontWeightProperty,
+    fontStyleProperty,
+    lineHeightProperty,
+    letterSpacingProperty,
+    textAlignmentProperty,
+    textDecorationProperty,
+    textOverFlowProperty,
+    textWrapProperty,
+    listStyleTypeProperty,
+    listStylePositionProperty,
+  ];
+  for (const proto of [ViewBase.prototype, TextBase.prototype]) {
+    for (const property of guarded) {
+      if (!Object.prototype.hasOwnProperty.call(proto, property.setNative)) continue;
+      const setNative = proto[property.setNative];
+      const { cssLocalName, sourceKey } = property as any;
+      proto[property.setNative] = function (this: ViewBase, value: unknown) {
+        if (this[inlineNative_] && inlineGuarded(this, cssLocalName, sourceKey)) return;
+        return setNative.call(this, value);
+      };
+    }
+  }
+}
 
 // @ts-ignore
 export const srcProperty = new Property<ImageBase, string>({

@@ -2870,6 +2870,8 @@ export interface LogicalLonghand {
   property: CssProperty<Style, unknown>;
   group: LogicalGroupName;
   slot: number;
+  /** The physical longhand it maps to in horizontal left-to-right text. */
+  physical: string;
 }
 
 /** Logical longhands; Mason views write them in setNative (common.ts), once the native view exists. */
@@ -2888,7 +2890,7 @@ function logicalLonghand(cssName: string, group: LogicalGroupName, slot: number,
     },
   });
   property.register(Style);
-  logicalLonghands.push({ property, group, slot });
+  logicalLonghands.push({ property, group, slot, physical: physical.cssLocalName });
   return property;
 }
 

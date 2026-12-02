@@ -400,11 +400,14 @@ describe('Windows CSS-string shorthands', () => {
     (globalThis as any).NativeScript = { Mason: { Css: { ApplyDeclarations: (...args: unknown[]) => (calls.push(args), `${PADDING_BIT},0,0,0\u001dbackground-color\u001fred\u001efont-family\u001fserif`) } } };
     const t = styleUnderTest();
     (t.style as any).nativeView = {};
-    expect((t.style as any).applyInlineDeclarations('padding: 4px; background-color: red; font-family: serif')).toBe('background-color:red;font-family:serif');
+    expect((t.style as any).applyInlineDeclarations('padding: 4px; background-color: red; font-family: serif')).toEqual([
+      ['background-color', 'red'],
+      ['font-family', 'serif'],
+    ]);
     expect(calls[0].slice(1).map((v) => typeof v)).toEqual(['string', 'number', 'number']);
     expect(t.dirty() & PADDING_BIT).toBe(PADDING_BIT);
     (globalThis as any).NativeScript.Mason.Css.ApplyDeclarations = () => '';
-    expect((t.style as any).applyInlineDeclarations('color: red')).toBe('color: red');
+    expect((t.style as any).applyInlineDeclarations('color: red')).toBeNull();
   });
 
   it('resolves calc() first, since mason-core reads none', () => {
