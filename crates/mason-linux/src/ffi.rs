@@ -1088,7 +1088,6 @@ pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
     crate::background::set_app_folder(&string(path));
 }
 
-/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
 /// A box shorthand (a `BoxShorthand` property code) parsed into the element's style, or with
 /// `foreign` a plain widget's; false when the value is invalid.
 #[no_mangle]
@@ -1118,6 +1117,7 @@ pub unsafe extern "C" fn mason_gtk_css_apply_box(
     apply(property as u8, &css, &basis, current_color, buf)
 }
 
+/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {
     use mason_core::css::background::BgProperty;
