@@ -407,47 +407,46 @@ mod tests {
         assert!(load_now("data:image/svg+xml,%3Csvg%3E").unwrap().is_err(), "no size");
     }
 
-    /// Needs a display for the waiting widget.
     #[test]
-    #[ignore]
     fn svg_drawn_at_size() {
-        gtk::init().expect("gtk");
-        let el = Element::new(crate::element::Kind::View);
-        let style = engine::style_mut(&el.node());
-        style[StyleKeys::FONT_COLOR_STATE as usize] = 1;
-        let at = StyleKeys::FONT_COLOR as usize;
-        style[at..at + 4].copy_from_slice(&0xff00_ff00u32.to_le_bytes());
-        let uri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='currentColor'/%3E%3C/svg%3E";
-        let w = el.upcast_ref::<gtk::Widget>();
-        let texture = texture_at(uri, &el, 30.0, 20.0).unwrap();
-        assert_eq!((texture.width(), texture.height()), (30, 20));
-        let mut pixels = vec![0u8; 30 * 20 * 4];
-        texture.download(&mut pixels, 30 * 4);
-        let at = |x: usize, y: usize| u32::from_ne_bytes(pixels[(y * 30 + x) * 4..][..4].try_into().unwrap());
-        // xMidYMid meet: a 20 px square in the middle, in the element's color.
-        assert_eq!(at(15, 10), 0xff00_ff00);
-        assert_eq!(at(2, 10), 0);
-        assert_eq!(texture_for(uri, w).map(|t| (t.width(), t.height())), Some((2, 2)));
-        let again = texture_at(uri, &el, 30.0, 20.0).unwrap();
-        assert_eq!(again, texture, "reused");
+        crate::gtk_test::on_gtk(|| {
+            let el = Element::new(crate::element::Kind::View);
+            let style = engine::style_mut(&el.node());
+            style[StyleKeys::FONT_COLOR_STATE as usize] = 1;
+            let at = StyleKeys::FONT_COLOR as usize;
+            style[at..at + 4].copy_from_slice(&0xff00_ff00u32.to_le_bytes());
+            let uri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='currentColor'/%3E%3C/svg%3E";
+            let w = el.upcast_ref::<gtk::Widget>();
+            let texture = texture_at(uri, &el, 30.0, 20.0).unwrap();
+            assert_eq!((texture.width(), texture.height()), (30, 20));
+            let mut pixels = vec![0u8; 30 * 20 * 4];
+            texture.download(&mut pixels, 30 * 4);
+            let at = |x: usize, y: usize| u32::from_ne_bytes(pixels[(y * 30 + x) * 4..][..4].try_into().unwrap());
+            // xMidYMid meet: a 20 px square in the middle, in the element's color.
+            assert_eq!(at(15, 10), 0xff00_ff00);
+            assert_eq!(at(2, 10), 0);
+            assert_eq!(texture_for(uri, w).map(|t| (t.width(), t.height())), Some((2, 2)));
+            let again = texture_at(uri, &el, 30.0, 20.0).unwrap();
+            assert_eq!(again, texture, "reused");
 
-        // A 2 px circle as a 40 px background is drawn at 40 px, not scaled up.
-        let src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Ccircle cx='1' cy='1' r='1'/%3E%3C/svg%3E";
-        let image = crate::css::Image::Url { src: src.to_string() };
-        let snapshot = gtk::Snapshot::new();
-        let rect = graphene::Rect::new(0.0, 0.0, 40.0, 40.0);
-        crate::paint::draw_image(&el, &snapshot, &image, rect, 2, (1, 1));
-        let node = snapshot.to_node().expect("node");
-        let renderer = gtk::gsk::CairoRenderer::new();
-        renderer.realize(None::<&gdk::Surface>).expect("realize");
-        let texture = renderer.render_texture(&node, Some(&rect));
-        renderer.unrealize();
-        let mut pixels = vec![0u8; 40 * 40 * 4];
-        texture.download(&mut pixels, 40 * 4);
-        let alpha = |x: usize, y: usize| pixels[(y * 40 + x) * 4 + 3];
-        assert_eq!(alpha(20, 20), 255);
-        assert_eq!(alpha(2, 2), 0, "corner outside the circle");
-        assert!(alpha(20, 0) > 200, "edge of the circle at the top");
+            // A 2 px circle as a 40 px background is drawn at 40 px, not scaled up.
+            let src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Ccircle cx='1' cy='1' r='1'/%3E%3C/svg%3E";
+            let image = crate::css::Image::Url { src: src.to_string() };
+            let snapshot = gtk::Snapshot::new();
+            let rect = graphene::Rect::new(0.0, 0.0, 40.0, 40.0);
+            crate::paint::draw_image(&el, &snapshot, &image, rect, 2, (1, 1));
+            let node = snapshot.to_node().expect("node");
+            let renderer = gtk::gsk::CairoRenderer::new();
+            renderer.realize(None::<&gdk::Surface>).expect("realize");
+            let texture = renderer.render_texture(&node, Some(&rect));
+            renderer.unrealize();
+            let mut pixels = vec![0u8; 40 * 40 * 4];
+            texture.download(&mut pixels, 40 * 4);
+            let alpha = |x: usize, y: usize| pixels[(y * 40 + x) * 4 + 3];
+            assert_eq!(alpha(20, 20), 255);
+            assert_eq!(alpha(2, 2), 0, "corner outside the circle");
+            assert!(alpha(20, 0) > 200, "edge of the circle at the top");
+        });
     }
 
     #[test]
