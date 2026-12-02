@@ -293,3 +293,41 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseCol
         None => 0,
     }
 }
+
+/// A `style` attribute's declarations: buffer properties are written into `buffer` (the style's
+/// direct buffer) and their state bits into `state` (low, high); the rest come back as
+/// `name 0x1F value 0x1E ...`, or null.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplyDeclarations(
+    mut env: JNIEnv,
+    _: JClass,
+    buffer: JByteBuffer,
+    block: JString,
+    em: jni::sys::jfloat,
+    rem: jni::sys::jfloat,
+    viewport_width: jni::sys::jfloat,
+    viewport_height: jni::sys::jfloat,
+    scale: jni::sys::jfloat,
+    current_argb: jint,
+    state: jni::sys::jlongArray,
+) -> jstring {
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::filter::LengthBasis;
+    let (Ok(ptr), Ok(len)) = (env.get_direct_buffer_address(&buffer), env.get_direct_buffer_capacity(&buffer)) else {
+        return std::ptr::null_mut();
+    };
+    if len < mason_core::style::arena::STYLE_BUFFER_SIZE {
+        return std::ptr::null_mut();
+    }
+    let block = get_string_lossy(&mut env, &block);
+    let buf = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, scale };
+    let applied = mason_core::css::declarations::apply_block(block.as_deref().unwrap_or(""), &basis, current_argb as u32, buf);
+    let halves = [applied.state as i64, (applied.state >> 64) as i64];
+    let state = unsafe { jni::objects::JLongArray::from_raw(state) };
+    let _ = env.set_long_array_region(&state, 0, &halves);
+    if applied.rest.is_empty() {
+        return std::ptr::null_mut();
+    }
+    env.new_string(mason_core::css::declarations::join(&applied.rest)).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}

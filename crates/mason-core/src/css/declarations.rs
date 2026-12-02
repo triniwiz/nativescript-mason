@@ -151,8 +151,16 @@ const ALIGN_CONTENT: [(&str, i8); 10] = [
     ("normal", -1),
 ];
 const WHITE_SPACE: [(&str, u8); 6] = [("normal", 0), ("pre", 1), ("pre-wrap", 2), ("pre-line", 3), ("nowrap", 4), ("break-spaces", 5)];
-const TEXT_TRANSFORM: [(&str, i8); 4] = [("none", 0), ("capitalize", 1), ("uppercase", 2), ("lowercase", 3)];
-const TEXT_WRAP: [(&str, u8); 5] = [("wrap", 0), ("pretty", 0), ("stable", 0), ("nowrap", 1), ("balance", 2)];
+const TEXT_TRANSFORM: [(&str, i8); 7] = [
+    ("none", 0),
+    ("capitalize", 1),
+    ("uppercase", 2),
+    ("lowercase", 3),
+    ("full-width", 4),
+    ("full-size-kana", 5),
+    ("math-auto", 6),
+];
+const TEXT_WRAP: [(&str, u8); 5] = [("wrap", 0), ("stable", 0), ("nowrap", 1), ("balance", 2), ("pretty", 3)];
 const TEXT_JUSTIFY: [(&str, i8); 5] = [("none", -1), ("auto", 0), ("inter-word", 1), ("inter-character", 2), ("distribute", 3)];
 const TEXT_ALIGN: [(&str, i8); 6] = [("left", 1), ("right", 2), ("center", 3), ("justify", 4), ("start", 5), ("end", 6)];
 const LIST_STYLE_TYPE: [(&str, u8); 5] = [("none", 0), ("disc", 2), ("circle", 3), ("square", 4), ("decimal", 5)];

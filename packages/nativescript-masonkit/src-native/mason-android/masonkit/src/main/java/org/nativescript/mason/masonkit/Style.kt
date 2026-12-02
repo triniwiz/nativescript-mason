@@ -2959,6 +2959,33 @@ class Style internal constructor(@Transient internal var node: Node) {
     return true
   }
 
+  /**
+   * A `style` attribute's declarations: mason-core writes the ones stored in this style's buffer
+   * and the state is committed here; the rest come back for the caller's setters.
+   */
+  internal fun applyDeclarations(block: String): List<Pair<String, String>> {
+    val buffer = writableValue
+    val mason = node.mason
+    val em = if (block.contains("em")) resolvedFontSize else 0f
+    val viewport = block.contains('v')
+    val current = if (block.contains("urrent", ignoreCase = true)) resolvedColor else 0
+    val state = LongArray(2)
+    val rest = nativeApplyDeclarations(
+      buffer, block, em, mason.rootFontSize,
+      if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
+      mason.scale, current, state
+    )
+    if (state[0] != 0L || state[1] != 0L) {
+      setOrAppendState(StateKeys(state[0], state[1]))
+      invalidateBorderRenderer()
+    }
+    if (rest.isNullOrEmpty()) return emptyList()
+    return rest.split(RECORD_SEPARATOR).mapNotNull { declaration ->
+      val at = declaration.indexOf(UNIT_SEPARATOR)
+      if (at < 0) null else declaration.substring(0, at) to declaration.substring(at + 1)
+    }
+  }
+
   /** Decoration changes reach the text engine directly outside a batch, as the setters do. */
   private fun decorationChanged(state: StateKeys) {
     if (inBatch) setOrAppendState(state) else notifyTextStyleChanged(state)
@@ -5738,6 +5765,15 @@ class Style internal constructor(@Transient internal var node: Node) {
       buffer: ByteBuffer, property: Int, value: String, em: Float, rem: Float,
       viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int
     ): Boolean
+
+    @JvmStatic
+    external fun nativeApplyDeclarations(
+      buffer: ByteBuffer, block: String, em: Float, rem: Float,
+      viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int, state: LongArray
+    ): String?
+
+    private const val UNIT_SEPARATOR = '\u001f'
+    private const val RECORD_SEPARATOR = '\u001e'
 
     private val BORDER_STATES = arrayOf(StateKeys.BORDER, StateKeys.BORDER_STYLE, StateKeys.BORDER_COLOR)
     private val DECORATION_STATES = arrayOf(
