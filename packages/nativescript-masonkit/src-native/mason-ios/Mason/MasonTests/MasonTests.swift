@@ -1206,6 +1206,15 @@ final class HTMLParserTests: XCTestCase {
     }
   }
 
+  func testViewportUnitDetection() {
+    for css in ["width: 10vw", "height:.5VH", "min-height: 100dvh", "gap: 2svmin", "top: 3lvmax"] {
+      XCTAssertTrue(hasViewportUnit(css), css)
+    }
+    for css in ["", "color: navy", "width: 10px; flex: 1", "grid-area: dvh", "font: 12px vh"] {
+      XCTAssertFalse(hasViewportUnit(css), css)
+    }
+  }
+
   func testInlineStyleAppliesInCore() throws {
     let parser = HTMLParser(mason: NSCMason.shared)
     let roots = parser.parse("<div style=\"display: flex; flex-direction: column; justify-content: space-between; padding: 4px 8px; " +
@@ -1222,6 +1231,25 @@ final class HTMLParserTests: XCTestCase {
     XCTAssertEqual(style.color, 0xFFFF0000)
     XCTAssertEqual(style.mBorderTop.width, .Points(2 * scale))
     XCTAssertFalse(style.mBackground.layers.isEmpty, "background is left for the platform's parser")
+    withExtendedLifetime(roots) {}
+  }
+
+  func testTokenizerKeepsTextAndDecodesEntities() {
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<!-- note --><P Style='COLOR: #00FF00'>café 漢字 👍🏽 &amp; &#x41;&#66;</P ><textarea>a<B>b</TEXTAREA>")
+    XCTAssertEqual(roots.count, 2)
+    XCTAssertEqual(texts(roots[0]), ["café 漢字 👍🏽 & AB"])
+    XCTAssertEqual(roots[0].style.color, 0xFF00FF00, "attribute names are case-insensitive")
+    withExtendedLifetime(roots) {}
+  }
+
+  func testCollapsingKeepsNoBreakSpaces() {
+    XCTAssertEqual(HTMLParser.collapseWhitespace("  a \n\t b  "), " a b ")
+    XCTAssertEqual(HTMLParser.collapseWhitespace("a\u{00A0}\u{00A0}b"), "a\u{00A0}\u{00A0}b")
+    XCTAssertEqual(HTMLParser.collapseWhitespace(" \n "), "")
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<p>a&nbsp;&nbsp;b</p>")
+    XCTAssertEqual(texts(roots[0]), ["a\u{00A0}\u{00A0}b"])
     withExtendedLifetime(roots) {}
   }
 

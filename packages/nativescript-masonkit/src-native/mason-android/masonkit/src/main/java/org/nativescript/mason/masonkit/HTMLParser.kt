@@ -79,7 +79,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     /** Document metadata and scripts: no box, and their text never renders. */
     private val DROPPED_ELEMENTS = setOf("style", "script", "title", "head", "meta", "link", "base")
 
-    private val VIEWPORT_UNIT = Regex("[0-9.](vw|vh|vmin|vmax)\\b", RegexOption.IGNORE_CASE)
+    private val VIEWPORT_UNIT = Regex("[0-9.][dsl]?(vw|vh|vmin|vmax)\\b", RegexOption.IGNORE_CASE)
 
     // Inline declarations that used vw/vh/vmin/vmax, applied again when the window resizes.
     private val viewportStyles = java.util.WeakHashMap<Element, String>()
@@ -632,7 +632,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     when (property) {
       "background-color" -> style.setBackgroundColor(value)
       "font-family" -> style.fontFamily = value
-      "font-variant-numeric" -> style.fontVariantNumericString = value
 
       // region Grid
 

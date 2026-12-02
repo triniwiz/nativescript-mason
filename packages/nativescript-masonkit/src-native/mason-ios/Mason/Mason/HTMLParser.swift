@@ -66,17 +66,32 @@ public class HTMLParser: NSObject {
   /// Never rendered: these and their content are left out of the tree.
   private static let droppedElements: Set<String> = ["style", "script", "title", "head", "meta", "link", "base"]
 
+  private static let lt = UInt8(ascii: "<"), gt = UInt8(ascii: ">"), slash = UInt8(ascii: "/"), equals = UInt8(ascii: "=")
+  private static let bang = UInt8(ascii: "!"), question = UInt8(ascii: "?"), dash = UInt8(ascii: "-")
+  private static let doubleQuote = UInt8(ascii: "\""), singleQuote = UInt8(ascii: "'")
+
+  @inline(__always) private static func isSpace(_ b: UInt8) -> Bool {
+    return b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0C
+  }
+
+  /// Every delimiter is ASCII, so the scan runs over UTF-8 bytes and each token is decoded once.
   private func tokenize(_ html: String) -> [Token] {
     var tokens: [Token] = []
-    let chars = Array(html)
-    let len = chars.count
+    let bytes = Array(html.utf8)
+    let len = bytes.count
     var i = 0
+    func string(_ start: Int, _ end: Int) -> String { String(decoding: bytes[start..<end], as: UTF8.self) }
+    func lowercased(_ start: Int, _ end: Int) -> String {
+      var ascii = true
+      for k in start..<end where bytes[k] >= 0x80 || (bytes[k] >= 0x41 && bytes[k] <= 0x5A) { ascii = false; break }
+      return ascii ? string(start, end) : string(start, end).lowercased()
+    }
 
     while i < len {
-      if chars[i] == "<" {
+      if bytes[i] == Self.lt {
         // Check for comment <!-- ... -->
-        if i + 3 < len && chars[i+1] == "!" && chars[i+2] == "-" && chars[i+3] == "-" {
-          if let endIdx = findCommentEnd(chars, from: i + 4) {
+        if i + 3 < len && bytes[i+1] == Self.bang && bytes[i+2] == Self.dash && bytes[i+3] == Self.dash {
+          if let endIdx = findCommentEnd(bytes, from: i + 4) {
             i = endIdx
             continue
           }
@@ -84,9 +99,9 @@ public class HTMLParser: NSObject {
 
         // `<!doctype html>`, `<?xml ...?>` and `<![CDATA[...]]>` are not tags;
         // skip them so they don't parse as a "!doctype" tag.
-        if i + 1 < len && (chars[i+1] == "!" || chars[i+1] == "?") {
+        if i + 1 < len && (bytes[i+1] == Self.bang || bytes[i+1] == Self.question) {
           var j = i + 2
-          while j < len && chars[j] != ">" { j += 1 }
+          while j < len && bytes[j] != Self.gt { j += 1 }
           i = j < len ? j + 1 : len
           continue
         }
@@ -95,28 +110,28 @@ public class HTMLParser: NSObject {
         i += 1
 
         // Skip whitespace after <
-        while i < len && chars[i].isWhitespace { i += 1 }
+        while i < len && Self.isSpace(bytes[i]) { i += 1 }
 
-        let isClosing = i < len && chars[i] == "/"
+        let isClosing = i < len && bytes[i] == Self.slash
         if isClosing { i += 1 }
 
         // Parse tag name
         let nameStart = i
-        while i < len && chars[i] != ">" && chars[i] != "/" && !chars[i].isWhitespace {
+        while i < len && bytes[i] != Self.gt && bytes[i] != Self.slash && !Self.isSpace(bytes[i]) {
           i += 1
         }
-        let tagName = String(chars[nameStart..<i]).lowercased()
+        let tagName = lowercased(nameStart, i)
 
         if tagName.isEmpty {
           // Malformed tag, treat as text
-          tokens.append(.text(String(chars[tagStart...tagStart])))
+          tokens.append(.text("<"))
           i = tagStart + 1
           continue
         }
 
         if isClosing {
           // Skip to >
-          while i < len && chars[i] != ">" { i += 1 }
+          while i < len && bytes[i] != Self.gt { i += 1 }
           if i < len { i += 1 }
           tokens.append(.closeTag(name: tagName))
           continue
@@ -124,42 +139,42 @@ public class HTMLParser: NSObject {
 
         // Parse attributes
         var attributes: [String: String] = [:]
-        while i < len && chars[i] != ">" && chars[i] != "/" {
+        while i < len && bytes[i] != Self.gt && bytes[i] != Self.slash {
           // Skip whitespace
-          while i < len && chars[i].isWhitespace { i += 1 }
-          if i >= len || chars[i] == ">" || chars[i] == "/" { break }
+          while i < len && Self.isSpace(bytes[i]) { i += 1 }
+          if i >= len || bytes[i] == Self.gt || bytes[i] == Self.slash { break }
 
           // Attribute name
           let attrNameStart = i
-          while i < len && chars[i] != "=" && chars[i] != ">" && chars[i] != "/" && !chars[i].isWhitespace {
+          while i < len && bytes[i] != Self.equals && bytes[i] != Self.gt && bytes[i] != Self.slash && !Self.isSpace(bytes[i]) {
             i += 1
           }
-          let attrName = String(chars[attrNameStart..<i]).lowercased()
+          let attrName = lowercased(attrNameStart, i)
           if attrName.isEmpty { break }
 
           // Skip whitespace
-          while i < len && chars[i].isWhitespace { i += 1 }
+          while i < len && Self.isSpace(bytes[i]) { i += 1 }
 
           var attrValue = ""
-          if i < len && chars[i] == "=" {
+          if i < len && bytes[i] == Self.equals {
             i += 1
             // Skip whitespace
-            while i < len && chars[i].isWhitespace { i += 1 }
+            while i < len && Self.isSpace(bytes[i]) { i += 1 }
 
-            if i < len && (chars[i] == "\"" || chars[i] == "'") {
-              let quote = chars[i]
+            if i < len && (bytes[i] == Self.doubleQuote || bytes[i] == Self.singleQuote) {
+              let quote = bytes[i]
               i += 1
               let valStart = i
-              while i < len && chars[i] != quote { i += 1 }
-              attrValue = String(chars[valStart..<i])
+              while i < len && bytes[i] != quote { i += 1 }
+              attrValue = string(valStart, i)
               if i < len { i += 1 } // skip closing quote
             } else {
               // Unquoted value
               let valStart = i
-              while i < len && !chars[i].isWhitespace && chars[i] != ">" && chars[i] != "/" {
+              while i < len && !Self.isSpace(bytes[i]) && bytes[i] != Self.gt && bytes[i] != Self.slash {
                 i += 1
               }
-              attrValue = String(chars[valStart..<i])
+              attrValue = string(valStart, i)
             }
           }
 
@@ -167,11 +182,11 @@ public class HTMLParser: NSObject {
         }
 
         var selfClosing = false
-        if i < len && chars[i] == "/" {
+        if i < len && bytes[i] == Self.slash {
           selfClosing = true
           i += 1
         }
-        if i < len && chars[i] == ">" { i += 1 }
+        if i < len && bytes[i] == Self.gt { i += 1 }
 
         if HTMLParser.voidElements.contains(tagName) {
           selfClosing = true
@@ -181,15 +196,16 @@ public class HTMLParser: NSObject {
         // to the matching close tag.
         if !selfClosing && HTMLParser.rawTextElements.contains(tagName) {
           tokens.append(.openTag(name: tagName, attributes: attributes, selfClosing: false))
-          let closing = Array("</" + tagName)
+          let closing = Array(("</" + tagName).utf8)
           let bodyStart = i
           var j = i
           var found = -1
           while j + closing.count <= len {
             var matches = true
-            for k in 0..<closing.count where Character(chars[j + k].lowercased()) != closing[k] {
-              matches = false
-              break
+            for k in 0..<closing.count {
+              var b = bytes[j + k]
+              if b >= 0x41 && b <= 0x5A { b |= 0x20 }
+              if b != closing[k] { matches = false; break }
             }
             if matches {
               found = j
@@ -199,11 +215,11 @@ public class HTMLParser: NSObject {
           }
           let bodyEnd = found >= 0 ? found : len
           if bodyEnd > bodyStart {
-            tokens.append(.text(String(chars[bodyStart..<bodyEnd])))
+            tokens.append(.text(string(bodyStart, bodyEnd)))
           }
           i = bodyEnd
           if found >= 0 {
-            while i < len && chars[i] != ">" { i += 1 }
+            while i < len && bytes[i] != Self.gt { i += 1 }
             if i < len { i += 1 }
             tokens.append(.closeTag(name: tagName))
           }
@@ -214,8 +230,13 @@ public class HTMLParser: NSObject {
       } else {
         // Text content
         let textStart = i
-        while i < len && chars[i] != "<" { i += 1 }
-        let text = decodeEntities(String(chars[textStart..<i]))
+        var entity = false
+        while i < len && bytes[i] != Self.lt {
+          if bytes[i] == UInt8(ascii: "&") { entity = true }
+          i += 1
+        }
+        let raw = string(textStart, i)
+        let text = entity ? decodeEntities(raw) : raw
         if !text.isEmpty {
           tokens.append(.text(text))
         }
@@ -225,11 +246,11 @@ public class HTMLParser: NSObject {
     return tokens
   }
 
-  private func findCommentEnd(_ chars: [Character], from start: Int) -> Int? {
+  private func findCommentEnd(_ bytes: [UInt8], from start: Int) -> Int? {
     var i = start
-    let len = chars.count
+    let len = bytes.count
     while i + 2 < len {
-      if chars[i] == "-" && chars[i+1] == "-" && chars[i+2] == ">" {
+      if bytes[i] == Self.dash && bytes[i+1] == Self.dash && bytes[i+2] == Self.gt {
         return i + 3
       }
       i += 1
@@ -513,22 +534,26 @@ public class HTMLParser: NSObject {
   /// every run of whitespace becomes one space, and a run that is *only*
   /// whitespace disappears. A single space around markup is kept, because
   /// `a <b>b</b>` needs the gap.
+  /// Runs of HTML (ASCII) whitespace become one space; a no-break space is kept.
   static func collapseWhitespace(_ text: String) -> String {
     if text.isEmpty { return text }
-    if text.allSatisfy({ $0.isWhitespace }) { return "" }
-    var out = ""
+    var out: [UInt8] = []
+    out.reserveCapacity(text.utf8.count)
     var inWhitespace = false
-    for ch in text {
-      if ch.isWhitespace {
+    var changed = false
+    for byte in text.utf8 {
+      if isSpace(byte) {
+        if inWhitespace || byte != 0x20 { changed = true }
         inWhitespace = true
       } else {
-        if inWhitespace { out.append(" ") }
+        if inWhitespace { out.append(0x20) }
         inWhitespace = false
-        out.append(ch)
+        out.append(byte)
       }
     }
-    if inWhitespace { out.append(" ") }
-    return out
+    if out.isEmpty { return "" }
+    if inWhitespace { out.append(0x20) }
+    return changed ? String(decoding: out, as: UTF8.self) : text
   }
 
   private func applyInlineStyle(_ styleString: String, to element: MasonElement) {
@@ -573,8 +598,6 @@ public class HTMLParser: NSObject {
       }
     case "font-family":
       style.fontFamily = value
-    case "font-variant-numeric":
-      style.fontVariantNumericString = value
 
     // MARK: Grid
 
@@ -743,10 +766,20 @@ public class HTMLParser: NSObject {
   }
 }
 
-private let viewportUnitRegex = try! NSRegularExpression(pattern: "[0-9.](vw|vh|vmin|vmax)\\b", options: .caseInsensitive)
-
-/// True when CSS text holds a vw/vh/vmin/vmax length.
+/// True when CSS text holds a viewport length (`vw`, `dvh`, `svmin`...): a number, an optional
+/// d/s/l, then v and w, h or m. A byte scan; Foundation's string search costs microseconds.
 func hasViewportUnit(_ value: String) -> Bool {
-  guard value.contains("v") || value.contains("V") else { return false }
-  return viewportUnitRegex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+  var before: UInt8 = 0, last: UInt8 = 0, current: UInt8 = 0
+  for byte in value.utf8 {
+    let lower = byte | 0x20
+    if current == UInt8(ascii: "v") && (lower == UInt8(ascii: "w") || lower == UInt8(ascii: "h") || lower == UInt8(ascii: "m")) {
+      let number = { (c: UInt8) in (c >= UInt8(ascii: "0") && c <= UInt8(ascii: "9")) || c == UInt8(ascii: ".") }
+      let prefixed = last == UInt8(ascii: "d") || last == UInt8(ascii: "s") || last == UInt8(ascii: "l")
+      if number(last) || (prefixed && number(before)) { return true }
+    }
+    before = last
+    last = current
+    current = lower
+  }
+  return false
 }

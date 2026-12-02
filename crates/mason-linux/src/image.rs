@@ -248,15 +248,9 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let rect = content.bounds().clone();
     let style = el.style();
     let fit = style.u8(StyleKeys::OBJECT_FIT) as i32;
-    // object-position: percentages along the free space, px from the start
-    let pos = |ty: StyleKeys, val: StyleKeys| -> Option<f32> {
-        (style.u8(StyleKeys::OBJECT_POSITION_STATE) != 0).then(|| {
-            if style.u8(ty) == 1 {
-                style.f32(val) / 100.0
-            } else {
-                -style.f32(val)
-            }
-        })
+    // object-position: a percentage of the free space, or px from the start edge
+    let pos = |ty: StyleKeys, val: StyleKeys| -> Option<(bool, f32)> {
+        (style.u8(StyleKeys::OBJECT_POSITION_STATE) != 0).then(|| (style.u8(ty) == 1, style.f32(val)))
     };
     let dest = fit_rect(
         fit,
@@ -275,26 +269,23 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
             StyleKeys::OBJECT_POSITION_Y_VALUE,
         ),
     ) {
-        (Some(px), Some(py)) => {
-            let place = |f: f32, free: f32, start: f32| {
-                if f >= 0.0 {
-                    start + free * f
-                } else {
-                    start - f
-                }
-            };
-            graphene::Rect::new(
-                place(px, rect.width() - dest.width(), rect.x()),
-                place(py, rect.height() - dest.height(), rect.y()),
-                dest.width(),
-                dest.height(),
-            )
-        }
+        (Some(x), Some(y)) => place_object(&dest, &rect, x, y),
         _ => dest,
     };
     s.push_rounded_clip(&content);
     s.append_texture(&texture, &dest);
     s.pop();
+}
+
+/// `dest` moved to an object-position: per axis a percentage of the free space, or px from the start edge.
+fn place_object(dest: &graphene::Rect, rect: &graphene::Rect, x: (bool, f32), y: (bool, f32)) -> graphene::Rect {
+    let place = |(percent, v): (bool, f32), free: f32, start: f32| if percent { start + free * v / 100.0 } else { start + v };
+    graphene::Rect::new(
+        place(x, rect.width() - dest.width(), rect.x()),
+        place(y, rect.height() - dest.height(), rect.y()),
+        dest.width(),
+        dest.height(),
+    )
 }
 
 #[cfg(test)]
@@ -335,5 +326,17 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='20000' height='20000'/>";
         eprintln!("svg declared size: {:?}", declared_size(svg));
+    }
+
+    #[test]
+    fn object_positions() {
+        let (dest, rect) = (graphene::Rect::new(0.0, 0.0, 20.0, 10.0), graphene::Rect::new(5.0, 5.0, 100.0, 50.0));
+        let at = |x, y| {
+            let r = place_object(&dest, &rect, x, y);
+            (r.x(), r.y())
+        };
+        assert_eq!(at((true, 100.0), (true, 50.0)), (85.0, 25.0));
+        assert_eq!(at((false, 10.0), (false, 0.0)), (15.0, 5.0));
+        assert_eq!(at((false, -10.0), (true, -10.0)), (-5.0, 1.0), "negative offsets move toward the start");
     }
 }

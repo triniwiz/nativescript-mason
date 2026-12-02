@@ -118,4 +118,37 @@ class BoxShorthandTest {
     assertEquals(Color.RED, s.mBorderTop.color)
     assertEquals(Color.BLUE, s.mBorderBottom.color)
   }
+
+  @Test
+  fun positionsAndTextValues() {
+    val s = style()
+    s.transformOrigin = "bottom right"
+    assertEquals("100% 100%", s.transformOrigin)
+    s.transformOrigin = "5px 25% 2px"
+    assertEquals("5px 25%", s.transformOrigin)
+    s.transformOrigin = "left right"
+    assertEquals("5px 25%", s.transformOrigin)
+
+    s.textIndent = "1.5em hanging"
+    assertEquals("24px", s.textIndent)
+    s.fontVariantNumericString = "slashed-zero tabular-nums"
+    assertEquals("tabular-nums slashed-zero", s.fontVariantNumericString)
+    s.fontVariantNumericString = "tabular-nums tabular-nums"
+    assertEquals("tabular-nums slashed-zero", s.fontVariantNumericString)
+
+    assert(s.applyStyle(StyleWrite.Property.OBJECT_POSITION, "right 4px"))
+    assertEquals(1.toByte(), s.values.get(StyleKeys.OBJECT_POSITION_X_TYPE))
+    assertEquals(100f, s.values.getFloat(StyleKeys.OBJECT_POSITION_X_VALUE))
+    assertEquals(8f, s.values.getFloat(StyleKeys.OBJECT_POSITION_Y_VALUE))
+  }
+
+  @Test
+  fun pseudoBufferGetsTheValue() {
+    val view = View(context, mason)
+    val node = view.node
+    assert(node.applyPseudoStyle(PseudoState.HOVER.mask, StyleWrite.Property.TEXT_INDENT, "3px"))
+    val pseudo = node.preparePseudoBuffer(PseudoState.HOVER.mask)
+    assertEquals(6f, pseudo.getFloat(StyleKeys.TEXT_INDENT))
+    assertEquals(0f, view.style.values.getFloat(StyleKeys.TEXT_INDENT))
+  }
 }

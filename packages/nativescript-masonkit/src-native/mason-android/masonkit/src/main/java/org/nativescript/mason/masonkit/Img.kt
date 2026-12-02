@@ -230,19 +230,25 @@ class Img @JvmOverloads constructor(
     dstF.set(dstLeft, dstTop, dstLeft + cw.toFloat(), dstTop + ch.toFloat())
 
     mImgMatrix.reset()
-    // Read object-position offsets from style buffer (percentage 0..100, default 50 = center)
-    val opXType = style.values.get(StyleKeys.OBJECT_POSITION_X_TYPE)
-    val opYType = style.values.get(StyleKeys.OBJECT_POSITION_Y_TYPE)
-    val opXPct = if (opXType != 0.toByte()) style.values.getFloat(StyleKeys.OBJECT_POSITION_X_VALUE) / 100f else 0.5f
-    val opYPct = if (opYType != 0.toByte()) style.values.getFloat(StyleKeys.OBJECT_POSITION_Y_VALUE) / 100f else 0.5f
+    // object-position per axis: a percentage of the free space or a length from the start (device
+    // px); centred when unset.
+    val values = style.values
+    val positioned = values.get(StyleKeys.OBJECT_POSITION_STATE) != 0.toByte()
+    fun place(typeKey: Int, valueKey: Int, free: Float): Float {
+      if (!positioned) return free * 0.5f
+      val v = values.getFloat(valueKey)
+      return if (values.get(typeKey).toInt() == 1) free * v / 100f else v
+    }
+    fun placeX(free: Float) = place(StyleKeys.OBJECT_POSITION_X_TYPE, StyleKeys.OBJECT_POSITION_X_VALUE, free)
+    fun placeY(free: Float) = place(StyleKeys.OBJECT_POSITION_Y_TYPE, StyleKeys.OBJECT_POSITION_Y_VALUE, free)
 
     when (style.objectFit) {
       ObjectFit.Cover -> {
         if (iw > 0 && ih > 0) {
           val scale = max(cw.toFloat() / iw, ch.toFloat() / ih)
 
-          val dx = dstLeft + (cw - iw * scale) * opXPct
-          val dy = dstTop + (ch - ih * scale) * opYPct
+          val dx = dstLeft + placeX(cw - iw * scale)
+          val dy = dstTop + placeY(ch - ih * scale)
 
           mImgMatrix.reset()
           mImgMatrix.setScale(scale, scale)
@@ -256,8 +262,8 @@ class Img @JvmOverloads constructor(
       ObjectFit.Contain -> {
         if (iw > 0 && ih > 0) {
           val scale = kotlin.math.min(cw.toFloat() / iw, ch.toFloat() / ih)
-          val dx = dstLeft + (cw - iw * scale) * opXPct
-          val dy = dstTop + (ch - ih * scale) * opYPct
+          val dx = dstLeft + placeX(cw - iw * scale)
+          val dy = dstTop + placeY(ch - ih * scale)
           mImgMatrix.setScale(scale, scale)
           mImgMatrix.postTranslate(dx, dy)
         } else {
@@ -270,15 +276,15 @@ class Img @JvmOverloads constructor(
       }
 
       ObjectFit.None -> {
-        mImgMatrix.postTranslate(dstLeft, dstTop)
+        mImgMatrix.postTranslate(dstLeft + placeX((cw - iw).toFloat()), dstTop + placeY((ch - ih).toFloat()))
       }
 
       ObjectFit.ScaleDown -> {
         if (iw > 0 && ih > 0) {
           val containScale = kotlin.math.min(cw.toFloat() / iw, ch.toFloat() / ih)
           val scale = kotlin.math.min(1f, containScale)
-          val dx = dstLeft + (cw - iw * scale) * opXPct
-          val dy = dstTop + (ch - ih * scale) * opYPct
+          val dx = dstLeft + placeX(cw - iw * scale)
+          val dy = dstTop + placeY(ch - ih * scale)
           mImgMatrix.setScale(scale, scale)
           mImgMatrix.postTranslate(dx, dy)
         } else {

@@ -5,7 +5,7 @@ import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { setCssUnitContext } from './units';
 import { style_ } from './symbols';
 import { StyleWriteProperty } from './style-write-property';
-import { refreshViewportUnits, parseTransformOrigin, textDecorationLineToCss } from './style';
+import { refreshViewportUnits, textDecorationLineToCss } from './style';
 
 const PADDING_BIT = 1n << 15n;
 const BORDER_RADIUS_BIT = 1n << 41n;
@@ -440,6 +440,22 @@ describe('Windows CSS-string shorthands', () => {
     apply(t, 'border-width', 'thin');
     expect(calls[3][1]).toBe(StyleWriteProperty.BorderWidth);
   });
+
+  it.each([
+    ['transform-origin', StyleWriteProperty.TransformOrigin, 81n],
+    ['object-position', StyleWriteProperty.ObjectPosition, 72n],
+    ['text-indent', StyleWriteProperty.TextIndent, 79n],
+    ['word-spacing', StyleWriteProperty.WordSpacing, 77n],
+    ['font-stretch', StyleWriteProperty.FontStretch, 78n],
+    ['font-variant-numeric', StyleWriteProperty.FontVariantNumeric, 71n],
+  ])('routes %s to mason-core', (name, code, state) => {
+    const calls = withApplyStyle(true);
+    const t = styleUnderTest();
+    (t.style as any).nativeView = {};
+    apply(t, name, '1px');
+    expect(calls[0][1]).toBe(code);
+    expect(t.dirty() & (1n << state)).toBe(1n << state);
+  });
 });
 
 describe('resetting a color', () => {
@@ -549,29 +565,24 @@ describe('text-spacing-trim', () => {
 });
 
 describe('text-indent', () => {
-  it.each(SCALES)('a length is stored in device pixels at scale %i', (scale) => {
+  // mason-core parses it (tested in Rust); a length is stored in device px.
+  it.each(SCALES)('reads a length back in CSS pixels at scale %i', (scale) => {
     setScreenScale(scale);
     const t = styleUnderTest();
-    assign(t, 'textIndent', '10px');
-    expect(t.getFloat32(K.TEXT_INDENT)).toBeCloseTo(10 * scale, 4);
-    expect(t.getUint8(K.TEXT_INDENT_TYPE)).toBe(0);
-    expect(t.getUint8(K.TEXT_INDENT_STATE)).toBe(1);
+    t.view.setUint8(K.TEXT_INDENT_STATE, 1);
+    t.view.setFloat32(K.TEXT_INDENT, 10 * scale, true);
     expect((t.style as any).textIndent).toBe('10px');
-  });
-
-  it('a percentage keeps its number and the percent type', () => {
-    setScreenScale(2);
-    const t = styleUnderTest();
-    assign(t, 'text-indent', '5% hanging');
-    expect(t.getFloat32(K.TEXT_INDENT)).toBe(5);
-    expect(t.getUint8(K.TEXT_INDENT_TYPE)).toBe(1);
+    t.view.setUint8(K.TEXT_INDENT_TYPE, 1);
+    t.view.setFloat32(K.TEXT_INDENT, 5, true);
     expect((t.style as any).textIndent).toBe('5%');
   });
 
-  it('ignores a value with no length', () => {
+  it('sends a number as CSS pixels', () => {
     const t = styleUnderTest();
-    assign(t, 'textIndent', 'each-line');
-    expect(t.getUint8(K.TEXT_INDENT_STATE)).toBe(0);
+    const calls: unknown[][] = [];
+    (t.style as any).applyStyleWrite = (...args: unknown[]) => calls.push(args);
+    assign(t, 'textIndent', 12);
+    expect(calls).toEqual([['text-indent', StyleWriteProperty.TextIndent, 12]]);
   });
 });
 
@@ -596,32 +607,25 @@ describe('line-clamp', () => {
   });
 });
 
-describe('transform-origin', () => {
+describe('transform-origin and object-position', () => {
   beforeEach(() => setScreenScale(2));
 
-  it.each([
-    ['center', [1, 50, 1, 50]],
-    ['top left', [1, 0, 1, 0]],
-    ['left top', [1, 0, 1, 0]],
-    ['top', [1, 50, 1, 0]],
-    ['right', [1, 100, 1, 50]],
-    ['bottom center', [1, 50, 1, 100]],
-    ['10px 20%', [0, 20, 1, 20]],
-    ['25% 75% 10px', [1, 25, 1, 75]],
-  ])('%s', (value, [xType, x, yType, y]) => {
-    expect(parseTransformOrigin(value)).toEqual({ xType, x, yType, y });
-  });
-
-  it.each(['', 'left right', 'bottom 10px', 'a b c d'])('rejects "%s"', (value) => {
-    expect(parseTransformOrigin(value)).toBeNull();
-  });
-
-  it('round-trips through the buffer in CSS pixels', () => {
+  // mason-core parses both (tested in Rust); lengths are stored in device px.
+  it('read back in CSS pixels', () => {
     const t = styleUnderTest();
-    assign(t, 'transformOrigin', '10px 20%');
-    expect(t.getUint8(K.TRANSFORM_ORIGIN_STATE)).toBe(1);
-    expect(t.getFloat32(K.TRANSFORM_ORIGIN_X_VALUE)).toBe(20);
+    t.view.setUint8(K.TRANSFORM_ORIGIN_STATE, 1);
+    t.view.setUint8(K.TRANSFORM_ORIGIN_X_TYPE, 0);
+    t.view.setFloat32(K.TRANSFORM_ORIGIN_X_VALUE, 20, true);
+    t.view.setUint8(K.TRANSFORM_ORIGIN_Y_TYPE, 1);
+    t.view.setFloat32(K.TRANSFORM_ORIGIN_Y_VALUE, 20, true);
     expect((t.style as any).transformOrigin).toBe('10px 20%');
+    expect((t.style as any).objectPosition).toBe('50% 50%');
+    t.view.setUint8(K.OBJECT_POSITION_STATE, 1);
+    t.view.setUint8(K.OBJECT_POSITION_X_TYPE, 1);
+    t.view.setFloat32(K.OBJECT_POSITION_X_VALUE, 100, true);
+    t.view.setUint8(K.OBJECT_POSITION_Y_TYPE, 0);
+    t.view.setFloat32(K.OBJECT_POSITION_Y_VALUE, 8, true);
+    expect((t.style as any).objectPosition).toBe('100% 4px');
   });
 });
 

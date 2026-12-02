@@ -24,4 +24,10 @@ pub mod property {
     pub const BORDER_COLOR: u8 = 19;
     pub const BORDER_STYLE: u8 = 20;
     pub const BORDER_WIDTH: u8 = 21;
+    pub const TRANSFORM_ORIGIN: u8 = 22;
+    pub const OBJECT_POSITION: u8 = 23;
+    pub const TEXT_INDENT: u8 = 24;
+    pub const WORD_SPACING: u8 = 25;
+    pub const FONT_STRETCH: u8 = 26;
+    pub const FONT_VARIANT_NUMERIC: u8 = 27;
 }

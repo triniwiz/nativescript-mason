@@ -68,6 +68,11 @@ pub fn join(declarations: &[(String, String)]) -> String {
     out
 }
 
+/// One declaration, for the StyleWrite properties served here; false when invalid or unknown.
+pub(super) fn apply_property(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> bool {
+    matches!(apply_one(name, css, basis, current_argb, buf), Some(bits) if bits != 0)
+}
+
 pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Applied {
     let mut applied = Applied::default();
     let declarations = split(block);
@@ -212,6 +217,28 @@ const LIST_STYLE_TYPE: [(&str, u8); 5] = [("none", 0), ("disc", 2), ("circle", 3
 const OBJECT_FIT: [(&str, u8); 5] = [("contain", 0), ("cover", 1), ("fill", 2), ("none", 3), ("scale-down", 4)];
 const FONT_WEIGHT: [(&str, i32); 2] = [("normal", 400), ("bold", 700)];
 const FONT_STYLE: [(&str, i8); 3] = [("normal", 0), ("italic", 1), ("oblique", 2)];
+const FONT_STRETCH: [(&str, i32); 9] = [
+    ("ultra-condensed", 5000),
+    ("extra-condensed", 6250),
+    ("condensed", 7500),
+    ("semi-condensed", 8750),
+    ("normal", 10000),
+    ("semi-expanded", 11250),
+    ("expanded", 12500),
+    ("extra-expanded", 15000),
+    ("ultra-expanded", 20000),
+];
+/// The buffer's bit per `font-variant-numeric` keyword.
+const FONT_VARIANT_NUMERIC: [(&str, u8); 8] = [
+    ("lining-nums", 1),
+    ("oldstyle-nums", 2),
+    ("proportional-nums", 4),
+    ("tabular-nums", 8),
+    ("diagonal-fractions", 16),
+    ("stacked-fractions", 32),
+    ("ordinal", 64),
+    ("slashed-zero", 128),
+];
 
 fn number(css: &str) -> Option<f32> {
     css.trim().parse::<f32>().ok().filter(|v| v.is_finite())
@@ -566,8 +593,116 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             put_u8(buf, K::OBJECT_FIT, or_ignore!(keyword(v, &OBJECT_FIT)));
             done(StateKeys::OBJECT_FIT)
         }
+        "transform-origin" | "object-position" => {
+            let ((xt, x), (yt, y)) = or_ignore!(position(v, basis, name == "transform-origin"));
+            let keys = if name == "transform-origin" {
+                (K::TRANSFORM_ORIGIN_X_TYPE, K::TRANSFORM_ORIGIN_X_VALUE, K::TRANSFORM_ORIGIN_Y_TYPE, K::TRANSFORM_ORIGIN_Y_VALUE, K::TRANSFORM_ORIGIN_STATE)
+            } else {
+                (K::OBJECT_POSITION_X_TYPE, K::OBJECT_POSITION_X_VALUE, K::OBJECT_POSITION_Y_TYPE, K::OBJECT_POSITION_Y_VALUE, K::OBJECT_POSITION_STATE)
+            };
+            put_u8(buf, keys.0, xt);
+            put_f32(buf, keys.1, x);
+            put_u8(buf, keys.2, yt);
+            put_f32(buf, keys.3, y);
+            put_u8(buf, keys.4, 1);
+            done(if name == "transform-origin" { StateKeys::TRANSFORM_ORIGIN } else { StateKeys::OBJECT_POSITION })
+        }
+        "text-indent" => {
+            // `hanging` and `each-line` are accepted and not modelled.
+            let mut tokens = v.split_whitespace().filter(|t| !t.eq_ignore_ascii_case("hanging") && !t.eq_ignore_ascii_case("each-line"));
+            let token = or_ignore!(tokens.next());
+            if tokens.next().is_some() {
+                return Some(0);
+            }
+            let (ty, indent) = or_ignore!(percent_or_length(token, basis));
+            put_f32(buf, K::TEXT_INDENT, indent);
+            put_u8(buf, K::TEXT_INDENT_TYPE, ty);
+            put_u8(buf, K::TEXT_INDENT_STATE, 1);
+            done(StateKeys::TEXT_INDENT)
+        }
+        "word-spacing" => {
+            let (ty, spacing) = if v.eq_ignore_ascii_case("normal") { (2, 0.0) } else { or_ignore!(percent_or_length(v, basis)) };
+            put_u8(buf, K::WORD_SPACING_TYPE, ty);
+            put_f32(buf, K::WORD_SPACING, spacing);
+            put_u8(buf, K::WORD_SPACING_STATE, 1);
+            done(StateKeys::WORD_SPACING)
+        }
+        "font-stretch" => {
+            let stretch = match keyword(v, &FONT_STRETCH) {
+                Some(k) => k,
+                None => match or_ignore!(parse_with(v, |i| i.expect_percentage().map_err(Into::into))) {
+                    p if p >= 0.0 => (p * 10000.0).round() as i32,
+                    _ => return Some(0),
+                },
+            };
+            put_u32(buf, K::FONT_STRETCH, stretch as u32);
+            put_u8(buf, K::FONT_STRETCH_STATE, 1);
+            done(StateKeys::FONT_STRETCH)
+        }
+        "font-variant-numeric" => {
+            let mut mask = 0u8;
+            if !v.eq_ignore_ascii_case("normal") {
+                for token in v.split_whitespace() {
+                    let bit = or_ignore!(keyword(token, &FONT_VARIANT_NUMERIC));
+                    // One keyword per group: figures, spacing, fractions, ordinal, slashed-zero.
+                    let group = match bit {
+                        1 | 2 => 3,
+                        4 | 8 => 12,
+                        16 | 32 => 48,
+                        b => b,
+                    };
+                    if mask & group != 0 {
+                        return Some(0);
+                    }
+                    mask |= bit;
+                }
+                if mask == 0 {
+                    return Some(0);
+                }
+            }
+            put_u8(buf, K::FONT_VARIANT_NUMERIC, mask);
+            put_u8(buf, K::FONT_VARIANT_NUMERIC_STATE, 1);
+            done(StateKeys::FONT_VARIANT_NUMERIC)
+        }
         _ => None,
     }
+}
+
+/// A percentage (type 1, its number as written) or a length (type 0, platform pixels).
+fn percent_or_length(css: &str, basis: &BoxBasis) -> Option<(u8, f32)> {
+    match parse_with(css.trim(), |i| value(i, false))? {
+        Value::Len(l) if l.unit == LenUnit::Percent => Some((1, l.value * 100.0)),
+        len => Some((0, encode(len, basis).1)),
+    }
+}
+
+/// `transform-origin` (x y z, z ignored) or `object-position` (x y): keywords in either order, a
+/// missing axis centred; percentages as written (type 1), lengths in platform pixels (type 0).
+fn position(css: &str, basis: &BoxBasis, allow_z: bool) -> Option<((u8, f32), (u8, f32))> {
+    let parts: Vec<&str> = css.split_whitespace().collect();
+    if parts.is_empty() || parts.len() > if allow_z { 3 } else { 2 } {
+        return None;
+    }
+    if allow_z && parts.len() == 3 {
+        // The z offset must still be a length.
+        percent_or_length(parts[2], basis).filter(|(t, _)| *t == 0)?;
+    }
+    let x_kw = |t: &str| keyword(t, &[("left", 0.0), ("center", 50.0), ("right", 100.0)]);
+    let y_kw = |t: &str| keyword(t, &[("top", 0.0), ("center", 50.0), ("bottom", 100.0)]);
+    let (mut first, mut second) = (parts[0], parts.get(1).copied().unwrap_or("center"));
+    // A vertical keyword first (`top left`, or a lone `top`) names y.
+    if y_kw(first).is_some() && !first.eq_ignore_ascii_case("center") && (parts.len() == 1 || x_kw(second).is_some()) {
+        std::mem::swap(&mut first, &mut second);
+    }
+    let x = match x_kw(first) {
+        Some(p) => (1, p),
+        None => percent_or_length(first, basis)?,
+    };
+    let y = match y_kw(second) {
+        Some(p) => (1, p),
+        None => percent_or_length(second, basis)?,
+    };
+    Some((x, y))
 }
 
 /// `none | auto | initial | <grow> <shrink>? <basis>? | <basis>`, as grow, shrink and basis.
@@ -716,5 +851,51 @@ mod tests {
         assert_eq!((f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize]), (20.0, 1), "line heights are CSS px");
         assert_eq!(f32_at(&buf, K::LETTER_SPACING), 2.0, "letter spacing is device px");
         assert_eq!(f32_at(&buf, K::HEIGHT_VALUE), 160.0);
+    }
+
+    #[test]
+    fn position_keywords_and_lengths() {
+        for (css, want) in [
+            ("center", ((1, 50.0), (1, 50.0))),
+            ("top left", ((1, 0.0), (1, 0.0))),
+            ("left top", ((1, 0.0), (1, 0.0))),
+            ("top", ((1, 50.0), (1, 0.0))),
+            ("right", ((1, 100.0), (1, 50.0))),
+            ("bottom center", ((1, 50.0), (1, 100.0))),
+            ("10px 20%", ((0, 20.0), (1, 20.0))),
+            ("25% 75% 10px", ((1, 25.0), (1, 75.0))),
+        ] {
+            assert_eq!(position(css, &BASIS, true), Some(want), "{css}");
+        }
+        for css in ["", "left right", "bottom 10px", "a b c d", "1px 2px 3%"] {
+            assert_eq!(position(css, &BASIS, true), None, "{css}");
+        }
+        assert_eq!(position("1px 2px 3px", &BASIS, false), None, "object-position has no z");
+    }
+
+    #[test]
+    fn positions_and_text_values() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let u8_at = |buf: &[u8], k: K| buf[k as usize];
+        apply_block("transform-origin: top left; object-position: 10px bottom; text-indent: 2em hanging; word-spacing: 1rem; \
+                     font-stretch: 75%; font-variant-numeric: tabular-nums slashed-zero", &BASIS, 0, &mut buf);
+        assert_eq!((u8_at(&buf, K::TRANSFORM_ORIGIN_X_TYPE), f32_at(&buf, K::TRANSFORM_ORIGIN_X_VALUE)), (1, 0.0));
+        assert_eq!((u8_at(&buf, K::TRANSFORM_ORIGIN_Y_TYPE), f32_at(&buf, K::TRANSFORM_ORIGIN_Y_VALUE)), (1, 0.0));
+        assert_eq!((u8_at(&buf, K::OBJECT_POSITION_X_TYPE), f32_at(&buf, K::OBJECT_POSITION_X_VALUE)), (0, 20.0), "device px");
+        assert_eq!((u8_at(&buf, K::OBJECT_POSITION_Y_TYPE), f32_at(&buf, K::OBJECT_POSITION_Y_VALUE)), (1, 100.0));
+        assert_eq!((u8_at(&buf, K::TEXT_INDENT_TYPE), f32_at(&buf, K::TEXT_INDENT)), (0, 40.0));
+        assert_eq!((u8_at(&buf, K::WORD_SPACING_TYPE), f32_at(&buf, K::WORD_SPACING)), (0, 32.0), "em and rem resolve");
+        assert_eq!(u32::from_le_bytes(buf[K::FONT_STRETCH as usize..][..4].try_into().unwrap()), 7500);
+        assert_eq!(u8_at(&buf, K::FONT_VARIANT_NUMERIC), 8 | 128);
+        apply_block("object-position: right; transform-origin: 50% 10px 3px", &BASIS, 0, &mut buf);
+        assert_eq!((f32_at(&buf, K::OBJECT_POSITION_X_VALUE), f32_at(&buf, K::OBJECT_POSITION_Y_VALUE)), (100.0, 50.0), "a missing axis is centred");
+        assert_eq!((u8_at(&buf, K::TRANSFORM_ORIGIN_Y_TYPE), f32_at(&buf, K::TRANSFORM_ORIGIN_Y_VALUE)), (0, 20.0));
+        let before = buf.clone();
+        let a = apply_block("transform-origin: 1px 2px 3%; font-variant-numeric: tabular-nums bogus; font-stretch: -5%; word-spacing: red", &BASIS, 0, &mut buf);
+        assert_eq!((buf == before, a.state), (true, 0));
+        for css in ["ordinal ordinal", "lining-nums oldstyle-nums", "tabular-nums proportional-nums", "diagonal-fractions stacked-fractions"] {
+            let a = apply_block(&format!("font-variant-numeric: {css}"), &BASIS, 0, &mut buf);
+            assert_eq!((buf == before, a.state), (true, 0), "{css}");
+        }
     }
 }
