@@ -1206,6 +1206,15 @@ final class HTMLParserTests: XCTestCase {
     }
   }
 
+  func testViewportUnitDetection() {
+    for css in ["width: 10vw", "height:.5VH", "min-height: 100dvh", "gap: 2svmin", "top: 3lvmax"] {
+      XCTAssertTrue(hasViewportUnit(css), css)
+    }
+    for css in ["", "color: navy", "width: 10px; flex: 1", "grid-area: dvh", "font: 12px vh"] {
+      XCTAssertFalse(hasViewportUnit(css), css)
+    }
+  }
+
   func testInlineStyleAppliesInCore() throws {
     let parser = HTMLParser(mason: NSCMason.shared)
     let roots = parser.parse("<div style=\"display: flex; flex-direction: column; justify-content: space-between; padding: 4px 8px; " +

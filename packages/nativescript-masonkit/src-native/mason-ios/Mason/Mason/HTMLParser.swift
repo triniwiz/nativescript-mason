@@ -741,10 +741,20 @@ public class HTMLParser: NSObject {
   }
 }
 
-private let viewportUnitRegex = try! NSRegularExpression(pattern: "[0-9.](vw|vh|vmin|vmax)\\b", options: .caseInsensitive)
-
-/// True when CSS text holds a vw/vh/vmin/vmax length.
+/// True when CSS text holds a viewport length (`vw`, `dvh`, `svmin`...): a number, an optional
+/// d/s/l, then v and w, h or m. A byte scan; Foundation's string search costs microseconds.
 func hasViewportUnit(_ value: String) -> Bool {
-  guard value.contains("v") || value.contains("V") else { return false }
-  return viewportUnitRegex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+  var before: UInt8 = 0, last: UInt8 = 0, current: UInt8 = 0
+  for byte in value.utf8 {
+    let lower = byte | 0x20
+    if current == UInt8(ascii: "v") && (lower == UInt8(ascii: "w") || lower == UInt8(ascii: "h") || lower == UInt8(ascii: "m")) {
+      let number = { (c: UInt8) in (c >= UInt8(ascii: "0") && c <= UInt8(ascii: "9")) || c == UInt8(ascii: ".") }
+      let prefixed = last == UInt8(ascii: "d") || last == UInt8(ascii: "s") || last == UInt8(ascii: "l")
+      if number(last) || (prefixed && number(before)) { return true }
+    }
+    before = last
+    last = current
+    current = lower
+  }
+  return false
 }
