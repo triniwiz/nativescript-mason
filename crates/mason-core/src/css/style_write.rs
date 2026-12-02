@@ -15,6 +15,17 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
     }
     match prop {
         property::TEXT_DECORATION..=property::TEXT_DECORATION_THICKNESS => decoration::apply(prop, css, basis, buf),
+        property::TRANSFORM_ORIGIN..=property::FONT_VARIANT_NUMERIC => {
+            let name = match prop {
+                property::TRANSFORM_ORIGIN => "transform-origin",
+                property::OBJECT_POSITION => "object-position",
+                property::TEXT_INDENT => "text-indent",
+                property::WORD_SPACING => "word-spacing",
+                property::FONT_STRETCH => "font-stretch",
+                _ => "font-variant-numeric",
+            };
+            super::declarations::apply_property(name, css, basis, current_argb, buf)
+        }
         _ => box_values::apply(prop, css, basis, current_argb, buf),
     }
 }

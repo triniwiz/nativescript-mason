@@ -25,5 +25,11 @@ object StyleWrite {
     const val BORDER_COLOR = 19
     const val BORDER_STYLE = 20
     const val BORDER_WIDTH = 21
+    const val TRANSFORM_ORIGIN = 22
+    const val OBJECT_POSITION = 23
+    const val TEXT_INDENT = 24
+    const val WORD_SPACING = 25
+    const val FONT_STRETCH = 26
+    const val FONT_VARIANT_NUMERIC = 27
   }
 }

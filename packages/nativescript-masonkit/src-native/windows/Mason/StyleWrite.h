@@ -28,5 +28,11 @@ namespace mason_style_write
         inline constexpr uint8_t kBorderColor = 19;
         inline constexpr uint8_t kBorderStyle = 20;
         inline constexpr uint8_t kBorderWidth = 21;
+        inline constexpr uint8_t kTransformOrigin = 22;
+        inline constexpr uint8_t kObjectPosition = 23;
+        inline constexpr uint8_t kTextIndent = 24;
+        inline constexpr uint8_t kWordSpacing = 25;
+        inline constexpr uint8_t kFontStretch = 26;
+        inline constexpr uint8_t kFontVariantNumeric = 27;
     }
 }

@@ -24,5 +24,11 @@ public enum StyleWrite {
     public static let BORDER_COLOR: UInt8 = 19
     public static let BORDER_STYLE: UInt8 = 20
     public static let BORDER_WIDTH: UInt8 = 21
+    public static let TRANSFORM_ORIGIN: UInt8 = 22
+    public static let OBJECT_POSITION: UInt8 = 23
+    public static let TEXT_INDENT: UInt8 = 24
+    public static let WORD_SPACING: UInt8 = 25
+    public static let FONT_STRETCH: UInt8 = 26
+    public static let FONT_VARIANT_NUMERIC: UInt8 = 27
   }
 }

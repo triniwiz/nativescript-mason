@@ -24,4 +24,10 @@ export const enum StyleWriteProperty {
   BorderColor = 19,
   BorderStyle = 20,
   BorderWidth = 21,
+  TransformOrigin = 22,
+  ObjectPosition = 23,
+  TextIndent = 24,
+  WordSpacing = 25,
+  FontStretch = 26,
+  FontVariantNumeric = 27,
 }
