@@ -20,7 +20,7 @@
     "@nativescript-dom/solidjs-types": "~1.0.25",
     "@nativescript/android": "~9.1.1",
     "@nativescript/ios": "~9.1.0",
-    "@nativescript/linux": "file:../../tools/linux/nativescript-linux-0.1.0-alpha.3.tgz",
+    "@nativescript/linux": "0.1.0-alpha.8",
     "@nativescript/tailwind": "~4.0.10",
     "@nativescript/types": "~9.1.2",
     "@nativescript/vite": "https://pkg.pr.new/@nativescript/vite@11620",

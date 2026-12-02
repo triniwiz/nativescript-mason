@@ -19,7 +19,7 @@
     "noEmit": true,
     "allowJs": true,
     "resolveJsonModule": true,
-    "typeRoots": ["../../packages/nativescript-masonkit/typings/"],
+    "typeRoots": ["../../packages/nativescript-masonkit/typings/", "./node_modules/@types", "./node_modules"],
     "types": ["node", "@nativescript-dom/core-types", "@nativescript-dom/solidjs-types"],
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
