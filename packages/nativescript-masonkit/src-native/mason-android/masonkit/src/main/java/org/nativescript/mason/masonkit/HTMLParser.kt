@@ -632,7 +632,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     when (property) {
       "background-color" -> style.setBackgroundColor(value)
       "font-family" -> style.fontFamily = value
-      "font-variant-numeric" -> style.fontVariantNumericString = value
 
       // region Grid
 

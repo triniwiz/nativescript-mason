@@ -647,7 +647,6 @@ internal object StyleState {
   const val SET: Byte = 1
 }
 
-private val STYLE_WHITESPACE_REGEX = Regex("""\s+""")
 
 class Style internal constructor(@Transient internal var node: Node) {
   internal var isValueInitialized: Boolean = false
@@ -1744,7 +1743,7 @@ class Style internal constructor(@Transient internal var node: Node) {
   var fontVariantNumericString: String
     get() = FontVariantNumeric.toCssString(fontVariantNumeric)
     set(value) {
-      fontVariantNumeric = FontVariantNumeric.parse(value)
+      applyStyle(StyleWrite.Property.FONT_VARIANT_NUMERIC, value)
     }
 
   var textWrap: TextWrap
@@ -1989,9 +1988,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       else "${cssNumber(value / node.mason.scale)}px"
     }
     set(value) {
-      val token = value.trim().lowercase().split(STYLE_WHITESPACE_REGEX).firstOrNull { it != "each-line" && it != "hanging" } ?: return
-      val length = parseOriginLength(token) ?: return
-      setTextIndent(length.first, length.second)
+      applyStyle(StyleWrite.Property.TEXT_INDENT, value)
     }
 
   /** line-clamp: at most this many lines, the last one ending in an ellipsis. 0 for none. */
@@ -2029,36 +2026,9 @@ class Style internal constructor(@Transient internal var node: Node) {
         side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)
     }
     set(value) {
-      val tokens = value.trim().lowercase().split(STYLE_WHITESPACE_REGEX).filter { it.isNotEmpty() }
-      if (tokens.isEmpty()) return
-      var first = tokens[0]
-      var second = tokens.getOrNull(1) ?: "center"
-      // A lone vertical keyword, or a pair written vertical-first, puts y first.
-      if (first == "top" || first == "bottom" || second == "left" || second == "right") {
-        val t = first; first = second; second = t
-      }
-      val x = originKeyword(first, "left", "right") ?: parseOriginLength(first) ?: return
-      val y = originKeyword(second, "top", "bottom") ?: parseOriginLength(second) ?: return
-      setTransformOrigin(x.first, x.second, y.first, y.second)
+      applyStyle(StyleWrite.Property.TRANSFORM_ORIGIN, value)
     }
 
-  private fun originKeyword(token: String, start: String, end: String): Pair<Float, Boolean>? = when (token) {
-    start -> 0f to true
-    "center" -> 50f to true
-    end -> 100f to true
-    else -> null
-  }
-
-  // A length in CSS px (`dppx` converted back from device px), or a percentage.
-  private fun parseOriginLength(token: String): Pair<Float, Boolean>? {
-    val m = scanNumberUnit(token.trim().lowercase()) ?: return null
-    if (!m.num.isFinite()) return null
-    return when (m.unit) {
-      "%" -> m.num to true
-      "dppx" -> m.num / node.mason.scale to false
-      else -> cssPxForUnit(m.num, m.unit, resolvedFontSize) to false
-    }
-  }
 
   private fun cssNumber(v: Float): String =
     if (v == v.toLong().toFloat()) v.toLong().toString() else v.toString()
@@ -2914,18 +2884,7 @@ class Style internal constructor(@Transient internal var node: Node) {
    * False when the value is invalid; the buffer is then unchanged.
    */
   internal fun applyStyle(property: Int, value: String): Boolean {
-    val buffer = writableValue
-    val mason = node.mason
-    // Only the units a value names need their basis, which can walk the tree.
-    val em = if (value.contains("em")) resolvedFontSize else 0f
-    val viewport = value.contains('v')
-    val current = if (value.contains("urrent", ignoreCase = true)) resolvedColor else 0
-    if (!nativeApplyStyle(
-        buffer, property, value, em, mason.rootFontSize,
-        if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
-        mason.scale, current
-      )
-    ) return false
+    if (!writeStyle(writableValue, property, value)) return false
     when (property) {
       StyleWrite.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
       StyleWrite.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
@@ -2951,12 +2910,32 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.TEXT_DECORATION_STYLE -> decorationChanged(StateKeys.DECORATION_STYLE)
       StyleWrite.Property.TEXT_DECORATION_COLOR -> decorationChanged(StateKeys.DECORATION_COLOR)
       StyleWrite.Property.TEXT_DECORATION_THICKNESS -> decorationChanged(StateKeys.DECORATION_THICKNESS)
+      StyleWrite.Property.TRANSFORM_ORIGIN -> setOrAppendState(StateKeys.TRANSFORM_ORIGIN)
+      StyleWrite.Property.OBJECT_POSITION -> setOrAppendState(StateKeys.OBJECT_POSITION)
+      StyleWrite.Property.TEXT_INDENT -> setOrAppendState(StateKeys.TEXT_INDENT)
+      StyleWrite.Property.WORD_SPACING -> decorationChanged(StateKeys.WORD_SPACING)
+      StyleWrite.Property.FONT_STRETCH -> decorationChanged(StateKeys.FONT_STRETCH)
+      StyleWrite.Property.FONT_VARIANT_NUMERIC -> decorationChanged(StateKeys.FONT_VARIANT_NUMERIC)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
       }
     }
     return true
+  }
+
+  /** Parses [value] in mason-core into [buffer]: this style's or one of its pseudo-class buffers. */
+  internal fun writeStyle(buffer: ByteBuffer, property: Int, value: String): Boolean {
+    val mason = node.mason
+    // Only the units a value names need their basis, which can walk the tree.
+    val em = if (value.contains("em")) resolvedFontSize else 0f
+    val viewport = value.contains('v')
+    val current = if (value.contains("urrent", ignoreCase = true)) resolvedColor else 0
+    return nativeApplyStyle(
+      buffer, property, value, em, mason.rootFontSize,
+      if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
+      mason.scale, current
+    )
   }
 
   /**
@@ -2986,7 +2965,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
   }
 
-  /** Decoration changes reach the text engine directly outside a batch, as the setters do. */
+  /** Text style changes reach the text engine directly outside a batch, as the setters do. */
   private fun decorationChanged(state: StateKeys) {
     if (inBatch) setOrAppendState(state) else notifyTextStyleChanged(state)
   }

@@ -1460,6 +1460,9 @@ class NodeHelper(val mason: Mason) {
       textNode(view).style.textDecorationColor = value
     }
 
+    fun applyStyle(view: android.view.View, property: Int, value: String): Boolean =
+      textNode(view).style.applyStyle(property, value)
+
     fun setBorderColor(
       view: android.view.View,
       value: String
