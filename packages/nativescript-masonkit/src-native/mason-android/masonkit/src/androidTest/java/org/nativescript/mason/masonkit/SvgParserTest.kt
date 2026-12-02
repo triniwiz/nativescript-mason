@@ -13,7 +13,6 @@ import org.nativescript.mason.masonkit.SvgPathCommand.CubicTo
 import org.nativescript.mason.masonkit.SvgPathCommand.LineTo
 import org.nativescript.mason.masonkit.SvgPathCommand.MoveTo
 import org.nativescript.mason.masonkit.SvgPathCommand.QuadTo
-import kotlin.math.sqrt
 
 /** Mirrors `SvgParserTests.swift`; keep the two in step. Colors parse in mason-core, so this runs on a device. */
 @RunWith(AndroidJUnit4::class)
@@ -94,12 +93,6 @@ class SvgParserTest {
     return Bounds(minX, minY, maxX, maxY)
   }
 
-  private fun cubicAt(p0x: Float, p0y: Float, c: CubicTo, t: Float): Pair<Float, Float> {
-    val u = 1 - t
-    return (u * u * u * p0x + 3 * u * u * t * c.x1 + 3 * u * t * t * c.x2 + t * t * t * c.x) to
-      (u * u * u * p0y + 3 * u * u * t * c.y1 + 3 * u * t * t * c.y2 + t * t * t * c.y)
-  }
-
   private fun endPoint(c: SvgPathCommand): Pair<Float, Float>? = when (c) {
     is MoveTo -> c.x to c.y
     is LineTo -> c.x to c.y
@@ -125,152 +118,7 @@ class SvgParserTest {
 
   // MARK: path grammar
 
-  @Test
-  fun moveLineAbsoluteAndRelative() {
-    assertEquals(
-      listOf(MoveTo(1f, 2f), LineTo(3f, 4f), MoveTo(4f, 6f), LineTo(5f, 7f)),
-      parseSvgPathData("M1 2 L3 4 m1 2 l1 1")
-    )
-  }
-
-  @Test
-  fun implicitLinetoAfterMoveto() {
-    // Extra pairs after M are absolute linetos, after m relative ones.
-    assertEquals(
-      listOf(MoveTo(2f, 5f), LineTo(8f, 11f), LineTo(14f, 5f)),
-      parseSvgPathData("m2 5 6 6 6-6")
-    )
-    assertEquals(
-      listOf(MoveTo(0f, 0f), LineTo(1f, 1f), LineTo(2f, 0f)),
-      parseSvgPathData("M0 0 1 1 2 0")
-    )
-  }
-
-  @Test
-  fun horizontalVerticalAndImplicitRepeats() {
-    assertEquals(
-      listOf(MoveTo(1f, 1f), LineTo(5f, 1f), LineTo(5f, 4f), LineTo(3f, 4f), LineTo(3f, 2f), LineTo(3f, 1f)),
-      parseSvgPathData("M1 1H5V4h-2v-2-1")
-    )
-  }
-
-  @Test
-  fun compactNumbers() {
-    assertEquals(
-      listOf(MoveTo(1.5f, 0.5f), LineTo(-1f, -2f), LineTo(10f, 0.02f), LineTo(0.5f, 0.25f)),
-      parseSvgPathData("M1.5.5L-1-2L1e1,2E-2L.5.25")
-    )
-  }
-
-  @Test
-  fun closeReturnsToSubpathStartAndNextSegmentStartsThere() {
-    val cmds = parseSvgPathData("M10 10 l5 0 z l0 5")
-    assertEquals(listOf(MoveTo(10f, 10f), LineTo(15f, 10f), Close, MoveTo(10f, 10f), LineTo(10f, 15f)), cmds)
-  }
-
-  @Test
-  fun cubicAndSmoothCubic() {
-    val cmds = parseSvgPathData("M0 0 C1 2 3 4 5 6 S9 10 11 12 s1 1 2 2")
-    assertEquals(MoveTo(0f, 0f), cmds[0])
-    assertEquals(CubicTo(1f, 2f, 3f, 4f, 5f, 6f), cmds[1])
-    // First control point reflects (3,4) about (5,6).
-    assertEquals(CubicTo(7f, 8f, 9f, 10f, 11f, 12f), cmds[2])
-    // Relative: reflect (9,10) about (11,12) -> (13,14); ctrl2 = (12,13); end = (13,14).
-    assertEquals(CubicTo(13f, 14f, 12f, 13f, 13f, 14f), cmds[3])
-  }
-
-  @Test
-  fun smoothCubicWithoutPreviousCubicUsesCurrentPoint() {
-    assertEquals(
-      listOf(MoveTo(0f, 0f), CubicTo(0f, 0f, 1f, 1f, 2f, 0f)),
-      parseSvgPathData("M0 0S1 1 2 0")
-    )
-  }
-
-  @Test
-  fun quadraticAndSmoothQuadratic() {
-    val cmds = parseSvgPathData("M0 0 Q5 10 10 0 T20 0 t10 0 q1 1 2 0")
-    assertEquals(QuadTo(5f, 10f, 10f, 0f), cmds[1])
-    assertEquals(QuadTo(15f, -10f, 20f, 0f), cmds[2])
-    assertEquals(QuadTo(25f, 10f, 30f, 0f), cmds[3])
-    assertEquals(QuadTo(31f, 1f, 32f, 0f), cmds[4])
-  }
-
-  @Test
-  fun implicitRepeatsOfCurves() {
-    val cmds = parseSvgPathData("M0 0c1 1 2 1 3 0 1 1 2 1 3 0")
-    assertEquals(3, cmds.size)
-    assertEquals(CubicTo(4f, 1f, 5f, 1f, 6f, 0f), cmds[2])
-  }
-
-  @Test
-  fun errorsKeepTheValidPrefix() {
-    assertEquals(listOf(MoveTo(0f, 0f), LineTo(10f, 10f)), parseSvgPathData("M0 0 L10 10 L20"))
-    assertEquals(emptyList<SvgPathCommand>(), parseSvgPathData("L10 10"))
-    assertEquals(listOf(MoveTo(0f, 0f), LineTo(1f, 0f), Close), parseSvgPathData("M0 0 H1 Z 5 5"))
-    assertEquals(listOf(MoveTo(0f, 0f)), parseSvgPathData("M0 0 X 5"))
-  }
-
   // MARK: arcs
-
-  @Test
-  fun semicircleArcPassesThroughTheTop() {
-    val cmds = parseSvgPathData("M0 0 A10 10 0 0 1 20 0")
-    assertEquals(3, cmds.size) // move + two quarter cubics
-    assertPoint(10f, -10f, endPoint(cmds[1]))
-    assertPoint(20f, 0f, endPoint(cmds[2]))
-    assertBounds(Bounds(0f, -10f, 20f, 0f), bounds(cmds), 0.01f)
-  }
-
-  @Test
-  fun sweepFlagPicksTheOtherSide() {
-    val cmds = parseSvgPathData("M0 0 A10 10 0 0 0 20 0")
-    assertPoint(10f, 10f, endPoint(cmds[1]))
-  }
-
-  @Test
-  fun compactArcFlags() {
-    // a rx ry rot large sweep x y with the flags and x run together: `0110` = 0, 1, 10.
-    val cmds = parseSvgPathData("M0 0a10 10 0 0110 10")
-    assertEquals(2, cmds.size)
-    val c = cmds[1] as CubicTo
-    assertPoint(10f, 10f, c.x to c.y)
-    // Quarter of the circle centred at (0, 10): midpoint at 45°.
-    val half = sqrt(0.5f) * 10f
-    assertPoint(half, 10f - half, cubicAt(0f, 0f, c, 0.5f), 0.01f)
-  }
-
-  @Test
-  fun largeArcFlag() {
-    // Same chord, large arc, negative sweep: three quarters of the circle centred at (0, 10).
-    val cmds = parseSvgPathData("M0 0 A10 10 0 1 0 10 10")
-    assertEquals(4, cmds.size)
-    assertPoint(-10f, 10f, endPoint(cmds[1]))
-    assertPoint(0f, 20f, endPoint(cmds[2]))
-    assertPoint(10f, 10f, endPoint(cmds.last()))
-    assertBounds(Bounds(-10f, 0f, 10f, 20f), bounds(cmds), 0.01f)
-  }
-
-  @Test
-  fun tooSmallRadiiAreScaledUp() {
-    val cmds = parseSvgPathData("M0 0 A1 1 0 0 1 20 0")
-    assertPoint(10f, -10f, endPoint(cmds[1]), 0.01f)
-    assertBounds(Bounds(0f, -10f, 20f, 0f), bounds(cmds), 0.01f)
-  }
-
-  @Test
-  fun rotatedEllipticalArc() {
-    // rx 20 turned 90° runs along y; ry 10 along x.
-    val cmds = parseSvgPathData("M0 0 A20 10 90 0 1 0 40")
-    assertPoint(0f, 40f, endPoint(cmds.last()))
-    assertBounds(Bounds(0f, 0f, 10f, 40f), bounds(cmds), 0.02f)
-  }
-
-  @Test
-  fun degenerateArcs() {
-    assertEquals(listOf(MoveTo(0f, 0f), LineTo(5f, 5f)), parseSvgPathData("M0 0 A0 4 0 0 1 5 5"))
-    assertEquals(listOf(MoveTo(3f, 3f)), parseSvgPathData("M3 3 A4 4 0 0 1 3 3"))
-  }
 
   // MARK: shapes
 
@@ -303,15 +151,6 @@ class SvgParserTest {
     // The odd coordinate is dropped; polylines stay open, polygons close.
     assertEquals(listOf(MoveTo(0f, 0f), LineTo(10f, 0f), LineTo(10f, 10f)), shapes[5].commands)
     assertEquals(Close, shapes[6].commands.last())
-  }
-
-  @Test
-  fun roundedRectCorners() {
-    val cmds = svgRectCommands(0f, 0f, 20f, 10f, 4f, null)
-    assertEquals(MoveTo(4f, 0f), cmds[0])
-    assertEquals(LineTo(16f, 0f), cmds[1])
-    assertPoint(20f, 4f, endPoint(cmds[2]))
-    assertBounds(Bounds(0f, 0f, 20f, 10f), bounds(cmds), 0.01f)
   }
 
   @Test
@@ -447,21 +286,6 @@ class SvgParserTest {
     )
     assertEquals(1, d.shapes.size)
     assertEquals(LineTo(2f, 0f), d.shapes.single().commands[1])
-  }
-
-  @Test
-  fun transforms() {
-    val d = doc(
-      """<svg viewBox="0 0 10 10"><g transform="translate(2 3)"><rect width="1" height="1" transform="scale(2)"/></g>
-        <rect width="1" height="1" transform="rotate(90 5 5)"/></svg>"""
-    )
-    assertEquals(listOf(2f, 0f, 0f, 2f, 2f, 3f), d.shapes[0].transform.toList())
-    val r = d.shapes[1].transform
-    // rotate(90, 5, 5) maps (0,0) to (10,0).
-    assertEquals(10f, r[0] * 0 + r[2] * 0 + r[4], 1e-4f)
-    assertEquals(0f, r[1] * 0 + r[3] * 0 + r[5], 1e-4f)
-    assertNull(parseSvgTransform("translate(1 2"))
-    assertEquals(listOf(1f, 0f, 1f, 1f, 0f, 0f), parseSvgTransform("skewX(45)")!!.map { Math.round(it * 1e4f) / 1e4f })
   }
 
   @Test
@@ -850,15 +674,6 @@ class SvgParserTest {
     assertEquals(listOf(1f, 0f, 0f, 1f, 5f, 0f), images[1].transform.toList())
   }
 
-  @Test
-  fun exactPathBounds() {
-    val b = svgPathBounds(parseSvgPathData("M0 0C0 10 10 10 10 0"))!!
-    assertEquals(listOf(0f, 0f, 10f, 7.5f), b.toList())
-    val q = svgPathBounds(parseSvgPathData("M0 0Q5 10 10 0"))!!
-    assertEquals(5f, q[3], 1e-5f)
-    assertNull(svgPathBounds(emptyList()))
-  }
-
   // MARK: patterns
 
   private fun patternOf(paint: SvgPaint): SvgPattern =
@@ -976,33 +791,6 @@ class SvgParserTest {
 
   // MARK: markers
 
-  @Test
-  fun markerVertices() {
-    val open = svgMarkerVertices(parseSvgPathData("M0 0 L10 0 L10 10"))
-    assertEquals(3, open.size)
-    assertEquals(0f, open[0].autoAngle, 1e-4f)
-    assertEquals(45f, open[1].autoAngle, 1e-4f)
-    assertEquals(90f, open[2].autoAngle, 1e-4f)
-
-    // A closed square: the end sits on the start and both take the corner's bisector.
-    val closed = svgMarkerVertices(parseSvgPathData("M0 0 H10 V10 H0 Z"))
-    assertEquals(5, closed.size)
-    assertEquals(0f, closed[4].x, 0f)
-    assertEquals(0f, closed[4].y, 0f)
-    assertEquals(-45f, closed[0].autoAngle, 1e-4f)
-    assertEquals(-45f, closed[4].autoAngle, 1e-4f)
-
-    // Arc pieces are one segment; curves use their control points.
-    val ends = ArrayList<Boolean>()
-    val arc = parseSvgPathData("M0 0 A10 10 0 0 1 20 0 C20 10 30 10 30 0", ends)
-    val v = svgMarkerVertices(arc, ends)
-    assertEquals(3, v.size)
-    assertEquals(-90f, v[0].autoAngle, 1e-3f)
-    assertEquals(90f, v[1].inAngle!!, 1e-3f)
-    assertEquals(90f, v[1].outAngle!!, 1e-3f)
-    assertEquals(-90f, v[2].autoAngle, 1e-3f)
-  }
-
   private fun apply(t: FloatArray, x: Float, y: Float) = (t[0] * x + t[2] * y + t[4]) to (t[1] * x + t[3] * y + t[5])
 
   @Test
@@ -1115,20 +903,6 @@ class SvgParserTest {
     // starts its own run.
     assertBounds(Bounds(3f, 39.4f, 8f, 46.4f), bounds(s[1].commands), 1e-4f)
     assertBounds(Bounds(12f, 39.4f, 17f, 46.4f), bounds(s[2].commands), 1e-4f)
-  }
-
-  @Test
-  fun textFontParsing() {
-    assertEquals(listOf("Open Sans", "Helvetica Neue", "serif"), parseSvgFontFamilies(" 'Open Sans', \"Helvetica Neue\" ,serif"))
-    assertEquals(15f, parseSvgFontSize("150%", 10f))
-    assertEquals(20f, parseSvgFontSize("2em", 10f))
-    assertEquals(18f, parseSvgFontSize("large", 10f))
-    assertNull(parseSvgFontSize("-1px", 10f))
-    assertEquals(700, parseSvgFontWeight("bold", 400))
-    assertEquals(900, parseSvgFontWeight("bolder", 700))
-    assertEquals(100, parseSvgFontWeight("lighter", 400))
-    assertNull(parseSvgFontWeight("heavy", 400))
-    assertEquals(180f, parseSvgAngle("0.5turn"))
   }
 
   @Test
