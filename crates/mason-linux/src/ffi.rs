@@ -1088,7 +1088,7 @@ pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
     crate::background::set_app_folder(&string(path));
 }
 
-/// A box shorthand (a `StyleWrite` property code) parsed into the element's style, or with
+/// A `StyleWrite` property parsed into the element's style buffer, or with
 /// `foreign` a plain widget's; false when the value is invalid. `currentColor` is the element's color.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_apply_style(
