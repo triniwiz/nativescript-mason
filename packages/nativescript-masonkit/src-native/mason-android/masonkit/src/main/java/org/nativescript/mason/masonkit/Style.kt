@@ -1862,14 +1862,14 @@ class Style internal constructor(@Transient internal var node: Node) {
   var textDecorationLine: String
     get() = decorationLine.cssValue
     set(value) {
-      Styles.DecorationLine.parse(value)?.let { decorationLine = it }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_LINE, value)
     }
 
   /** `text-decoration-style` as CSS text. */
   var textDecorationStyle: String
     get() = decorationStyle.cssValue
     set(value) {
-      Styles.DecorationStyle.parse(value)?.let { decorationStyle = it }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_STYLE, value)
     }
 
   /** `text-decoration-color` as CSS text. */
@@ -1879,11 +1879,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       return if (c == Constants.UNSET_COLOR.toInt()) "currentcolor" else c.argbToCssHex()
     }
     set(value) {
-      if (value.trim().lowercase() == "currentcolor") {
-        decorationColor = Constants.UNSET_COLOR.toInt()
-      } else {
-        parseColor(value)?.let { decorationColor = it }
-      }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_COLOR, value)
     }
 
   /**
@@ -1891,39 +1887,7 @@ class Style internal constructor(@Transient internal var node: Node) {
    * in any order. Omitted longhands reset, as on the web.
    */
   fun setTextDecoration(css: String) {
-    var mask = 0
-    var single: Styles.DecorationLine? = null
-    var lineStyle = Styles.DecorationStyle.Solid
-    var color = Constants.UNSET_COLOR.toInt()
-    var thickness = 0f
-    for (raw in splitTopLevelWhitespace(css.trim())) {
-      val token = raw.lowercase()
-      when (token) {
-        "", "none" -> {}
-        "underline" -> mask = mask or Styles.DecorationLine.UNDERLINE
-        "overline" -> mask = mask or Styles.DecorationLine.OVERLINE
-        "line-through" -> mask = mask or Styles.DecorationLine.LINE_THROUGH
-        "spelling-error" -> single = Styles.DecorationLine.SpellingError
-        "grammar-error" -> single = Styles.DecorationLine.GrammarError
-        "auto", "from-font" -> thickness = 0f
-        "currentcolor" -> color = Constants.UNSET_COLOR.toInt()
-        else -> {
-          val parsedStyle = Styles.DecorationStyle.parse(token)
-          val parsedColor = if (parsedStyle == null) parseColor(raw) else null
-          val parsedLength = if (parsedStyle == null && parsedColor == null) parseLength(this, token) else null
-          when {
-            parsedStyle != null -> lineStyle = parsedStyle
-            parsedColor != null -> color = parsedColor
-            parsedLength != null -> thickness = parsedLength
-            else -> return
-          }
-        }
-      }
-    }
-    decorationLine = single ?: Styles.DecorationLine.from(mask)
-    decorationStyle = lineStyle
-    decorationColor = color
-    decorationThickness = thickness
+    applyStyle(StyleWrite.Property.TEXT_DECORATION, css)
   }
 
   var decorationColor: Int
@@ -2949,27 +2913,44 @@ class Style internal constructor(@Transient internal var node: Node) {
    * Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
    * False when the value is invalid; the buffer is then unchanged.
    */
-  internal fun applyBox(property: Int, value: String): Boolean {
+  internal fun applyStyle(property: Int, value: String): Boolean {
     val buffer = writableValue
     val mason = node.mason
     // Only the units a value names need their basis, which can walk the tree.
     val em = if (value.contains("em")) resolvedFontSize else 0f
     val viewport = value.contains('v')
     val current = if (value.contains("urrent", ignoreCase = true)) resolvedColor else 0
-    if (!nativeApplyBox(
+    if (!nativeApplyStyle(
         buffer, property, value, em, mason.rootFontSize,
         if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
         mason.scale, current
       )
     ) return false
     when (property) {
-      BoxShorthand.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
-      BoxShorthand.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
-      BoxShorthand.Property.INSET -> setOrAppendState(StateKeys.INSET)
-      in BoxShorthand.Property.BORDER..BoxShorthand.Property.BORDER_BOTTOM -> {
+      StyleWrite.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
+      StyleWrite.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
+      StyleWrite.Property.INSET -> setOrAppendState(StateKeys.INSET)
+      in StyleWrite.Property.BORDER..StyleWrite.Property.BORDER_BOTTOM -> {
         setOrAppendState(BORDER_STATES)
         invalidateBorderRenderer()
       }
+      StyleWrite.Property.BORDER_COLOR -> {
+        setOrAppendState(StateKeys.BORDER_COLOR)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_STYLE -> {
+        setOrAppendState(StateKeys.BORDER_STYLE)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_WIDTH -> {
+        setOrAppendState(StateKeys.BORDER)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.TEXT_DECORATION -> DECORATION_STATES.forEach { decorationChanged(it) }
+      StyleWrite.Property.TEXT_DECORATION_LINE -> decorationChanged(StateKeys.DECORATION_LINE)
+      StyleWrite.Property.TEXT_DECORATION_STYLE -> decorationChanged(StateKeys.DECORATION_STYLE)
+      StyleWrite.Property.TEXT_DECORATION_COLOR -> decorationChanged(StateKeys.DECORATION_COLOR)
+      StyleWrite.Property.TEXT_DECORATION_THICKNESS -> decorationChanged(StateKeys.DECORATION_THICKNESS)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
@@ -2978,90 +2959,95 @@ class Style internal constructor(@Transient internal var node: Node) {
     return true
   }
 
+  /** Decoration changes reach the text engine directly outside a batch, as the setters do. */
+  private fun decorationChanged(state: StateKeys) {
+    if (inBatch) setOrAppendState(state) else notifyTextStyleChanged(state)
+  }
+
   var border: String
     get() {
       return mBorder
     }
     set(value) {
-      if (applyBox(BoxShorthand.Property.BORDER, value)) mBorder = value
+      if (applyStyle(StyleWrite.Property.BORDER, value)) mBorder = value
     }
 
   var borderLeft: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_LEFT, value)
+      applyStyle(StyleWrite.Property.BORDER_LEFT, value)
     }
 
   var borderTop: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_TOP, value)
+      applyStyle(StyleWrite.Property.BORDER_TOP, value)
     }
 
   var borderRight: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_RIGHT, value)
+      applyStyle(StyleWrite.Property.BORDER_RIGHT, value)
     }
 
   var borderBottom: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_BOTTOM, value)
+      applyStyle(StyleWrite.Property.BORDER_BOTTOM, value)
     }
 
   var borderRadius: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.BORDER_RADIUS, value)
+      applyStyle(StyleWrite.Property.BORDER_RADIUS, value)
     }
 
   var paddingCss: String
     get() = padding.cssValue
     set(value) {
-      applyBox(BoxShorthand.Property.PADDING, value)
+      applyStyle(StyleWrite.Property.PADDING, value)
     }
 
   var marginCss: String
     get() = margin.cssValue
     set(value) {
-      applyBox(BoxShorthand.Property.MARGIN, value)
+      applyStyle(StyleWrite.Property.MARGIN, value)
     }
 
   var insetCss: String
     get() = inset.cssValue
     set(value) {
-      applyBox(BoxShorthand.Property.INSET, value)
+      applyStyle(StyleWrite.Property.INSET, value)
     }
 
   var cornerShape: String = ""
     set(value) {
       field = value
-      applyBox(BoxShorthand.Property.CORNER_SHAPE, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE, value)
     }
 
   var cornerShapeTopLeft: String
     get() = exponentToCornerShapeToken(mBorderTop.corner1Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_LEFT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_LEFT, value)
     }
 
   var cornerShapeTopRight: String
     get() = exponentToCornerShapeToken(mBorderTop.corner2Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_RIGHT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_RIGHT, value)
     }
 
   var cornerShapeBottomRight: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner2Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_RIGHT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_RIGHT, value)
     }
 
   var cornerShapeBottomLeft: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner1Exponent)
     set(value) {
-      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_LEFT, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_LEFT, value)
     }
 
   // ============================================================
@@ -5748,12 +5734,15 @@ class Style internal constructor(@Transient internal var node: Node) {
     external fun nativeParseColor(value: String): Long
 
     @JvmStatic
-    external fun nativeApplyBox(
+    external fun nativeApplyStyle(
       buffer: ByteBuffer, property: Int, value: String, em: Float, rem: Float,
       viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int
     ): Boolean
 
     private val BORDER_STATES = arrayOf(StateKeys.BORDER, StateKeys.BORDER_STYLE, StateKeys.BORDER_COLOR)
+    private val DECORATION_STATES = arrayOf(
+      StateKeys.DECORATION_LINE, StateKeys.DECORATION_STYLE, StateKeys.DECORATION_COLOR, StateKeys.DECORATION_THICKNESS
+    )
 
     @JvmStatic
     external fun nativeNonBufferData(

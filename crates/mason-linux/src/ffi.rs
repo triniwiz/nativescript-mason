@@ -1088,19 +1088,19 @@ pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
     crate::background::set_app_folder(&string(path));
 }
 
-/// A box shorthand (a `BoxShorthand` property code) parsed into the element's style, or with
-/// `foreign` a plain widget's; false when the value is invalid.
+/// A `StyleWrite` property parsed into the element's style buffer, or with
+/// `foreign` a plain widget's; false when the value is invalid. `currentColor` is the element's color.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_apply_box(
+pub unsafe extern "C" fn mason_gtk_css_apply_style(
     w: W,
     foreign: bool,
     property: u32,
     value: *const c_char,
     em: f32,
     rem: f32,
-    current_color: u32,
 ) -> bool {
-    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::style_write::apply;
     use mason_core::css::filter::LengthBasis;
     let css = string(value);
     let (buf, viewport) = if foreign {
@@ -1114,7 +1114,10 @@ pub unsafe extern "C" fn mason_gtk_css_apply_box(
     };
     // GTK lengths are logical pixels, so CSS px are not scaled.
     let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport }, scale: 1.0 };
-    apply(property as u8, &css, &basis, current_color, buf)
+    // currentColor is the element's own color, as TS reads it.
+    let at = mason_core::style::StyleKeys::FONT_COLOR as usize;
+    let current = buf.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    apply(property as u8, &css, &basis, if current == 0 { 0xff00_0000 } else { current }, buf)
 }
 
 /// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.

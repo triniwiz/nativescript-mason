@@ -77,8 +77,9 @@ namespace NativeScript.Mason
         static void SetBorderImage(Microsoft.UI.Xaml.UIElement element, String value);
         // -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none.
         static Double SetBackground(Microsoft.UI.Xaml.UIElement element, Int32 property, String value);
-        // A box shorthand (a BoxShorthand property code) parsed by mason-core into the element's style; false when invalid.
-        static Boolean ApplyBox(Microsoft.UI.Xaml.UIElement element, Boolean foreign, Int32 property, String value, Single em, Single rem, UInt32 currentColor);
+        // A StyleWrite property code (0x100 set for a plain element's leaf style) parsed by mason-core
+        // into the element's style; false when invalid. currentColor is the element's color.
+        static Boolean ApplyStyle(Microsoft.UI.Xaml.UIElement element, Int32 property, String value, Single em, Single rem);
         static void SetAppFolder(String path);
         static void ClearShadow(Microsoft.UI.Xaml.UIElement element);
     }

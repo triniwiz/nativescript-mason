@@ -83,4 +83,39 @@ class BoxShorthandTest {
     s.cornerShapeBottomRight = "round round"
     assertEquals("superellipse(3)", s.cornerShapeBottomRight)
   }
+
+  @Test
+  fun textDecorationShorthandAndLonghands() {
+    val s = style()
+    s.setTextDecoration("underline line-through wavy red")
+    assertEquals(Styles.DecorationLine.from(Styles.DecorationLine.UNDERLINE or Styles.DecorationLine.LINE_THROUGH), s.decorationLine)
+    assertEquals(Styles.DecorationStyle.Wavy, s.decorationStyle)
+    assertEquals(Color.RED, s.decorationColor)
+
+    s.textDecorationStyle = "dotted"
+    assertEquals(Styles.DecorationStyle.Dotted, s.decorationStyle)
+    s.textDecorationStyle = "squiggly"
+    assertEquals(Styles.DecorationStyle.Dotted, s.decorationStyle)
+    s.textDecorationColor = "currentcolor"
+    assertEquals("currentcolor", s.textDecorationColor)
+    s.textDecorationLine = "overline"
+    assertEquals("overline", s.textDecorationLine)
+
+    s.setTextDecoration("dashed")
+    assertEquals("none", s.textDecorationLine)
+    assertEquals(Styles.DecorationStyle.Dashed, s.decorationStyle)
+  }
+
+  @Test
+  fun borderSideLists() {
+    val s = style()
+    s.applyStyle(StyleWrite.Property.BORDER_WIDTH, "1px 2px")
+    assertEquals(LengthPercentage.Points(2f), s.mBorderTop.width)
+    assertEquals(LengthPercentage.Points(4f), s.mBorderLeft.width)
+    s.applyStyle(StyleWrite.Property.BORDER_STYLE, "solid dashed")
+    assertEquals(BorderStyle.Dashed, s.mBorderRight.style)
+    s.applyStyle(StyleWrite.Property.BORDER_COLOR, "red green blue")
+    assertEquals(Color.RED, s.mBorderTop.color)
+    assertEquals(Color.BLUE, s.mBorderBottom.color)
+  }
 }

@@ -1,8 +1,8 @@
-// Generated from tools/scripts/style-keys/box-shorthand.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
+// Generated from tools/scripts/style-keys/style-write.schema by tools/scripts/style-keys/generate.mjs. Do not edit.
 #pragma once
 #include <cstdint>
 
-namespace mason_box_shorthand
+namespace mason_style_write
 {
     namespace property
     {
@@ -20,5 +20,13 @@ namespace mason_box_shorthand
         inline constexpr uint8_t kCornerShapeTopRight = 11;
         inline constexpr uint8_t kCornerShapeBottomRight = 12;
         inline constexpr uint8_t kCornerShapeBottomLeft = 13;
+        inline constexpr uint8_t kTextDecoration = 14;
+        inline constexpr uint8_t kTextDecorationLine = 15;
+        inline constexpr uint8_t kTextDecorationStyle = 16;
+        inline constexpr uint8_t kTextDecorationColor = 17;
+        inline constexpr uint8_t kTextDecorationThickness = 18;
+        inline constexpr uint8_t kBorderColor = 19;
+        inline constexpr uint8_t kBorderStyle = 20;
+        inline constexpr uint8_t kBorderWidth = 21;
     }
 }

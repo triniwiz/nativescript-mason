@@ -233,10 +233,10 @@ pub extern "C" fn mason_css_transform_affine(
     true
 }
 
-/// Parses a box shorthand (a `BoxShorthand` property code) and writes it into the `len`-byte
+/// Parses a box shorthand (a `StyleWrite` property code) and writes it into the `len`-byte
 /// style buffer at `buffer`; false when the value is invalid, leaving the buffer as it was.
 #[no_mangle]
-pub extern "C" fn mason_css_apply_box(
+pub extern "C" fn mason_css_apply_style(
     property: u8,
     value: *const c_char,
     em: f32,
@@ -248,7 +248,8 @@ pub extern "C" fn mason_css_apply_box(
     buffer: *mut u8,
     len: usize,
 ) -> bool {
-    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::style_write::apply;
     if buffer.is_null() {
         return false;
     }

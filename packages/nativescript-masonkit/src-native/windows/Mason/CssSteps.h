@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <string_view>
 #include <vector>
 #include <winrt/Microsoft.UI.Xaml.h>
 
@@ -22,7 +23,7 @@ namespace mason_steps
     }
 
     // The viewport only when `css` has a viewport unit: the lookup costs WinRT calls.
-    inline std::pair<float, float> ViewportFor(winrt::Microsoft::UI::Xaml::UIElement const& element, std::string const& css)
+    inline std::pair<float, float> ViewportFor(winrt::Microsoft::UI::Xaml::UIElement const& element, std::string_view css)
     {
         for (size_t i = 0; i + 1 < css.size(); ++i)
         {

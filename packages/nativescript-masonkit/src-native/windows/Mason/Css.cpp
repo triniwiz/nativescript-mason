@@ -1033,20 +1033,38 @@ namespace winrt::NativeScript::Mason::implementation
         return 4294967296.0 + static_cast<double>(decoded.color);
     }
 
-    bool Css::ApplyBox(mux::UIElement const& element, bool foreign, int32_t property, hstring const& value, float em, float rem, uint32_t currentColor)
+    bool Css::ApplyStyle(mux::UIElement const& element, int32_t property, hstring const& value, float em, float rem)
     {
         if (!element) return false;
         nsm::Style handle{ nullptr };
-        if (foreign) handle = mason_panel::ForeignLeaf(nsm::Mason::Instance(), element).Style();
+        if (property & kStyleWriteForeign) handle = mason_panel::ForeignLeaf(nsm::Mason::Instance(), element).Style();
         else if (auto masonElement = element.try_as<nsm::IMasonElement>()) handle = masonElement.Style();
         if (!handle) return false;
         auto style = winrt::get_self<implementation::Style>(handle);
         uint8_t* data = mason_style_prepare_mut_ptr(style->MasonPtr(), style->NodePtr());
         if (!data) return false;
-        const std::string css = winrt::to_string(value);
+        // Short values convert on the stack; a value that doesn't fit allocates.
+        char stack[192];
+        std::string heap;
+        std::string_view css;
+        const int n = value.empty() ? 0 : WideCharToMultiByte(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), stack, sizeof(stack) - 1, nullptr, nullptr);
+        if (n > 0 || value.empty())
+        {
+            stack[n] = 0;
+            css = { stack, static_cast<size_t>(n) };
+        }
+        else
+        {
+            heap = winrt::to_string(value);
+            css = heap;
+        }
         const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        // currentColor is the element's own color, as TS reads it.
+        uint32_t current = 0;
+        std::memcpy(&current, data + mason_style_keys::kFontColor, sizeof current);
+        if (!current) current = 0xff000000;
         // Windows lengths are DIPs, so CSS px are not scaled.
-        return mason_css_apply_box(static_cast<uint8_t>(property), css.c_str(), em, rem, vw, vh, 1.0f, currentColor, data, mason_style_keys::kStyleBufferSize);
+        return mason_css_apply_style(static_cast<uint8_t>(property & 0xff), css.data(), em, rem, vw, vh, 1.0f, current, data, mason_style_keys::kStyleBufferSize);
     }
 
     void Css::SetAppFolder(hstring const& path)

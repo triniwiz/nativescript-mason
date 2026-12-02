@@ -534,7 +534,7 @@ struct CMasonBuffer *mason_css_filter_steps(const char *value,
 
 uint8_t *mason_style_prepare_mut_ptr(struct CMason *mason, struct CMasonNode *node);
 
-bool mason_css_apply_box(uint8_t property,
+bool mason_css_apply_style(uint8_t property,
                          const char *value,
                          float em,
                          float rem,

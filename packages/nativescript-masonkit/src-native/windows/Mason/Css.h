@@ -56,7 +56,9 @@ namespace winrt::NativeScript::Mason::implementation
         static void SetMask(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& spec);
         static void SetBorderImage(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& value);
         static double SetBackground(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t property, hstring const& value);
-        static bool ApplyBox(winrt::Microsoft::UI::Xaml::UIElement const& element, bool foreign, int32_t property, hstring const& value, float em, float rem, uint32_t currentColor);
+        // Set in an ApplyStyle property code for a plain element's leaf style.
+        static constexpr int32_t kStyleWriteForeign = 0x100;
+        static bool ApplyStyle(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t property, hstring const& value, float em, float rem);
         static void SetAppFolder(hstring const& path);
         static void ClearShadow(winrt::Microsoft::UI::Xaml::UIElement const& element);
     };

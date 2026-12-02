@@ -148,4 +148,35 @@ final class BorderBufferSyncTests: XCTestCase {
     XCTAssertEqual(style.cornerShapeBottomRight, "superellipse(3)")
     withExtendedLifetime(view) {}
   }
+
+  func testTextDecorationShorthandAndLonghands() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    let style = view.style
+    style.setTextDecoration("underline line-through wavy red")
+    XCTAssertEqual(style.textDecorationLine, "underline line-through")
+    XCTAssertEqual(style.decorationStyle, .Wavy)
+    XCTAssertEqual(style.decorationColor, 0xFFFF0000)
+    style.textDecorationStyle = "dotted"
+    style.textDecorationStyle = "squiggly"
+    XCTAssertEqual(style.decorationStyle, .Dotted, "an invalid value is ignored")
+    style.textDecorationColor = "currentColor"
+    XCTAssertEqual(style.textDecorationColor, "currentcolor")
+    style.setTextDecoration("dashed")
+    XCTAssertEqual(style.textDecorationLine, "none", "omitted parts reset")
+    withExtendedLifetime(view) {}
+  }
+
+  func testBorderSideLists() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    let style = view.style
+    style.setBorderColor("red green blue")
+    XCTAssertEqual(style.mBorderTop.argb, 0xFFFF0000)
+    XCTAssertEqual(style.mBorderLeft.argb, 0xFF008000)
+    XCTAssertEqual(style.mBorderBottom.argb, 0xFF0000FF)
+    style.applyStyle(StyleWrite.Property.BORDER_STYLE, "solid dashed")
+    XCTAssertEqual(style.mBorderRight.style, .dashed())
+    style.applyStyle(StyleWrite.Property.BORDER_WIDTH, "thin")
+    XCTAssertEqual(style.mBorderTop.width, .Points(NSCMason.scale))
+    withExtendedLifetime(view) {}
+  }
 }
