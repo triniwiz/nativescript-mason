@@ -1283,7 +1283,7 @@ extension MasonText {
     if let textNode = child as? MasonTextNode {
       textNode.container = self
       if(!textNode.attributesInitialized){
-        textNode.attributes = getDefaultAttributes()
+        textNode.attributesStale = true
         textNode.attributesInitialized = true
       }
     }

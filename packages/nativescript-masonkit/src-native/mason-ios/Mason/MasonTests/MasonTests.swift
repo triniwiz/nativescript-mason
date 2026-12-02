@@ -1234,6 +1234,25 @@ final class HTMLParserTests: XCTestCase {
     withExtendedLifetime(roots) {}
   }
 
+  func testTokenizerKeepsTextAndDecodesEntities() {
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<!-- note --><P Style='COLOR: #00FF00'>café 漢字 👍🏽 &amp; &#x41;&#66;</P ><textarea>a<B>b</TEXTAREA>")
+    XCTAssertEqual(roots.count, 2)
+    XCTAssertEqual(texts(roots[0]), ["café 漢字 👍🏽 & AB"])
+    XCTAssertEqual(roots[0].style.color, 0xFF00FF00, "attribute names are case-insensitive")
+    withExtendedLifetime(roots) {}
+  }
+
+  func testCollapsingKeepsNoBreakSpaces() {
+    XCTAssertEqual(HTMLParser.collapseWhitespace("  a \n\t b  "), " a b ")
+    XCTAssertEqual(HTMLParser.collapseWhitespace("a\u{00A0}\u{00A0}b"), "a\u{00A0}\u{00A0}b")
+    XCTAssertEqual(HTMLParser.collapseWhitespace(" \n "), "")
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<p>a&nbsp;&nbsp;b</p>")
+    XCTAssertEqual(texts(roots[0]), ["a\u{00A0}\u{00A0}b"])
+    withExtendedLifetime(roots) {}
+  }
+
   func testPreKeepsWhitespace() {
     let parser = HTMLParser(mason: NSCMason.shared)
     let roots = parser.parse("<pre>\n  a  b\n<code>  c\n    d</code></pre><p>  e   f  </p>")

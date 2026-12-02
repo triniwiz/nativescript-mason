@@ -1137,7 +1137,7 @@ extension MasonNode {
   
       container.children.append(child)
       if let child = child as? MasonTextNode, let it = MasonViewKind.textContainer(container.view) {
-        child.attributes = it.node.getDefaultAttributes()
+        child.attributesStale = true  // built on first use, once the container is in its tree
         child.container = it
         it.engine.invalidateInlineSegments()
       }
@@ -1306,7 +1306,7 @@ extension MasonNode {
     anon.children = members
     for member in members {
       if let text = member as? MasonTextNode {
-        text.attributes = container.node.getDefaultAttributes()
+        text.attributesStale = true
         text.container = container
       } else {
         member.parent = anon
@@ -1335,7 +1335,7 @@ extension MasonNode {
     guard let container = MasonViewKind.textContainer(anon.view) else { return }
     anon.children.append(child)
     if let text = child as? MasonTextNode {
-      text.attributes = container.node.getDefaultAttributes()
+      text.attributesStale = true
       text.container = container
     } else {
       child.parent = anon
@@ -1738,7 +1738,7 @@ extension MasonNode {
       if let tv = MasonViewKind.textContainer(view) {
         let pos = children.firstIndex(of: reference) ?? max(0, min(index, children.count))
         children.insert(textChild, at: pos)
-        textChild.attributes = getDefaultAttributes()
+        textChild.attributesStale = true
         textChild.container = tv
         tv.engine.invalidateInlineSegments()
         NodeUtils.invalidateLayout(self)
