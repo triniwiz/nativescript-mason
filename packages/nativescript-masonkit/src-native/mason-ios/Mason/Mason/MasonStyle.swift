@@ -1740,7 +1740,7 @@ public class MasonStyle: NSObject {
 
   public var fontVariantNumericString: String {
     get { fontVariantNumeric.cssValue }
-    set { fontVariantNumeric = FontVariantNumeric.parse(newValue) }
+    set { applyStyle(StyleWrite.Property.FONT_VARIANT_NUMERIC, newValue) }
   }
 
   public var decorationColor: UInt32 {
@@ -3122,14 +3122,8 @@ public class MasonStyle: NSObject {
   @discardableResult
   internal func applyStyle(_ property: UInt8, _ value: String) -> Bool {
     prepareMut()
-    // Only the units a value names need their basis: viewportSize walks the windows.
-    let units = CssUnitScan(value)
-    let em = units.em ? resolvedFontSize : 0
-    let viewport = units.viewport ? NSCMason.viewportSize : .zero
-    let current = units.currentColor ? resolvedColor : 0
     let buffer = values
-    guard mason_css_apply_style(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
-                              NSCMason.scale, current, buffer.mutableBytes.assumingMemoryBound(to: UInt8.self), UInt(buffer.length)) else {
+    guard writeStyle(buffer.mutableBytes.assumingMemoryBound(to: UInt8.self), buffer.length, property, value) else {
       return false
     }
     switch property {
@@ -3158,6 +3152,14 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.TEXT_DECORATION_STYLE: decorationChanged(.decorationStyle); return true
     case StyleWrite.Property.TEXT_DECORATION_COLOR: decorationChanged(.decorationColor); return true
     case StyleWrite.Property.TEXT_DECORATION_THICKNESS: decorationChanged(.decorationThinkness); return true
+    case StyleWrite.Property.TRANSFORM_ORIGIN:
+      if inBatch { setOrAppendState(.transformOrigin) } else if transformDependsOnOrigin { applyTransformFromBuffer() }
+      return true
+    case StyleWrite.Property.OBJECT_POSITION: setOrAppendState(.objectPosition); return true
+    case StyleWrite.Property.TEXT_INDENT: decorationChanged(.textIndent); return true
+    case StyleWrite.Property.WORD_SPACING: decorationChanged(.wordSpacing); return true
+    case StyleWrite.Property.FONT_STRETCH: decorationChanged(.fontStretch); return true
+    case StyleWrite.Property.FONT_VARIANT_NUMERIC: decorationChanged(.fontVariantNumeric); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius
@@ -3172,6 +3174,21 @@ public class MasonStyle: NSObject {
     // Radius-dependent drawing (background clip, overflow mask) must refresh at an unchanged size.
     if property >= StyleWrite.Property.BORDER { (node.view as? MasonUIView)?.invalidateDrawFlags() }
     return true
+  }
+
+  @objc public func applyCss(_ property: Int, _ value: String) -> Bool {
+    return applyStyle(UInt8(truncatingIfNeeded: property), value)
+  }
+
+  /// Parses `value` in mason-core into `bytes`: this style's buffer or one of its pseudo-class buffers.
+  internal func writeStyle(_ bytes: UnsafeMutablePointer<UInt8>, _ length: Int, _ property: UInt8, _ value: String) -> Bool {
+    // Only the units a value names need their basis: viewportSize walks the windows.
+    let units = CssUnitScan(value)
+    let em = units.em ? resolvedFontSize : 0
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
+    let current = units.currentColor ? resolvedColor : 0
+    return mason_css_apply_style(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
+                                 NSCMason.scale, current, bytes, UInt(length))
   }
 
   /// A `style` attribute's declarations: mason-core writes the ones stored in this style's buffer
@@ -3208,7 +3225,7 @@ public class MasonStyle: NSObject {
   private static let borderStates = StateKeys.border.union(.borderStyle).union(.borderColor)
   private static let decorationStates: [StateKeys] = [.decorationLine, .decorationStyle, .decorationColor, .decorationThinkness]
 
-  /// Decoration changes reach the text engine directly outside a batch, as the setters do.
+  /// Text style changes reach the text engine directly outside a batch, as the setters do.
   private func decorationChanged(_ state: StateKeys) {
     if inBatch { setOrAppendState(state) } else { notifyTextStyleChanged(state) }
   }

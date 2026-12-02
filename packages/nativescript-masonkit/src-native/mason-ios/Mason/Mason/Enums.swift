@@ -3300,24 +3300,4 @@ public struct FontVariantNumeric: OptionSet, CustomStringConvertible {
   }
 
   public var description: String { cssValue }
-
-  public static func parse(_ css: String) -> FontVariantNumeric {
-    let trimmed = css.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if trimmed.isEmpty || trimmed == "normal" { return .normal }
-    var result = FontVariantNumeric()
-    for token in trimmed.split(separator: " ") {
-      switch token {
-      case "lining-nums":        result.insert(.liningNums)
-      case "oldstyle-nums":      result.insert(.oldstyleNums)
-      case "proportional-nums":  result.insert(.proportionalNums)
-      case "tabular-nums":       result.insert(.tabularNums)
-      case "diagonal-fractions": result.insert(.diagonalFractions)
-      case "stacked-fractions":  result.insert(.stackedFractions)
-      case "ordinal":            result.insert(.ordinal)
-      case "slashed-zero":       result.insert(.slashedZero)
-      default: break
-      }
-    }
-    return result
-  }
 }

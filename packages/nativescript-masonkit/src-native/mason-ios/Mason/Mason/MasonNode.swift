@@ -456,6 +456,13 @@ public class MasonNode: NSObject {
     return MasonSlotData(UnsafeMutableRawPointer(bytes), buffer.count, owner: mason)
   }
 
+  /// Parses a `StyleWrite.Property` value into a pseudo-class buffer; the caller marks it set.
+  public func applyPseudoStyle(_ flags: UInt16, _ property: Int, _ value: String) -> Bool {
+    let buffer = preparePseudoBufferRaw(flags)
+    guard let bytes = buffer.baseAddress else { return false }
+    return style.writeStyle(bytes, buffer.count, UInt8(truncatingIfNeeded: property), value)
+  }
+
   /// Returns true when any active pseudo buffer explicitly set the given StateKeys.
   public func hasPseudoSetFor(_ key: StateKeys) -> Bool {
     let mask = pseudoMask

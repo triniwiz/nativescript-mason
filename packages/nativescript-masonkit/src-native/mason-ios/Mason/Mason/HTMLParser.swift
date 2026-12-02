@@ -573,8 +573,6 @@ public class HTMLParser: NSObject {
       }
     case "font-family":
       style.fontFamily = value
-    case "font-variant-numeric":
-      style.fontVariantNumericString = value
 
     // MARK: Grid
 
