@@ -35,6 +35,7 @@ pub use node::NodeRef;
 pub use node::{DETAILS_ROLE_DETAILS, DETAILS_ROLE_NONE, DETAILS_ROLE_SUMMARY};
 
 pub mod css;
+pub mod svg;
 pub mod style;
 mod tree;
 mod tree_inline;
