@@ -189,3 +189,32 @@ fn inline_declarations_write_the_style_buffer() {
         assert!(out.to_bytes().is_empty(), "a plain widget is left to the caller");
     });
 }
+
+#[test]
+fn positions_and_text_values_write_the_style_buffer() {
+    on_gtk(|| {
+        let el = element();
+        let style = || engine::style(&el.node());
+        let byte = |key: StyleKeys| style()[key as usize];
+
+        assert!(apply_style(ptr(&el), false, property::TRANSFORM_ORIGIN, "right 1em"));
+        assert_eq!((byte(StyleKeys::TRANSFORM_ORIGIN_X_TYPE), f32_at(style(), StyleKeys::TRANSFORM_ORIGIN_X_VALUE)), (1, 100.0));
+        assert_eq!((byte(StyleKeys::TRANSFORM_ORIGIN_Y_TYPE), f32_at(style(), StyleKeys::TRANSFORM_ORIGIN_Y_VALUE)), (0, 10.0));
+        assert!(apply_style(ptr(&el), false, property::OBJECT_POSITION, "-4px top"));
+        assert_eq!((byte(StyleKeys::OBJECT_POSITION_X_TYPE), f32_at(style(), StyleKeys::OBJECT_POSITION_X_VALUE)), (0, -4.0));
+        assert!(apply_style(ptr(&el), false, property::TEXT_INDENT, "2em hanging"));
+        assert_eq!(f32_at(style(), StyleKeys::TEXT_INDENT), 20.0, "GTK lengths are logical px");
+        assert!(apply_style(ptr(&el), false, property::WORD_SPACING, "1rem"));
+        assert_eq!(f32_at(style(), StyleKeys::WORD_SPACING), 20.0);
+        assert!(apply_style(ptr(&el), false, property::FONT_STRETCH, "condensed"));
+        assert_eq!(u32_at(style(), StyleKeys::FONT_STRETCH), 7500);
+        assert!(apply_style(ptr(&el), false, property::FONT_VARIANT_NUMERIC, "tabular-nums slashed-zero"));
+        assert_ne!(byte(StyleKeys::FONT_VARIANT_NUMERIC), 0);
+
+        let before = style().to_vec();
+        for (prop, css) in [(property::TRANSFORM_ORIGIN, "1px 2px 3%"), (property::FONT_STRETCH, "-5%"), (property::WORD_SPACING, "red")] {
+            apply_style(ptr(&el), false, prop, css);
+        }
+        assert!(style() == &before[..], "invalid values are ignored");
+    });
+}
