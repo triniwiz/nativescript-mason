@@ -99,6 +99,31 @@ class DeepWebLayoutBenchmark {
       }
       phases += styleResult.copy(layoutStates = styleStates)
 
+      // Prime steady applied state at WIDE x HEIGHT before incremental style export + apply.
+      fixture.styleTarget.setSize(9f, 96f)
+      fixture.styleTarget.node.dirty()
+      fixture.root.node.computeCacheDirty = true
+      fixture.root.applyLayoutFlat(fixture.root.node, fixture.root.computeAndLayout(WIDE, HEIGHT))
+
+      val styleExportApplyResult = timed("style_mutation_export_and_apply", sample, iterations, fixture.diagnostics) {
+        repeat(iterations) { index ->
+          if (index % 2 == 0) fixture.styleTarget.setSize(3f, 54f) else fixture.styleTarget.setSize(9f, 96f)
+          fixture.styleTarget.node.dirty()
+          fixture.root.node.computeCacheDirty = true
+          val tree = fixture.root.computeAndLayout(WIDE, HEIGHT)
+          fixture.root.applyLayoutFlat(fixture.root.node, tree)
+        }
+      }.second
+      val styleApplyStates = validateGeometryChange("thread rail applied view height") { even ->
+        if (even) fixture.styleTarget.setSize(3f, 54f) else fixture.styleTarget.setSize(9f, 96f)
+        fixture.styleTarget.node.dirty()
+        fixture.root.node.computeCacheDirty = true
+        val tree = fixture.root.computeAndLayout(WIDE, HEIGHT)
+        fixture.root.applyLayoutFlat(fixture.root.node, tree)
+        fixture.styleTarget.height.toFloat()
+      }
+      phases += styleExportApplyResult.copy(layoutStates = styleApplyStates)
+
       val textResult = timed("text_mutation_relayout", sample, iterations, fixture.diagnostics) {
         repeat(iterations) { index ->
           fixture.textTarget.textContent = if (index % 2 == 0) LONG_TEXT else LONGER_TEXT
@@ -117,7 +142,34 @@ class DeepWebLayoutBenchmark {
       }
       phases += textResult.copy(layoutStates = textStates)
 
+      // Prime steady applied state at WIDE x HEIGHT before incremental text export + apply.
+      fixture.textTarget.textContent = LONGER_TEXT
+      fixture.textTarget.node.dirty()
+      fixture.root.node.computeCacheDirty = true
+      fixture.root.applyLayoutFlat(fixture.root.node, fixture.root.computeAndLayout(WIDE, HEIGHT))
+
+      val textExportApplyResult = timed("text_mutation_export_and_apply", sample, iterations, fixture.diagnostics) {
+        repeat(iterations) { index ->
+          fixture.textTarget.textContent = if (index % 2 == 0) LONG_TEXT else LONGER_TEXT
+          fixture.textTarget.node.dirty()
+          fixture.root.node.computeCacheDirty = true
+          val tree = fixture.root.computeAndLayout(WIDE, HEIGHT)
+          fixture.root.applyLayoutFlat(fixture.root.node, tree)
+        }
+      }.second
+      val textApplyStates = validateGeometryChange("text applied view height") { even ->
+        fixture.textTarget.textContent = if (even) LONG_TEXT else LONGER_TEXT
+        fixture.textTarget.node.dirty()
+        fixture.root.node.computeCacheDirty = true
+        val tree = fixture.root.computeAndLayout(WIDE, HEIGHT)
+        fixture.root.applyLayoutFlat(fixture.root.node, tree)
+        fixture.textTarget.height.toFloat()
+      }
+      phases += textExportApplyResult.copy(layoutStates = textApplyStates)
+
       assertTrue("layout width should be positive", fixture.root.node.computedWidth > 0f)
+      val headerNode = (fixture.root.getChildAt(0) as Element).node
+      assertTrue("untouched header width should stay positive", headerNode.computedWidth > 0f)
       fixture.mason.clear()
     }
 

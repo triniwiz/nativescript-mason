@@ -130,39 +130,44 @@ interface Element : EventTarget {
     if (!node.computeCacheDirty && node.layoutTree.nodeCount > 0) {
       return node.layoutTree
     }
-    var layoutSize: Int
-    if (node.layoutTree.exportBuffer.isEmpty()) {
-      val initialLayout = NativeHelpers.nativeNodeLayout(node.mason.nativePtr, node.nativePtr)
-      if (initialLayout.isEmpty()) {
-        return MasonLayoutTree.empty
-      }
-      node.layoutTree.setExportBuffer(initialLayout)
-      layoutSize = initialLayout.size
-    } else {
-      layoutSize = NativeHelpers.nativeNodeLayoutInto(
+    val tree = node.layoutTree
+    val sinceEpoch =
+      if (tree.isDeltaTree && tree.nodeCount > 0 && !tree.pendingFullApply) tree.lastExportedEpoch else 0L
+    if (tree.deltaNodeIds.isEmpty()) {
+      tree.ensureDeltaCapacity(256)
+    }
+    var required = NativeHelpers.nativeNodeLayoutDeltaInto(
+      node.mason.nativePtr,
+      node.nativePtr,
+      sinceEpoch,
+      tree.deltaNodeIds,
+      tree.exportBuffer,
+      tree.deltaMeta
+    )
+    if (required > tree.deltaNodeIds.size || required * 22 > tree.exportBuffer.size) {
+      tree.ensureDeltaCapacity(required + required / 4)
+      required = NativeHelpers.nativeNodeLayoutDeltaInto(
         node.mason.nativePtr,
         node.nativePtr,
-        node.layoutTree.exportBuffer
+        sinceEpoch,
+        tree.deltaNodeIds,
+        tree.exportBuffer,
+        tree.deltaMeta
       )
     }
-    if (layoutSize > node.layoutTree.exportBuffer.size) {
-      node.layoutTree.ensureExportCapacity(layoutSize)
-      layoutSize = NativeHelpers.nativeNodeLayoutInto(
-        node.mason.nativePtr,
-        node.nativePtr,
-        node.layoutTree.exportBuffer
-      )
-    }
-    if (layoutSize <= 0 || layoutSize > node.layoutTree.exportBuffer.size) {
+    if (required < 0 || required > tree.deltaNodeIds.size) {
       return MasonLayoutTree.empty
     }
-    if (!node.layoutTree.fromFloatArray(node.layoutTree.exportBuffer, layoutSize)) {
+    val fullReset = sinceEpoch == 0L || tree.deltaMeta[1] != 0L
+    if (!tree.applyDelta(required, fullReset)) {
       // another applyLayoutFlat DFS is mid-walk on this tree; keep it dirty
       // and schedule a follow-up instead of trusting this skipped refill
       node.computeCacheDirty = true
       invalidateLayout()
+    } else {
+      tree.lastExportedEpoch = tree.deltaMeta[0]
     }
-    return node.layoutTree
+    return tree
   }
 
   fun compute() {
@@ -338,11 +343,38 @@ interface Element : EventTarget {
     var applied = true
     mason.beginCompute()
     try {
-      val layout = NativeHelpers.nativeNodeComputeAndLayout(mason.nativePtr, node.nativePtr)
-      if (layout.isEmpty()) {
+      val tree = node.layoutTree
+      val sinceEpoch =
+        if (tree.isDeltaTree && tree.nodeCount > 0 && !tree.pendingFullApply) tree.lastExportedEpoch else 0L
+      if (tree.deltaNodeIds.isEmpty()) {
+        tree.ensureDeltaCapacity(256)
+      }
+      var required = NativeHelpers.nativeNodeComputeAndLayoutDeltaInto(
+        mason.nativePtr,
+        node.nativePtr,
+        sinceEpoch,
+        tree.deltaNodeIds,
+        tree.exportBuffer,
+        tree.deltaMeta
+      )
+      if (required > tree.deltaNodeIds.size || required * 22 > tree.exportBuffer.size) {
+        tree.ensureDeltaCapacity(required + required / 4)
+        required = NativeHelpers.nativeNodeLayoutDeltaInto(
+          mason.nativePtr,
+          node.nativePtr,
+          sinceEpoch,
+          tree.deltaNodeIds,
+          tree.exportBuffer,
+          tree.deltaMeta
+        )
+      }
+      if (required < 0 || required > tree.deltaNodeIds.size) {
         return MasonLayoutTree.empty
       }
-      applied = node.layoutTree.fromFloatArray(layout)
+      applied = tree.applyDelta(required, fullReset = sinceEpoch == 0L || tree.deltaMeta[1] != 0L)
+      if (applied) {
+        tree.lastExportedEpoch = tree.deltaMeta[0]
+      }
     } finally {
       mason.endCompute()
       node.computeCache = SizeF(-1f, -1f)
@@ -401,21 +433,39 @@ interface Element : EventTarget {
     mason.beginCompute()
     try {
       val tree = node.layoutTree
-      var size = NativeHelpers.nativeNodeComputeWithSizeAndLayoutInto(
+      val sinceEpoch =
+        if (tree.isDeltaTree && tree.nodeCount > 0 && !tree.pendingFullApply) tree.lastExportedEpoch else 0L
+      if (tree.deltaNodeIds.isEmpty()) {
+        tree.ensureDeltaCapacity(256)
+      }
+      var required = NativeHelpers.nativeNodeComputeWithSizeAndLayoutDeltaInto(
         mason.nativePtr,
         node.nativePtr,
         width,
         height,
-        tree.exportBuffer
+        sinceEpoch,
+        tree.deltaNodeIds,
+        tree.exportBuffer,
+        tree.deltaMeta
       )
-      if (size > tree.exportBuffer.size) {
-        tree.ensureExportCapacity(size + size / 4)
-        size = NativeHelpers.nativeNodeLayoutInto(mason.nativePtr, node.nativePtr, tree.exportBuffer)
+      if (required > tree.deltaNodeIds.size || required * 22 > tree.exportBuffer.size) {
+        tree.ensureDeltaCapacity(required + required / 4)
+        required = NativeHelpers.nativeNodeLayoutDeltaInto(
+          mason.nativePtr,
+          node.nativePtr,
+          sinceEpoch,
+          tree.deltaNodeIds,
+          tree.exportBuffer,
+          tree.deltaMeta
+        )
       }
-      if (size <= 0 || size > tree.exportBuffer.size) {
+      if (required < 0 || required > tree.deltaNodeIds.size) {
         return MasonLayoutTree.empty
       }
-      applied = tree.fromFloatArray(tree.exportBuffer, size)
+      applied = tree.applyDelta(required, fullReset = sinceEpoch == 0L || tree.deltaMeta[1] != 0L)
+      if (applied) {
+        tree.lastExportedEpoch = tree.deltaMeta[0]
+      }
     } finally {
       mason.endCompute()
       node.computeCache = SizeF(width, height)
@@ -975,6 +1025,8 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
 private class LayoutStackFrame {
   var treeIdx = 0
   var node: Node? = null
+  var ancestorMoved = false
+  var ancestorRequested = false
 }
 
 // One DFS traversal's stack + position. Pooled per re-entrancy depth (see
@@ -1013,7 +1065,13 @@ private fun releaseDfsState() {
   dfsDepth--
 }
 
-private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node) {
+private fun pushFrame(
+  state: LayoutDfsState,
+  treeIdx: Int,
+  node: Node,
+  ancestorMoved: Boolean = false,
+  ancestorRequested: Boolean = false
+) {
   state.top++
   val frame: LayoutStackFrame
   if (state.top < state.stack.size) {
@@ -1024,6 +1082,8 @@ private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node) {
   }
   frame.treeIdx = treeIdx
   frame.node = node
+  frame.ancestorMoved = ancestorMoved
+  frame.ancestorRequested = ancestorRequested
 }
 
 private fun popFrame(state: LayoutDfsState): LayoutStackFrame {
@@ -1071,6 +1131,18 @@ private fun dirtyRequestedForeignLeaves(group: ViewGroup, mason: Mason): Boolean
 internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
   if (tree.nodeCount == 0) return
 
+  val isDelta = tree.isDeltaTree
+  if (isDelta && !tree.pendingFullApply) {
+    if (!rootNode.needsLayoutApply && !rootNode.hasPendingLayoutApply &&
+      !rootNode.hasLiDescendant && (rootNode.view as? ViewGroup)?.isLayoutRequested != true
+    ) {
+      return
+    }
+    applyLayoutDelta(rootNode, tree)
+    return
+  }
+
+  tree.pendingFullApply = false
   val nv = tree.cursor
   val dfs = acquireDfsState()
   // marks this tree as being walked, so a reentrant fromFloatArray() skips
@@ -1088,262 +1160,22 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
 
       nv.pointTo(treeIdx)
 
+      if (isDelta) {
+        val prevTree = node.layoutTreeRef
+        if (prevTree !== tree && prevTree.isDeltaTree && prevTree.lastExportedEpoch != 0L) {
+          prevTree.lastExportedEpoch = 0L
+        }
+        node.needsLayoutApply = false
+        node.hasPendingLayoutApply = false
+      }
+
       // Must be set together: Node.computedWidth/Height read them back as a pair.
       node.layoutTreeRef = tree
       node.layoutTreeIndex = treeIdx
       if (node.type != NodeType.Element) continue
       if (node.view is Br.FakeView) continue
 
-      (node.view as? View)?.let { view ->
-        if (view == this) {
-          // Root node: set padding so scroll-range clamping in
-          // TwoDScrollView.scrollTo uses the correct content-box size.
-          val rootPadLeft = nv.paddingLeft.toInt()
-          val rootPadTop = nv.paddingTop.toInt()
-          val rootPadRight = nv.paddingRight.toInt()
-          val rootPadBottom = nv.paddingBottom.toInt()
-          if (view is TextContainer) {
-            val rootBL = nv.borderLeft.toInt()
-            val rootBT = nv.borderTop.toInt()
-            val rootBR = nv.borderRight.toInt()
-            val rootBB = nv.borderBottom.toInt()
-            val tL = rootPadLeft + rootBL
-            val tT = rootPadTop + rootBT
-            val tR = rootPadRight + rootBR
-            val tB = rootPadBottom + rootBB
-            if (view.paddingLeft != tL || view.paddingTop != tT || view.paddingRight != tR || view.paddingBottom != tB) {
-              view.setPadding(tL, tT, tR, tB)
-            }
-          } else if (view is Scroll || view is ListView) {
-            // Ensure scroll roots receive padding for correct scroll/clamp behaviour
-          //  view.setPadding(rootPadLeft, rootPadTop, rootPadRight, rootPadBottom)
-          }
-          // Skip positioning — the root is sized by its parent.
-        } else {
-          if (view.isGone) return@let
-          if (node.detailsHidden || node.layoutParent?.detailsRole == Details.DETAILS) Details.syncVisibility(node, view)
-
-          val nodeStyle = node.style
-          val styleReady = nodeStyle.isValueInitialized
-          val boxing = if (styleReady) nodeStyle.values.get(StyleKeys.BOX_SIZING) else BoxSizing.BorderBox.value
-
-          // Content-sized text snaps outward so it keeps the width it was measured at; other boxes round both edges.
-          val fx = nv.x.orZero()
-          val fy = nv.y.orZero()
-          val fw = nv.width.orZero()
-          val fh = nv.height.orZero()
-          val isText = view is TextContainer
-          val outX = isText && !(styleReady && isDefiniteSizeType(nodeStyle.values.get(StyleKeys.WIDTH_TYPE)))
-          val outY = isText && !(styleReady && isDefiniteSizeType(nodeStyle.values.get(StyleKeys.HEIGHT_TYPE)))
-          var x = if (outX) floor(fx).toInt() else round(fx).toInt()
-          var y = if (outY) floor(fy).toInt() else round(fy).toInt()
-
-          var width = (if (outX) ceil(fx + fw) else round(fx + fw)).toInt() - x
-          var height = (if (outY) ceil(fy + fh) else round(fy + fh)).toInt() - y
-
-          // Foreign views are leaf nodes. If the first pass produced an empty
-          // axis, remeasure outside Rust's lock so nested Mason children can
-          // compute their intrinsic size, then invalidate Taffy's stale leaf.
-          // A pending requestLayout is normally re-measured before the compute
-          // (dirtyRequestedForeignLeaves); one the compute missed is caught here.
-          val foreignSize = if (view !is Element) node.style.size else null
-          val autoWidth = foreignSize?.width is Dimension.Auto
-          val autoHeight = foreignSize?.height is Dimension.Auto
-          val fallbackWidth = width <= 0 && autoWidth
-          val fallbackHeight = height <= 0 && autoHeight
-          // Only a request the compute did not already re-measure needs the guess below.
-          val leafChanged = view !is Element && view.isLayoutRequested && !node.leafRequestDirtied
-          node.leafRequestDirtied = false
-          if (view !is Element && (fallbackWidth || fallbackHeight || leafChanged)) {
-            val assignedWidth = width
-            val assignedHeight = height
-            val freeHeight = fallbackHeight || (leafChanged && autoHeight)
-            view.forceLayout()
-            view.measure(
-              MeasureSpec.makeMeasureSpec(
-                assignedWidth.coerceAtLeast(0),
-                if (assignedWidth > 0) MeasureSpec.EXACTLY else MeasureSpec.UNSPECIFIED
-              ),
-              MeasureSpec.makeMeasureSpec(
-                if (freeHeight) 0 else assignedHeight.coerceAtLeast(0),
-                if (freeHeight || assignedHeight <= 0) MeasureSpec.UNSPECIFIED else MeasureSpec.EXACTLY
-              )
-            )
-            if (fallbackWidth) width = view.measuredWidth
-            // A positive Taffy height can come from flex grow or stretch.
-            // Keep that frame; the intrinsic measurement still invalidates
-            // cached content sizes so auto-sized parents and siblings reflow.
-            if (fallbackHeight) height = view.measuredHeight
-            if (width != assignedWidth || (freeHeight && view.measuredHeight != assignedHeight)) {
-              node.dirty()
-              this.node.computeCacheDirty = true
-              this.view.requestLayout()
-            }
-          }
-
-          val contentWidth = if (boxing == BoxSizing.BorderBox.value) {
-            nv.width.toInt()
-          } else {
-            nv.contentWidth.toInt()
-          }
-
-          val contentHeight = if (boxing == BoxSizing.BorderBox.value) {
-            nv.height.toInt()
-          } else {
-            nv.contentHeight.toInt()
-          }
-
-          node.overflowWidth = contentWidth
-          node.overflowHeight = contentHeight
-
-          // CSS spec: overflow does **not** change the size of the element’s box.
-          // visible/auto/scroll/hidden/clip all use the width/height computed by the
-          // layout algorithm; only the drawing (clipping/scrolling) differs.
-          // `overflowWidth`/`overflowHeight` are stored separately and used during
-          // painting or when behaving as a scroll root.
-          val layoutWidth = width
-          val layoutHeight = height
-
-          when (node.style.position) {
-            Position.Fixed -> {
-              val (fx2, fy2) = MasonPositioning.applyFixed(node, view, x, y)
-              x = fx2; y = fy2
-            }
-
-            Position.Sticky -> {
-              val (sx, sy) = MasonPositioning.captureSticky(node, view, x, y, layoutWidth, layoutHeight)
-              x = sx; y = sy
-            }
-
-            else -> MasonPositioning.clearPositioning(node, view)
-          }
-
-          val right = x + layoutWidth
-          val bottom = y + layoutHeight
-
-          // set padding on every view; scroll roots and other containers rely
-          // on Android's padding values when performing scroll/clamp logic.
-          val padLeft = nv.paddingLeft.toInt()
-          val padTop = nv.paddingTop.toInt()
-          val padRight = nv.paddingRight.toInt()
-          val padBottom = nv.paddingBottom.toInt()
-          if (view is TextContainer || view is TextArea) {
-            // CSS positions content at border + padding from the view edge.
-            // Android's setPadding controls where text draws, so include
-            // the border width so text renders inside the border boundary.
-            val bL = nv.borderLeft.toInt()
-            val bT = nv.borderTop.toInt()
-            val bR = nv.borderRight.toInt()
-            val bB = nv.borderBottom.toInt()
-            val totalLeft = padLeft + bL
-            val totalTop = padTop + bT
-            val totalRight = padRight + bR
-            val totalBottom = padBottom + bB
-            if (view.paddingLeft != totalLeft || view.paddingTop != totalTop || view.paddingRight != totalRight || view.paddingBottom != totalBottom) {
-              view.setPadding(totalLeft, totalTop, totalRight, totalBottom)
-            }
-          } else if (view is Scroll || view is ListView) {
-            // Scroll and list containers rely on Android padding for content sizing/clamping
-           // view.setPadding(padLeft, padTop, padRight, padBottom)
-          }
-
-          // Skip the measure()/layout() pair when the view's frame already
-          // matches the target (mirrors the setPadding() guard above); safe
-          // since this function's own DFS drives child layout directly. Li
-          // is excluded: its onLayout re-triggers applyLayoutFlat against
-          // its own RecyclerView-backed layout tree and must always run. A
-          // pending request (e.g. a Scroll that gained content) must run too, or
-          // its children are never laid out and the request never clears.
-          val skipMeasureAndLayout = view !is Li && !view.isLayoutRequested &&
-            view.measuredWidth == layoutWidth && view.measuredHeight == layoutHeight &&
-            view.left == x && view.top == y && view.right == right && view.bottom == bottom
-
-          val textHost = view.parent as? TextView
-          if (textHost != null) {
-            // An inline box inside text: its text view knows where the text left room.
-            textHost.layoutInlineBox(node, view, x, y, layoutWidth, layoutHeight)
-          } else if (view is Scroll) {
-            // Scroll is a single-view container: position it at the box
-            // dimensions (viewport) and update its content dimensions for
-            // scroll-range calculations.
-            val overflowX = if (styleReady) nodeStyle.values.get(StyleKeys.OVERFLOW_X) else Overflow.Visible.value
-            val overflowY = if (styleReady) nodeStyle.values.get(StyleKeys.OVERFLOW_Y) else Overflow.Visible.value
-            val scrollCW = when (overflowX) {
-              Overflow.Clip.value, Overflow.Hidden.value -> nv.width.toInt()
-              Overflow.Auto.value -> if (nv.contentWidth > nv.width) nv.contentWidth.toInt() else nv.width.toInt()
-              else -> maxOf(nv.contentWidth.toInt(), nv.width.toInt())
-            }
-            val scrollCH = when (overflowY) {
-              Overflow.Clip.value, Overflow.Hidden.value -> nv.height.toInt()
-              Overflow.Auto.value -> if (nv.contentHeight > nv.height) nv.contentHeight.toInt() else nv.height.toInt()
-              else -> maxOf(nv.contentHeight.toInt(), nv.height.toInt())
-            }
-            view.setScrollContent(scrollCW, scrollCH)
-
-            // Enable scroll axes based on overflow style + content exceeding viewport.
-            // updateScrollState() in Scroll.onLayout won't run when the Scroll's own
-            // layoutTree is empty (parent owns the layout tree), so set these here.
-            view.enableScrollX = overflowX == Overflow.Scroll.value ||
-              (overflowX == Overflow.Auto.value && scrollCW > layoutWidth)
-            // A `<scroll>` treats default `visible` overflow as `auto`, as Scroll.isAutoY does
-            // for a root; HTML block elements (visibleOverflowScrolls = false) don't.
-            val autoY = overflowY == Overflow.Auto.value ||
-              (view.visibleOverflowScrolls && overflowY == Overflow.Visible.value)
-            view.enableScrollY = overflowY == Overflow.Scroll.value ||
-              (autoY && scrollCH > layoutHeight)
-
-            if (!skipMeasureAndLayout) {
-              view.measure(
-                MeasureSpec.makeMeasureSpec(layoutWidth, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(layoutHeight, MeasureSpec.EXACTLY)
-              )
-              view.layout(x, y, right, bottom)
-            }
-
-          } else if (view is Input) {
-            if (!skipMeasureAndLayout) {
-              view.measure(
-                MeasureSpec.makeMeasureSpec(
-                  layoutWidth, MeasureSpec.EXACTLY
-                ),
-                MeasureSpec.makeMeasureSpec(
-                  layoutHeight, MeasureSpec.EXACTLY
-                )
-              )
-              view.layout(x, y, right, bottom)
-            }
-            // Outside the skip: padding or border can change while the frame stays the same.
-            view.layoutChildInside(
-              width,
-              height,
-              padLeft + nv.borderLeft.toInt(),
-              padTop + nv.borderTop.toInt(),
-              padRight + nv.borderRight.toInt(),
-              padBottom + nv.borderBottom.toInt()
-            )
-          } else {
-            if (!skipMeasureAndLayout) {
-              // A plain box's onMeasure only echoes the exact spec back.
-              if (view.javaClass === org.nativescript.mason.masonkit.View::class.java &&
-                view.isLaidOut && !view.isLayoutRequested && view.parent is Element
-              ) {
-                (view as org.nativescript.mason.masonkit.View).setMeasuredSize(layoutWidth, layoutHeight)
-              } else {
-                view.measure(
-                  MeasureSpec.makeMeasureSpec(
-                    layoutWidth, MeasureSpec.EXACTLY
-                  ),
-                  MeasureSpec.makeMeasureSpec(
-                    layoutHeight, MeasureSpec.EXACTLY
-                  )
-                )
-              }
-              view.layout(x, y, right, bottom)
-            }
-          }
-
-        }
-      }
+      applySingleNodeLayout(node, nv, trackMoved = false)
 
       // Push children in reverse order for correct left-to-right processing.
       // Use the filtered native children list so indices align with the
@@ -1361,14 +1193,28 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
         val nativeChildren =
           if (needsFilter) rawChildren.filter { it.nativePtr != 0L } else rawChildren
         val childStart = tree.childStart[treeIdx]
-        for (i in (0 until childCnt).reversed()) {
+        val parentText = node.view as? TextContainer
+        for (i in childCnt - 1 downTo 0) {
           val child = nativeChildren.getOrNull(i) ?: continue
-          if (child.type == NodeType.Text) continue
+          val childTreeIdx = tree.childIndices[childStart + i]
+          if (child.type == NodeType.Text) {
+            child.layoutTreeRef = tree
+            child.layoutTreeIndex = childTreeIdx
+            if (isDelta) {
+              child.needsLayoutApply = false
+              child.hasPendingLayoutApply = false
+            }
+            continue
+          }
 
-          if (child.layoutParent?.view is TextContainer && child.view is TextContainer) {
-            val flatten =
-              (child.layoutParent?.view as TextContainer).engine.shouldFlattenTextContainer(child.view as TextContainer)
-            if (flatten) {
+          if (parentText != null && child.view is TextContainer) {
+            if (parentText.engine.shouldFlattenTextContainer(child.view as TextContainer)) {
+              child.layoutTreeRef = tree
+              child.layoutTreeIndex = childTreeIdx
+              if (isDelta) {
+                child.needsLayoutApply = false
+                child.hasPendingLayoutApply = false
+              }
               (child.view as? View)?.measure(
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)
@@ -1377,7 +1223,6 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
             }
           }
 
-          val childTreeIdx = tree.childIndices[childStart + i]
           pushFrame(dfs, childTreeIdx, child)
         }
       }
@@ -1386,6 +1231,333 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
     tree.reading = wasReading
     releaseDfsState()
   }
+}
+
+private fun Element.applyLayoutDelta(rootNode: Node, tree: MasonLayoutTree) {
+  val nv = tree.cursor
+  val dfs = acquireDfsState()
+  val wasReading = tree.reading
+  tree.reading = true
+  try {
+    pushFrame(dfs, rootNode.layoutTreeIndex, rootNode, false, false)
+
+    while (dfs.top >= 0) {
+      val frame = popFrame(dfs)
+      val node = frame.node!!
+      val ancestorMoved = frame.ancestorMoved
+      val ancestorRequested = frame.ancestorRequested
+      frame.node = null // release ref
+
+      val selfDirty = node.needsLayoutApply
+      val childrenDirty = node.hasPendingLayoutApply
+      node.needsLayoutApply = false
+      node.hasPendingLayoutApply = false
+
+      if (node.type != NodeType.Element) continue
+      if (node.view is Br.FakeView) continue
+
+      val v = node.view as? View
+      // Snapshot isLayoutRequested BEFORE applySingleNodeLayout, because
+      // view.measure()/view.layout() clears PFLAG_FORCE_LAYOUT on intermediate ViewGroups.
+      val wasLayoutRequested = v != null && v.isLayoutRequested
+      val shouldApplySelf = selfDirty ||
+        (ancestorMoved && node.isFixedOrSticky) ||
+        wasLayoutRequested ||
+        v is Li
+
+      var moved = false
+      if (shouldApplySelf) {
+        val nodeTree = node.layoutTreeRef
+        val idx = node.layoutTreeIndex
+        if (nodeTree === tree && idx in 0 until tree.nodeCount) {
+          nv.pointTo(idx)
+          moved = applySingleNodeLayout(node, nv, trackMoved = node.hasFixedOrStickyDescendant)
+        } else if (idx in 0 until nodeTree.nodeCount) {
+          val altNv = nodeTree.cursor
+          altNv.pointTo(idx)
+          moved = applySingleNodeLayout(node, altNv, trackMoved = node.hasFixedOrStickyDescendant)
+        }
+      }
+
+      val passMoved = ancestorMoved || moved
+      val passRequested = (v is ViewGroup && wasLayoutRequested) || (v == null && ancestorRequested)
+      if (!childrenDirty && !(passMoved && node.hasFixedOrStickyDescendant) &&
+        !node.hasLiDescendant && !passRequested
+      ) {
+        continue
+      }
+
+      val rawChildren = node.children
+      val parentText = (node.view as? TextContainer)
+      for (i in rawChildren.size - 1 downTo 0) {
+        val child = rawChildren[i]
+        if (child.nativePtr == 0L || child.type == NodeType.Text) continue
+
+        if (parentText != null && child.view is TextContainer) {
+          if (parentText.engine.shouldFlattenTextContainer(child.view as TextContainer)) {
+            if (child.needsLayoutApply || child.hasPendingLayoutApply || (child.view as? View)?.isLayoutRequested == true) {
+              child.needsLayoutApply = false
+              child.hasPendingLayoutApply = false
+              (child.view as? View)?.measure(
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)
+              )
+            }
+            continue
+          }
+        }
+
+        var visitChild = child.needsLayoutApply || child.hasPendingLayoutApply ||
+          (passMoved && (child.hasFixedOrStickyDescendant || child.isFixedOrSticky)) ||
+          child.hasLiDescendant
+        if (!visitChild) {
+          val childView = child.view as? View
+          visitChild = if (childView != null) {
+            childView.isLayoutRequested || childView is Li
+          } else {
+            // Anonymous / viewless wrapper node under a layout-requested ViewGroup:
+            // descend so foreign leaves underneath it can be visited.
+            passRequested
+          }
+        }
+        if (!visitChild) continue
+
+        pushFrame(dfs, child.layoutTreeIndex, child, passMoved, passRequested)
+      }
+    }
+  } finally {
+    tree.reading = wasReading
+    releaseDfsState()
+  }
+}
+
+/** Applies [nv]'s geometry to [node]'s view. Returns true if [trackMoved] is true and the view's frame changed. */
+private fun Element.applySingleNodeLayout(node: Node, nv: MasonNodeView, trackMoved: Boolean): Boolean {
+  val view = node.view as? View ?: return false
+  if (view == this) {
+    // Root node: set padding so scroll-range clamping in
+    // TwoDScrollView.scrollTo uses the correct content-box size.
+    val rootPadLeft = nv.paddingLeft.toInt()
+    val rootPadTop = nv.paddingTop.toInt()
+    val rootPadRight = nv.paddingRight.toInt()
+    val rootPadBottom = nv.paddingBottom.toInt()
+    if (view is TextContainer) {
+      val rootBL = nv.borderLeft.toInt()
+      val rootBT = nv.borderTop.toInt()
+      val rootBR = nv.borderRight.toInt()
+      val rootBB = nv.borderBottom.toInt()
+      val tL = rootPadLeft + rootBL
+      val tT = rootPadTop + rootBT
+      val tR = rootPadRight + rootBR
+      val tB = rootPadBottom + rootBB
+      if (view.paddingLeft != tL || view.paddingTop != tT || view.paddingRight != tR || view.paddingBottom != tB) {
+        view.setPadding(tL, tT, tR, tB)
+      }
+    } else if (view is Scroll || view is ListView) {
+      // Ensure scroll roots receive padding for correct scroll/clamp behaviour
+    }
+    // Skip positioning — the root is sized by its parent.
+    return false
+  }
+
+  if (view.isGone) return false
+  if (node.detailsHidden || node.layoutParent?.detailsRole == Details.DETAILS) Details.syncVisibility(node, view)
+
+  val oldLeft = if (trackMoved) view.left else 0
+  val oldTop = if (trackMoved) view.top else 0
+  val oldRight = if (trackMoved) view.right else 0
+  val oldBottom = if (trackMoved) view.bottom else 0
+
+  val nodeStyle = node.style
+  val styleReady = nodeStyle.isValueInitialized
+  val boxing = if (styleReady) nodeStyle.values.get(StyleKeys.BOX_SIZING) else BoxSizing.BorderBox.value
+
+  // Content-sized text snaps outward so it keeps the width it was measured at; other boxes round both edges.
+  val fx = nv.x.orZero()
+  val fy = nv.y.orZero()
+  val fw = nv.width.orZero()
+  val fh = nv.height.orZero()
+  val isText = view is TextContainer
+  val outX = isText && !(styleReady && isDefiniteSizeType(nodeStyle.values.get(StyleKeys.WIDTH_TYPE)))
+  val outY = isText && !(styleReady && isDefiniteSizeType(nodeStyle.values.get(StyleKeys.HEIGHT_TYPE)))
+  var x = if (outX) floor(fx).toInt() else round(fx).toInt()
+  var y = if (outY) floor(fy).toInt() else round(fy).toInt()
+
+  var width = (if (outX) ceil(fx + fw) else round(fx + fw)).toInt() - x
+  var height = (if (outY) ceil(fy + fh) else round(fy + fh)).toInt() - y
+
+  // Foreign views are leaf nodes. If the first pass produced an empty
+  // axis, remeasure outside Rust's lock so nested Mason children can
+  // compute their intrinsic size, then invalidate Taffy's stale leaf.
+  // A pending requestLayout is normally re-measured before the compute
+  // (dirtyRequestedForeignLeaves); one the compute missed is caught here.
+  val foreignSize = if (view !is Element) node.style.size else null
+  val autoWidth = foreignSize?.width is Dimension.Auto
+  val autoHeight = foreignSize?.height is Dimension.Auto
+  val fallbackWidth = width <= 0 && autoWidth
+  val fallbackHeight = height <= 0 && autoHeight
+  // Only a request the compute did not already re-measure needs the guess below.
+  val leafChanged = view !is Element && view.isLayoutRequested && !node.leafRequestDirtied
+  node.leafRequestDirtied = false
+  if (view !is Element && (fallbackWidth || fallbackHeight || leafChanged)) {
+    val assignedWidth = width
+    val assignedHeight = height
+    val freeHeight = fallbackHeight || (leafChanged && autoHeight)
+    view.forceLayout()
+    view.measure(
+      MeasureSpec.makeMeasureSpec(
+        assignedWidth.coerceAtLeast(0),
+        if (assignedWidth > 0) MeasureSpec.EXACTLY else MeasureSpec.UNSPECIFIED
+      ),
+      MeasureSpec.makeMeasureSpec(
+        if (freeHeight) 0 else assignedHeight.coerceAtLeast(0),
+        if (freeHeight || assignedHeight <= 0) MeasureSpec.UNSPECIFIED else MeasureSpec.EXACTLY
+      )
+    )
+    if (fallbackWidth) width = view.measuredWidth
+    // A positive Taffy height can come from flex grow or stretch.
+    // Keep that frame; the intrinsic measurement still invalidates
+    // cached content sizes so auto-sized parents and siblings reflow.
+    if (fallbackHeight) height = view.measuredHeight
+    if (width != assignedWidth || (freeHeight && view.measuredHeight != assignedHeight)) {
+      node.dirty()
+      this.node.computeCacheDirty = true
+      this.view.requestLayout()
+    }
+  }
+
+  val contentWidth = if (boxing == BoxSizing.BorderBox.value) {
+    nv.width.toInt()
+  } else {
+    nv.contentWidth.toInt()
+  }
+
+  val contentHeight = if (boxing == BoxSizing.BorderBox.value) {
+    nv.height.toInt()
+  } else {
+    nv.contentHeight.toInt()
+  }
+
+  node.overflowWidth = contentWidth
+  node.overflowHeight = contentHeight
+
+  val layoutWidth = width
+  val layoutHeight = height
+
+  when (node.style.position) {
+    Position.Fixed -> {
+      val (fx2, fy2) = MasonPositioning.applyFixed(node, view, x, y)
+      x = fx2; y = fy2
+    }
+
+    Position.Sticky -> {
+      val (sx, sy) = MasonPositioning.captureSticky(node, view, x, y, layoutWidth, layoutHeight)
+      x = sx; y = sy
+    }
+
+    else -> MasonPositioning.clearPositioning(node, view)
+  }
+
+  val right = x + layoutWidth
+  val bottom = y + layoutHeight
+
+  val padLeft = nv.paddingLeft.toInt()
+  val padTop = nv.paddingTop.toInt()
+  val padRight = nv.paddingRight.toInt()
+  val padBottom = nv.paddingBottom.toInt()
+  if (view is TextContainer || view is TextArea) {
+    val bL = nv.borderLeft.toInt()
+    val bT = nv.borderTop.toInt()
+    val bR = nv.borderRight.toInt()
+    val bB = nv.borderBottom.toInt()
+    val totalLeft = padLeft + bL
+    val totalTop = padTop + bT
+    val totalRight = padRight + bR
+    val totalBottom = padBottom + bB
+    if (view.paddingLeft != totalLeft || view.paddingTop != totalTop || view.paddingRight != totalRight || view.paddingBottom != totalBottom) {
+      view.setPadding(totalLeft, totalTop, totalRight, totalBottom)
+    }
+  } else if (view is Scroll || view is ListView) {
+    // Scroll and list containers rely on Android padding for content sizing/clamping
+  }
+
+  val skipMeasureAndLayout = view !is Li && !view.isLayoutRequested &&
+    view.measuredWidth == layoutWidth && view.measuredHeight == layoutHeight &&
+    view.left == x && view.top == y && view.right == right && view.bottom == bottom
+
+  val textHost = view.parent as? TextView
+  if (textHost != null) {
+    textHost.layoutInlineBox(node, view, x, y, layoutWidth, layoutHeight)
+  } else if (view is Scroll) {
+    val overflowX = if (styleReady) nodeStyle.values.get(StyleKeys.OVERFLOW_X) else Overflow.Visible.value
+    val overflowY = if (styleReady) nodeStyle.values.get(StyleKeys.OVERFLOW_Y) else Overflow.Visible.value
+    val scrollCW = when (overflowX) {
+      Overflow.Clip.value, Overflow.Hidden.value -> nv.width.toInt()
+      Overflow.Auto.value -> if (nv.contentWidth > nv.width) nv.contentWidth.toInt() else nv.width.toInt()
+      else -> maxOf(nv.contentWidth.toInt(), nv.width.toInt())
+    }
+    val scrollCH = when (overflowY) {
+      Overflow.Clip.value, Overflow.Hidden.value -> nv.height.toInt()
+      Overflow.Auto.value -> if (nv.contentHeight > nv.height) nv.contentHeight.toInt() else nv.height.toInt()
+      else -> maxOf(nv.contentHeight.toInt(), nv.height.toInt())
+    }
+    view.setScrollContent(scrollCW, scrollCH)
+
+    view.enableScrollX = overflowX == Overflow.Scroll.value ||
+      (overflowX == Overflow.Auto.value && scrollCW > layoutWidth)
+    val autoY = overflowY == Overflow.Auto.value ||
+      (view.visibleOverflowScrolls && overflowY == Overflow.Visible.value)
+    view.enableScrollY = overflowY == Overflow.Scroll.value ||
+      (autoY && scrollCH > layoutHeight)
+
+    if (!skipMeasureAndLayout) {
+      view.measure(
+        MeasureSpec.makeMeasureSpec(layoutWidth, MeasureSpec.EXACTLY),
+        MeasureSpec.makeMeasureSpec(layoutHeight, MeasureSpec.EXACTLY)
+      )
+      view.layout(x, y, right, bottom)
+    }
+  } else if (view is Input) {
+    if (!skipMeasureAndLayout) {
+      view.measure(
+        MeasureSpec.makeMeasureSpec(
+          layoutWidth, MeasureSpec.EXACTLY
+        ),
+        MeasureSpec.makeMeasureSpec(
+          layoutHeight, MeasureSpec.EXACTLY
+        )
+      )
+      view.layout(x, y, right, bottom)
+    }
+    view.layoutChildInside(
+      width,
+      height,
+      padLeft + nv.borderLeft.toInt(),
+      padTop + nv.borderTop.toInt(),
+      padRight + nv.borderRight.toInt(),
+      padBottom + nv.borderBottom.toInt()
+    )
+  } else {
+    if (!skipMeasureAndLayout) {
+      if (view.javaClass === org.nativescript.mason.masonkit.View::class.java &&
+        view.isLaidOut && !view.isLayoutRequested && view.parent is Element
+      ) {
+        (view as org.nativescript.mason.masonkit.View).setMeasuredSize(layoutWidth, layoutHeight)
+      } else {
+        view.measure(
+          MeasureSpec.makeMeasureSpec(
+            layoutWidth, MeasureSpec.EXACTLY
+          ),
+          MeasureSpec.makeMeasureSpec(
+            layoutHeight, MeasureSpec.EXACTLY
+          )
+        )
+      }
+      view.layout(x, y, right, bottom)
+    }
+  }
+
+  return trackMoved && (view.left != oldLeft || view.top != oldTop || view.right != oldRight || view.bottom != oldBottom)
 }
 
 // Dimension types 1 (points) and 2 (percent) are definite; 0 is auto, the rest are keywords.

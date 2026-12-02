@@ -687,7 +687,10 @@ public class MasonStyle: NSObject {
   /// Monotonically increasing counter bumped on every style sync.
   /// Used by MasonNode to invalidate cached getDefaultAttributes().
   internal private(set) var styleVersion: UInt64 = 0 {
-    didSet { MasonStyle.resolveEpoch &+= 1 }
+    didSet {
+      MasonStyle.resolveEpoch &+= 1
+      node.markNeedsViewApply()
+    }
   }
 
   /// Changes on any style write, style sync or tree change, which clears every `resolvedMemo`.
@@ -738,6 +741,7 @@ public class MasonStyle: NSObject {
   public func prepareMut() {
     // Every native style write passes here: the next layout pass re-applies this view.
     node.appliedStyleVersion = .max
+    node.markNeedsViewApply()
     MasonStyle.resolveEpoch &+= 1
     if (node.isPlaceholder) {
       return
@@ -2390,7 +2394,9 @@ public class MasonStyle: NSObject {
     set {
       prepareMut()
       setInt8(StyleKeys.POSITION, newValue.rawValue)
-      
+      if newValue == .Fixed || newValue == .Sticky {
+        node.markHasFixedOrStickyDescendant()
+      }
       setOrAppendState(StateKeys.position)
     }
   }
@@ -4564,6 +4570,9 @@ public class MasonStyle: NSObject {
       
       if(isDirty > 0 || isDirtyHigh > 0){
         let state = StateKeys(low: isDirty, high: isDirtyHigh)
+        if state.contains(.position) && node.isFixedOrSticky {
+          node.markHasFixedOrStickyDescendant()
+        }
         if(state.contains(.zIndex)){
           element?.uiView.backingLayer.zPosition = CGFloat(zIndex)
           if zIndex < 0 { element?.uiView.superview?.backingLayer.setNeedsDisplay() }
@@ -4598,6 +4607,9 @@ public class MasonStyle: NSObject {
       updateTextStyle()
       
       if(isDirty > 0){
+        if state.contains(.position) && node.isFixedOrSticky {
+          node.markHasFixedOrStickyDescendant()
+        }
         if(state.contains(.zIndex)){
           element?.uiView.backingLayer.zPosition = CGFloat(zIndex)
           if zIndex < 0 { element?.uiView.superview?.backingLayer.setNeedsDisplay() }

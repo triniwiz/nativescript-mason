@@ -2132,6 +2132,9 @@ class Style internal constructor(@Transient internal var node: Node) {
       prepareMut()
       values.put(StyleKeys.POSITION, value.value)
       setOrAppendState(StateKeys.POSITION)
+      if (value == Position.Fixed || value == Position.Sticky) {
+        node.markHasFixedOrStickyDescendant()
+      }
     }
 
   var direction: Direction
@@ -4246,6 +4249,12 @@ class Style internal constructor(@Transient internal var node: Node) {
       stateKeys.hasFlag(StateKeys.POSITION) || stateKeys.hasFlag(StateKeys.FLOAT)
     if (flowChanged) {
       node.onFlowTypeChanged(firstSync)
+      if (node.isFixedOrSticky) {
+        node.markHasFixedOrStickyDescendant()
+      }
+    }
+    if (firstSync || (isDirty and StateKeys.LAYOUT_MASK.low) != 0L || (isDirtyHigh and StateKeys.LAYOUT_MASK.high) != 0L) {
+      node.markNeedsLayoutApply()
     }
     val directionDirty = stateKeys.hasFlag(StateKeys.DIRECTION)
     if (directionDirty) {

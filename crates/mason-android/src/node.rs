@@ -359,6 +359,163 @@ pub extern "system" fn nativeLayoutInto(
     ret
 }
 
+fn export_delta_into(
+    env: &JNIEnv,
+    mason: &Mason,
+    node_id: mason_core::Id,
+    since_epoch: u64,
+    out_ids: &JIntArray,
+    out_floats: &JFloatArray,
+    out_meta: &JLongArray,
+) -> jint {
+    use std::cell::RefCell;
+    thread_local! {
+        static SCRATCH_IDS: RefCell<Vec<jint>> = const { RefCell::new(Vec::new()) };
+        static SCRATCH_FLOATS: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+    }
+
+    let ids_len = env.get_array_length(out_ids).unwrap_or(0).max(0) as usize;
+    let floats_len = env.get_array_length(out_floats).unwrap_or(0).max(0) as usize;
+    let cap = ids_len.min(floats_len / 22);
+
+    let (epoch, required, is_full) = SCRATCH_IDS.with(|ids_cell| {
+        SCRATCH_FLOATS.with(|floats_cell| {
+            let mut ids = ids_cell.borrow_mut();
+            let mut floats = floats_cell.borrow_mut();
+            if ids.len() < cap {
+                ids.resize(cap, 0);
+            }
+            let needed_floats = cap * 22;
+            if floats.len() < needed_floats {
+                floats.resize(needed_floats, 0.0);
+            }
+            let (epoch, required, is_full) = mason.layout_delta_android_into(
+                node_id,
+                since_epoch,
+                &mut ids[..cap],
+                &mut floats[..needed_floats],
+            );
+            if required > 0 && required <= cap {
+                let _ = env.set_int_array_region(out_ids, 0, &ids[..required]);
+                let _ = env.set_float_array_region(out_floats, 0, &floats[..required * 22]);
+            }
+            (epoch, required, is_full)
+        })
+    });
+
+    let meta_len = env.get_array_length(out_meta).unwrap_or(0);
+    if meta_len >= 2 {
+        let _ = env.set_long_array_region(
+            out_meta,
+            0,
+            &[epoch as jlong, if is_full { 1 } else { 0 }],
+        );
+    } else if meta_len >= 1 {
+        let _ = env.set_long_array_region(out_meta, 0, &[epoch as jlong]);
+    }
+    required as jint
+}
+
+#[no_mangle]
+pub extern "system" fn nativeLayoutDeltaInto(
+    env: JNIEnv,
+    _: JClass,
+    taffy: jlong,
+    node: jlong,
+    since_epoch: jlong,
+    out_ids: JIntArray,
+    out_floats: JFloatArray,
+    out_meta: JLongArray,
+) -> jint {
+    if taffy == 0 || node == 0 {
+        return 0;
+    }
+    let call = call_enter("nativeLayoutDeltaInto", taffy, node);
+    let ret = unsafe {
+        let mason = &*(taffy as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        export_delta_into(
+            &env,
+            mason,
+            node.id(),
+            since_epoch.max(0) as u64,
+            &out_ids,
+            &out_floats,
+            &out_meta,
+        )
+    };
+    call_exit("nativeLayoutDeltaInto", call);
+    ret
+}
+
+#[no_mangle]
+pub extern "system" fn nativeComputeWithSizeAndLayoutDeltaInto(
+    env: JNIEnv,
+    _: JClass,
+    taffy: jlong,
+    node: jlong,
+    width: jfloat,
+    height: jfloat,
+    since_epoch: jlong,
+    out_ids: JIntArray,
+    out_floats: JFloatArray,
+    out_meta: JLongArray,
+) -> jint {
+    if taffy == 0 || node == 0 {
+        return 0;
+    }
+    let call = call_enter("nativeComputeWithSizeAndLayoutDeltaInto", taffy, node);
+    let ret = unsafe {
+        let mason = &mut *(taffy as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        mason.compute_wh(node.id(), width, height);
+        export_delta_into(
+            &env,
+            mason,
+            node.id(),
+            since_epoch.max(0) as u64,
+            &out_ids,
+            &out_floats,
+            &out_meta,
+        )
+    };
+    call_exit("nativeComputeWithSizeAndLayoutDeltaInto", call);
+    ret
+}
+
+#[no_mangle]
+pub extern "system" fn nativeComputeAndLayoutDeltaInto(
+    env: JNIEnv,
+    _: JClass,
+    taffy: jlong,
+    node: jlong,
+    since_epoch: jlong,
+    out_ids: JIntArray,
+    out_floats: JFloatArray,
+    out_meta: JLongArray,
+) -> jint {
+    if taffy == 0 || node == 0 {
+        return 0;
+    }
+    let call = call_enter("nativeComputeAndLayoutDeltaInto", taffy, node);
+    let ret = unsafe {
+        let mason = &mut *(taffy as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        mason.compute(node.id());
+        export_delta_into(
+            &env,
+            mason,
+            node.id(),
+            since_epoch.max(0) as u64,
+            &out_ids,
+            &out_floats,
+            &out_meta,
+        )
+    };
+    call_exit("nativeComputeAndLayoutDeltaInto", call);
+    ret
+}
+
 #[no_mangle]
 pub extern "system" fn nativeGetFloatRects(
     env: JNIEnv,

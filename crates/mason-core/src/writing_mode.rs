@@ -101,9 +101,10 @@ thread_local! {
     /// Frame of the container algorithm currently asking for styles. Only taffy's flex, grid
     /// and block algorithms (and the out-of-flow pass) of a vertical container run inside one.
     static FRAME: Cell<LayoutFrame> = const { Cell::new(LayoutFrame::Physical) };
-    /// Children given a layout by a vertical container's algorithm, waiting to be turned
-    /// back to physical. Nested containers use the part above their start index.
-    static PLACED: RefCell<Vec<Id>> = const { RefCell::new(Vec::new()) };
+    /// Children given a layout by a vertical container's algorithm along with their
+    /// pre-pass physical layout, waiting to be turned back to physical and diffed.
+    /// Nested containers use the part above their start index.
+    static PLACED: RefCell<Vec<(Id, Layout)>> = const { RefCell::new(Vec::new()) };
     /// The child a vertical container is laying out right now. It shares the container's
     /// block axis, so CSS's orthogonal-flow fallbacks for vertical text don't apply to it.
     static PARALLEL_CHILD: Cell<Option<Id>> = const { Cell::new(None) };
@@ -131,8 +132,8 @@ pub(crate) fn set_frame(frame: LayoutFrame) -> LayoutFrame {
 }
 
 #[inline(always)]
-pub(crate) fn record_placed(id: Id) {
-    PLACED.with(|placed| placed.borrow_mut().push(id));
+pub(crate) fn record_placed(id: Id, prev_physical: Layout) {
+    PLACED.with(|placed| placed.borrow_mut().push((id, prev_physical)));
 }
 
 /// Resets the frame for a new layout pass and restores the outer one when dropped, so a
@@ -251,18 +252,23 @@ pub(crate) fn layout_in_frame(
     let shift = left_overflow(tree, node_id.into(), &output, frame, width);
     PLACED.with(|placed| {
         let mut placed = placed.borrow_mut();
-        // A child placed twice still holds a single frame layout.
-        placed[start..].sort_unstable();
+        // Stable sort by Id preserves the first recorded pre-pass physical layout
+        // when a child is placed more than once in the same frame pass.
+        placed[start..].sort_by_key(|(id, _)| *id);
         let mut inner = tree.inner_mut();
         let mut last = None;
-        for &id in &placed[start..] {
+        for &(id, prev_physical) in &placed[start..] {
             if last == Some(id) {
                 continue;
             }
             last = Some(id);
             if let Some(node) = inner.nodes.get_mut(id) {
-                node.unrounded_layout = layout_to_physical(node.unrounded_layout, frame, width);
-                node.unrounded_layout.location.x += shift;
+                let mut next = layout_to_physical(node.unrounded_layout, frame, width);
+                next.location.x += shift;
+                node.unrounded_layout = next;
+                if !crate::tree::layout_eq(&prev_physical, &next) {
+                    inner.mark_layout_changed(id);
+                }
             }
         }
         placed.truncate(start);
