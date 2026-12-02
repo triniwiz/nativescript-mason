@@ -70,3 +70,24 @@ fn shadows_resolve_lengths_and_colors() {
         assert!(el.css_ref().text_shadows.is_empty(), "text shadows take no inset");
     });
 }
+
+#[test]
+fn transforms_resolve_against_the_box() {
+    on_gtk(|| {
+        let el = element();
+        let set = |value: &str| unsafe { mason_gtk_css_set_transform(ptr(&el), c(value).as_ptr(), 100.0, 40.0, 10.0, 20.0) };
+        let near = |m: Option<[f64; 6]>, want: [f64; 6]| m.is_some_and(|m| m.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-4));
+
+        set("translate(50%, 10px) rotate(90deg)");
+        assert!(near(el.css_ref().matrix, [0.0, 1.0, -1.0, 0.0, 50.0, 10.0]), "{:?}", el.css_ref().matrix);
+        set("scale(2) translateX(1em)");
+        assert!(near(el.css_ref().matrix, [2.0, 0.0, 0.0, 2.0, 20.0, 0.0]), "{:?}", el.css_ref().matrix);
+        set("matrix(1, 0.2, 0.3, 1, 5, 6)");
+        assert!(near(el.css_ref().matrix, [1.0, 0.2, 0.3, 1.0, 5.0, 6.0]), "{:?}", el.css_ref().matrix);
+
+        set("skew(1px)");
+        assert!(el.css_ref().matrix.is_none(), "an invalid value clears the transform");
+        set("none");
+        assert!(el.css_ref().matrix.is_none());
+    });
+}
