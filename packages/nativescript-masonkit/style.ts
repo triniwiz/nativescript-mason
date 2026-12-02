@@ -1818,7 +1818,7 @@ export class Style {
         break;
       case StyleWriteProperty.TransformOrigin:
         this.commitState(StateKeys.TRANSFORM_ORIGIN);
-        // The origin is applied with the transform; it isn't read from the buffer. applies the origin with the transform; it isn't read from the buffer.
+        // Windows and Linux apply the origin with the transform; it isn't read from the buffer.
         (this.view as any)?._applyWindowsTransform?.();
         break;
       case StyleWriteProperty.ObjectPosition:
