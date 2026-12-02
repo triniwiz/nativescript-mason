@@ -146,6 +146,17 @@ char *mason_style_get_background_css(CMason *mason, CMasonNode *node, uint8_t pr
  */
 struct CMasonBuffer *mason_css_parse_images(const char *value);
 
+/**
+ * The `mask-*` layer longhands in background buffer layout: image, size, position, repeat,
+ * origin, clip, mode, composite. Null entries are initial values.
+ */
+struct CMasonBuffer *mason_css_parse_mask(const char *const *longhands);
+
+/**
+ * The clip-path buffer, or null when nothing clips.
+ */
+struct CMasonBuffer *mason_css_parse_clip_path(const char *value);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 void mason_node_set_segments(CMason *mason,
@@ -158,6 +169,8 @@ void mason_node_clear_segments(CMason *mason, CMasonNode *node);
 bool mason_node_is_equal(CMasonNode *node_a, CMasonNode *node_b);
 
 void mason_node_array_destroy(struct NodeArray *array);
+
+uint64_t mason_node_id(const CMasonNode *node);
 
 void mason_node_destroy(CMasonNode *node);
 

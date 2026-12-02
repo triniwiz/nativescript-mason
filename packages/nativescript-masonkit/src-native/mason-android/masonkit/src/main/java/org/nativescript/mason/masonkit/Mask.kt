@@ -33,11 +33,7 @@ private const val MASK_LAYER_LONGHANDS = 8
 
 /** `mask-mode`. Mason only draws images and gradients, for which `match-source` is alpha. */
 enum class MaskMode(val css: String) {
-  MATCH_SOURCE("match-source"), ALPHA("alpha"), LUMINANCE("luminance");
-
-  companion object {
-    fun parse(value: String): MaskMode? = entries.firstOrNull { it.css == value.trim().lowercase() }
-  }
+  MATCH_SOURCE("match-source"), ALPHA("alpha"), LUMINANCE("luminance")
 }
 
 /** `mask-composite`: how a layer combines with the layers below it. */
@@ -51,33 +47,11 @@ enum class MaskComposite(val css: String) {
     INTERSECT -> PorterDuff.Mode.SRC_IN
     EXCLUDE -> PorterDuff.Mode.XOR
   }
-
-  companion object {
-    fun parse(value: String): MaskComposite? = entries.firstOrNull { it.css == value.trim().lowercase() }
-  }
 }
 
 /** `mask-clip`. The SVG boxes and `margin-box` have no meaning for a Mason box: border box. */
 enum class MaskClip(val css: String) {
-  BORDER_BOX("border-box"), PADDING_BOX("padding-box"), CONTENT_BOX("content-box"), NO_CLIP("no-clip");
-
-  companion object {
-    fun parse(value: String): MaskClip? = when (value.trim().lowercase()) {
-      "border-box", "fill-box", "stroke-box", "view-box", "margin-box" -> BORDER_BOX
-      "padding-box" -> PADDING_BOX
-      "content-box" -> CONTENT_BOX
-      "no-clip" -> NO_CLIP
-      else -> null
-    }
-  }
-}
-
-/** `mask-origin`, with the same fallbacks as [MaskClip]. */
-internal fun parseMaskOrigin(value: String): BackgroundOrigin? = when (value.trim().lowercase()) {
-  "border-box", "fill-box", "stroke-box", "view-box", "margin-box" -> BackgroundOrigin.BORDER_BOX
-  "padding-box" -> BackgroundOrigin.PADDING_BOX
-  "content-box" -> BackgroundOrigin.CONTENT_BOX
-  else -> null
+  BORDER_BOX("border-box"), PADDING_BOX("padding-box"), CONTENT_BOX("content-box"), NO_CLIP("no-clip")
 }
 
 class MaskLayer(
@@ -88,100 +62,14 @@ class MaskLayer(
   var composite: MaskComposite = MaskComposite.ADD,
 )
 
-/**
- * Splits a comma-separated layer list at the top level. Unlike [splitLayers] it skips
- * quoted text, so an unencoded SVG data URL keeps its commas and parentheses.
- */
-internal fun splitMaskList(value: String): List<String> {
-  val out = mutableListOf<String>()
-  var depth = 0
-  var quote = 0.toChar()
-  var start = 0
-  var i = 0
-  while (i < value.length) {
-    val c = value[i]
-    if (quote != 0.toChar()) {
-      if (c == '\\') i++ else if (c == quote) quote = 0.toChar()
-    } else when (c) {
-      '"', '\'' -> quote = c
-      '(' -> depth++
-      ')' -> depth = maxOf(0, depth - 1)
-      ',' -> if (depth == 0) {
-        out.add(value.substring(start, i))
-        start = i + 1
-      }
-    }
-    i++
-  }
-  out.add(value.substring(start))
-  return out
-}
-
-/** The URL inside `url(...)`, unquoted and with CSS escapes resolved, or null. */
-internal fun extractCssUrl(token: String): String? {
-  val t = token.trim()
-  if (!t.regionMatches(0, "url(", 0, 4, ignoreCase = true)) return null
-  var i = 4
-  while (i < t.length && t[i].isWhitespace()) i++
-  if (i >= t.length) return null
-  val q = t[i]
-  if (q != '"' && q != '\'') {
-    val end = t.lastIndexOf(')')
-    return if (end < i) null else t.substring(i, end).trim()
-  }
-  val sb = StringBuilder()
-  i++
-  while (i < t.length) {
-    val c = t[i]
-    when {
-      c == q -> return sb.toString()
-      c == '\\' && i + 1 < t.length -> {
-        // `\22` style hex escapes (plus one optional space), else the next char literally.
-        var j = i + 1
-        while (j < t.length && j - i <= 6 && Character.digit(t[j], 16) >= 0) j++
-        if (j > i + 1) {
-          sb.appendCodePoint(t.substring(i + 1, j).toInt(16))
-          if (j < t.length && t[j] == ' ') j++
-          i = j
-        } else {
-          if (t[i + 1] != '\n') sb.append(t[i + 1])
-          i += 2
-        }
-        continue
-      }
-      else -> sb.append(c)
-    }
-    i++
-  }
-  return null
+/** One `url()` or gradient as a layer, or null when [token] isn't one. */
+internal fun parseImageSource(token: String): BackgroundLayer? {
+  val bytes = Style.nativeParseImages(token) ?: return null
+  return BackgroundBufferReader.decode(bytes).layers.singleOrNull()
 }
 
 /** `[repeating-](linear|radial|conic)-gradient(...)`, or null. */
-internal fun parseMaskGradient(token: String): Gradient? {
-  val bytes = Style.nativeParseImages(token) ?: return null
-  return BackgroundBufferReader.decode(bytes).layers.singleOrNull()?.gradient
-}
-
-/** One `mask-image` entry: null when it isn't a supported image (the declaration is invalid). */
-internal fun parseMaskImageSource(token: String): BackgroundLayer? {
-  val t = token.trim()
-  val lower = t.lowercase()
-  val layer = when {
-    lower.startsWith("url(") -> {
-      val url = extractCssUrl(t) ?: return null
-      // An empty url() is a transparent layer, like an image that fails to load.
-      if (url.isEmpty()) BackgroundLayer() else BackgroundLayer(image = url)
-    }
-
-    lower.contains("gradient(") -> BackgroundLayer(gradient = parseMaskGradient(t) ?: return null)
-    else -> return null
-  }
-  layer.origin = BackgroundOrigin.BORDER_BOX
-  return layer
-}
-
-/** `mask-repeat`: one or two keywords. Null when invalid. */
-internal fun parseMaskRepeat(value: String): BackgroundRepeat? = BackgroundRepeat.parse(value)
+internal fun parseMaskGradient(token: String): Gradient? = parseImageSource(token)?.gradient
 
 /**
  * The mask layers for a set of longhands (empty strings are initial values). The image list
@@ -198,31 +86,12 @@ internal fun parseMaskLayers(
   mode: String = "",
   composite: String = "",
 ): List<MaskLayer> {
-  val images = splitMaskList(image).map { it.trim() }
-  // A `none` layer is transparent black, but only matters next to a real image.
-  if (images.all { it.isEmpty() || it.equals("none", ignoreCase = true) }) return emptyList()
-  val layers = ArrayList<MaskLayer>(images.size)
-  for (token in images) {
-    if (token.isEmpty() || token.equals("none", ignoreCase = true)) {
-      layers.add(MaskLayer(null))
-      continue
-    }
-    layers.add(MaskLayer(parseMaskImageSource(token) ?: return emptyList()))
-  }
-
-  fun cyclic(value: String, apply: (MaskLayer, String) -> Unit) {
-    val parts = splitMaskList(value).map { it.trim() }.filter { it.isNotEmpty() }
-    if (parts.isEmpty()) return
-    layers.forEachIndexed { i, layer -> apply(layer, parts[i % parts.size]) }
-  }
-  cyclic(size) { l, v -> parseSize(v)?.let { l.source?.size = it } }
-  cyclic(position) { l, v -> parsePosition(splitTopLevelWhitespace(v))?.let { l.source?.position = it } }
-  cyclic(repeat) { l, v -> parseMaskRepeat(v)?.let { l.source?.repeat = it } }
-  cyclic(origin) { l, v -> parseMaskOrigin(v)?.let { l.source?.origin = it } }
-  cyclic(clip) { l, v -> MaskClip.parse(v)?.let { l.clip = it } }
-  cyclic(mode) { l, v -> MaskMode.parse(v)?.let { l.mode = it } }
-  cyclic(composite) { l, v -> MaskComposite.parse(v)?.let { l.composite = it } }
-  return layers
+  if (image.isEmpty()) return emptyList()
+  // Unset longhands cross as null, so JNI reads only the strings that were set.
+  fun set(v: String) = v.ifEmpty { null }
+  return BackgroundBufferReader.decodeMask(
+    Style.nativeParseMask(image, set(size), set(position), set(repeat), set(origin), set(clip), set(mode), set(composite))
+  )
 }
 
 /** Alpha = luminance of the layer drawn over black, i.e. luminance x alpha. */

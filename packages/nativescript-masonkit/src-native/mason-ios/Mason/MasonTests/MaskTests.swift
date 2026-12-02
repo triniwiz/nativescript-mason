@@ -53,7 +53,7 @@ final class MaskTests: XCTestCase {
     let mask = Mask(style: view.style)
     defer { withExtendedLifetime(view) {} }
     mask.update(["none, none", "", "", "", "", "", "", ""])
-    XCTAssertEqual(mask.layers.count, 2)
+    XCTAssertTrue(mask.layers.isEmpty)
     XCTAssertFalse(mask.isActive)
     mask.update(["none, linear-gradient(black, black)", "", "", "", "", "", "", ""])
     XCTAssertTrue(mask.isActive)
@@ -62,44 +62,45 @@ final class MaskTests: XCTestCase {
     XCTAssertFalse(mask.isActive)
   }
 
-  func testInvalidImageIsATransparentLayer() {
-    let layers = Mask.parseLayers(image: "red, linear-gradient(black, black)")
-    XCTAssertEqual(layers.count, 2)
-    XCTAssertTrue(layers[0].isNone)
+  func testInvalidImageListIsNoMask() {
+    XCTAssertTrue(Mask.parseLayers(image: "red, linear-gradient(black, black)").isEmpty)
   }
 
   func testModeCompositeClipOriginKeywords() {
     let layers = Mask.parseLayers(image: "url(a.png), url(b.png), url(c.png), url(d.png)",
                                   origin: "content-box, padding-box, view-box, margin-box",
                                   clip: "padding-box, content-box, no-clip, fill-box",
-                                  mode: "alpha, luminance, match-source, bogus",
+                                  mode: "alpha, luminance, match-source",
                                   composite: "subtract, intersect, exclude, add")
     XCTAssertEqual(layers.map { $0.paint.origin }, [.contentBox, .paddingBox, .borderBox, .borderBox])
     XCTAssertEqual(layers.map { $0.clip }, [.paddingBox, .contentBox, .noClip, .borderBox])
-    XCTAssertEqual(layers.map { $0.mode }, [.alpha, .luminance, .matchSource, .matchSource])
+    XCTAssertEqual(layers.map { $0.mode }, [.alpha, .luminance, .matchSource, .alpha])
     XCTAssertEqual(layers.map { $0.composite }, [.subtract, .intersect, .exclude, .add])
     XCTAssertEqual(layers.map { $0.composite.blendMode }, [.sourceOut, .sourceIn, .xor, .normal])
   }
 
   func testNoClipIsNotAnOrigin() {
-    XCTAssertNil(MaskBox.parse("no-clip", allowNoClip: false))
-    XCTAssertEqual(MaskBox.parse("NO-CLIP", allowNoClip: true), .noClip)
-    XCTAssertEqual(MaskBox.parse("stroke-box", allowNoClip: true), .borderBox)
-    XCTAssertNil(MaskBox.parse("bogus", allowNoClip: true))
+    func layer(origin: String = "", clip: String = "") -> MaskLayer { Mask.parseLayers(image: "url(a.png)", origin: origin, clip: clip)[0] }
+    XCTAssertEqual(layer(origin: "no-clip").paint.origin, .borderBox)
+    XCTAssertEqual(layer(clip: "NO-CLIP").clip, .noClip)
+    XCTAssertEqual(layer(clip: "stroke-box").clip, .borderBox)
+    XCTAssertEqual(layer(clip: "bogus").clip, .borderBox)
   }
 
   func testRepeatKeywords() {
-    XCTAssertEqual(parseMaskRepeat("repeat"), .repeatXY)
-    XCTAssertEqual(parseMaskRepeat("no-repeat"), .noRepeat)
-    XCTAssertEqual(parseMaskRepeat("repeat-x"), .repeatX)
-    XCTAssertEqual(parseMaskRepeat("repeat-y"), .repeatY)
-    XCTAssertEqual(parseMaskRepeat("repeat no-repeat"), .repeatX)
-    XCTAssertEqual(parseMaskRepeat("no-repeat round"), BackgroundRepeat(x: .noRepeat, y: .round))
-    XCTAssertEqual(parseMaskRepeat("space"), BackgroundRepeat(x: .space, y: .space))
-    XCTAssertEqual(parseMaskRepeat("round space"), BackgroundRepeat(x: .round, y: .space))
-    XCTAssertNil(parseMaskRepeat("bogus"))
-    XCTAssertNil(parseMaskRepeat("repeat-x repeat"))
+    func r(_ v: String) -> BackgroundRepeat { Mask.parseLayers(image: "url(a.png)", repeat: v)[0].paint.repeatType }
+    XCTAssertEqual(r("repeat"), .repeatXY)
+    XCTAssertEqual(r("no-repeat"), .noRepeat)
+    XCTAssertEqual(r("repeat-x"), .repeatX)
+    XCTAssertEqual(r("repeat-y"), .repeatY)
+    XCTAssertEqual(r("repeat no-repeat"), .repeatX)
+    XCTAssertEqual(r("no-repeat round"), BackgroundRepeat(x: .noRepeat, y: .round))
+    XCTAssertEqual(r("space"), BackgroundRepeat(x: .space, y: .space))
+    XCTAssertEqual(r("round space"), BackgroundRepeat(x: .round, y: .space))
+    XCTAssertEqual(r("bogus"), .repeatXY)
+    XCTAssertEqual(r("repeat-x repeat"), .repeatXY)
   }
+
 
   /// The single layer of a `background` shorthand, through the shared parser.
   private func parseLayer(_ css: String) -> BackgroundLayer {

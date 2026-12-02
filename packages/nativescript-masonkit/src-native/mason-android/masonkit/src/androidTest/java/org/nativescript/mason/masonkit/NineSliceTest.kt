@@ -7,8 +7,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import androidx.test.ext.junit.runners.AndroidJUnit4
 
 /** `border-image` / `mask-border` parsing and the shared 9-slice geometry (NineSlice.kt). */
+@RunWith(AndroidJUnit4::class)
 class NineSliceTest {
 
   private val ctx = LengthContext(scale = 1f)

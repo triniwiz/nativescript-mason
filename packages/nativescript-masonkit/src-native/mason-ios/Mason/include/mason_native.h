@@ -571,6 +571,10 @@ char *mason_style_get_background_css(struct CMason *mason, struct CMasonNode *no
 
 struct CMasonBuffer *mason_css_parse_images(const char *value);
 
+struct CMasonBuffer *mason_css_parse_mask(const char *const *longhands);
+
+struct CMasonBuffer *mason_css_parse_clip_path(const char *value);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 /**

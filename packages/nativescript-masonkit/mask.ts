@@ -12,52 +12,10 @@ export interface WindowsMaskContext {
   source(url: string): string;
 }
 
-/** background-origin / background-clip keywords; the CSS defaults are padding-box and border-box. */
-export interface WindowsBackgroundBoxes {
-  origin?: string;
-  clip?: string;
-}
-
-/** The background-* longhands, each a comma-separated per-layer list. */
-export interface WindowsBackgroundLonghands {
-  image: string;
-  size?: string;
-  position?: string;
-  repeat?: string;
-  origin?: string;
-  clip?: string;
-  attachment?: string;
-  blend?: string;
-}
-
 export const WINDOWS_MASK_PROPERTIES: ReadonlySet<string> = new Set();
 
 export function encodeWindowsMask(_css: ReadonlyMap<string, string>, _ctx: WindowsMaskContext): string {
   return '';
-}
-
-export function encodeWindowsBackground(_url: string, _size: string, _position: string, _repeat: string, _ctx: WindowsMaskContext, _boxes: WindowsBackgroundBoxes = {}): string {
-  return '';
-}
-
-export function encodeWindowsGradientBackground(_gradient: string, _size: string, _position: string, _repeat: string, _ctx: WindowsMaskContext, _boxes: WindowsBackgroundBoxes = {}): string {
-  return '';
-}
-
-export function encodeWindowsColorClip(_clip: string, _ctx: WindowsMaskContext): string {
-  return '';
-}
-
-export function needsWindowsBackgroundLayers(_css: WindowsBackgroundLonghands): boolean {
-  return false;
-}
-
-export function encodeWindowsBackgroundLayers(_css: WindowsBackgroundLonghands, _ctx: WindowsMaskContext): string {
-  return '';
-}
-
-export function hasCustomBackgroundBoxes(_boxes: WindowsBackgroundBoxes): boolean {
-  return false;
 }
 
 export function encodeWindowsBorderImage(_value: string, _ctx: WindowsMaskContext): string {

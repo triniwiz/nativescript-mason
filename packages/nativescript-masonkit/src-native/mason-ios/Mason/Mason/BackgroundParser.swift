@@ -273,8 +273,7 @@ class Background {
 
   func set(_ property: UInt8, _ value: String) {
     let node = style.node
-    guard let data = BackgroundBufferReader.take(mason_style_set_background(node.mason.nativePtr, node.nativePtr, property, value)) else { return }
-    let decoded = BackgroundBufferReader.decode(data)
+    guard let decoded = BackgroundBufferReader.read(mason_style_set_background(node.mason.nativePtr, node.nativePtr, property, value), BackgroundBufferReader.decode) else { return }
     layers = decoded.layers
     if decoded.colorSet {
       if property == BackgroundBuffer.Property.SHORTHAND && value.trimmingCharacters(in: .whitespaces).isEmpty {

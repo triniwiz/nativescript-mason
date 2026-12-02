@@ -13,7 +13,7 @@ object BackgroundBuffer {
   }
 
   object Layer {
-    const val STRIDE = 92
+    const val STRIDE = 96
     const val IMAGE_KIND = 0 // IMAGE_KIND
     const val REPEATING = 1
     const val INTERPOLATION = 2 // INTERPOLATION
@@ -55,6 +55,8 @@ object BackgroundBuffer {
     const val STOP_COUNT = 80
     const val URL_OFFSET = 84 // byte offset into the url bytes
     const val URL_LENGTH = 88
+    const val MASK_MODE = 92 // MASK_MODE (mask layers)
+    const val COMPOSITE = 93 // COMPOSITE (mask layers)
   }
 
   object Stop {
@@ -113,6 +115,7 @@ object BackgroundBuffer {
     const val PADDING_BOX = 1
     const val CONTENT_BOX = 2
     const val TEXT = 3
+    const val NO_CLIP = 4 // mask-clip only
   }
 
   object Size {
@@ -161,6 +164,19 @@ object BackgroundBuffer {
   object ColorFlag {
     const val SET = 1 // the shorthand set background-color
     const val CURRENT_COLOR = 2
+  }
+
+  object MaskMode {
+    const val MATCH_SOURCE = 0
+    const val ALPHA = 1
+    const val LUMINANCE = 2
+  }
+
+  object Composite {
+    const val ADD = 0
+    const val SUBTRACT = 1
+    const val INTERSECT = 2
+    const val EXCLUDE = 3
   }
 
   object Property {

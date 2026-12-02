@@ -12,7 +12,7 @@ public enum BackgroundBuffer {
   }
 
   public enum Layer {
-    public static let STRIDE = 92
+    public static let STRIDE = 96
     public static let IMAGE_KIND = 0 // IMAGE_KIND
     public static let REPEATING = 1
     public static let INTERPOLATION = 2 // INTERPOLATION
@@ -54,6 +54,8 @@ public enum BackgroundBuffer {
     public static let STOP_COUNT = 80
     public static let URL_OFFSET = 84 // byte offset into the url bytes
     public static let URL_LENGTH = 88
+    public static let MASK_MODE = 92 // MASK_MODE (mask layers)
+    public static let COMPOSITE = 93 // COMPOSITE (mask layers)
   }
 
   public enum Stop {
@@ -112,6 +114,7 @@ public enum BackgroundBuffer {
     public static let PADDING_BOX: UInt8 = 1
     public static let CONTENT_BOX: UInt8 = 2
     public static let TEXT: UInt8 = 3
+    public static let NO_CLIP: UInt8 = 4 // mask-clip only
   }
 
   public enum Size {
@@ -160,6 +163,19 @@ public enum BackgroundBuffer {
   public enum ColorFlag {
     public static let SET: UInt8 = 1 // the shorthand set background-color
     public static let CURRENT_COLOR: UInt8 = 2
+  }
+
+  public enum MaskMode {
+    public static let MATCH_SOURCE: UInt8 = 0
+    public static let ALPHA: UInt8 = 1
+    public static let LUMINANCE: UInt8 = 2
+  }
+
+  public enum Composite {
+    public static let ADD: UInt8 = 0
+    public static let SUBTRACT: UInt8 = 1
+    public static let INTERSECT: UInt8 = 2
+    public static let EXCLUDE: UInt8 = 3
   }
 
   public enum Property {

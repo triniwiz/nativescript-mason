@@ -12,7 +12,7 @@ pub mod header {
 }
 
 pub mod layer {
-    pub const STRIDE: usize = 92;
+    pub const STRIDE: usize = 96;
     pub const IMAGE_KIND: usize = 0; // IMAGE_KIND
     pub const REPEATING: usize = 1;
     pub const INTERPOLATION: usize = 2; // INTERPOLATION
@@ -54,6 +54,8 @@ pub mod layer {
     pub const STOP_COUNT: usize = 80;
     pub const URL_OFFSET: usize = 84; // byte offset into the url bytes
     pub const URL_LENGTH: usize = 88;
+    pub const MASK_MODE: usize = 92; // MASK_MODE (mask layers)
+    pub const COMPOSITE: usize = 93; // COMPOSITE (mask layers)
 }
 
 pub mod stop {
@@ -112,6 +114,7 @@ pub mod bg_box {
     pub const PADDING_BOX: u8 = 1;
     pub const CONTENT_BOX: u8 = 2;
     pub const TEXT: u8 = 3;
+    pub const NO_CLIP: u8 = 4; // mask-clip only
 }
 
 pub mod size {
@@ -160,6 +163,19 @@ pub mod stop_flag {
 pub mod color_flag {
     pub const SET: u8 = 1; // the shorthand set background-color
     pub const CURRENT_COLOR: u8 = 2;
+}
+
+pub mod mask_mode {
+    pub const MATCH_SOURCE: u8 = 0;
+    pub const ALPHA: u8 = 1;
+    pub const LUMINANCE: u8 = 2;
+}
+
+pub mod composite {
+    pub const ADD: u8 = 0;
+    pub const SUBTRACT: u8 = 1;
+    pub const INTERSECT: u8 = 2;
+    pub const EXCLUDE: u8 = 3;
 }
 
 pub mod property {

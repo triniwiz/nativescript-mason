@@ -1,17 +1,16 @@
 package org.nativescript.mason.masonkit
 
-import org.junit.Assert.assertArrayEquals
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
-/**
- * `mask-*` parsing (Mask.kt). Lengths go through `Mason.shared`, which loads the native
- * library, so these stick to keywords and percentages.
- */
+/** `mask-*` longhands parsed by mason-core and decoded into [MaskLayer]s. */
+@RunWith(AndroidJUnit4::class)
 class MaskParsingTest {
 
   // Bootstrap writes some icons unencoded, quotes, commas and all.
@@ -93,23 +92,18 @@ class MaskParsingTest {
 
   @Test
   fun keywordFallbacks() {
-    assertEquals(MaskClip.BORDER_BOX, MaskClip.parse("fill-box"))
-    assertEquals(MaskClip.BORDER_BOX, MaskClip.parse("stroke-box"))
-    assertEquals(MaskClip.BORDER_BOX, MaskClip.parse("view-box"))
-    assertEquals(MaskClip.BORDER_BOX, MaskClip.parse("margin-box"))
-    assertEquals(MaskClip.PADDING_BOX, MaskClip.parse(" Padding-Box "))
-    assertEquals(MaskClip.NO_CLIP, MaskClip.parse("no-clip"))
-    assertNull(MaskClip.parse("nope"))
-
-    assertEquals(BackgroundOrigin.BORDER_BOX, parseMaskOrigin("view-box"))
-    assertEquals(BackgroundOrigin.CONTENT_BOX, parseMaskOrigin("content-box"))
-    assertNull(parseMaskOrigin("no-clip"))
-
-    assertEquals(MaskMode.LUMINANCE, MaskMode.parse("luminance"))
-    assertEquals(MaskMode.MATCH_SOURCE, MaskMode.parse("match-source"))
-    assertNull(MaskMode.parse("lum"))
-    assertEquals(MaskComposite.EXCLUDE, MaskComposite.parse("exclude"))
-    assertNull(MaskComposite.parse("xor"))
+    fun clip(v: String) = parseMaskLayers("url(a.png)", clip = v).single().clip
+    fun origin(v: String) = parseMaskLayers("url(a.png)", origin = v).single().source!!.origin
+    for (box in listOf("fill-box", "stroke-box", "view-box", "margin-box")) assertEquals(MaskClip.BORDER_BOX, clip(box))
+    assertEquals(MaskClip.PADDING_BOX, clip(" Padding-Box "))
+    assertEquals(MaskClip.NO_CLIP, clip("no-clip"))
+    assertEquals(BackgroundOrigin.BORDER_BOX, origin("view-box"))
+    assertEquals(BackgroundOrigin.CONTENT_BOX, origin("content-box"))
+    assertEquals(BackgroundOrigin.BORDER_BOX, origin("no-clip"))
+    assertEquals(MaskMode.LUMINANCE, parseMaskLayers("url(a.png)", mode = "luminance").single().mode)
+    assertEquals(MaskMode.MATCH_SOURCE, parseMaskLayers("url(a.png)", mode = "lum").single().mode)
+    assertEquals(MaskComposite.EXCLUDE, parseMaskLayers("url(a.png)", composite = "exclude").single().composite)
+    assertEquals(MaskComposite.ADD, parseMaskLayers("url(a.png)", composite = "xor").single().composite)
   }
 
   @Test
@@ -123,70 +117,29 @@ class MaskParsingTest {
 
   @Test
   fun repeatKeywords() {
-    assertEquals(BackgroundRepeat.REPEAT, parseMaskRepeat("repeat"))
-    assertEquals(BackgroundRepeat.NO_REPEAT, parseMaskRepeat("no-repeat"))
-    assertEquals(BackgroundRepeat.REPEAT_X, parseMaskRepeat("repeat-x"))
-    assertEquals(BackgroundRepeat.REPEAT_Y, parseMaskRepeat("repeat-y"))
-    assertEquals(BackgroundRepeat.REPEAT_X, parseMaskRepeat("repeat no-repeat"))
-    assertEquals(BackgroundRepeat(RepeatStyle.NO_REPEAT, RepeatStyle.ROUND), parseMaskRepeat("no-repeat round"))
-    assertEquals(BackgroundRepeat(RepeatStyle.SPACE, RepeatStyle.SPACE), parseMaskRepeat("space"))
-    assertEquals(BackgroundRepeat(RepeatStyle.ROUND, RepeatStyle.SPACE), parseMaskRepeat("round space"))
-    assertEquals(BackgroundRepeat.NO_REPEAT, parseMaskRepeat("no-repeat no-repeat"))
-    assertNull(parseMaskRepeat("repeat-x repeat"))
-    assertNull(parseMaskRepeat("bogus"))
-  }
-
-
-  @Test
-  fun repeatingStopsTileAcrossTheLine() {
-    val a = 0xFF000000.toInt()
-    val b = 0x00000000
-    // black 0 25%, transparent 25% 50%: a 50% period, so two runs.
-    val (colors, positions) = repeatGradientStops(intArrayOf(a, a, b, b), floatArrayOf(0f, 0.25f, 0.25f, 0.5f))
-    assertEquals(0f, positions.first(), 0f)
-    assertEquals(1f, positions.last(), 0f)
-    for (i in 1 until positions.size) assertTrue(positions[i] >= positions[i - 1])
-    assertEquals(a, colors.first())
-    assertEquals(b, colors.last())
-    // The second run starts black again at 50%.
-    val at50 = positions.indices.filter { positions[it] == 0.5f }.map { colors[it] }
-    assertTrue(at50.contains(a) && at50.contains(b))
-    assertTrue(positions.count { it == 0.75f } >= 2)
-  }
-
-  @Test
-  fun repeatingStopsCutMidPeriod() {
-    val a = 0xFFFF0000.toInt()
-    val b = 0xFF0000FF.toInt()
-    // A 0.4 period starting at 0.1: 0 and 1 fall inside a run and get interpolated colours.
-    val (colors, positions) = repeatGradientStops(intArrayOf(a, b), floatArrayOf(0.1f, 0.5f))
-    assertEquals(0f, positions.first(), 0f)
-    assertEquals(1f, positions.last(), 0f)
-    // 0 sits 0.3 into the run [-0.3, 0.1]: three quarters of the way to blue.
-    val first = colors.first()
-    assertEquals(0xFF, first ushr 24)
-    assertTrue(((first shr 16) and 0xFF) in 60..70)
-    assertTrue((first and 0xFF) in 185..195)
-  }
-
-  @Test
-  fun zeroPeriodIsLeftAlone() {
-    val colors = intArrayOf(1, 2)
-    val positions = floatArrayOf(0.5f, 0.5f)
-    val (c, p) = repeatGradientStops(colors, positions)
-    assertArrayEquals(colors, c)
-    assertArrayEquals(positions, p, 0f)
+    fun repeat(v: String) = parseMaskLayers("url(a.png)", repeat = v).single().source!!.repeat
+    assertEquals(BackgroundRepeat.REPEAT, repeat("repeat"))
+    assertEquals(BackgroundRepeat.NO_REPEAT, repeat("no-repeat"))
+    assertEquals(BackgroundRepeat.REPEAT_X, repeat("repeat-x"))
+    assertEquals(BackgroundRepeat.REPEAT_Y, repeat("repeat-y"))
+    assertEquals(BackgroundRepeat.REPEAT_X, repeat("repeat no-repeat"))
+    assertEquals(BackgroundRepeat(RepeatStyle.NO_REPEAT, RepeatStyle.ROUND), repeat("no-repeat round"))
+    assertEquals(BackgroundRepeat(RepeatStyle.SPACE, RepeatStyle.SPACE), repeat("space"))
+    assertEquals(BackgroundRepeat(RepeatStyle.ROUND, RepeatStyle.SPACE), repeat("round space"))
+    assertEquals(BackgroundRepeat.REPEAT, repeat("repeat-x repeat"))
   }
 
   // MARK: URLs
 
   @Test
-  fun splitKeepsQuotedCommasAndParentheses() {
-    val list = splitMaskList("url(\"data:image/svg+xml,<svg a='1,2)'/>\"), linear-gradient(rgba(0, 0, 0, 1), red)")
-    assertEquals(2, list.size)
-    assertEquals("url(\"data:image/svg+xml,<svg a='1,2)'/>\")", list[0])
-    assertEquals(" linear-gradient(rgba(0, 0, 0, 1), red)", list[1])
+  fun quotedCommasAndParenthesesStayInTheUrl() {
+    val layers = parseMaskLayers("url(\"data:image/svg+xml,<svg a='1,2)'/>\"), linear-gradient(rgba(0, 0, 0, 1), red)")
+    assertEquals(2, layers.size)
+    assertEquals("data:image/svg+xml,<svg a='1,2)'/>", layers[0].source?.image)
+    assertNotNull(layers[1].source?.gradient)
   }
+
+  private fun extractCssUrl(token: String): String? = parseImageSource(token)?.image
 
   @Test
   fun urlForms() {
@@ -196,7 +149,8 @@ class MaskParsingTest {
     assertEquals("say \"hi\"", extractCssUrl("url(\"say \\\"hi\\\"\")"))
     assertEquals("<svg>", extractCssUrl("url(\"\\3c svg>\")"))
     assertEquals("x)y", extractCssUrl("URL(\"x)y\")"))
-    assertNull(extractCssUrl("url(\"open"))
+    // End of input closes an open string and function, as in CSS syntax.
+    assertEquals("open", extractCssUrl("url(\"open"))
     assertNull(extractCssUrl("image(a.png)"))
   }
 

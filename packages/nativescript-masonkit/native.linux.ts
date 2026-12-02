@@ -739,10 +739,6 @@ export class Css {
     return transformed(element) ? mason_gtk_css_set_background(element, property, value ?? '') : -1;
   }
 
-  static SetBackgroundLayers(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_layers(element, spec ?? '');
-  }
-
   static SetBoxShadow(element: Element, spec: string) {
     if (transformed(element)) mason_gtk_css_set_box_shadow(element, spec ?? '');
   }

@@ -127,11 +127,7 @@ internal fun parseBorderImageRepeat(value: String): Pair<BorderImageRepeat, Bord
 }
 
 /** Whether [token] is an image Mason can slice: `url()` or a gradient. */
-internal fun isBorderImageSource(token: String): Boolean {
-  val lower = token.trim().lowercase()
-  return (lower.startsWith("url(") && extractCssUrl(token) != null) ||
-    (lower.contains("gradient(") && parseMaskGradient(token) != null)
-}
+internal fun isBorderImageSource(token: String): Boolean = parseImageSource(token) != null
 
 /** Initial longhands, in [splitBorderImageShorthand] order. */
 private val BORDER_IMAGE_INITIAL = arrayOf("none", "100%", "1", "0", "stretch", "")
@@ -563,9 +559,9 @@ private const val MAX_SOURCE_RASTER_PX = 2048
  * rasterizes vector sources at the scale they're drawn and caches the result.
  */
 internal class NineSliceSource(token: String) {
-  private val url: String? = if (token.trim().lowercase().startsWith("url(")) extractCssUrl(token) else null
-  private val gradientLayer: BackgroundLayer? =
-    if (url == null) parseMaskGradient(token)?.let { BackgroundLayer(gradient = it) } else null
+  private val parsed = parseImageSource(token)
+  private val url: String? = parsed?.image
+  private val gradientLayer: BackgroundLayer? = parsed?.takeIf { it.gradient != null }
   private var svg: SvgDocument? = null
   private var raster: Bitmap? = null
   private var requested = false

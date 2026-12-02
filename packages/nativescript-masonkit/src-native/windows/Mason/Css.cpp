@@ -906,26 +906,59 @@ namespace
 
 namespace winrt::NativeScript::Mason::implementation
 {
+    // `{ m?: [8 mask-* longhands], cp?: clip-path, mb?: nine-slice }`; mason-core parses m and cp.
     void Css::SetMask(mux::UIElement const& element, hstring const& spec)
     {
         if (!element) return;
-        auto parsed = std::make_shared<mason_cssmask::Spec>(mason_cssmask::Parse(spec, LoadMaskImage));
+        auto parsed = std::make_shared<mason_cssmask::Spec>();
+        winrt::Windows::Data::Json::JsonObject root{ nullptr };
+        if (!spec.empty() && winrt::Windows::Data::Json::JsonObject::TryParse(spec, root))
+        {
+            *parsed = mason_cssmask::Parse(root, LoadMaskImage);
+            mason_background::Viewport viewport;
+            viewport.provider = [&element]() -> std::pair<float, float>
+            {
+                auto xamlRoot = element.XamlRoot();
+                if (!xamlRoot) return { 0.0f, 0.0f };
+                const auto size = xamlRoot.Size();
+                return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
+            };
+            if (root.HasKey(L"m") && root.GetNamedValue(L"m").ValueType() == winrt::Windows::Data::Json::JsonValueType::Array)
+            {
+                auto list = root.GetNamedArray(L"m");
+                std::string values[8];
+                const char* pointers[8]{};
+                for (uint32_t i = 0; i < 8 && i < list.Size(); ++i)
+                {
+                    if (list.GetAt(i).ValueType() != winrt::Windows::Data::Json::JsonValueType::String) continue;
+                    values[i] = winrt::to_string(list.GetStringAt(i));
+                    // Unset longhands go as null, so only the strings that were set are read.
+                    if (!values[i].empty()) pointers[i] = values[i].c_str();
+                }
+                if (pointers[0])
+                {
+                    if (auto buffer = mason_css_parse_mask(pointers))
+                    {
+                        parsed->layers = mason_background::Decode(buffer->data, buffer->size, LoadMaskImage, viewport, true).spec.layers;
+                        mason_background_buffer_release(buffer);
+                    }
+                }
+            }
+            if (root.HasKey(L"cp") && root.GetNamedValue(L"cp").ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+            {
+                const std::string css = winrt::to_string(root.GetNamedString(L"cp"));
+                if (auto buffer = mason_css_parse_clip_path(css.c_str()))
+                {
+                    parsed->clip = mason_background::DecodeClip(buffer->data, buffer->size, viewport);
+                    mason_background_buffer_release(buffer);
+                }
+            }
+        }
         if (mason_cssmask::SetMask(element, std::move(parsed)))
         {
             mason_filter::Touch(element);
             element.InvalidateArrange();
         }
-    }
-
-    void Css::SetBackgroundLayers(mux::UIElement const& element, hstring const& spec)
-    {
-        if (!element) return;
-        const bool had = mason_cssmask::HasBackground(element);
-        auto parsed = std::make_shared<mason_cssmask::Spec>(mason_cssmask::Parse(spec, LoadMaskImage));
-        if (!had && !parsed->HasLayers()) return;
-        mason_cssmask::SetBackground(element, std::move(parsed));
-        mason_filter::Touch(element);
-        element.InvalidateArrange();
     }
 
     double Css::SetBackground(mux::UIElement const& element, int32_t property, hstring const& value)

@@ -56,39 +56,69 @@ internal object BackgroundBufferReader {
     val layers = ArrayList<BackgroundLayer>(layerCount)
     for (i in 0 until layerCount) {
       val l = layersAt + i * BackgroundBuffer.Layer.STRIDE
-      val kind = u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND)
-      if (kind == BackgroundBuffer.ImageKind.NONE) continue
-      val layer = BackgroundLayer()
-      when (kind) {
-        BackgroundBuffer.ImageKind.URL -> {
-          val off = b.getInt(l + BackgroundBuffer.Layer.URL_OFFSET)
-          val len = b.getInt(l + BackgroundBuffer.Layer.URL_LENGTH)
-          layer.image = String(bytes, urlsAt + off, len, Charsets.UTF_8)
-        }
-        else -> layer.gradient = gradient(b, l, kind, stopsAt)
-      }
-      layer.repeat = BackgroundRepeat(REPEAT[u8(b, l + BackgroundBuffer.Layer.REPEAT_X)], REPEAT[u8(b, l + BackgroundBuffer.Layer.REPEAT_Y)])
-      layer.attachment = BackgroundAttachment.entries[u8(b, l + BackgroundBuffer.Layer.ATTACHMENT)]
-      layer.origin = BackgroundClip.entries[u8(b, l + BackgroundBuffer.Layer.ORIGIN)]
-      layer.clip = BackgroundClip.entries[u8(b, l + BackgroundBuffer.Layer.CLIP)]
-      layer.blendMode = BackgroundBlendMode.entries[u8(b, l + BackgroundBuffer.Layer.BLEND)]
-
-      val x = offset(b.getFloat(l + BackgroundBuffer.Layer.POS_X_FRACTION), u8(b, l + BackgroundBuffer.Layer.POS_X_UNIT), b.getFloat(l + BackgroundBuffer.Layer.POS_X_OFFSET))
-      val y = offset(b.getFloat(l + BackgroundBuffer.Layer.POS_Y_FRACTION), u8(b, l + BackgroundBuffer.Layer.POS_Y_UNIT), b.getFloat(l + BackgroundBuffer.Layer.POS_Y_OFFSET))
-      layer.position = if (x.fraction == 0f && x.px == 0f && y.fraction == 0f && y.px == 0f) null else BackgroundPosition(x, y)
-
-      layer.size = when (u8(b, l + BackgroundBuffer.Layer.SIZE_KIND)) {
-        BackgroundBuffer.Size.COVER -> BackgroundSize(keyword = "cover")
-        BackgroundBuffer.Size.CONTAIN -> BackgroundSize(keyword = "contain")
-        BackgroundBuffer.Size.EXPLICIT -> BackgroundSize(
-          length(u8(b, l + BackgroundBuffer.Layer.SIZE_W_UNIT), b.getFloat(l + BackgroundBuffer.Layer.SIZE_W)),
-          length(u8(b, l + BackgroundBuffer.Layer.SIZE_H_UNIT), b.getFloat(l + BackgroundBuffer.Layer.SIZE_H)),
-        )
-        else -> null
-      }
-      layers.add(layer)
+      if (u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND) == BackgroundBuffer.ImageKind.NONE) continue
+      layers.add(layer(bytes, b, l, stopsAt, urlsAt))
     }
     return DecodedBackground(layers, color, colorSet)
+  }
+
+  private fun layer(bytes: ByteArray, b: ByteBuffer, l: Int, stopsAt: Int, urlsAt: Int): BackgroundLayer {
+    val kind = u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND)
+    val layer = BackgroundLayer()
+    when (kind) {
+      BackgroundBuffer.ImageKind.URL -> {
+        val off = b.getInt(l + BackgroundBuffer.Layer.URL_OFFSET)
+        val len = b.getInt(l + BackgroundBuffer.Layer.URL_LENGTH)
+        // An empty url() is a transparent layer, like an image that fails to load.
+        if (len > 0) layer.image = String(bytes, urlsAt + off, len, Charsets.UTF_8)
+      }
+      else -> layer.gradient = gradient(b, l, kind, stopsAt)
+    }
+    layer.repeat = BackgroundRepeat(REPEAT[u8(b, l + BackgroundBuffer.Layer.REPEAT_X)], REPEAT[u8(b, l + BackgroundBuffer.Layer.REPEAT_Y)])
+    layer.attachment = BackgroundAttachment.entries[u8(b, l + BackgroundBuffer.Layer.ATTACHMENT)]
+    layer.origin = BackgroundClip.entries[u8(b, l + BackgroundBuffer.Layer.ORIGIN)]
+    layer.clip = BackgroundClip.entries.getOrElse(u8(b, l + BackgroundBuffer.Layer.CLIP)) { BackgroundClip.BORDER_BOX }
+    layer.blendMode = BackgroundBlendMode.entries[u8(b, l + BackgroundBuffer.Layer.BLEND)]
+
+    val x = offset(b.getFloat(l + BackgroundBuffer.Layer.POS_X_FRACTION), u8(b, l + BackgroundBuffer.Layer.POS_X_UNIT), b.getFloat(l + BackgroundBuffer.Layer.POS_X_OFFSET))
+    val y = offset(b.getFloat(l + BackgroundBuffer.Layer.POS_Y_FRACTION), u8(b, l + BackgroundBuffer.Layer.POS_Y_UNIT), b.getFloat(l + BackgroundBuffer.Layer.POS_Y_OFFSET))
+    layer.position = if (x.fraction == 0f && x.px == 0f && y.fraction == 0f && y.px == 0f) null else BackgroundPosition(x, y)
+
+    layer.size = when (u8(b, l + BackgroundBuffer.Layer.SIZE_KIND)) {
+      BackgroundBuffer.Size.COVER -> BackgroundSize(keyword = "cover")
+      BackgroundBuffer.Size.CONTAIN -> BackgroundSize(keyword = "contain")
+      BackgroundBuffer.Size.EXPLICIT -> BackgroundSize(
+        length(u8(b, l + BackgroundBuffer.Layer.SIZE_W_UNIT), b.getFloat(l + BackgroundBuffer.Layer.SIZE_W)),
+        length(u8(b, l + BackgroundBuffer.Layer.SIZE_H_UNIT), b.getFloat(l + BackgroundBuffer.Layer.SIZE_H)),
+      )
+      else -> null
+    }
+    return layer
+  }
+
+  /** Mask layers; a `none` layer has no source. */
+  fun decodeMask(bytes: ByteArray): List<MaskLayer> {
+    val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val layerCount = b.getInt(BackgroundBuffer.Header.LAYER_COUNT)
+    val stopCount = b.getInt(BackgroundBuffer.Header.STOP_COUNT)
+    val layersAt = BackgroundBuffer.Header.STRIDE
+    val stopsAt = layersAt + layerCount * BackgroundBuffer.Layer.STRIDE
+    val urlsAt = stopsAt + stopCount * BackgroundBuffer.Stop.STRIDE
+    return List(layerCount) { i ->
+      val l = layersAt + i * BackgroundBuffer.Layer.STRIDE
+      val none = u8(b, l + BackgroundBuffer.Layer.IMAGE_KIND) == BackgroundBuffer.ImageKind.NONE
+      MaskLayer(
+        if (none) null else layer(bytes, b, l, stopsAt, urlsAt),
+        when (u8(b, l + BackgroundBuffer.Layer.CLIP)) {
+          BackgroundBuffer.BgBox.PADDING_BOX -> MaskClip.PADDING_BOX
+          BackgroundBuffer.BgBox.CONTENT_BOX -> MaskClip.CONTENT_BOX
+          BackgroundBuffer.BgBox.NO_CLIP -> MaskClip.NO_CLIP
+          else -> MaskClip.BORDER_BOX
+        },
+        MaskMode.entries[u8(b, l + BackgroundBuffer.Layer.MASK_MODE)],
+        MaskComposite.entries[u8(b, l + BackgroundBuffer.Layer.COMPOSITE)],
+      )
+    }
   }
 
   private fun gradient(b: ByteBuffer, l: Int, kind: Int, stopsAt: Int): Gradient {
