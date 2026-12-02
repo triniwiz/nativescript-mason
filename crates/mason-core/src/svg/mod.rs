@@ -11,6 +11,9 @@ mod style;
 mod text;
 mod xml;
 
+#[cfg(test)]
+mod tests;
+
 pub use geometry::{
     ellipse_commands, marker_vertices, multiply, parse_length, parse_number_list, parse_preserve_aspect_ratio, parse_transform,
     path_bounds, poly_commands, rect_commands, MarkerVertex, IDENTITY,
