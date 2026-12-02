@@ -19,6 +19,22 @@ internal func create_layout(_ floats: UnsafePointer<Float>?, _ count: UInt) -> U
   return Unmanaged.passRetained(layout).toOpaque()
 }
 
+internal func apply_layout_delta_entries(
+  _ context: UnsafeMutableRawPointer?,
+  _ entries: UnsafePointer<CMasonLayoutDeltaEntry>?,
+  _ count: UInt
+) {
+  guard let entries = entries, count > 0 else { return }
+  let n = Int(count)
+  for i in 0..<n {
+    let entry = entries[i]
+    guard let ptr = entry.apple_node else { continue }
+    let node = Unmanaged<MasonNode>.fromOpaque(ptr).takeUnretainedValue()
+    node.updateLayoutBox(entry.layout)
+    node.markNeedsViewApply()
+  }
+}
+
 @objc public protocol MasonElementObjc: NSObjectProtocol {
   @objc var style: MasonStyle { get }
   
@@ -707,8 +723,10 @@ extension MasonElement {
     let mason = node.mason
     if mason.inCompute { return } // re-entrant compute → skip to avoid Rust RWLock deadlock
     setComputeCache(CGSize(width: CGFloat(width), height: CGFloat(height)))
-    runPass {
-      mason_node_compute_wh_and_layout(mason.nativePtr, node.nativePtr, width, height, create_layout)
+    runDeltaPass { sinceEpoch in
+      mason_node_compute_wh_and_layout_delta(
+        mason.nativePtr, node.nativePtr, width, height, sinceEpoch, nil, apply_layout_delta_entries
+      )
     }
   }
 
@@ -729,8 +747,10 @@ extension MasonElement {
   public func computeWithMaxContent(){
     let mason = node.mason
     if mason.inCompute { return } // re-entrant compute → skip to avoid Rust RWLock deadlock
-    runPass {
-      mason_node_compute_max_content_and_layout(mason.nativePtr, node.nativePtr, create_layout)
+    runDeltaPass { sinceEpoch in
+      mason_node_compute_max_content_and_layout_delta(
+        mason.nativePtr, node.nativePtr, sinceEpoch, nil, apply_layout_delta_entries
+      )
     }
     setComputeCache(CGSize(width: CGFloat(-2), height: CGFloat(-2)))
   }
@@ -738,8 +758,10 @@ extension MasonElement {
   public func computeWithMinContent(){
     let mason = node.mason
     if mason.inCompute { return } // re-entrant compute → skip to avoid Rust RWLock deadlock
-    runPass {
-      mason_node_compute_min_content_and_layout(mason.nativePtr, node.nativePtr, create_layout)
+    runDeltaPass { sinceEpoch in
+      mason_node_compute_min_content_and_layout_delta(
+        mason.nativePtr, node.nativePtr, sinceEpoch, nil, apply_layout_delta_entries
+      )
     }
     setComputeCache(CGSize(width: CGFloat(-1), height: CGFloat(-1)))
   }
@@ -766,6 +788,25 @@ extension MasonElement {
     }
   }
 
+  /// Runs a compute + incremental delta push with Rust's lock held and applies only dirty subtrees.
+  private func runDeltaPass(_ compute: (UInt64) -> UInt64) {
+    let mason = node.mason
+    mason.passDepth += 1
+    defer {
+      mason.passDepth -= 1
+      if mason.passDepth == 0 { mason.endPass() }
+    }
+    for _ in 0..<3 {
+      let sinceEpoch = node.lastExportedEpoch
+      mason.inCompute = true
+      let newEpoch = compute(sinceEpoch)
+      mason.inCompute = false
+      node.lastExportedEpoch = newEpoch
+      MasonElementHelpers.applyDirtySubtrees(node)
+      if !mason.settleDeferredRoots() { return }
+    }
+  }
+
   /// Computes this root for the box its host offers (device px, -2 is
   /// max-content per axis) and claims it for autoComputeIfRoot. Returns its size.
   internal func computeRoot(_ width: Float, _ height: Float) -> CGSize {
@@ -780,8 +821,8 @@ extension MasonElement {
   }
 
   private var layoutSize: CGSize {
-    let layout = node.computedLayout
-    return CGSize(width: CGFloat(layout.width), height: CGFloat(layout.height))
+    let box = node.layoutBox
+    return CGSize(width: CGFloat(box.width), height: CGFloat(box.height))
   }
 
   /// Core's onMeasure. A root computes for its host's specs, each axis on its
@@ -845,8 +886,15 @@ extension MasonElement {
   }
 
   public func attachAndApply(){
-    let layout = self.layout()
-    MasonElementHelpers.applyToView(node, layout)
+    let newEpoch = mason_node_layout_delta(
+      node.mason.nativePtr,
+      node.nativePtr,
+      node.lastExportedEpoch,
+      nil,
+      apply_layout_delta_entries
+    )
+    node.lastExportedEpoch = newEpoch
+    MasonElementHelpers.applyDirtySubtrees(node)
   }
 
   /// Whether a compute for `(width, height)` would change anything already applied.
@@ -1055,7 +1103,7 @@ class MasonElementHelpers: NSObject {
     }
 
     let overflow = element.style.overflow
-    let layout = element.node.computedLayout
+    let layout = element.node.layoutBox
     let contentWidth = CGFloat(layout.contentWidth.isNaN ? 0 : layout.contentWidth / NSCMason.scale)
     let contentHeight = CGFloat(layout.contentHeight.isNaN ? 0 : layout.contentHeight / NSCMason.scale)
     let clipsX = clipsAxis(overflow.x, contentWidth, view.bounds.width)
@@ -1080,7 +1128,7 @@ class MasonElementHelpers: NSObject {
   internal static func overflowMayHit(_ view: UIView, _ point: CGPoint) -> Bool {
     guard let element = view as? MasonElement, !view.isHidden, view.alpha > 0.01,
           view.isUserInteractionEnabled, !view.clipsToBounds, !view.subviews.isEmpty else { return false }
-    let layout = element.node.computedLayout
+    let layout = element.node.layoutBox
     let contentWidth = CGFloat(layout.contentWidth.isNaN ? 0 : layout.contentWidth / NSCMason.scale)
     let contentHeight = CGFloat(layout.contentHeight.isNaN ? 0 : layout.contentHeight / NSCMason.scale)
     guard contentWidth > view.bounds.width || contentHeight > view.bounds.height else { return false }
@@ -1109,8 +1157,12 @@ class MasonElementHelpers: NSObject {
   }
   
   public static func applyToView(_ node: MasonNode , _ layout: MasonLayout){
-    let previous = node.computedLayout
+    let previousBox = node.appliedLayoutBox
+    let hadApplied = node.hasAppliedLayoutBox
     node.computedLayout = layout
+    node.needsViewApply = false
+    node.hasPendingViewApply = false
+    node.needsShadowReconcile = false
     if let view = node.view, !(view is MasonBr.FakeView) {
       // Keep `display: none` out of the render tree. The style setter already
       // does this, but a view can be created after its style was applied (the
@@ -1128,15 +1180,18 @@ class MasonElementHelpers: NSObject {
       // Same box, style and view as the last pass: only the children can need work.
       // Foreign views (sizeThatFits fallback) and inline boxes (placed by their text) always apply.
       let unchanged = node.appliedView === view && node.appliedStyleVersion == node.style.styleVersion
-        && previous.sameBox(as: layout) && MasonViewKind.isElement(view) && !(view.superview is MasonText)
+        && hadApplied && previousBox.sameBox(as: node.layoutBox)
+        && MasonViewKind.isElement(view) && !(view.superview is MasonText)
       if !unchanged {
-        applyBox(node, view, layout)
+        _ = applyBox(node, view, node.layoutBox)
         node.appliedView = view
         node.appliedStyleVersion = node.style.styleVersion
+        node.appliedLayoutBox = node.layoutBox
+        node.hasAppliedLayoutBox = true
       }
     }
     
-    if layout.tree.childCount[layout.index] > 0 {
+    if layout.hasChildren {
       // Sweep orphaned outset-shadow layers (safety net for missed per-child
       // willMove cleanup under heavy churn).
       reconcileShadowLayers(node.view)
@@ -1145,10 +1200,124 @@ class MasonElementHelpers: NSObject {
 
     if node.hasPendingScroll { (node.view as? MasonUIView)?.applyPendingScroll() }
   }
+
+  /// Applies only subtrees marked dirty by Rust delta push or local side-effect flags
+  /// (visual-only styleVersion changes, lazy views, pending scrolls, shadow-layer churn,
+  /// flattened text / inline boxes, and fixed/sticky descendants of shifted ancestors).
+  internal static func applyDirtySubtrees(
+    _ node: MasonNode,
+    ancestorMoved: Bool = false,
+    forceInlineBoxes: Bool = false
+  ) {
+    let selfDirty = node.needsViewApply
+    let descDirty = node.hasPendingViewApply
+    let shadowDirty = node.needsShadowReconcile
+    let needsFixedSticky = ancestorMoved && (node.hasFixedOrStickyDescendant || node.isFixedOrSticky)
+    if !selfDirty && !descDirty && !shadowDirty && !needsFixedSticky && !forceInlineBoxes && !node.hasPendingScroll {
+      return
+    }
+    node.needsViewApply = false
+    node.hasPendingViewApply = false
+    node.needsShadowReconcile = false
+
+    var moved = false
+    var appliedTextContainer = false
+
+    if let view = node.view, !(view is MasonBr.FakeView) {
+      let removed = node.style.display == .None || MasonDetails.isHidden(node)
+      let hidden = removed || node.style.hidesView
+      if view.isHidden != hidden {
+        view.isHidden = hidden
+      }
+      if removed {
+        return
+      }
+      let isInlineBox = view.superview is MasonText
+      let forceSelf = (ancestorMoved && node.isFixedOrSticky) || (forceInlineBoxes && isInlineBox)
+      if selfDirty || forceSelf || node.appliedView !== view || node.appliedStyleVersion != node.style.styleVersion {
+        let unchanged = !forceSelf
+          && node.appliedView === view
+          && node.appliedStyleVersion == node.style.styleVersion
+          && node.hasAppliedLayoutBox
+          && node.appliedLayoutBox.sameBox(as: node.layoutBox)
+          && MasonViewKind.isElement(view)
+          && !isInlineBox
+        if !unchanged {
+          moved = applyBox(node, view, node.layoutBox)
+          node.appliedView = view
+          node.appliedStyleVersion = node.style.styleVersion
+          node.appliedLayoutBox = node.layoutBox
+          node.hasAppliedLayoutBox = true
+          if view is MasonText {
+            appliedTextContainer = true
+          }
+        }
+      }
+    }
+
+    let passMoved = ancestorMoved || moved
+    let passForceInlineBoxes = forceInlineBoxes || appliedTextContainer
+    let hasChildren = node.layoutBox.childCount > 0 || !node.children.isEmpty
+    if hasChildren {
+      if selfDirty || descDirty || shadowDirty {
+        reconcileShadowLayers(node.view)
+      }
+      if descDirty || (passMoved && node.hasFixedOrStickyDescendant) || passForceInlineBoxes {
+        applyDirtyChildren(node, ancestorMoved: passMoved, forceInlineBoxes: passForceInlineBoxes)
+      }
+    }
+
+    if node.hasPendingScroll { (node.view as? MasonUIView)?.applyPendingScroll() }
+  }
+
+  private static func applyDirtyChildren(
+    _ node: MasonNode,
+    ancestorMoved: Bool,
+    forceInlineBoxes: Bool
+  ) {
+    let parentText = MasonViewKind.textContainer(node.view)
+    for child in node.children where child.nativePtr != nil {
+      if child.type == .text {
+        continue
+      }
+
+      // A flattened text container is drawn by its parent, but its inline boxes are still laid out.
+      if let parentText = parentText, let childText = MasonViewKind.textContainer(child.view),
+         parentText.engine.shouldFlattenTextContainer(childText) {
+        if child.needsViewApply || child.hasPendingViewApply || forceInlineBoxes || child.view?.frame != .zero {
+          child.needsViewApply = false
+          child.hasPendingViewApply = false
+          child.view?.frame = .zero
+          applyDirtyChildren(child, ancestorMoved: ancestorMoved, forceInlineBoxes: forceInlineBoxes)
+        }
+        continue
+      }
+
+      applyDirtySubtrees(child, ancestorMoved: ancestorMoved, forceInlineBoxes: forceInlineBoxes)
+    }
+  }
   
   
   
   private static func applyToChildren(_ node: MasonNode, _ layout: MasonLayout) {
+    if layout.isInlineBacked {
+      let parentText = MasonViewKind.textContainer(node.view)
+      for child in node.children where child.nativePtr != nil {
+        if child.type == .text {
+          continue
+        }
+        let childLayout = child.computedLayout
+        if let parentText = parentText, let childText = MasonViewKind.textContainer(child.view),
+           parentText.engine.shouldFlattenTextContainer(childText) {
+          child.view?.frame = .zero
+          child.computedLayout = childLayout
+          applyToChildren(child, childLayout)
+          continue
+        }
+        applyToView(child, childLayout)
+      }
+      return
+    }
     let tree = layout.tree
     let childCount = tree.childCount[layout.index]
     guard childCount > 0 else { return }
@@ -1179,7 +1348,9 @@ class MasonElementHelpers: NSObject {
   }
 
   /// Applies `layout` to `view`: frame, clipping, mask, shadow and scroll content size.
-  private static func applyBox(_ node: MasonNode, _ view: UIView, _ layout: MasonLayout) {
+  /// Returns true when the view's frame changed.
+  @discardableResult
+  private static func applyBox(_ node: MasonNode, _ view: UIView, _ layout: MasonLayoutBox) -> Bool {
     var isTextView = false
     var realLayout = layout
     var hasWidthConstraint: Bool = false
@@ -1188,7 +1359,7 @@ class MasonElementHelpers: NSObject {
     let nodeOverflow = node.style.overflow
     if let view = view as? MasonText {
       isTextView = true
-      realLayout = view.node.computedLayout
+      realLayout = view.node.layoutBox
       let styleSize = view.node.style.size
       hasWidthConstraint = styleSize.width != .Auto
       hasHeightConstraint = styleSize.height != .Auto
@@ -1220,8 +1391,8 @@ class MasonElementHelpers: NSObject {
         width = grown
       }
 
-      if(overflow.y == .Visible && !hasHeightConstraint && realLayout.contentSize.height > realLayout.height){
-        height = CGFloat(realLayout.contentSize.height.isNaN ? 0 : realLayout.contentSize.height/NSCMason.scale)
+      if(overflow.y == .Visible && !hasHeightConstraint && realLayout.contentHeight > realLayout.height){
+        height = CGFloat(realLayout.contentHeight.isNaN ? 0 : realLayout.contentHeight/NSCMason.scale)
       }
     }
 
@@ -1502,6 +1673,7 @@ class MasonElementHelpers: NSObject {
     if let masonView = masonView, masonView.bounds.origin != .zero {
       masonView.contentOffset = masonView.bounds.origin
     }
+    return view.frame != frameBefore
   }
 
   /// Remove outset-shadow sublayers in `container` whose owner is no longer a

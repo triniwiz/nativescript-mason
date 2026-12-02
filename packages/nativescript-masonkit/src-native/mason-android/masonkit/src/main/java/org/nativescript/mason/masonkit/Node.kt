@@ -102,6 +102,55 @@ open class Node internal constructor(
   // every child on every text-style write.
   internal var hasTextDescendant = false
 
+  // Incremental layout application flags: set by MasonLayoutTree.applyDelta
+  // and style/view mutations, cleared as applyLayoutFlat visits each node.
+  @JvmField
+  internal var needsLayoutApply = false
+
+  @JvmField
+  internal var hasPendingLayoutApply = false
+
+  // Sticky hints mirroring hasTextDescendant: let applyLayoutFlat skip clean
+  // subtrees while still repositioning position:fixed/sticky descendants of
+  // shifted ancestors and honoring Li's own onLayout contract.
+  @JvmField
+  internal var hasFixedOrStickyDescendant = false
+
+  @JvmField
+  internal var hasLiDescendant = false
+
+  internal val isFixedOrSticky: Boolean
+    get() {
+      if (!style.isValueInitialized) return false
+      val pos = style.values.get(StyleKeys.POSITION)
+      return pos == Position.Fixed.value || pos == Position.Sticky.value
+    }
+
+  internal fun markNeedsLayoutApply() {
+    needsLayoutApply = true
+    var anc = layoutParent
+    while (anc != null && !anc.hasPendingLayoutApply) {
+      anc.hasPendingLayoutApply = true
+      anc = anc.layoutParent
+    }
+  }
+
+  internal fun markHasFixedOrStickyDescendant() {
+    var anc = layoutParent
+    while (anc != null && !anc.hasFixedOrStickyDescendant) {
+      anc.hasFixedOrStickyDescendant = true
+      anc = anc.layoutParent
+    }
+  }
+
+  internal fun markHasLiDescendant() {
+    var anc = layoutParent
+    while (anc != null && !anc.hasLiDescendant) {
+      anc.hasLiDescendant = true
+      anc = anc.layoutParent
+    }
+  }
+
   internal var everParentOfCheckedText = false
 
   internal var lastTextAttachParent: Node? = null
@@ -196,7 +245,11 @@ open class Node internal constructor(
   val computedLayout: Layout
     get() {
       if (layoutTreeRef.nodeCount == 0) return Layout.empty
-      return Layout.fromMasonTree(layoutTreeRef, layoutTreeIndex)
+      return if (layoutTreeRef.isDeltaTree && !layoutTreeRef.pendingFullApply) {
+        Layout.fromNode(this)
+      } else {
+        Layout.fromMasonTree(layoutTreeRef, layoutTreeIndex)
+      }
     }
 
   val computedPaddingIsEmpty get() = nv().paddingIsEmpty
@@ -249,6 +302,21 @@ open class Node internal constructor(
       // text-bearing node got attached.
       if (value != null && (view is TextContainer || hasTextDescendant)) {
         markHasTextDescendant(value)
+      }
+      if (value != null) {
+        if (hasFixedOrStickyDescendant || isFixedOrSticky) {
+          markHasFixedOrStickyDescendant()
+        }
+        if (view is Li || hasLiDescendant) {
+          markHasLiDescendant()
+        }
+        if (needsLayoutApply || hasPendingLayoutApply) {
+          var anc: Node? = value
+          while (anc != null && !anc.hasPendingLayoutApply) {
+            anc.hasPendingLayoutApply = true
+            anc = anc.layoutParent
+          }
+        }
       }
     }
     get() {
@@ -465,6 +533,17 @@ open class Node internal constructor(
     }
 
   var view: Any? = null
+    set(value) {
+      if (field !== value) {
+        field = value
+        if (value is Li) {
+          markHasLiDescendant()
+        }
+        if (value != null) {
+          markNeedsLayoutApply()
+        }
+      }
+    }
 
   internal val children = ChildList(4)
   internal val style = Style(this)

@@ -206,6 +206,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeGetStateBuffer",
                 "nativeNodeSetSegmentsPacked",
                 "nativeNodeComputeWithSizeAndLayoutInto",
+                "nativeNodeLayoutDeltaInto",
+                "nativeNodeComputeWithSizeAndLayoutDeltaInto",
+                "nativeNodeComputeAndLayoutDeltaInto",
             ];
 
             let native_helper_signatures = if ret >= ANDROID_O {
@@ -254,6 +257,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJ)I",
                     "(JJ[F[J[I)V",
                     "(JJFF[F)I",
+                    "(JJJ[I[F[J)I",
+                    "(JJFFJ[I[F[J)I",
+                    "(JJJ[I[F[J)I",
                 ]
             } else {
                 [
@@ -301,6 +307,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "!(JJ)I",
                     "!(JJ[F[J[I)V",
                     "!(JJFF[F)I",
+                    "!(JJJ[I[F[J)I",
+                    "!(JJFFJ[I[F[J)I",
+                    "!(JJJ[I[F[J)I",
                 ]
             };
 
@@ -353,6 +362,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeGetStateBuffer as *mut c_void,
                     node::NodeNativeSetSegmentsPacked as *mut c_void,
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
+                    node::nativeLayoutDeltaInto as *mut c_void,
+                    node::nativeComputeWithSizeAndLayoutDeltaInto as *mut c_void,
+                    node::nativeComputeAndLayoutDeltaInto as *mut c_void,
                 ]
             } else {
                 [
@@ -400,6 +412,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeGetStateBuffer as *mut c_void,
                     node::NodeNativeSetSegmentsPacked as *mut c_void,
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
+                    node::nativeLayoutDeltaInto as *mut c_void,
+                    node::nativeComputeWithSizeAndLayoutDeltaInto as *mut c_void,
+                    node::nativeComputeAndLayoutDeltaInto as *mut c_void,
                 ]
             };
 

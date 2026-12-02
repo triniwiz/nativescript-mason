@@ -66,4 +66,32 @@ final class ApplyToViewPerfTests: XCTestCase {
       root.attachAndApply()
     }
   }
+
+  func test_perf_incremental_single_leaf_mutation() {
+    let root = MasonUIView.createFlexView(mason)
+    root.setSize(2000, 2000)
+    root.flexDirection = .Column
+    var target: MasonUIView?
+    for r in 0..<10 {
+      let row = MasonUIView.createFlexView(mason)
+      row.flexDirection = .Row
+      row.setSize(2000, 100)
+      for c in 0..<100 {
+        let child = MasonUIView(mason: mason)
+        child.setSize(20, 20)
+        row.addView(child)
+        if r == 9 && c == 99 { target = child }
+      }
+      root.addView(row)
+    }
+
+    let leaf = target!
+    root.computeWithSize(2000, 2000)
+    var toggle = false
+    measure {
+      toggle.toggle()
+      leaf.setSize(toggle ? 24 : 20, toggle ? 30 : 20)
+      root.computeWithSize(2000, 2000)
+    }
+  }
 }

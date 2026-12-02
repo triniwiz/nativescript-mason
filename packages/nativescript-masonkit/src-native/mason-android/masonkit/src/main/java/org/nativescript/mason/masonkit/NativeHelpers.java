@@ -149,6 +149,32 @@ public class NativeHelpers {
                                                            float[] output);
 
   @FastNative
+  static native int nativeNodeLayoutDeltaInto(long mason,
+                                              long node,
+                                              long sinceEpoch,
+                                              int[] outNodeIds,
+                                              float[] outLayouts,
+                                              long[] outMeta);
+
+  @FastNative
+  static native int nativeNodeComputeWithSizeAndLayoutDeltaInto(long mason,
+                                                                long node,
+                                                                float width,
+                                                                float height,
+                                                                long sinceEpoch,
+                                                                int[] outNodeIds,
+                                                                float[] outLayouts,
+                                                                long[] outMeta);
+
+  @FastNative
+  static native int nativeNodeComputeAndLayoutDeltaInto(long mason,
+                                                        long node,
+                                                        long sinceEpoch,
+                                                        int[] outNodeIds,
+                                                        float[] outLayouts,
+                                                        long[] outMeta);
+
+  @FastNative
   static native long[] nativeNodeGetFloatRectWithIds(long mason, long node);
 
   @FastNative

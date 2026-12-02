@@ -1,5 +1,5 @@
 use crate::{CMason, CMasonNode};
-use mason_core::{InlineSegment, Size};
+use mason_core::{AppleLayoutDelta, InlineSegment, LayoutDeltaRecord, Mason, Size};
 use once_cell::sync::Lazy;
 use std::collections::HashSet;
 use std::ffi::{c_float, c_longlong, c_void};
@@ -530,6 +530,54 @@ pub extern "C" fn mason_node_layout(
     }
 }
 
+pub type CMasonLayoutRecord = LayoutDeltaRecord;
+pub type CMasonLayoutDeltaEntry = AppleLayoutDelta;
+pub type CMasonLayoutDeltaCallback =
+    extern "C" fn(*mut c_void, *const CMasonLayoutDeltaEntry, usize);
+
+fn export_delta_with_callback(
+    mason: &Mason,
+    node_id: mason_core::Id,
+    since_epoch: u64,
+    context: *mut c_void,
+    callback: CMasonLayoutDeltaCallback,
+) -> u64 {
+    use std::cell::RefCell;
+    thread_local! {
+        static DELTA_SCRATCH: RefCell<Vec<AppleLayoutDelta>> = const { RefCell::new(Vec::new()) };
+    }
+    let mut entries = DELTA_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+    let epoch = mason.layout_delta_apple_into(node_id, since_epoch, &mut entries);
+    callback(context, entries.as_ptr(), entries.len());
+    entries.clear();
+    DELTA_SCRATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if entries.capacity() > slot.capacity() {
+            *slot = entries;
+        }
+    });
+    epoch
+}
+
+#[no_mangle]
+pub extern "C" fn mason_node_layout_delta(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    since_epoch: u64,
+    context: *mut c_void,
+    callback: CMasonLayoutDeltaCallback,
+) -> u64 {
+    if mason.is_null() || node.is_null() {
+        callback(context, std::ptr::null(), 0);
+        return since_epoch;
+    }
+    unsafe {
+        let mason = &(*mason).0;
+        let node = &(*node).0;
+        export_delta_with_callback(mason, node.id(), since_epoch, context, callback)
+    }
+}
+
 /// 0 horizontal-tb, 1 vertical-rl, 2 vertical-lr.
 #[no_mangle]
 pub extern "C" fn mason_node_get_writing_mode(mason: *mut CMason, node: *mut CMasonNode) -> u8 {
@@ -911,6 +959,92 @@ pub extern "C" fn mason_node_compute_min_content_and_layout(
         mason.compute_size(node.id(), size);
         let output = mason.layout(node.id());
         layout(output.as_ptr(), output.len())
+    }
+}
+
+/// Combined compute-with-size + incremental layout delta in a single FFI crossing.
+#[no_mangle]
+pub extern "C" fn mason_node_compute_wh_and_layout_delta(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    width: c_float,
+    height: c_float,
+    since_epoch: u64,
+    context: *mut c_void,
+    callback: CMasonLayoutDeltaCallback,
+) -> u64 {
+    if mason.is_null() || node.is_null() {
+        callback(context, std::ptr::null(), 0);
+        return since_epoch;
+    }
+    unsafe {
+        let mason = &mut (*mason).0;
+        let node = &(*node).0;
+        mason.compute_wh(node.id(), width, height);
+        export_delta_with_callback(mason, node.id(), since_epoch, context, callback)
+    }
+}
+
+/// Combined compute (auto size) + incremental layout delta in a single FFI crossing.
+#[no_mangle]
+pub extern "C" fn mason_node_compute_and_layout_delta(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    since_epoch: u64,
+    context: *mut c_void,
+    callback: CMasonLayoutDeltaCallback,
+) -> u64 {
+    if mason.is_null() || node.is_null() {
+        callback(context, std::ptr::null(), 0);
+        return since_epoch;
+    }
+    unsafe {
+        let mason = &mut (*mason).0;
+        let node = &(*node).0;
+        mason.compute(node.id());
+        export_delta_with_callback(mason, node.id(), since_epoch, context, callback)
+    }
+}
+
+/// Combined compute-max-content + incremental layout delta in a single FFI crossing.
+#[no_mangle]
+pub extern "C" fn mason_node_compute_max_content_and_layout_delta(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    since_epoch: u64,
+    context: *mut c_void,
+    callback: CMasonLayoutDeltaCallback,
+) -> u64 {
+    if mason.is_null() || node.is_null() {
+        callback(context, std::ptr::null(), 0);
+        return since_epoch;
+    }
+    unsafe {
+        let mason = &mut (*mason).0;
+        let node = &(*node).0;
+        mason.compute_size(node.id(), Size::max_content());
+        export_delta_with_callback(mason, node.id(), since_epoch, context, callback)
+    }
+}
+
+/// Combined compute-min-content + incremental layout delta in a single FFI crossing.
+#[no_mangle]
+pub extern "C" fn mason_node_compute_min_content_and_layout_delta(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    since_epoch: u64,
+    context: *mut c_void,
+    callback: CMasonLayoutDeltaCallback,
+) -> u64 {
+    if mason.is_null() || node.is_null() {
+        callback(context, std::ptr::null(), 0);
+        return since_epoch;
+    }
+    unsafe {
+        let mason = &mut (*mason).0;
+        let node = &(*node).0;
+        mason.compute_size(node.id(), Size::min_content());
+        export_delta_with_callback(mason, node.id(), since_epoch, context, callback)
     }
 }
 
