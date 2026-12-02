@@ -8,7 +8,7 @@ use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
 use super::style_write_keys::property;
-use crate::style::{StateKeys, StyleKeys as K};
+use crate::style::{stamp_physical, StateKeys, StyleKeys as K};
 use cssparser::{ParseError, Parser, Token};
 
 type PResult<'i, T> = Result<T, ParseError<'i, ()>>;
@@ -80,11 +80,48 @@ pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [
     }
     for (name, value) in declarations {
         match apply_one(&name, &value, basis, current, buf) {
-            Some(bits) => applied.state |= bits,
+            Some(bits) => {
+                if let Some((order, len, mask)) = physical_slots(&name) {
+                    stamp_physical(buf, order, len, mask);
+                }
+                applied.state |= bits;
+            }
             None => applied.rest.push((name, value)),
         }
     }
     applied
+}
+
+/// The logical group and physical slots a declaration writes, so it wins over older logical values.
+fn physical_slots(name: &str) -> Option<(K, usize, u32)> {
+    let side = |side: &str| match side {
+        "" => Some(0b1111),
+        "-top" => Some(0b1),
+        "-right" => Some(0b10),
+        "-bottom" => Some(0b100),
+        "-left" => Some(0b1000),
+        _ => None,
+    };
+    if let Some(rest) = name.strip_prefix("margin") {
+        return side(rest).map(|mask| (K::MARGIN_ORDER, 8, mask));
+    }
+    if let Some(rest) = name.strip_prefix("padding") {
+        return side(rest).map(|mask| (K::PADDING_ORDER, 8, mask));
+    }
+    Some(match name {
+        "inset" => (K::INSET_ORDER, 8, 0b1111),
+        "top" => (K::INSET_ORDER, 8, 0b1),
+        "right" => (K::INSET_ORDER, 8, 0b10),
+        "bottom" => (K::INSET_ORDER, 8, 0b100),
+        "left" => (K::INSET_ORDER, 8, 0b1000),
+        "width" => (K::SIZE_ORDER, 12, 0b1),
+        "height" => (K::SIZE_ORDER, 12, 0b10),
+        "min-width" => (K::SIZE_ORDER, 12, 0b100),
+        "min-height" => (K::SIZE_ORDER, 12, 0b1000),
+        "max-width" => (K::SIZE_ORDER, 12, 0b10000),
+        "max-height" => (K::SIZE_ORDER, 12, 0b100000),
+        _ => return None,
+    })
 }
 
 /// The StyleWrite property behind a box or decoration declaration, and the state it touches.
@@ -645,6 +682,20 @@ mod tests {
         assert_eq!(u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()), 0xff00_00ff, "in either order");
         apply_block("border-left: 1px solid currentColor", &BASIS, 0xff11_2233, &mut buf);
         assert_eq!(u32::from_le_bytes(buf[at..at + 4].try_into().unwrap()), 0xff11_2233, "else the element's color");
+    }
+
+    #[test]
+    fn physical_sides_win_over_older_logical_ones() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let order = K::MARGIN_ORDER as usize;
+        // A UA margin-block-start written before the attribute.
+        buf[order + 4] = 1;
+        buf[K::LOGICAL_SEQ as usize] = 1;
+        apply_block("margin: 4px 8px; width: 10px", &BASIS, 0, &mut buf);
+        assert_eq!(&buf[order..order + 4], &[2, 2, 2, 2]);
+        assert_eq!(buf[K::SIZE_ORDER as usize], 0, "a group without logical values isn't stamped");
+        apply_block("margin-left: 1px", &BASIS, 0, &mut buf);
+        assert_eq!(&buf[order..order + 4], &[2, 2, 2, 3]);
     }
 
     #[test]
