@@ -74,7 +74,7 @@ private let pxPerPt: Float = 96.0 / 72.0
 /// CSS px for one length token, before the density multiply. `em` resolves
 /// against `emBasis` (the element's own font size) when given, else the root
 /// font size — matching `tokenToDevicePx` in style.ts.
-private func cssPxForUnit(_ num: Float, _ unit: String?, _ emBasis: Float?) -> Float {
+func cssPxForUnit(_ num: Float, _ unit: String?, _ emBasis: Float?) -> Float {
   switch unit {
   case "rem": return num * NSCMason.rootFontSize
   case "em": return num * ((emBasis ?? 0) > 0 ? emBasis! : NSCMason.rootFontSize)

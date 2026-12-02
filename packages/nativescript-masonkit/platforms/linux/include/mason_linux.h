@@ -108,6 +108,8 @@ void mason_gtk_css_linear_gradient(void *element, double angle, int32_t corner_x
 void mason_gtk_css_radial_gradient(void *element, double center_x, double center_y, double radius_x, double radius_y, const char *stops, const char *interpolation);
 void mason_gtk_css_background_image(void *element, const char *source, int32_t fit, int32_t align_x, int32_t align_y);
 void mason_gtk_css_set_layers(void *element, const char *spec);
+double mason_gtk_css_set_background(void *element, uint32_t property, const char *value);
+void mason_gtk_css_set_app_folder(const char *path);
 void mason_gtk_css_set_box_shadow(void *element, const char *spec);
 void mason_gtk_css_set_filter(void *element, const char *spec, bool backdrop);
 void mason_gtk_css_set_mask(void *element, int32_t which, const char *spec);

@@ -211,12 +211,6 @@ extension Background {
   }
 
   private func drawLayer(_ layer: BackgroundLayer, on view: UIView?, on caLayer: CALayer?, in context: CGContext, paintRect: CGRect, area: CGRect) {
-    // Draw layer color (before gradient or image)
-    if let color = layer.backgroundColor {
-      context.setFillColor(color.cgColor)
-      context.fill(paintRect)
-    }
-
     if layer.gradient != nil {
       drawGradient(layer: layer, context: context, paintRect: paintRect, area: area)
     }
@@ -250,8 +244,8 @@ extension Background {
     let (width, height) = roundedTileSize(layer, area: area, resolveBitmapSize(layer.size, imgW: area.width, imgH: area.height, areaW: area.width, areaH: area.height))
     if width <= 0 || height <= 0 { return }
 
-    // if size changed since last shader creation, clear cache
-    if layer.shader != nil && (layer.shaderWidth != width || layer.shaderHeight != height) {
+    let currentColor = gradient.usesCurrentColor ? style.resolvedColor : 0
+    if layer.shader != nil && (layer.shaderWidth != width || layer.shaderHeight != height || layer.shaderColor != currentColor) {
       layer.shader = nil
     }
 
@@ -262,17 +256,17 @@ extension Background {
     var lineLength: CGFloat = 0
     switch kind {
     case "linear":
-      (lineStart, lineEnd) = linearGradientPoints(direction: gradient.direction, width: width, height: height)
+      (lineStart, lineEnd) = linearGradientPoints(gradient, width: width, height: height)
       lineLength = hypot(lineEnd.x - lineStart.x, lineEnd.y - lineStart.y)
     case "radial":
-      radial = resolveRadialGradientShape(direction: gradient.direction, width: width, height: height)
+      radial = resolveRadialGradientShape(gradient, width: width, height: height)
       lineLength = radial.rx
     default:
       break
     }
 
     if layer.shader == nil {
-      let parsed = parseGradientStops(gradient.stops, lineLength: lineLength)
+      let parsed = resolveGradientStops(gradient, lineLength: lineLength, currentColor: currentColor)
       if parsed.colors.isEmpty { return }
       var (colors, locations) = expandInterpolatedStops(parsed.colors, parsed.locations, gradient.interpolation)
       layer.shaderExtent = 1
@@ -296,6 +290,7 @@ extension Background {
       layer.shaderLocations = locations
       layer.shaderWidth = width
       layer.shaderHeight = height
+      layer.shaderColor = currentColor
     }
     guard let shader = layer.shader else { return }
 
@@ -316,8 +311,9 @@ extension Background {
       context.drawRadialGradient(shader, startCenter: .zero, startRadius: 0, endCenter: .zero,
                                  endRadius: radial.rx * layer.shaderExtent, options: options)
     case "conic":
+      let center = CGPoint(x: gradient.center.x.resolve(area: width, drawSize: 0), y: gradient.center.y.resolve(area: height, drawSize: 0))
       drawConicGradient(context: context, colors: layer.shaderColors, locations: layer.shaderLocations,
-                        direction: gradient.direction, width: width, height: height)
+                        from: Double(gradient.angle) / 360, center: center, width: width, height: height)
     default:
       break
     }
@@ -469,38 +465,27 @@ func resolveBitmapSize(_ size: BackgroundSize?, imgW: CGFloat, imgH: CGFloat, ar
 }
 
 /// The CSS gradient line for a `width` x `height` box.
-func linearGradientPoints(direction: String?, width: CGFloat, height: CGFloat) -> (CGPoint, CGPoint) {
-  let (dx, dy) = linearGradientDirection(direction, width: width, height: height)
+func linearGradientPoints(_ g: Gradient, width: CGFloat, height: CGFloat) -> (CGPoint, CGPoint) {
+  var dx: CGFloat, dy: CGFloat
+  if g.cornerX != 0 && g.cornerY != 0 {
+    let n = hypot(width, height)
+    (dx, dy) = n > 0 ? (CGFloat(g.cornerX) * height / n, CGFloat(g.cornerY) * width / n) : (0, 1)
+  } else {
+    let deg = g.angle.truncatingRemainder(dividingBy: 360)
+    switch deg < 0 ? deg + 360 : deg {
+    case 0: (dx, dy) = (0, -1)
+    case 90: (dx, dy) = (1, 0)
+    case 180: (dx, dy) = (0, 1)
+    case 270: (dx, dy) = (-1, 0)
+    default:
+      let rad = g.angle * .pi / 180
+      (dx, dy) = (sin(rad), -cos(rad))
+    }
+  }
   let half = (abs(width * dx) + abs(height * dy)) / 2
   let cx = width / 2
   let cy = height / 2
   return (CGPoint(x: cx - dx * half, y: cy - dy * half), CGPoint(x: cx + dx * half, y: cy + dy * half))
-}
-
-/// Unit vector of the gradient line (y down); `to bottom` when unset or unreadable.
-private func linearGradientDirection(_ direction: String?, width: CGFloat, height: CGFloat) -> (CGFloat, CGFloat) {
-  let dir = direction?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-  if dir.hasPrefix("to ") {
-    var x: CGFloat = 0
-    var y: CGFloat = 0
-    for word in dir.dropFirst(3).split(separator: " ") {
-      switch word {
-      case "top": y = -1
-      case "bottom": y = 1
-      case "left": x = -1
-      case "right": x = 1
-      default: return (0, 1)
-      }
-    }
-    if x != 0 && y != 0 {
-      let n = hypot(width, height)
-      return n > 0 ? (x * height / n, y * width / n) : (0, 1)
-    }
-    return x == 0 && y == 0 ? (0, 1) : (x, y)
-  }
-  guard let turns = cssAngleInTurns(dir) else { return (0, 1) }
-  let rad = CGFloat(turns) * 2 * .pi
-  return (sin(rad), -cos(rad))
 }
 
 /// A repeating gradient's stops tiled across 0...1: the first-to-last stop span repeats both
@@ -582,25 +567,8 @@ func sampleGradient(_ colors: [CGColor], _ locations: [CGFloat], _ t: CGFloat) -
 
 /// A conic gradient over a `width` x `height` tile. CoreGraphics has none, so it is drawn as
 /// thin wedges around the centre (about 2pt of arc each at the far corner).
-private func drawConicGradient(context: CGContext, colors: [CGColor], locations: [CGFloat], direction: String?, width: CGFloat, height: CGFloat) {
+private func drawConicGradient(context: CGContext, colors: [CGColor], locations: [CGFloat], from: Double, center: CGPoint, width: CGFloat, height: CGFloat) {
   guard !colors.isEmpty else { return }
-  var from: Double = 0
-  var center = CGPoint(x: width / 2, y: height / 2)
-  if let dir = direction?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-    var rest = dir
-    var position: String? = nil
-    if let at = dir.range(of: "at "), at.lowerBound == dir.startIndex || dir[dir.index(before: at.lowerBound)] == " " {
-      position = String(dir[at.upperBound...]).trimmingCharacters(in: .whitespaces)
-      rest = String(dir[..<at.lowerBound])
-    }
-    let tokens = rest.split(separator: " ").map(String.init)
-    if let i = tokens.firstIndex(of: "from"), i + 1 < tokens.count, let turns = cssAngleInTurns(tokens[i + 1]) {
-      from = turns
-    }
-    if let position = position, !position.isEmpty {
-      center = resolvePositionKeywords(position, width: width, height: height)
-    }
-  }
   let radius = [
     hypot(center.x, center.y), hypot(width - center.x, center.y),
     hypot(center.x, height - center.y), hypot(width - center.x, height - center.y)
@@ -630,24 +598,6 @@ private func drawConicGradient(context: CGContext, colors: [CGColor], locations:
   context.restoreGState()
 }
 
-/// Resolve the centre point of a radial-gradient from the CSS direction string.
-///
-/// Accepted formats: "circle at top left", "ellipse at 30% 70%",
-/// "at center", "circle", etc.  Defaults to the element centre (50% 50%).
-func resolveRadialGradientCenter(direction: String?, width: CGFloat, height: CGFloat) -> CGPoint {
-  let defaultCenter = CGPoint(x: width / 2, y: height / 2)
-  guard let dir = direction?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
-    return defaultCenter
-  }
-
-  // Extract the portion after "at " (`at 30% 70%` alone has no shape before it)
-  guard let atRange = dir.hasPrefix("at ") ? dir.range(of: "at ") : dir.range(of: " at ") else { return defaultCenter }
-  let positionStr = String(dir[atRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-  if positionStr.isEmpty { return defaultCenter }
-
-  return resolvePositionKeywords(positionStr, width: width, height: height)
-}
-
 /// A radial gradient's centre and ending shape radii, in points.
 struct RadialGradientShape: Equatable {
   var center: CGPoint
@@ -662,167 +612,120 @@ struct RadialGradientShape: Equatable {
   }
 }
 
-/// The ending shape of `radial-gradient(<shape> <size> at <position>, ...)` per CSS Images 3:
-/// `circle` or `ellipse`, a size keyword (default `farthest-corner`) or explicit radii.
-func resolveRadialGradientShape(direction: String?, width: CGFloat, height: CGFloat) -> RadialGradientShape {
-  let center = resolveRadialGradientCenter(direction: direction, width: width, height: height)
-  var prelude = direction?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-  if prelude.hasPrefix("at ") {
-    prelude = ""
-  } else if let at = prelude.range(of: " at ") {
-    prelude = String(prelude[..<at.lowerBound])
-  }
-  var circle = false, ellipse = false
-  var keyword = "farthest-corner"
-  var radii: [CGFloat] = []
-  for token in prelude.split(separator: " ").map(String.init) {
-    switch token {
-    case "circle": circle = true
-    case "ellipse": ellipse = true
-    case "closest-side", "closest-corner", "farthest-side", "farthest-corner": keyword = token
-    default:
-      switch parseLengthPercentage(token) {
-      case .Points(let px)?: radii.append(CGFloat(px) / CGFloat(NSCMason.scale))
-      case .Percent(let f)?: radii.append(CGFloat(f) * (radii.isEmpty ? width : height))
-      default: break
-      }
-    }
-  }
-  // One length and no shape keyword is a circle.
-  if !ellipse && radii.count == 1 { circle = true }
+/// The ending shape of a radial gradient, per CSS Images 3.
+func resolveRadialGradientShape(_ g: Gradient, width: CGFloat, height: CGFloat) -> RadialGradientShape {
+  let center = CGPoint(x: g.center.x.resolve(area: width, drawSize: 0), y: g.center.y.resolve(area: height, drawSize: 0))
   let minRadius: CGFloat = 0.01
-  if circle, let r = radii.first {
-    return RadialGradientShape(center: center, rx: max(r, minRadius), ry: max(r, minRadius))
+  if g.radialSize == BackgroundBuffer.RadialSize.LENGTHS, let rx = g.radiusX {
+    let x = rx.fraction * width + rx.points
+    let y = g.circle ? x : (g.radiusY.map { $0.fraction * height + $0.points } ?? x)
+    return RadialGradientShape(center: center, rx: max(x, minRadius), ry: max(y, minRadius))
   }
-  if !circle && radii.count >= 2 {
-    return RadialGradientShape(center: center, rx: max(radii[0], minRadius), ry: max(radii[1], minRadius))
-  }
-  let closest = keyword.hasPrefix("closest")
+  let closest = g.radialSize == BackgroundBuffer.RadialSize.CLOSEST_SIDE || g.radialSize == BackgroundBuffer.RadialSize.CLOSEST_CORNER
+  let corner = g.radialSize == BackgroundBuffer.RadialSize.CLOSEST_CORNER || g.radialSize == BackgroundBuffer.RadialSize.FARTHEST_CORNER
   let sx = closest ? min(center.x, width - center.x) : max(center.x, width - center.x)
   let sy = closest ? min(center.y, height - center.y) : max(center.y, height - center.y)
   var rx: CGFloat, ry: CGFloat
-  if circle {
-    let r = keyword.hasSuffix("corner") ? hypot(sx, sy) : (closest ? min(sx, sy) : max(sx, sy))
+  if g.circle {
+    let r = corner ? hypot(sx, sy) : (closest ? min(sx, sy) : max(sx, sy))
     rx = r
     ry = r
   } else {
     // A corner ellipse keeps the side ellipse's aspect ratio and passes through the corner.
-    let k: CGFloat = keyword.hasSuffix("corner") ? sqrt(2) : 1
+    let k: CGFloat = corner ? sqrt(2) : 1
     rx = sx * k
     ry = sy * k
   }
   return RadialGradientShape(center: center, rx: max(rx, minRadius), ry: max(ry, minRadius))
 }
 
-/// Convert a CSS background-position value (keyword or percentage based) to
-/// absolute pixel coordinates.
-private func resolvePositionKeywords(_ position: String, width: CGFloat, height: CGFloat) -> CGPoint {
-  let parts = position.split(separator: " ").map { String($0) }
-
-  func resolveToken(_ token: String, horizontal: Bool) -> CGFloat {
-    switch token {
-    case "left":   return 0
-    case "right":  return width
-    case "top":    return 0
-    case "bottom": return height
-    case "center": return horizontal ? width / 2 : height / 2
-    default:
-      if token.hasSuffix("%"), let pct = Double(token.dropLast()) {
-        return CGFloat(pct / 100) * (horizontal ? width : height)
-      }
-      let cleaned = token.hasSuffix("px") ? String(token.dropLast(2)) : token
-      if let px = Double(cleaned) { return CGFloat(px) }
-      return horizontal ? width / 2 : height / 2
+/// CSS stop position fix-up.
+func resolveStopPositions(_ given: [CGFloat?]) -> [CGFloat] {
+  var positions = given
+  let n = positions.count
+  guard n > 0 else { return [] }
+  if positions[0] == nil { positions[0] = 0 }
+  if positions[n - 1] == nil { positions[n - 1] = 1 }
+  var furthest = -CGFloat.greatestFiniteMagnitude
+  for k in 0..<n {
+    guard let p = positions[k] else { continue }
+    if p < furthest { positions[k] = furthest } else { furthest = p }
+  }
+  var i = 0
+  while i < n {
+    if positions[i] == nil {
+      var j = i + 1
+      while j < n && positions[j] == nil { j += 1 }
+      let start = positions[i - 1] ?? 0
+      let end = positions[j < n ? j : n - 1] ?? 1
+      let steps = j - i + 1
+      for k in i..<j { positions[k] = start + (end - start) * CGFloat(k - i + 1) / CGFloat(steps) }
+      i = j
+    } else {
+      i += 1
     }
   }
-
-  if parts.count == 1 {
-    switch parts[0] {
-    case "top":    return CGPoint(x: width / 2, y: 0)
-    case "bottom": return CGPoint(x: width / 2, y: height)
-    default:
-      let x = resolveToken(parts[0], horizontal: true)
-      return CGPoint(x: x, y: height / 2)
-    }
-  }
-
-  return CGPoint(
-    x: resolveToken(parts[0], horizontal: true),
-    y: resolveToken(parts[1], horizontal: false)
-  )
+  return positions.map { $0 ?? 0 }
 }
 
-// MARK: - Gradient Stop Parsing
-/// Parse gradient stop strings (e.g. "transparent 66%", "red 20px", "rgba(0,0,0,0.5)").
-/// Returns parallel arrays of CGColor and CGFloat positions following CSS inference rules.
-/// A length is placed as a fraction of `lineLength` (points), and is unplaced without one.
-func parseGradientStops(_ stops: [String], lineLength: CGFloat = 0) -> (colors: [CGColor], locations: [CGFloat]) {
-  var parsedColors: [CGColor?] = []
-  var parsedPositions: [CGFloat?] = []
-  for raw in stops {
-    let trimmed = raw.trimmingCharacters(in: .whitespaces)
-    var depth = 0
-    var lastSpace: String.Index? = nil
-    for idx in trimmed.indices {
-      let ch = trimmed[idx]
-      if ch == "(" { depth += 1 }
-      else if ch == ")" { depth -= 1 }
-      else if ch == " " && depth == 0 { lastSpace = idx }
+private let hintSamples = 16
+
+/// Stop colours and positions (`lineLength` in points), colour hints expanded.
+func resolveGradientStops(_ g: Gradient, lineLength: CGFloat, currentColor: UInt32) -> (colors: [CGColor], locations: [CGFloat]) {
+  func fraction(_ o: BackgroundOffset) -> CGFloat? {
+    if o.px == 0 { return o.fraction }
+    return lineLength > 0 ? o.fraction + o.points / lineLength : nil
+  }
+  var argb: [UInt32] = []
+  var given: [CGFloat?] = []
+  var hints: [CGFloat?] = []
+  for stop in g.stops {
+    let pos = stop.position.flatMap(fraction)
+    if stop.hint {
+      if !hints.isEmpty { hints[hints.count - 1] = pos }
+      continue
     }
-    if let spaceIdx = lastSpace {
-      let colorPart = String(trimmed[trimmed.startIndex..<spaceIdx])
-      let posPart = String(trimmed[trimmed.index(after: spaceIdx)...]).trimmingCharacters(in: .whitespaces)
-      let color = colorMap[colorPart]?.cgColor ?? UIColor(css: colorPart)?.cgColor
-      var position: CGFloat? = nil
-      if posPart.hasSuffix("%"), let val = Double(posPart.dropLast()) {
-        position = CGFloat(val / 100.0)
-      } else if let val = Double(posPart) {
-        position = CGFloat(val <= 1.0 ? val : val / 100.0)
-      } else if lineLength > 0, case .Points(let px)? = parseLengthPercentage(posPart) {
-        position = CGFloat(px) / CGFloat(NSCMason.scale) / lineLength
-      }
-      parsedColors.append(color)
-      parsedPositions.append(position)
-    } else {
-      parsedColors.append(colorMap[trimmed]?.cgColor ?? UIColor(css: trimmed)?.cgColor)
-      parsedPositions.append(nil)
+    argb.append(stop.currentColor ? currentColor : stop.color)
+    given.append(pos)
+    hints.append(nil)
+  }
+  guard !argb.isEmpty else { return ([], []) }
+  let positions = resolveStopPositions(given)
+  func cg(_ c: UInt32) -> CGColor { UIColor.colorFromARGB(c).cgColor }
+  if hints.allSatisfy({ $0 == nil }) { return (argb.map(cg), positions) }
+
+  func comps(_ c: UInt32) -> [Double] {
+    [Double((c >> 16) & 0xFF) / 255, Double((c >> 8) & 0xFF) / 255, Double(c & 0xFF) / 255, Double(c >> 24) / 255]
+  }
+  let interpolation = g.interpolation.flatMap { $0.space == .srgb ? nil : $0 }
+  var colors: [CGColor] = []
+  var locations: [CGFloat] = []
+  for i in argb.indices {
+    colors.append(cg(argb[i]))
+    locations.append(positions[i])
+    guard i < argb.count - 1, let h = hints[i] else { continue }
+    let a = positions[i]
+    let b = positions[i + 1]
+    if b - a <= 1e-6 { continue }
+    let hint = (min(max(h, a), b) - a) / (b - a)
+    if abs(hint - 0.5) < 1e-3 { continue }
+    if hint <= 0 || hint >= 1 {
+      colors.append(cg(hint <= 0 ? argb[i + 1] : argb[i]))
+      locations.append(hint <= 0 ? a : b)
+      continue
+    }
+    let exponent = log(0.5) / log(Double(hint))
+    let samples = lineLength > 0 ? min(max(Int((b - a) * lineLength / 2), 2), hintSamples) : hintSamples
+    let from = comps(argb[i])
+    let to = comps(argb[i + 1])
+    for k in 1..<samples {
+      let t = Double(k) / Double(samples)
+      let w = pow(t, exponent)
+      let c = interpolation.map { interpolateColor(from, to, w, $0) } ?? zip(from, to).map { $0 + ($1 - $0) * w }
+      colors.append(UIColor(red: CGFloat(c[0]), green: CGFloat(c[1]), blue: CGFloat(c[2]), alpha: CGFloat(c[3])).cgColor)
+      locations.append(a + (b - a) * CGFloat(t))
     }
   }
-  // CSS position inference: unspecified stops distribute evenly between anchored neighbors.
-  let n = parsedPositions.count
-  if n > 0 {
-    if parsedPositions[0] == nil { parsedPositions[0] = 0.0 }
-    if parsedPositions[n - 1] == nil { parsedPositions[n - 1] = 1.0 }
-    // A stop placed before an earlier one moves up to it.
-    var furthest = -CGFloat.greatestFiniteMagnitude
-    for k in 0..<n {
-      guard let p = parsedPositions[k] else { continue }
-      if p < furthest { parsedPositions[k] = furthest } else { furthest = p }
-    }
-    // Forward pass: fill runs of nil between anchors by linear interpolation.
-    var i = 0
-    while i < n {
-      if parsedPositions[i] == nil {
-        var j = i + 1
-        while j < n && parsedPositions[j] == nil { j += 1 }
-        let start = parsedPositions[i - 1] ?? 0.0
-        let end = parsedPositions[j < n ? j : n - 1] ?? 1.0
-        let steps = j - i + 1
-        for k in i..<j {
-          parsedPositions[k] = start + (end - start) * CGFloat(k - i + 1) / CGFloat(steps)
-        }
-        i = j
-      } else {
-        i += 1
-      }
-    }
-  }
-  let validPairs = zip(parsedColors, parsedPositions).compactMap { (c, p) -> (CGColor, CGFloat)? in
-    guard let color = c, let pos = p else { return nil }
-    return (color, pos)
-  }
-  let colors = validPairs.map { $0.0 }
-  let locations = validPairs.map { $0.1 }
   return (colors, locations)
 }
 
@@ -830,7 +733,8 @@ func parseGradientStops(_ stops: [String], lineLength: CGFloat = 0) -> (colors: 
 /// `~/` is the NativeScript app folder and a bare absolute path is a file, as on the other platforms.
 func resolveImageURL(_ source: String) -> URL? {
   if source.hasPrefix("~/") {
-    return URL(fileURLWithPath: Bundle.main.bundlePath + "/app/" + source.dropFirst(2))
+    let folder = NSCMason.appFolder ?? Bundle.main.bundlePath + "/app"
+    return URL(fileURLWithPath: folder + "/" + source.dropFirst(2))
   }
   if source.hasPrefix("/") { return URL(fileURLWithPath: source) }
   return URL(string: source)

@@ -1683,132 +1683,61 @@ public class MasonStyle: NSObject {
   }
 
   internal var mBackground: Background!
-  public var background: String  {
-    set {
-      mBackground.parseBackground(newValue)
-    }
-    get {
-      return mBackground.css
-    }
-  }
-  
-  
-  public var backgroundImage: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-image", value: newValue)
-    }
-    get {
-      if(mBackground.layers.isEmpty){
-        return ""
-      }
-      let img = mBackground.layers.map { layer in
-        layer.image ?? ""
-      }.joined(separator: ",")
-      
-      if(!img.isEmpty){
-        return img + ";"
-      }
-      
-      return ""
-    }
-  }
-  
-  public var backgroundRepeat: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-repeat", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { layer in
-        layer.repeatType.rawValue
-      }.joined(separator: ",")
-    }
+
+  public var background: String {
+    set { mBackground.set(BackgroundBuffer.Property.SHORTHAND, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.SHORTHAND) }
   }
 
+  public var backgroundImage: String {
+    set { mBackground.set(BackgroundBuffer.Property.IMAGE, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.IMAGE) }
+  }
+
+  public var backgroundRepeat: String {
+    set { mBackground.set(BackgroundBuffer.Property.REPEAT, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.REPEAT) }
+  }
 
   public var backgroundPosition: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-position", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.position?.cssValue ?? "0% 0%" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.POSITION, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.POSITION) }
   }
-
 
   public var backgroundSize: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-size", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.size?.cssValue ?? "auto" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.SIZE, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.SIZE) }
   }
 
-
-
   public var backgroundClip: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-clip", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.clip.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.CLIP, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.CLIP) }
   }
 
   public var backgroundPositionX: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-position-x", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.position?.x.cssValue(horizontal: true) ?? "0%" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.POSITION_X, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.POSITION_X) }
   }
 
   public var backgroundPositionY: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-position-y", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.position?.y.cssValue(horizontal: false) ?? "0%" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.POSITION_Y, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.POSITION_Y) }
   }
 
   public var backgroundOrigin: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-origin", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.origin.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.ORIGIN, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.ORIGIN) }
   }
 
   public var backgroundAttachment: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-attachment", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.attachment.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.ATTACHMENT, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.ATTACHMENT) }
   }
 
   public var backgroundBlendMode: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-blend-mode", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.blendMode.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.BLEND_MODE, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.BLEND_MODE) }
   }
-
 
   public var backgroundColor: UInt32 {
     get {

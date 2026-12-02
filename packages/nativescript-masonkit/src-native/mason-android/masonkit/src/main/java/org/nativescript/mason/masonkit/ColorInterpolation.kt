@@ -28,40 +28,10 @@ data class ColorInterpolation(val space: Space, val hue: HueMethod = HueMethod.S
     XYZ_D65("xyz-d65", -1, -1),
     XYZ_D50("xyz-d50", -1, -1),
     HSL("hsl", 0, 1),
-    HWB("hwb", 0, -1);
-
-    companion object {
-      fun parse(name: String): Space? = when (val n = name.lowercase()) {
-        "xyz" -> XYZ_D65
-        else -> entries.firstOrNull { it.css == n }
-      }
-    }
+    HWB("hwb", 0, -1)
   }
 
   enum class HueMethod { SHORTER, LONGER, INCREASING, DECREASING }
-
-  companion object {
-    private val WHITESPACE = Regex("\\s+")
-
-    /** Splits the method from a gradient's first argument: (the rest, the method), or null. */
-    fun extract(first: String): Pair<String, ColorInterpolation>? {
-      val tokens = first.trim().split(WHITESPACE).filter { it.isNotEmpty() }.toMutableList()
-      val at = tokens.indexOfFirst { it.equals("in", ignoreCase = true) }
-      if (at < 0 || at + 1 >= tokens.size) return null
-      // Unknown spaces fall back to sRGB instead of dropping the gradient.
-      val space = Space.parse(tokens[at + 1]) ?: Space.SRGB
-      var consumed = 2
-      var hue = HueMethod.SHORTER
-      if (at + 3 < tokens.size && tokens[at + 3].equals("hue", ignoreCase = true)) {
-        HueMethod.entries.firstOrNull { it.name.equals(tokens[at + 2], ignoreCase = true) }?.let {
-          hue = it
-          consumed = 4
-        }
-      }
-      repeat(consumed) { tokens.removeAt(at) }
-      return tokens.joinToString(" ") to ColorInterpolation(space, hue)
-    }
-  }
 }
 
 // Keeps each channel within ~1/255 of the exact curve.

@@ -688,13 +688,13 @@ internal class NineSliceSource(token: String) {
     }
     if (pw <= 0 || ph <= 0) return null
     val doc = svg
-    val color = if (doc?.usesCurrentColor == true) currentColor else 0
+    val color = if (doc?.usesCurrentColor == true || gradientLayer?.gradient?.usesCurrentColor == true) currentColor else 0
     rendered?.let { if (it.width == pw && it.height == ph && renderedColor == color) return it }
     val out = when {
       doc != null -> renderSvgDocument(doc, pw, ph, color)
       gradientLayer != null -> Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888).also {
         val rect = RectF(0f, 0f, pw.toFloat(), ph.toFloat())
-        drawGradient(gradientLayer, Canvas(it), rect, rect)
+        drawGradient(gradientLayer, Canvas(it), rect, rect, color)
       }
 
       else -> null

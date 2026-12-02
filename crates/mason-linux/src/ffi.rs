@@ -1069,6 +1069,42 @@ pub unsafe extern "C" fn mason_gtk_css_background_image(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
+    crate::background::set_app_folder(&string(path));
+}
+
+/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {
+    use mason_core::css::background::BgProperty;
+    use mason_core::css::buffer_keys::{color_flag, header};
+    let Some(el) = element(el) else { return -1.0 };
+    let Some(id) = el.node_id() else { return -1.0 };
+    let Some(prop) = BgProperty::from_u8(property as u8) else { return -1.0 };
+    let engine = crate::engine::mason();
+    let Some(buffer) = engine.set_background(id, prop, &string(value)) else { return -1.0 };
+    let mut bg = None;
+    engine.with_style(id, |style| bg = style.background().cloned());
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    {
+        let mut c = el.css();
+        c.brush = None;
+        c.layers = crate::background::layers(&bg.unwrap_or_default(), viewport);
+    }
+    css_changed(&el, false);
+    let u32_at = |at: usize| u32::from_le_bytes(buffer[at..at + 4].try_into().unwrap());
+    let flags = u32_at(header::COLOR_FLAGS);
+    let packed: i64 = if flags & color_flag::SET as u32 == 0 {
+        0
+    } else if flags & color_flag::CURRENT_COLOR as u32 != 0 {
+        2 << 32
+    } else {
+        (1 << 32) | u32_at(header::COLOR) as i64
+    };
+    packed as f64
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_layers(el: W, spec: *const c_char) {
     let Some(el) = element(el) else { return };
     el.css().layers = css::parse_layers(&string(spec));

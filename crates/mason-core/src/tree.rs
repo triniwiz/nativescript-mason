@@ -4204,3 +4204,47 @@ pub fn print_tree(tree: &impl PrintTree, root: NodeId) {
         }
     }
 }
+
+static BACKGROUND_VERSION: AtomicU32 = AtomicU32::new(1);
+
+impl Tree {
+    /// The new background buffer, or `None` when the value is invalid.
+    pub fn set_background(
+        &mut self,
+        node: Id,
+        prop: crate::css::background::BgProperty,
+        css: &str,
+    ) -> Option<Vec<u8>> {
+        let mut tree = self.0.write();
+        let style = tree.nodes.get_mut(node)?.style_mut();
+        let bg = style.background_mut();
+        let color = bg.set(prop, css).ok()?;
+        let version = BACKGROUND_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(crate::css::buffer::encode_background(bg, version, color))
+    }
+
+    pub fn background_buffer(&self, node: Id) -> Vec<u8> {
+        let tree = self.0.read();
+        let bg = tree.nodes.get(node).and_then(|n| n.style().background().cloned()).unwrap_or_default();
+        crate::css::buffer::encode_background(&bg, 0, None)
+    }
+
+    pub fn background_css(&self, node: Id, prop: crate::css::background::BgProperty) -> String {
+        use crate::style::utils::{get_style_data_i32, get_style_data_u8};
+        use crate::style::StyleKeys;
+        let tree = self.0.read();
+        let Some(n) = tree.nodes.get(node) else { return String::new() };
+        let style = n.style();
+        let data = style.data();
+        let color = if get_style_data_u8(data, StyleKeys::BACKGROUND_COLOR_STATE) != 0 {
+            get_style_data_i32(data, StyleKeys::BACKGROUND_COLOR) as u32
+        } else {
+            0
+        };
+        style
+            .background()
+            .cloned()
+            .unwrap_or_default()
+            .to_css(prop, crate::css::color::CssColor::Argb(color))
+    }
+}

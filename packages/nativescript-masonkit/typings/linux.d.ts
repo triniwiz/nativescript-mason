@@ -38,6 +38,8 @@ declare function mason_gtk_css_set_box_shadow(element: interop.Pointer | interop
 declare function mason_gtk_css_set_filter(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, backdrop: boolean): void;
 
 declare function mason_gtk_css_set_layers(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_css_set_background(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, property: number, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): number;
+declare function mason_gtk_css_set_app_folder(path: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
 declare function mason_gtk_css_set_mask(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, which: number, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 

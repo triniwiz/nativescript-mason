@@ -208,6 +208,149 @@ function cppHeader(s) {
 
 const FILES = [{ file: `${NATIVE}/windows/Mason/StyleKeys.h`, render: cppHeader }];
 
+// Background buffer: records and enum codes, generated as whole files per language.
+const BG_SCHEMA = resolve(here, 'background-buffer.schema');
+const BG_SCHEMA_REL = relative(root, BG_SCHEMA).replaceAll('\\', '/');
+const BG_RECORDS = ['header', 'layer', 'stop'];
+
+export function parseBgSchema(text) {
+  const records = Object.fromEntries(BG_RECORDS.map((r) => [r, { fields: [], size: 0 }]));
+  const enums = [];
+  let current = null;
+  const fail = (line, msg) => {
+    throw new Error(`${BG_SCHEMA_REL}:${line}: ${msg}`);
+  };
+  text.split('\n').forEach((raw, i) => {
+    const line = i + 1;
+    const hash = raw.indexOf('#');
+    const body = (hash >= 0 ? raw.slice(0, hash) : raw).trim();
+    const comment = hash >= 0 ? raw.slice(hash + 1).trim() : '';
+    const header = /^\[(\w+)(?:\s+(\w+))?\]$/.exec(body);
+    if (header) {
+      if (header[1] === 'enum') {
+        current = { kind: 'enum', name: header[2], values: [], next: 0 };
+        enums.push(current);
+      } else if (records[header[1]]) {
+        current = { kind: 'record', record: records[header[1]] };
+      } else fail(line, `unknown section [${header[1]}]`);
+      return;
+    }
+    if (!body || !current) return;
+    const tokens = body.split(/\s+/);
+    const name = tokens.shift();
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) fail(line, `bad name "${name}"`);
+    if (current.kind === 'record') {
+      const type = tokens.shift();
+      const size = SIZES[type];
+      if (!size) fail(line, `${name}: unknown type "${type}"`);
+      const rec = current.record;
+      if (rec.fields.some((f) => f.name === name)) fail(line, `${name} is already defined`);
+      if (rec.size % size !== 0) fail(line, `${name}: ${type} at byte ${rec.size} is not aligned`);
+      rec.fields.push({ name, type, offset: rec.size, comment });
+      rec.size += size;
+    } else {
+      const pin = tokens.length ? /^@(\d+)$/.exec(tokens[0]) : null;
+      if (tokens.length && !pin) fail(line, `${name}: unexpected "${tokens[0]}"`);
+      const value = pin ? Number(pin[1]) : current.next;
+      if (current.values.some((v) => v.name === name)) fail(line, `${name} is already defined`);
+      current.values.push({ name, value, comment });
+      current.next = value + 1;
+    }
+  });
+  for (const r of BG_RECORDS) records[r].stride = Math.ceil(records[r].size / 4) * 4;
+  return { records, enums };
+}
+
+const pascal = (name) => camel(name).replace(/^./, (c) => c.toUpperCase());
+const note = (c) => (c ? ` // ${c}` : '');
+
+function bgRust(s) {
+  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '#![allow(dead_code)]', ''];
+  for (const r of BG_RECORDS) {
+    const rec = s.records[r];
+    out.push(`pub mod ${r} {`, `    pub const STRIDE: usize = ${rec.stride};`);
+    for (const f of rec.fields) out.push(`    pub const ${f.name}: usize = ${f.offset};${note(f.comment)}`);
+    out.push('}', '');
+  }
+  for (const e of s.enums) {
+    out.push(`pub mod ${e.name.toLowerCase()} {`);
+    for (const v of e.values) out.push(`    pub const ${v.name}: u8 = ${v.value};${note(v.comment)}`);
+    out.push('}', '');
+  }
+  return out.join('\n');
+}
+
+function bgKotlin(s) {
+  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, 'package org.nativescript.mason.masonkit', '', 'object BackgroundBuffer {'];
+  for (const r of BG_RECORDS) {
+    const rec = s.records[r];
+    out.push(`  object ${pascal(r)} {`, `    const val STRIDE = ${rec.stride}`);
+    for (const f of rec.fields) out.push(`    const val ${f.name} = ${f.offset}${note(f.comment)}`);
+    out.push('  }', '');
+  }
+  for (const e of s.enums) {
+    out.push(`  object ${pascal(e.name)} {`);
+    for (const v of e.values) out.push(`    const val ${v.name} = ${v.value}${note(v.comment)}`);
+    out.push('  }', '');
+  }
+  if (out[out.length - 1] === '') out.pop();
+  out.push('}', '');
+  return out.join('\n');
+}
+
+function bgSwift(s) {
+  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '', 'public enum BackgroundBuffer {'];
+  for (const r of BG_RECORDS) {
+    const rec = s.records[r];
+    out.push(`  public enum ${pascal(r)} {`, `    public static let STRIDE = ${rec.stride}`);
+    for (const f of rec.fields) out.push(`    public static let ${f.name} = ${f.offset}${note(f.comment)}`);
+    out.push('  }', '');
+  }
+  for (const e of s.enums) {
+    out.push(`  public enum ${pascal(e.name)} {`);
+    for (const v of e.values) out.push(`    public static let ${v.name}: UInt8 = ${v.value}${note(v.comment)}`);
+    out.push('  }', '');
+  }
+  if (out[out.length - 1] === '') out.pop();
+  out.push('}', '');
+  return out.join('\n');
+}
+
+function bgCpp(s) {
+  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '#pragma once', '#include <cstdint>', '', 'namespace mason_background_buffer', '{'];
+  for (const r of BG_RECORDS) {
+    const rec = s.records[r];
+    out.push(`    namespace ${r}`, '    {', `        inline constexpr uint32_t kStride = ${rec.stride};`);
+    for (const f of rec.fields) out.push(`        inline constexpr uint32_t ${cppName(f.name)} = ${f.offset};${note(f.comment)}`);
+    out.push('    }', '');
+  }
+  for (const e of s.enums) {
+    out.push(`    namespace ${e.name.toLowerCase()}`, '    {');
+    for (const v of e.values) out.push(`        inline constexpr uint8_t ${cppName(v.name)} = ${v.value};${note(v.comment)}`);
+    out.push('    }', '');
+  }
+  if (out[out.length - 1] === '') out.pop();
+  out.push('}', '');
+  return out.join('\n');
+}
+
+function bgTs(s) {
+  // TS only names properties.
+  const prop = s.enums.find((e) => e.name === 'PROPERTY');
+  const out = [`// Generated from ${BG_SCHEMA_REL} by tools/scripts/style-keys/generate.mjs. Do not edit.`, '', '/** Background property codes for the native setters. */', 'export const enum BackgroundProperty {'];
+  for (const v of prop.values) out.push(`  ${pascal(v.name)} = ${v.value},`);
+  out.push('}', '');
+  return out.join('\n');
+}
+
+const BACKGROUND_FILES = [
+  { file: 'crates/mason-core/src/css/buffer_keys.rs', render: bgRust },
+  { file: `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit/BackgroundBuffer.kt`, render: bgKotlin },
+  { file: `${NATIVE}/mason-ios/Mason/Mason/BackgroundBuffer.swift`, render: bgSwift },
+  { file: `${NATIVE}/windows/Mason/BackgroundBuffer.h`, render: bgCpp },
+  { file: 'packages/nativescript-masonkit/background-property.ts', render: bgTs },
+];
+
 function fillRegions(source, file, blocks, schema) {
   let out = source;
   for (const block of blocks) {
@@ -238,6 +381,12 @@ function main() {
     const path = resolve(root, file);
     const before = existsSync(path) ? read(path) : '';
     outputs.push({ file, path, before, after: render(schema) });
+  }
+  const bg = parseBgSchema(read(BG_SCHEMA));
+  for (const { file, render } of BACKGROUND_FILES) {
+    const path = resolve(root, file);
+    const before = existsSync(path) ? read(path) : '';
+    outputs.push({ file, path, before, after: render(bg) });
   }
 
   const stale = outputs.filter((o) => o.before !== o.after);

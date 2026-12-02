@@ -35,17 +35,6 @@ class BackgroundRepeatTest {
   }
 
   @Test
-  fun shorthandTakesBothRepeatKeywords() {
-    assertEquals(BackgroundRepeat(RepeatStyle.SPACE, RepeatStyle.ROUND), parseLayer("url(a.png) space round").repeat)
-    assertEquals(BackgroundRepeat.REPEAT_Y, parseLayer("url(a.png) repeat-y").repeat)
-  }
-
-  @Test
-  fun invalidValueParsesToNull() {
-    assertNull(parseRepeat("bogus"))
-  }
-
-  @Test
   fun spaceSpreadsWholeTilesEdgeToEdge() {
     // 3 tiles of 30 in 100: 5 between them, the last ending at 100. Position is ignored.
     val (first, step, count) = axis(RepeatStyle.SPACE, 100f, 30f, offset = 12f)
@@ -104,16 +93,4 @@ class BackgroundRepeatTest {
     assertEquals(100f, w, 1e-4f)
   }
 
-  @Test
-  fun svgDataUrlWithNestedUrlsStaysWhole() {
-    val svg = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><pattern id='p'/><rect fill='url(%23p)' points='1,2'/></svg>"
-    val layer = parseLayer("url(\"$svg\") center / contain no-repeat")
-    assertEquals(svg, layer.image)
-    assertEquals(BackgroundRepeat(RepeatStyle.NO_REPEAT, RepeatStyle.NO_REPEAT), layer.repeat)
-    // Commas and parentheses inside the quotes don't split layers.
-    val layers = splitLayers("url(\"$svg\"), linear-gradient(red, blue)")
-    assertEquals(2, layers.size)
-    assertEquals(svg, findCssUrl(layers[0])?.second)
-    assertEquals("a.png", parseLayer("url(a.png) repeat-x").image)
-  }
 }

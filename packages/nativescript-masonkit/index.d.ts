@@ -593,6 +593,7 @@ export { setCssDiagnostics, getCssDiagnostics, clearCssDiagnostics, formatCssDia
 export type { CssDiagnostic, CssDiagnosticKind, CssDiagnosticsOptions } from './diagnostics';
 
 export { setCssUnitContext, cssUnits } from './units';
+export { setAppFolder } from './app-folder';
 export type { CssUnitContext } from './units';
 
 export { frameworkRegistry, readChildNodes, readLinkedList, type MasonFrameworkAdapter, type MasonNodeKind } from './framework-registry';

@@ -1262,6 +1262,12 @@ impl NodeRef {
     pub fn id(&self) -> Id {
         self.id
     }
+
+    /// Unique for the node's lifetime.
+    pub fn raw_id(&self) -> u64 {
+        use slotmap::Key;
+        self.id.data().as_ffi()
+    }
 }
 
 impl PartialEq for NodeRef {

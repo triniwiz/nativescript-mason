@@ -49,8 +49,8 @@ class NineSliceTest {
 
   @Test
   fun borderImageWidthOrOutsetOnly() {
-    val widthOnly = parseBorderImage("linear-gradient(red, blue) 10% / 5px 2")!!
-    assertEquals("linear", parseMaskGradient(widthOnly.source)?.type)
+    val widthOnly = parseBorderImage("url(a.png) 10% / 5px 2")!!
+    assertEquals("url(a.png)", widthOnly.source)
     assertEquals(listOf(px(5f), num(2f), px(5f), num(2f)), widthOnly.width)
     assertEquals(List(4) { num(0f) }, widthOnly.outset)
     val outsetOnly = parseBorderImage("url(a.png) 10 / / 4px")!!

@@ -196,10 +196,10 @@ final class Mask {
       if lower == "none" {
         return MaskLayer(paint: BackgroundLayer(), isNone: true)
       }
-      let paint = parseLayer(item)
       // An entry that is neither an image nor a gradient is invalid; it paints nothing.
-      let isImage = paint.image != nil || paint.gradient != nil
-      paint.backgroundColor = nil
+      let parsed = BackgroundBufferReader.parseImage(item)
+      let paint = parsed ?? BackgroundLayer()
+      let isImage = parsed != nil
       paint.position = nil
       paint.size = nil
       paint.repeatType = .repeatXY

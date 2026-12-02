@@ -110,6 +110,8 @@ void mason_node_array_destroy(struct NodeArray *array);
 
 void mason_node_destroy(struct CMasonNode *node);
 
+uint64_t mason_node_id(const struct CMasonNode *node);
+
 struct CMasonNode *mason_node_new_image_node(struct CMason *mason);
 
 struct CMasonNode *mason_node_new_button_node(struct CMason *mason);
@@ -474,6 +476,19 @@ void mason_style_prepare_style_for_mut(struct CMason *mason, struct CMasonNode *
 void mason_style_release_style_buffer(struct CMasonBuffer *buffer);
 
 struct CMasonBuffer *mason_style_get_style_buffer(struct CMason *mason, struct CMasonNode *node);
+
+struct CMasonBuffer *mason_style_set_background(struct CMason *mason,
+                                                struct CMasonNode *node,
+                                                uint8_t property,
+                                                const char *value);
+
+struct CMasonBuffer *mason_style_get_background_buffer(struct CMason *mason, struct CMasonNode *node);
+
+char *mason_style_get_background_css(struct CMason *mason, struct CMasonNode *node, uint8_t property);
+
+struct CMasonBuffer *mason_css_parse_images(const char *value);
+
+void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 const uint8_t *mason_style_get_style_data(struct CMason *mason, struct CMasonNode *node, uintptr_t *out_len);
 

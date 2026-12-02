@@ -377,15 +377,15 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   /// The only layer, when it is a linear gradient covering the border box.
   private func layerGradient(_ bg: Background) -> LayerGradient? {
     guard bg.layers.count == 1, let bgLayer = bg.layers.first, let gradient = bgLayer.gradient,
-          bgLayer.image == nil, bgLayer.backgroundColor == nil, bgLayer.size == nil, bgLayer.position == nil,
+          bgLayer.image == nil, bgLayer.size == nil, bgLayer.position == nil,
           bgLayer.clip == .borderBox, bgLayer.attachment == .scroll, bgLayer.blendMode == .normal,
           !gradient.repeating, gradient.type.lowercased() == "linear",
           bg.boxInsets(bgLayer.origin) == .zero,
           bounds.width > 0, bounds.height > 0 else { return nil }
     let w = bounds.width
     let h = bounds.height
-    let (start, end) = linearGradientPoints(direction: gradient.direction, width: w, height: h)
-    let parsed = parseGradientStops(gradient.stops, lineLength: hypot(end.x - start.x, end.y - start.y))
+    let (start, end) = linearGradientPoints(gradient, width: w, height: h)
+    let parsed = resolveGradientStops(gradient, lineLength: hypot(end.x - start.x, end.y - start.y), currentColor: style.resolvedColor)
     guard !parsed.colors.isEmpty else { return nil }
     let (colors, locations) = expandInterpolatedStops(parsed.colors, parsed.locations, gradient.interpolation)
     guard colors.allSatisfy({ $0.alpha >= 1 }) else { return nil }

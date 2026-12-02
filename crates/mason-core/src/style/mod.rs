@@ -929,6 +929,7 @@ static DEFAULT_GRID: std::sync::LazyLock<DefaultGrid> =
 
 pub struct Style {
     grid: Option<Box<GridStyle>>,
+    background: Option<Box<crate::css::background::BackgroundStyle>>,
     pub(crate) device_scale: Option<Arc<AtomicU32>>,
     raw: *mut u8,
     arena: *mut StyleArena,
@@ -948,6 +949,7 @@ impl Clone for Style {
             arena,
             raw: self.raw,
             grid: self.grid.clone(),
+            background: self.background.clone(),
             device_scale: self.device_scale.clone(),
             handle: self.handle,
             hidden: self.hidden,
@@ -989,6 +991,14 @@ impl Style {
     #[inline]
     pub(crate) fn grid_mut(&mut self) -> &mut GridStyle {
         self.grid.get_or_insert_with(Default::default)
+    }
+
+    pub fn background(&self) -> Option<&crate::css::background::BackgroundStyle> {
+        self.background.as_deref()
+    }
+
+    pub(crate) fn background_mut(&mut self) -> &mut crate::css::background::BackgroundStyle {
+        self.background.get_or_insert_with(Default::default)
     }
 }
 
@@ -1245,6 +1255,7 @@ impl Style {
             arena,
             raw,
             grid: None,
+            background: None,
             device_scale: None,
             handle,
             hidden: false,

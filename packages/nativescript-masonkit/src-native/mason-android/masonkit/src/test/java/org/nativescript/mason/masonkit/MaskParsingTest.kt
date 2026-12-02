@@ -33,11 +33,11 @@ class MaskParsingTest {
 
   @Test
   fun noneNextToAnImageIsATransparentLayer() {
-    val layers = parseMaskLayers("url(a.png), none, linear-gradient(black, transparent)")
+    val layers = parseMaskLayers("url(a.png), none, url(b.png)")
     assertEquals(3, layers.size)
     assertEquals("a.png", layers[0].source?.image)
     assertNull(layers[1].source)
-    assertEquals("linear", layers[2].source?.gradient?.type)
+    assertEquals("b.png", layers[2].source?.image)
   }
 
   @Test
@@ -136,38 +136,6 @@ class MaskParsingTest {
     assertNull(parseMaskRepeat("bogus"))
   }
 
-  // MARK: gradients
-
-  @Test
-  fun gradients() {
-    val linear = parseMaskGradient("linear-gradient(black, transparent)")!!
-    assertEquals("linear", linear.type)
-    assertFalse(linear.repeating)
-    assertEquals(listOf("black", "transparent"), linear.stops)
-
-    val repeating = parseMaskGradient("repeating-linear-gradient(45deg, black 0 10%, transparent 10% 20%)")!!
-    assertEquals("linear", repeating.type)
-    assertTrue(repeating.repeating)
-    assertEquals("45deg", repeating.direction)
-    assertEquals(4, repeating.stops.size)
-
-    val radial = parseMaskGradient("repeating-radial-gradient(circle at center, black, transparent 25%)")!!
-    assertEquals("radial", radial.type)
-    assertTrue(radial.repeating)
-
-    val conic = parseMaskGradient("conic-gradient(from 90deg at 25% 75%, red, rgba(0, 0, 255, 0.5))")!!
-    assertEquals("conic", conic.type)
-    assertEquals("from 90deg at 25% 75%", conic.direction)
-    assertEquals(listOf("red", "rgba(0, 0, 255, 0.5)"), conic.stops)
-
-    val bare = parseMaskGradient("repeating-conic-gradient(black 0 25%, white 0 50%)")!!
-    assertNull(bare.direction)
-    assertTrue(bare.repeating)
-    assertEquals(4, bare.stops.size)
-
-    assertNull(parseMaskGradient("linear-gradient"))
-    assertNull(parseMaskGradient("foo-gradient(red, blue)"))
-  }
 
   @Test
   fun repeatingStopsTileAcrossTheLine() {

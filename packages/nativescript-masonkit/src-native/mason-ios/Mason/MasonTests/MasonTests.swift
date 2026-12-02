@@ -30,29 +30,33 @@ final class MasonTests: XCTestCase {
 
   // MARK: - View Creation Tests
 
+  private func gradient(_ css: String) -> Gradient? {
+    BackgroundBufferReader.parseImage(css)?.gradient
+  }
+
   func test_gradientStopWithTwoPositionsBecomesTwoStops() {
-    let gradient = parseGradient("linear-gradient(to right, blue, rgb(0, 0, 255) 10% 30%, green 40%)")
-    XCTAssertEqual(gradient?.stops, ["blue", "rgb(0, 0, 255) 10%", "rgb(0, 0, 255) 30%", "green 40%"])
+    let g = gradient("linear-gradient(to right, blue, rgb(0, 0, 255) 10% 30%, green 40%)")
+    XCTAssertEqual(g?.stops.count, 4)
+    XCTAssertEqual(g?.stops[1].position?.fraction ?? 0, 0.1, accuracy: 1e-6)
+    XCTAssertEqual(g?.stops[2].position?.fraction ?? 0, 0.3, accuracy: 1e-6)
   }
 
   func test_gradientInterpolationMethodIsSeparatedFromTheDirection() {
-    let gradient = parseGradient("linear-gradient(to bottom right in oklab, #6366f1 0%, #d946ef 100%)")
-    XCTAssertEqual(gradient?.direction, "to bottom right")
-    XCTAssertEqual(gradient?.stops, ["#6366f1 0%", "#d946ef 100%"])
-    XCTAssertEqual(gradient?.interpolation, ColorInterpolation(space: .oklab))
+    let g = gradient("linear-gradient(to bottom right in oklab, #6366f1 0%, #d946ef 100%)")
+    XCTAssertEqual(g?.cornerX, 1)
+    XCTAssertEqual(g?.cornerY, 1)
+    XCTAssertEqual(g?.stops.count, 2)
+    XCTAssertEqual(g?.interpolation, ColorInterpolation(space: .oklab))
 
-    let alone = parseGradient("linear-gradient(in oklab, red, blue)")
-    XCTAssertNil(alone?.direction)
-    XCTAssertEqual(alone?.stops, ["red", "blue"])
+    let alone = gradient("linear-gradient(in oklab, red, blue)")
+    XCTAssertEqual(alone?.angle, 180)
+    XCTAssertEqual(alone?.stops.count, 2)
   }
 
-  func test_gradientInterpolationExtractsHueMethodsAndUnknownSpaces() {
-    let hue = ColorInterpolation.extract("90deg in oklch longer hue")
-    XCTAssertEqual(hue?.rest, "90deg")
-    XCTAssertEqual(hue?.method, ColorInterpolation(space: .oklch, hue: .longer))
-    XCTAssertEqual(ColorInterpolation.extract("in oklch to right")?.rest, "to right")
-    XCTAssertEqual(ColorInterpolation.extract("to right in display-p3")?.method.space, .srgb)
-    XCTAssertNil(ColorInterpolation.extract("circle at center"))
+  func test_gradientInterpolationHueMethods() {
+    XCTAssertEqual(gradient("linear-gradient(90deg in oklch longer hue, red, blue)")?.interpolation, ColorInterpolation(space: .oklch, hue: .longer))
+    XCTAssertEqual(gradient("linear-gradient(to right in display-p3, red, blue)")?.interpolation?.space, .srgb)
+    XCTAssertNil(gradient("radial-gradient(circle at center, red, blue)")?.interpolation)
   }
 
   // Reference values: CSS Color 4 `color-mix(in <space>, a, b)` at 50%.

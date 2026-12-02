@@ -37,6 +37,8 @@
 #include "Invalidation.h"
 #include "SvgPrepare.h"
 #include "SvgSource.h"
+#include "BackgroundDecode.h"
+#include "Style.h"
 
 using namespace winrt;
 
@@ -924,6 +926,47 @@ namespace winrt::NativeScript::Mason::implementation
         mason_cssmask::SetBackground(element, std::move(parsed));
         mason_filter::Touch(element);
         element.InvalidateArrange();
+    }
+
+    double Css::SetBackground(mux::UIElement const& element, int32_t property, hstring const& value)
+    {
+        auto masonElement = element ? element.try_as<winrt::NativeScript::Mason::IMasonElement>() : nullptr;
+        if (!masonElement) return -1.0;
+        auto style = masonElement.Style();
+        if (!style) return -1.0;
+        auto impl = winrt::get_self<implementation::Style>(style);
+        const std::string css = winrt::to_string(value);
+        auto buffer = mason_style_set_background(impl->MasonPtr(), impl->NodePtr(), static_cast<uint8_t>(property), css.c_str());
+        if (!buffer) return -1.0;
+        mason_background::Viewport viewport;
+        viewport.provider = [&element]() -> std::pair<float, float>
+        {
+            auto root = element.XamlRoot();
+            if (!root) return { 0.0f, 0.0f };
+            const auto size = root.Size();
+            return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
+        };
+        auto decoded = mason_background::Decode(buffer->data, buffer->size, LoadMaskImage, viewport);
+        mason_background_buffer_release(buffer);
+
+        const bool had = mason_cssmask::HasBackground(element);
+        auto spec = std::make_shared<mason_cssmask::Spec>(std::move(decoded.spec));
+        if (had || spec->HasLayers())
+        {
+            mason_cssmask::SetBackground(element, std::move(spec));
+            mason_filter::Touch(element);
+            element.InvalidateArrange();
+        }
+        if (!decoded.colorSet) return 0.0;
+        if (decoded.currentColor) return 8589934592.0;
+        return 4294967296.0 + static_cast<double>(decoded.color);
+    }
+
+    void Css::SetAppFolder(hstring const& path)
+    {
+        std::wstring folder{ path.c_str() };
+        while (!folder.empty() && (folder.back() == L'\\' || folder.back() == L'/')) folder.pop_back();
+        mason_background::AppFolder() = std::move(folder);
     }
 
     void Css::SetBorderImage(mux::UIElement const& element, hstring const& spec)

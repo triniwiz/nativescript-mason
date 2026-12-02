@@ -35,6 +35,7 @@ pub enum Image {
     Url {
         src: String,
     },
+    Gradient(Box<mason_core::css::background::Gradient>),
 }
 
 /// px plus a percentage of what it resolves against.

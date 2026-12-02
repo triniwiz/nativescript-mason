@@ -264,7 +264,7 @@ class ViewUtils {
               background.bgPaint.style = android.graphics.Paint.Style.FILL
               Background.fillBorderBox(canvas, style.mBorderRenderer, width, height, background.bgPaint)
             }
-            boxGradient?.let { Background.fillBoxGradient(canvas, it, style.mBorderRenderer, width, height) }
+            boxGradient?.let { Background.fillBoxGradient(canvas, it, style.mBorderRenderer, width, height, style.resolvedColor) }
           } else canvas.withSave {
             // Blend modes composite within the element's own background group.
             val blends = background.layers.any { it.blendMode != BackgroundBlendMode.NORMAL }
