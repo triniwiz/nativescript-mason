@@ -13,6 +13,28 @@ use std::cell::{Cell, RefCell};
 
 const OBJECT: char = '\u{FFFC}';
 const BASELINE_QUERY: f32 = -4.0;
+/// font-variant-numeric bits and the OpenType features they turn on.
+const NUMERIC_FEATURES: [(u8, &str); 8] = [
+    (1, "lnum"),
+    (2, "onum"),
+    (4, "pnum"),
+    (8, "tnum"),
+    (16, "frac"),
+    (32, "afrc"),
+    (64, "ordn"),
+    (128, "zero"),
+];
+/// Upper bounds of font-stretch percentages (x 100) for each Pango width, as CSS rounds them.
+const STRETCHES: [(i32, pango::Stretch); 8] = [
+    (5625, pango::Stretch::UltraCondensed),
+    (6875, pango::Stretch::ExtraCondensed),
+    (8125, pango::Stretch::Condensed),
+    (9375, pango::Stretch::SemiCondensed),
+    (10624, pango::Stretch::Normal),
+    (11875, pango::Stretch::SemiExpanded),
+    (13750, pango::Stretch::Expanded),
+    (17500, pango::Stretch::ExtraExpanded),
+];
 
 /// Vertical writing: Some(lr) for vertical-lr, Some(false) for vertical-rl.
 fn vertical(el: &Element) -> Option<bool> {
@@ -361,6 +383,10 @@ pub struct TextStyle {
     pub decoration_style: u8,
     pub decoration_color: Option<u32>,
     pub letter_spacing: f32,
+    /// Extra advance after each word separator.
+    pub word_spacing: f32,
+    /// font-stretch as a percentage x 100, 0 when unset.
+    pub stretch: i32,
     pub line_height: Option<(u8, f32)>,
     pub white_space: u8,
     pub transform: u8,
@@ -442,6 +468,9 @@ pub fn resolve_style(el: &Element) -> TextStyle {
             && own.u32(DECORATION_COLOR) != 0xdead_beef)
             .then(|| own.u32(DECORATION_COLOR)),
         letter_spacing: first(LETTER_SPACING_STATE).map_or(0.0, |s| s.f32(LETTER_SPACING)),
+        // Type 0 is px; a percentage (1) isn't modelled and normal (2) is none.
+        word_spacing: first(WORD_SPACING_STATE).filter(|s| s.u8(WORD_SPACING_TYPE) == 0).map_or(0.0, |s| s.f32(WORD_SPACING)),
+        stretch: first(FONT_STRETCH_STATE).map_or(0, |s| s.i32(FONT_STRETCH)),
         line_height: first(LINE_HEIGHT_STATE).map(|s| (s.u8(LINE_HEIGHT_TYPE), s.f32(LINE_HEIGHT))),
         white_space: first(WHITE_SPACE_STATE).map_or(0, |s| s.u8(WHITE_SPACE)),
         transform: first(TEXT_TRANSFORM_STATE).map_or(0, |s| s.u8(TEXT_TRANSFORM)),
@@ -458,8 +487,34 @@ pub fn resolve_style(el: &Element) -> TextStyle {
             0.0
         },
         background: own.u32(BACKGROUND_COLOR),
-        features,
+        features: with_numeric_features(features, first(FONT_VARIANT_NUMERIC_STATE).map_or(0, |s| s.u8(FONT_VARIANT_NUMERIC))),
     }
+}
+
+/// font-feature-settings with the features font-variant-numeric asks for.
+fn with_numeric_features(mut features: String, numeric: u8) -> String {
+    for (bit, tag) in NUMERIC_FEATURES {
+        if numeric & bit != 0 {
+            if !features.is_empty() {
+                features.push_str(", ");
+            }
+            features.push('"');
+            features.push_str(tag);
+            features.push('"');
+        }
+    }
+    features
+}
+
+fn stretch_of(value: i32) -> pango::Stretch {
+    if value <= 0 {
+        return pango::Stretch::Normal;
+    }
+    STRETCHES.iter().find(|(max, _)| value <= *max).map_or(pango::Stretch::UltraExpanded, |(_, s)| *s)
+}
+
+fn is_word_separator(ch: char) -> bool {
+    matches!(ch, ' ' | '\u{a0}' | '\u{1361}' | '\u{3000}')
 }
 
 fn font_desc(style: &TextStyle) -> pango::FontDescription {
@@ -486,6 +541,7 @@ fn font_desc(style: &TextStyle) -> pango::FontDescription {
     } else {
         pango::Style::Normal
     });
+    desc.set_stretch(stretch_of(style.stretch));
     desc
 }
 
@@ -511,8 +567,8 @@ fn insert(list: &pango::AttrList, attr: impl Into<pango::Attribute>, start: u32,
     list.insert(a);
 }
 
-/// Attributes of a nested element over its byte range (the host's are the layout defaults).
-fn span_attrs(list: &pango::AttrList, style: &TextStyle, start: u32, end: u32, nested: bool) {
+/// Attributes of a nested element over its byte range of `text` (the host's are the layout defaults).
+fn span_attrs(list: &pango::AttrList, text: &str, style: &TextStyle, start: u32, end: u32, nested: bool) {
     if start >= end {
         return;
     }
@@ -579,6 +635,15 @@ fn span_attrs(list: &pango::AttrList, style: &TextStyle, start: u32, end: u32, n
             start,
             end,
         );
+    }
+    // Pango has no word spacing: separators get it as extra letter spacing.
+    if style.word_spacing != 0.0 {
+        let spacing = ((style.letter_spacing + style.word_spacing) * pango::SCALE as f32) as i32;
+        let range = text.get(start as usize..end as usize).unwrap_or_default();
+        for (i, ch) in range.char_indices().filter(|(_, ch)| is_word_separator(*ch)) {
+            let at = start + i as u32;
+            insert(list, pango::AttrInt::new_letter_spacing(spacing), at, at + ch.len_utf8() as u32);
+        }
     }
     match style.transform {
         1 => insert(
@@ -774,7 +839,7 @@ fn build(host: &Element, avail: f32) -> Built {
         }
         let end = b.text.len() as u32;
         if nested {
-            span_attrs(&b.attrs, style, start, end, true);
+            span_attrs(&b.attrs, &b.text, style, start, end, true);
             b.ranges.push((start, end, el.clone()));
         }
     }
@@ -881,6 +946,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
     }
     span_attrs(
         &list,
+        &built.text,
         &TextStyle {
             background: 0,
             ..style.clone()
@@ -1706,5 +1772,33 @@ mod tests {
         assert_eq!(super::line_advance(text, 1, 0), 3);
         assert_eq!(super::line_advance(text, 0, 1), 1);
         assert!(text.is_char_boundary(1 + super::line_advance(text, 1, 0)));
+    }
+
+    #[test]
+    fn font_values() {
+        assert_eq!(super::with_numeric_features(String::new(), 8 | 128), "\"tnum\", \"zero\"");
+        assert_eq!(super::with_numeric_features("\"liga\" 0".into(), 2), "\"liga\" 0, \"onum\"");
+        assert_eq!(super::stretch_of(0), pango::Stretch::Normal);
+        assert_eq!(super::stretch_of(7500), pango::Stretch::Condensed);
+        assert_eq!(super::stretch_of(8750), pango::Stretch::SemiCondensed);
+        assert_eq!(super::stretch_of(20000), pango::Stretch::UltraExpanded);
+    }
+
+    #[test]
+    fn word_spacing_widens_separators() {
+        use gtk::prelude::*;
+        crate::gtk_test::on_gtk(|| {
+            let el = crate::element::Element::new(crate::element::Kind::Text);
+            let text = "a b\u{a0}c";
+            let width = |word_spacing: f32| {
+                let style = super::TextStyle { word_spacing, ..super::resolve_style(&el) };
+                let list = pango::AttrList::new();
+                super::span_attrs(&list, text, &style, 0, text.len() as u32, false);
+                let layout = el.create_pango_layout(Some(text));
+                layout.set_attributes(Some(&list));
+                layout.pixel_size().0
+            };
+            assert_eq!(width(10.0) - width(0.0), 20, "two separators, 10px each");
+        });
     }
 }
