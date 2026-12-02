@@ -416,16 +416,6 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonAlignSelf, "AlignSelf", open) {
   MasonAlignSelfFlexEnd = 6,
 };
 
-@class NSCoder;
-SWIFT_CLASS("_TtC5Mason17BackgroundCALayer")
-@interface BackgroundCALayer : CALayer
-- (void)drawInContext:(CGContextRef _Nonnull)ctx;
-- (void)layoutSublayers;
-- (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
-- (nonnull instancetype)initWithLayer:(id _Nonnull)layer OBJC_DESIGNATED_INITIALIZER;
-- (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder OBJC_DESIGNATED_INITIALIZER;
-@end
-
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonBoxSizing, "BoxSizing", open) {
   MasonBoxSizingBorderBox = 0,
   MasonBoxSizingContentBox = 1,
@@ -452,6 +442,7 @@ SWIFT_PROTOCOL("_TtP5Mason16MasonElementObjc_")
 @class NSCMason;
 @class NSString;
 @class NSMutableData;
+@class NSCoder;
 SWIFT_CLASS_NAMED("Button")
 @interface MasonButton : UIControl <MasonElementObjc, MasonTextContainer>
 @property (nonatomic, readonly, strong) MasonNode * _Nonnull node;
@@ -1266,6 +1257,8 @@ SWIFT_CLASS_NAMED("MasonNode")
 /// Prepare (create if needed) a mutable pseudo style buffer.
 /// Clones from base style on first call for a given state.
 - (NSMutableData * _Nonnull)preparePseudoBuffer:(uint16_t)flags SWIFT_WARN_UNUSED_RESULT;
+/// Parses a <code>StyleWrite.Property</code> value into a pseudo-class buffer; the caller marks it set.
+- (BOOL)applyPseudoStyle:(uint16_t)flags :(NSInteger)property :(NSString * _Nonnull)value SWIFT_WARN_UNUSED_RESULT;
 - (MasonNode * _Nonnull)getRootNode SWIFT_WARN_UNUSED_RESULT;
 @property (nonatomic, readonly, strong) MasonNode * _Nullable parent;
 @property (nonatomic, readonly, strong) MasonNode * _Nullable parentNode;
@@ -1498,6 +1491,7 @@ SWIFT_CLASS_NAMED("MasonStyle")
 - (void)setPaddingWithValueType:(float)value :(NSInteger)type;
 @property (nonatomic, copy) NSString * _Nonnull textShadow;
 @property (nonatomic, copy) NSString * _Nonnull boxShadow;
+- (BOOL)applyCss:(NSInteger)property :(NSString * _Nonnull)value SWIFT_WARN_UNUSED_RESULT;
 @property (nonatomic, copy) NSString * _Nonnull borderRadius;
 @property (nonatomic, copy) NSString * _Nonnull cornerShape;
 @property (nonatomic, copy) NSString * _Nonnull cornerShapeTopLeft;
@@ -1966,6 +1960,10 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly, strong) MinSizing * 
 @class NSNumber;
 SWIFT_CLASS_NAMED("NSCMason")
 @interface NSCMason : NSObject
+/// The folder <code>~/</code> in image urls names; nil is the bundle’s app folder.
+SWIFT_CLASS_PROPERTY(@property (nonatomic, class, copy) NSString * _Nullable appFolder;)
++ (NSString * _Nullable)appFolder SWIFT_WARN_UNUSED_RESULT;
++ (void)setAppFolder:(NSString * _Nullable)value;
 @property (nonatomic, readonly) void * _Nullable nativePtr;
 SWIFT_CLASS_PROPERTY(@property (nonatomic, class, strong) NSCMason * _Nonnull shared;)
 + (NSCMason * _Nonnull)shared SWIFT_WARN_UNUSED_RESULT;
