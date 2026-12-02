@@ -1638,7 +1638,7 @@ public class MasonStyle: NSObject {
         return
       }
       
-      mFilter.parse(css: filter)
+      mFilter.parse(css: filter, currentColor: UIColor.colorFromARGB(resolvedColor))
       
       if(!mFilter.filters.isEmpty){
         if let view = node.view {
@@ -1674,7 +1674,7 @@ public class MasonStyle: NSObject {
       if let current = mFilterStorage, !current.filters.isEmpty { current.reset() }
       return
     }
-    mFilter.parse(css: css)
+    mFilter.parse(css: css, currentColor: UIColor.colorFromARGB(resolvedColor))
     guard !mFilter.filters.isEmpty else { return }
 
     if let view = view {
@@ -4424,7 +4424,7 @@ public class MasonStyle: NSObject {
         return
       }
 
-      mBackdropFilter.parse(css: backdropFilter)
+      mBackdropFilter.parse(css: backdropFilter, currentColor: UIColor.colorFromARGB(resolvedColor))
 
       if !mBackdropFilter.filters.isEmpty {
         if let view = node.view {

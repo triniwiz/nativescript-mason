@@ -1111,10 +1111,30 @@ pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, spec: *const c_char
     css_changed(&el, false);
 }
 
+/// The filter as written; lengths resolve against `em` and `rem`, drop-shadows default to `current_color`.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_filter(el: W, spec: *const c_char, backdrop: bool) {
+pub unsafe extern "C" fn mason_gtk_css_set_filter(
+    el: W,
+    value: *const c_char,
+    backdrop: bool,
+    current_color: u32,
+    em: f32,
+    rem: f32,
+) {
+    use mason_core::css::filter::{filter_steps, parse_filter, FilterStep, LengthBasis};
     let Some(el) = element(el) else { return };
-    let filters = css::parse_filters(&string(spec));
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    let filters: Vec<css::Filter> = parse_filter(&string(value))
+        .map(|fns| filter_steps(&fns, &basis, current_color))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| match s {
+            FilterStep::Matrix(m) => css::Filter::Matrix(m),
+            FilterStep::Blur(sigma) => css::Filter::Blur(sigma),
+            FilterStep::Shadow { dx, dy, sigma, argb } => css::Filter::DropShadow { dx, dy, sigma, argb },
+        })
+        .collect();
     if backdrop {
         crate::backdrop::register(&el, !filters.is_empty());
         el.css().backdrop = filters;
@@ -1124,7 +1144,6 @@ pub unsafe extern "C" fn mason_gtk_css_set_filter(el: W, spec: *const c_char, ba
     css_changed(&el, false);
 }
 
-/// mask-* / clip-path / mask-border JSON from mask-spec.ts (0), or the border-image shorthand (1).
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_mask(el: W, which: i32, spec: *const c_char) {
     let Some(el) = element(el) else { return };

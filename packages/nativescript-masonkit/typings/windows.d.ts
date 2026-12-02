@@ -240,8 +240,9 @@ declare namespace NativeScript.Mason {
     static RemoveChild(parent: any, child: any): void;
     static ApplyShadow(element: any, offsetX: number, offsetY: number, blurRadius: number, argb: number, cornerRadius: number): void;
     static SetBoxShadow(element: any, shadows: string): void;
-    static SetFilter(element: any, filter: string): void;
-    static SetBackdropFilter(element: any, filter: string): void;
+    /** The filter as written; lengths resolve against `em` and `rem` (DIPs), drop-shadows default to `currentColor`. */
+    static SetFilter(element: any, filter: string, currentColor: number, em: number, rem: number): void;
+    static SetBackdropFilter(element: any, filter: string, currentColor: number, em: number, rem: number): void;
     static SetMask(element: any, spec: string): void;
     static SetBorderImage(element: any, spec: string): void;
     /** -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none. */

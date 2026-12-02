@@ -188,34 +188,6 @@ pub fn parse_shadows(spec: &str) -> Vec<Shadow> {
         .collect()
 }
 
-/// `m,<20>` / `b,sigma` / `d,x,y,sigma,argb`, `;`-separated.
-pub fn parse_filters(spec: &str) -> Vec<Filter> {
-    spec.split(';')
-        .filter_map(|s| {
-            let mut parts = s.split(',');
-            let kind = parts.next()?.trim();
-            let v: Vec<f64> = parts.filter_map(|n| n.trim().parse().ok()).collect();
-            match kind {
-                "m" if v.len() >= 20 => {
-                    let mut m = [0f32; 20];
-                    for (i, x) in v.iter().take(20).enumerate() {
-                        m[i] = *x as f32;
-                    }
-                    Some(Filter::Matrix(m))
-                }
-                "b" if !v.is_empty() => Some(Filter::Blur(v[0] as f32)),
-                "d" if v.len() >= 4 => Some(Filter::DropShadow {
-                    dx: v[0] as f32,
-                    dy: v[1] as f32,
-                    sigma: v[2] as f32,
-                    argb: v[3] as u32,
-                }),
-                _ => None,
-            }
-        })
-        .collect()
-}
-
 fn f(v: &Value) -> f32 {
     v.as_f64().unwrap_or(0.0) as f32
 }

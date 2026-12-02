@@ -3,6 +3,7 @@ use crate::{CMason, CMasonNode};
 use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
 use mason_core::css::clip::clip_path_buffer;
+use mason_core::css::filter::{filter_buffer, filter_steps, parse_filter, steps_to_bytes, LengthBasis};
 use mason_core::css::mask::{mask_buffer, MaskLonghands};
 use mason_core::css::nine_slice::{nine_slice_buffer, nine_slice_shorthand_buffer, NineSliceLonghands};
 use std::ffi::{c_char, CStr, CString};
@@ -134,6 +135,30 @@ pub extern "C" fn mason_css_parse_nine_slice(longhands: *const *const c_char, ma
 #[no_mangle]
 pub extern "C" fn mason_css_parse_nine_slice_shorthand(value: *const c_char, mask: bool) -> *mut CMasonBuffer {
     non_empty(nine_slice_shorthand_buffer(&as_str(value).unwrap_or_default(), mask))
+}
+
+/// A `filter` / `backdrop-filter` value as a filter buffer, or null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_filter(value: *const c_char) -> *mut CMasonBuffer {
+    match filter_buffer(&as_str(value).unwrap_or_default()) {
+        Some(bytes) => into_buffer(bytes),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// The filter as drawing steps (see `steps_to_bytes`); empty for `none`, null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_filter_steps(
+    value: *const c_char,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    current_argb: u32,
+) -> *mut CMasonBuffer {
+    let Some(fns) = parse_filter(&as_str(value).unwrap_or_default()) else { return std::ptr::null_mut() };
+    let basis = LengthBasis { em, rem, viewport: (viewport_width, viewport_height) };
+    into_buffer(steps_to_bytes(&filter_steps(&fns, &basis, current_argb)))
 }
 
 #[no_mangle]

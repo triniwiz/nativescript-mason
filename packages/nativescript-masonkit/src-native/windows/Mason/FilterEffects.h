@@ -1,8 +1,10 @@
 #pragma once
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cwchar>
 #include <string>
 #include <unordered_map>
@@ -119,65 +121,60 @@ namespace mason_filter
         return Make(kAffineTransform, { UInt(1), UInt(0), Floats({ 1.0f, 0.0f, 0.0f, 1.0f, x, y }), Float(1.0f) }, { input });
     }
 
-    inline std::vector<float> Numbers(std::wstring_view part)
+    // A filter spec is mason-core's step buffer (see `mason_css_filter_steps`) held in a wstring,
+    // which also keys the effect factories: a tag then its values, as floats.
+    inline std::vector<float> StepFloats(std::wstring_view spec)
     {
-        std::vector<float> out;
-        std::wstring text(part);
-        const wchar_t* cursor = text.c_str();
-        while (*cursor)
-        {
-            wchar_t* end = nullptr;
-            const float v = std::wcstof(cursor, &end);
-            if (end == cursor) break;
-            out.push_back(v);
-            cursor = end;
-            if (*cursor == L',') ++cursor;
-        }
+        std::vector<float> out(spec.size() * sizeof(wchar_t) / sizeof(float));
+        if (!out.empty()) std::memcpy(out.data(), spec.data(), out.size() * sizeof(float));
         return out;
+    }
+
+    inline constexpr float kStepMatrix = 0.0f, kStepBlur = 1.0f, kStepShadow = 2.0f;
+
+    template <typename Visit>
+    inline void EachStep(std::wstring_view spec, Visit&& visit)
+    {
+        const auto v = StepFloats(spec);
+        for (size_t i = 0; i < v.size();)
+        {
+            const float tag = v[i++];
+            const size_t count = tag == kStepMatrix ? 20 : tag == kStepBlur ? 1 : 4;
+            if (i + count > v.size()) break;
+            visit(tag, v.data() + i);
+            i += count;
+        }
     }
 
     inline float Bleed(std::wstring_view spec)
     {
         float bleed = 0.0f;
-        size_t pos = 0;
-        while (pos < spec.size())
+        EachStep(spec, [&](float tag, float const* n)
         {
-            size_t end = spec.find(L';', pos);
-            if (end == std::wstring_view::npos) end = spec.size();
-            const auto part = spec.substr(pos, end - pos);
-            pos = end + 1;
-            if (part.size() < 2) continue;
-            const auto n = Numbers(part.substr(2));
-            if (part[0] == L'b' && n.size() == 1) bleed += 3.0f * n[0];
-            else if (part[0] == L'd' && n.size() == 4) bleed += 3.0f * n[2] + (std::max)(std::abs(n[0]), std::abs(n[1]));
-        }
+            if (tag == kStepBlur) bleed += 3.0f * n[0];
+            else if (tag == kStepShadow) bleed += 3.0f * n[2] + (std::max)(std::abs(n[0]), std::abs(n[1]));
+        });
         return bleed;
     }
 
     inline wge::IGraphicsEffectSource Chain(wge::IGraphicsEffectSource input, std::wstring_view spec, bool hard)
     {
-        size_t pos = 0;
-        while (pos < spec.size())
+        EachStep(spec, [&](float tag, float const* n)
         {
-            size_t end = spec.find(L';', pos);
-            if (end == std::wstring_view::npos) end = spec.size();
-            const auto part = spec.substr(pos, end - pos);
-            pos = end + 1;
-            if (part.size() < 2) continue;
-            const auto n = Numbers(part.substr(2));
-            if (part[0] == L'm' && n.size() == 20)
+            if (tag == kStepMatrix)
             {
                 std::array<float, 20> rows{};
-                std::copy(n.begin(), n.end(), rows.begin());
+                std::copy(n, n + 20, rows.begin());
                 input = Matrix(input, rows);
             }
-            else if (part[0] == L'b' && n.size() == 1 && n[0] > 0.0f)
+            else if (tag == kStepBlur)
             {
-                input = Blur(input, n[0], hard);
+                if (n[0] > 0.0f) input = Blur(input, n[0], hard);
             }
-            else if (part[0] == L'd' && n.size() == 4)
+            else
             {
-                const uint32_t argb = static_cast<uint32_t>(static_cast<double>(n[3]));
+                uint32_t argb;
+                std::memcpy(&argb, &n[3], sizeof argb);
                 const float a = ((argb >> 24) & 0xFF) / 255.0f, r = ((argb >> 16) & 0xFF) / 255.0f;
                 const float g = ((argb >> 8) & 0xFF) / 255.0f, b = (argb & 0xFF) / 255.0f;
                 std::array<float, 20> tint{ 0, 0, 0, 0, r, 0, 0, 0, 0, g, 0, 0, 0, 0, b, 0, 0, 0, a, 0 };
@@ -186,7 +183,7 @@ namespace mason_filter
                 shadow = Translate(shadow, n[0], n[1]);
                 input = Over({ shadow, input });
             }
-        }
+        });
         return input;
     }
 

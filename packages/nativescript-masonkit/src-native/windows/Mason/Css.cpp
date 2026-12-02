@@ -378,6 +378,37 @@ namespace
     }
 }
 
+namespace
+{
+    mason_background::Viewport ViewportOf(mux::UIElement const& element)
+    {
+        mason_background::Viewport viewport;
+        viewport.provider = [element]() -> std::pair<float, float>
+        {
+            auto root = element.XamlRoot();
+            if (!root) return { 0.0f, 0.0f };
+            const auto size = root.Size();
+            return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
+        };
+        return viewport;
+    }
+
+    // mason-core's drawing steps for a filter value (see mason_filter::StepFloats); empty for
+    // none or an invalid value.
+    std::wstring FilterSteps(mux::UIElement const& element, winrt::hstring const& value, uint32_t current, float em, float rem)
+    {
+        const std::string css = winrt::to_string(value);
+        if (css.empty()) return {};
+        const auto [vw, vh] = ViewportOf(element).Get();
+        auto buffer = mason_css_filter_steps(css.c_str(), em, rem, vw, vh, current);
+        if (!buffer) return {};
+        std::wstring out;
+        if (buffer->data && buffer->size) out.assign(reinterpret_cast<wchar_t const*>(buffer->data), buffer->size / sizeof(wchar_t));
+        mason_background_buffer_release(buffer);
+        return out;
+    }
+}
+
 namespace winrt::NativeScript::Mason::implementation
 {
     namespace
@@ -394,17 +425,17 @@ namespace winrt::NativeScript::Mason::implementation
         element.InvalidateArrange();
     }
 
-    void Css::SetFilter(mux::UIElement const& element, hstring const& filter)
+    void Css::SetFilter(mux::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_filter::Set(element, false, filter);
+        mason_filter::Set(element, false, FilterSteps(element, filter, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
-    void Css::SetBackdropFilter(mux::UIElement const& element, hstring const& filter)
+    void Css::SetBackdropFilter(mux::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_filter::Set(element, true, filter);
+        mason_filter::Set(element, true, FilterSteps(element, filter, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
@@ -902,22 +933,6 @@ namespace
         {
         }
         return image;
-    }
-}
-
-namespace
-{
-    mason_background::Viewport ViewportOf(mux::UIElement const& element)
-    {
-        mason_background::Viewport viewport;
-        viewport.provider = [element]() -> std::pair<float, float>
-        {
-            auto root = element.XamlRoot();
-            if (!root) return { 0.0f, 0.0f };
-            const auto size = root.Size();
-            return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
-        };
-        return viewport;
     }
 }
 

@@ -35,7 +35,7 @@ declare function mason_gtk_css_radial_gradient(element: interop.Pointer | intero
 
 declare function mason_gtk_css_set_box_shadow(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
-declare function mason_gtk_css_set_filter(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, spec: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, backdrop: boolean): void;
+declare function mason_gtk_css_set_filter(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, backdrop: boolean, currentColor: number, em: number, rem: number): void;
 
 declare function mason_gtk_css_set_background(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, property: number, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): number;
 declare function mason_gtk_css_set_app_folder(path: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;

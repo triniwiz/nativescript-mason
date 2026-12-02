@@ -743,12 +743,12 @@ export class Css {
     if (transformed(element)) mason_gtk_css_set_box_shadow(element, spec ?? '');
   }
 
-  static SetFilter(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_filter(element, spec ?? '', false);
+  static SetFilter(element: Element, value: string, currentColor: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_filter(element, value ?? '', false, currentColor, em, rem);
   }
 
-  static SetBackdropFilter(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_filter(element, spec ?? '', true);
+  static SetBackdropFilter(element: Element, value: string, currentColor: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_filter(element, value ?? '', true, currentColor, em, rem);
   }
 
   static SetMask(element: Element, spec: string) {

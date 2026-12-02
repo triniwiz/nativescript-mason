@@ -102,6 +102,7 @@
 		F1EE402B2ECF791800EAF4CC /* BackgroundParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE402A2ECF791600EAF4CC /* BackgroundParser.swift */; };
 		48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */; };
 		9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */; };
+		9D85AA736D3DF3B2036ED280 /* FilterBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */; };
 		9D85AA736D3DF3B2036ED27F /* NineSliceBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */; };
 		9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */; };
 		F1EE402D2ECFA98F00EAF4CC /* CSSFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE402C2ECFA98E00EAF4CC /* CSSFilters.swift */; };
@@ -266,6 +267,7 @@
 		F1EE402A2ECF791600EAF4CC /* BackgroundParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundParser.swift; sourceTree = "<group>"; };
 		000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundBufferReader.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterBuffer.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NineSliceBuffer.swift; sourceTree = "<group>"; };
 		D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipPathBuffer.swift; sourceTree = "<group>"; };
 		F1EE402C2ECFA98E00EAF4CC /* CSSFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSFilters.swift; sourceTree = "<group>"; };
@@ -409,6 +411,7 @@
 				F1EE402A2ECF791600EAF4CC /* BackgroundParser.swift */,
 				000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */,
 				D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */,
+				D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */,
 				D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */,
 				D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */,
 				F134016E2ECE04DC00D6CFD9 /* Border.swift */,
@@ -799,6 +802,7 @@
 				F1EE402B2ECF791800EAF4CC /* BackgroundParser.swift in Sources */,
 				48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */,
 				9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED280 /* FilterBuffer.swift in Sources */,
 				9D85AA736D3DF3B2036ED27F /* NineSliceBuffer.swift in Sources */,
 				9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */,
 				F1BEB7462F0F920600FDFE3F /* MasonRadioInput.swift in Sources */,
