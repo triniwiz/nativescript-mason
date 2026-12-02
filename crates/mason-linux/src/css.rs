@@ -229,45 +229,12 @@ fn len_of(v: &Value) -> Option<Len> {
     })
 }
 
-fn stops_of(v: &Value) -> Vec<Stop> {
-    let flat = v
-        .get("s")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    flat.chunks(2)
-        .filter(|c| c.len() == 2)
-        .map(|c| Stop {
-            offset: f(&c[0]),
-            argb: c[1].as_f64().unwrap_or(0.0) as u32,
-        })
-        .collect()
-}
-
 /// Stop positions as given (`p`: fraction, `l`: px; NaN for neither), resolved against the
 /// gradient's length when drawn. Empty when every stop came as a fraction.
 #[derive(Clone, Debug, Default)]
 pub struct StopLengths {
     pub pct: Vec<f32>,
     pub px: Vec<f32>,
-}
-
-fn lengths_of(v: &Value, n: usize) -> StopLengths {
-    let nums = |key: &str| -> Vec<f32> {
-        v.get(key)
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .map(|x| x.as_f64().map_or(f32::NAN, |x| x as f32))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (pct, px) = (nums("p"), nums("l"));
-    if pct.len() != n || px.len() != n {
-        return StopLengths::default();
-    }
-    StopLengths { pct, px }
 }
 
 /// The stops on a gradient line `length` px long, as a ramp over `from..to` of it (fractions):
@@ -333,52 +300,3 @@ pub fn ramp(
     (from, to, out)
 }
 
-pub fn image_of(v: &Value) -> Option<Image> {
-    let repeating = v.get("rp").is_some();
-    match v.get("t")?.as_str()? {
-        "img" => Some(Image::Url {
-            src: v.get("src")?.as_str()?.to_string(),
-        }),
-        "lin" => {
-            let corner = v
-                .get("k")
-                .and_then(Value::as_array)
-                .map(|k| (k.first().map_or(0.0, f), k.get(1).map_or(0.0, f)));
-            Some(Image::Linear {
-                angle: v.get("a").map_or(180.0, f),
-                corner,
-                stops: stops_of(v),
-                lengths: lengths_of(v, stops_of(v).len()),
-                repeating,
-            })
-        }
-        "rad" => {
-            let pair = |key: &str, d: f32| {
-                v.get(key)
-                    .and_then(Value::as_array)
-                    .map_or((d, d), |a| (a.first().map_or(d, f), a.get(1).map_or(d, f)))
-            };
-            Some(Image::Radial {
-                center: pair("c", 0.5),
-                radius: pair("r", 0.5),
-                stops: stops_of(v),
-                lengths: lengths_of(v, stops_of(v).len()),
-                repeating,
-            })
-        }
-        "con" => {
-            let c = v
-                .get("c")
-                .and_then(Value::as_array)
-                .map_or((0.5, 0.5), |a| {
-                    (a.first().map_or(0.5, f), a.get(1).map_or(0.5, f))
-                });
-            Some(Image::Conic {
-                angle: v.get("a").map_or(0.0, f),
-                center: c,
-                stops: stops_of(v),
-            })
-        }
-        _ => None,
-    }
-}

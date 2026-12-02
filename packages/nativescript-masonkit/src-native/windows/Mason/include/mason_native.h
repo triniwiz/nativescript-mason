@@ -492,6 +492,10 @@ struct CMasonBuffer *mason_css_parse_mask(const char *const *longhands);
 
 struct CMasonBuffer *mason_css_parse_clip_path(const char *value);
 
+struct CMasonBuffer *mason_css_parse_nine_slice(const char *const *longhands, bool mask);
+
+struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, bool mask);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 const uint8_t *mason_style_get_style_data(struct CMason *mason, struct CMasonNode *node, uintptr_t *out_len);

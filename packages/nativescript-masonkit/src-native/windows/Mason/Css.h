@@ -53,7 +53,7 @@ namespace winrt::NativeScript::Mason::implementation
         static void SetFilter(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& filter);
         static void SetBackdropFilter(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& filter);
         static void SetMask(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& spec);
-        static void SetBorderImage(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& spec);
+        static void SetBorderImage(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& value);
         static double SetBackground(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t property, hstring const& value);
         static void SetAppFolder(hstring const& path);
         static void ClearShadow(winrt::Microsoft::UI::Xaml::UIElement const& element);

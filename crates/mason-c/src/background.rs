@@ -4,6 +4,7 @@ use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
 use mason_core::css::clip::clip_path_buffer;
 use mason_core::css::mask::{mask_buffer, MaskLonghands};
+use mason_core::css::nine_slice::{nine_slice_buffer, nine_slice_shorthand_buffer, NineSliceLonghands};
 use std::ffi::{c_char, CStr, CString};
 
 fn into_buffer(bytes: Vec<u8>) -> *mut CMasonBuffer {
@@ -106,6 +107,33 @@ pub extern "C" fn mason_css_parse_clip_path(value: *const c_char) -> *mut CMason
     } else {
         into_buffer(bytes)
     }
+}
+
+fn non_empty(bytes: Vec<u8>) -> *mut CMasonBuffer {
+    if bytes.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        into_buffer(bytes)
+    }
+}
+
+/// `border-image-*` (or with `mask`, `mask-border-*`) longhands: source, slice, width, outset,
+/// repeat, mode. Null entries are initial values; null when nothing is drawn.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_nine_slice(longhands: *const *const c_char, mask: bool) -> *mut CMasonBuffer {
+    let at = |i: usize| if longhands.is_null() { None } else { as_str(unsafe { *longhands.add(i) }) };
+    let v: [Option<std::borrow::Cow<str>>; 6] = std::array::from_fn(at);
+    let s = |i: usize| v[i].as_deref().unwrap_or("");
+    non_empty(nine_slice_buffer(
+        &NineSliceLonghands { source: s(0), slice: s(1), width: s(2), outset: s(3), repeat: s(4), mode: s(5) },
+        mask,
+    ))
+}
+
+/// The `border-image` (or with `mask`, `mask-border`) shorthand; null when nothing is drawn.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_nine_slice_shorthand(value: *const c_char, mask: bool) -> *mut CMasonBuffer {
+    non_empty(nine_slice_shorthand_buffer(&as_str(value).unwrap_or_default(), mask))
 }
 
 #[no_mangle]

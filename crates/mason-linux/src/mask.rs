@@ -1,5 +1,4 @@
-//! clip-path, mask-* and mask-border / border-image. mason-core parses the mask layers and
-//! clip-path; mask-spec.ts resolves the 9-slice parts into JSON.
+//! clip-path, mask-* and mask-border / border-image, parsed by mason-core.
 
 use crate::css::{self, Image, Layer, LayerSize, Len};
 use crate::element::Element;
@@ -118,42 +117,57 @@ fn shape_of(css: &str, viewport: (f32, f32)) -> Option<Shape> {
     })
 }
 
-fn f(v: &Value) -> f32 {
-    v.as_f64().unwrap_or(0.0) as f32
-}
-
-fn nine_slice_of(v: &Value) -> Option<NineSlice> {
-    let image = css::image_of(v.get("i")?)?;
-    let nums = |key: &str| {
-        v.get(key)
-            .and_then(Value::as_array)
-            .map(|a| a.iter().map(f).collect::<Vec<f32>>())
-            .unwrap_or_default()
-    };
-    let sl = nums("sl");
-    let w = nums("w");
-    let o = nums("o");
-    let at = |a: &[f32], i: usize| a.get(i).copied().unwrap_or(0.0);
-    let repeat = v.get("r").and_then(Value::as_array).map_or((4, 4), |r| {
-        (
-            r.first().and_then(Value::as_u64).unwrap_or(4) as u8,
-            r.get(1).and_then(Value::as_u64).unwrap_or(4) as u8,
-        )
+fn nine_slice_of(n: mason_core::css::nine_slice::NineSlice, viewport: (f32, f32)) -> NineSlice {
+    use mason_core::css::nine_slice::{NineRepeat, SideValue};
+    let slice = n.slice.map(|v| match v {
+        SideValue::Length(l) => (l.value * 100.0, true),
+        SideValue::Number(x) => (x, false),
+        SideValue::Auto => (0.0, false),
     });
-    Some(NineSlice {
-        image,
-        slice: std::array::from_fn(|i| (at(&sl, i * 2), at(&sl, i * 2 + 1) != 0.0)),
-        fill: v.get("f").and_then(Value::as_bool).unwrap_or(false),
-        widths: std::array::from_fn(|i| {
-            (at(&w, i * 3) as u8, at(&w, i * 3 + 1), at(&w, i * 3 + 2))
-        }),
-        outset: std::array::from_fn(|i| (at(&o, i * 2) as u8, at(&o, i * 2 + 1))),
-        repeat,
-        luminance: v.get("lum").and_then(Value::as_bool).unwrap_or(false),
-    })
+    let widths = n.width.map(|v| match v {
+        SideValue::Auto => (2, 0.0, 0.0),
+        SideValue::Number(x) => (0, x, 0.0),
+        SideValue::Length(l) => {
+            let len = crate::background::to_len(&l, viewport);
+            (1, len.px, len.pct)
+        }
+    });
+    let outset = n.outset.map(|v| match v {
+        SideValue::Length(l) => (1, crate::background::len_px(&l, viewport)),
+        SideValue::Number(x) => (0, x),
+        SideValue::Auto => (0, 0.0),
+    });
+    let repeat = |r: NineRepeat| match r {
+        NineRepeat::Repeat => 0,
+        NineRepeat::Space => 2,
+        NineRepeat::Round => 3,
+        NineRepeat::Stretch => 4,
+    };
+    let start = mason_core::css::background::Position {
+        x: mason_core::css::background::PosAxis::START,
+        y: mason_core::css::background::PosAxis::START,
+    };
+    let layer = crate::background::layer_of(
+        &n.image,
+        &start,
+        &Default::default(),
+        &Default::default(),
+        mason_core::css::background::BgBox::BorderBox,
+        mason_core::css::background::BgBox::BorderBox,
+        viewport,
+    );
+    NineSlice {
+        image: layer.image.unwrap_or_else(|| Image::Url { src: String::new() }),
+        slice,
+        fill: n.fill,
+        widths,
+        outset,
+        repeat: (repeat(n.repeat.0), repeat(n.repeat.1)),
+        luminance: n.luminance,
+    }
 }
 
-/// `{ m?: [8 mask-* longhands], cp?: clip-path, mb?: nine-slice }`; '' clears.
+/// `{ m?: [8 mask-* longhands], cp?: clip-path, mb?: [6 mask-border longhands] }`; '' clears.
 pub fn parse_mask(spec: &str, viewport: (f32, f32)) -> Option<MaskSpec> {
     use mason_core::css::mask::{mask_layers, MaskLonghands};
     let root: Value = serde_json::from_str(spec).ok()?;
@@ -183,15 +197,19 @@ pub fn parse_mask(spec: &str, viewport: (f32, f32)) -> Option<MaskSpec> {
     let spec = MaskSpec {
         layers,
         clip: root.get("cp").and_then(Value::as_str).and_then(|css| shape_of(css, viewport)),
-        border: root.get("mb").and_then(nine_slice_of),
+        border: root.get("mb").and_then(Value::as_array).and_then(|list| {
+            use mason_core::css::nine_slice::{nine_slice_longhands, NineSliceLonghands};
+            let at = |i: usize| list.get(i).and_then(Value::as_str).unwrap_or("");
+            let l = NineSliceLonghands { source: at(0), slice: at(1), width: at(2), outset: at(3), repeat: at(4), mode: at(5) };
+            nine_slice_longhands(&l, true).map(|n| nine_slice_of(n, viewport))
+        }),
     };
     (!spec.is_empty()).then_some(spec)
 }
 
-/// border-image: `{ mb: nine-slice }`.
-pub fn parse_border_image(spec: &str) -> Option<NineSlice> {
-    let root: Value = serde_json::from_str(spec).ok()?;
-    nine_slice_of(root.get("mb")?)
+/// The border-image shorthand as written.
+pub fn parse_border_image(css: &str, viewport: (f32, f32)) -> Option<NineSlice> {
+    mason_core::css::nine_slice::nine_slice_shorthand(css, false).map(|n| nine_slice_of(n, viewport))
 }
 
 pub enum PathOp {

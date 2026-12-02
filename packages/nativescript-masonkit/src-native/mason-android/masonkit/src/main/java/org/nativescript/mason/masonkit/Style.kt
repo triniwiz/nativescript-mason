@@ -5908,6 +5908,17 @@ class Style internal constructor(@Transient internal var node: Node) {
     external fun nativeParseClipPath(value: String): ByteArray?
 
     @JvmStatic
+    external fun nativeParseNineSlice(
+      source: String?, slice: String?, width: String?, outset: String?, repeat: String?, mode: String?, mask: Boolean,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeParseNineSliceShorthand(value: String, mask: Boolean): ByteArray?
+
+    @JvmStatic
+    external fun nativeSplitNineSlice(value: String, mask: Boolean): String?
+
+    @JvmStatic
     external fun nativeNonBufferData(
       mason: Long,
       node: Long,

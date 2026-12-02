@@ -6,6 +6,8 @@ use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
 use mason_core::css::clip::clip_path_buffer;
 use mason_core::css::mask::{mask_buffer, MaskLonghands};
+use mason_core::css::nine_slice::{nine_slice_buffer, nine_slice_shorthand_buffer, NineSliceLonghands};
+use jni::sys::jboolean;
 use mason_core::{Mason, NodeRef};
 
 fn to_array(env: &mut JNIEnv, bytes: Option<Vec<u8>>) -> jbyteArray {
@@ -121,4 +123,72 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseCli
         clip_path_buffer(value.as_deref().unwrap_or(""))
     };
     to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
+}
+
+/// Null when nothing is drawn.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseNineSlice(
+    mut env: JNIEnv,
+    _: JClass,
+    source: JString,
+    slice: JString,
+    width: JString,
+    outset: JString,
+    repeat: JString,
+    mode: JString,
+    mask: jboolean,
+) -> jbyteArray {
+    let bytes = {
+        let source = get_string_lossy(&mut env, &source);
+        let slice = get_string_lossy(&mut env, &slice);
+        let width = get_string_lossy(&mut env, &width);
+        let outset = get_string_lossy(&mut env, &outset);
+        let repeat = get_string_lossy(&mut env, &repeat);
+        let mode = get_string_lossy(&mut env, &mode);
+        nine_slice_buffer(
+            &NineSliceLonghands {
+                source: source.as_deref().unwrap_or(""),
+                slice: slice.as_deref().unwrap_or(""),
+                width: width.as_deref().unwrap_or(""),
+                outset: outset.as_deref().unwrap_or(""),
+                repeat: repeat.as_deref().unwrap_or(""),
+                mode: mode.as_deref().unwrap_or(""),
+            },
+            mask != 0,
+        )
+    };
+    to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
+}
+
+/// Null when nothing is drawn.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseNineSliceShorthand(
+    mut env: JNIEnv,
+    _: JClass,
+    value: JString,
+    mask: jboolean,
+) -> jbyteArray {
+    let bytes = {
+        let value = get_string_lossy(&mut env, &value);
+        nine_slice_shorthand_buffer(value.as_deref().unwrap_or(""), mask != 0)
+    };
+    to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
+}
+
+/// The shorthand's longhands joined by NUL, or null when it draws nothing.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeSplitNineSlice(
+    mut env: JNIEnv,
+    _: JClass,
+    value: JString,
+    mask: jboolean,
+) -> jstring {
+    let joined = {
+        let value = get_string_lossy(&mut env, &value);
+        mason_core::css::nine_slice::nine_slice_shorthand_longhands(value.as_deref().unwrap_or(""), mask != 0).map(|l| l.join("\0"))
+    };
+    match joined.and_then(|s| env.new_string(s).ok()) {
+        Some(s) => s.into_raw(),
+        None => std::ptr::null_mut(),
+    }
 }

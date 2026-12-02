@@ -52,7 +52,7 @@ Android's text view is a `ViewGroup` that draws its own text, so inline boxes (i
 - `properties.ts`: CSS property registration on NativeScript's `Style`, so stylesheets cascade onto Mason elements.
 - `elements.ts`: the element registry (`getMasonKitElements()`).
 - `css-*.ts`, `box-shadow.ts`, `gradient-stops.ts`, `units.ts`: value parsers (colors, math functions, filters, transforms, keyframes, units).
-- Windows-only modules use the platform suffix too: `mask.windows.ts` (the `Css.SetMask` and `Css.SetBorderImage` specs: mask and clip-path values as written, 9-slice parts resolved), `panel-helpers.windows.ts` and `inner-html.windows.ts`. Import them without the suffix. Shared code (`common.ts`, `style.ts`, `web.ts`) imports `./mask` and `./panel-helpers`, so those two also have a base `mask.ts` / `panel-helpers.ts` that iOS and Android resolve to; it only declares the shared types and stubs that run behind `__WINDOWS__`.
+- Windows-only modules use the platform suffix too: `mask.windows.ts` (collects the mask, clip-path and mask-border longhands for `Css.SetMask`), `panel-helpers.windows.ts` and `inner-html.windows.ts`. Import them without the suffix. Shared code (`common.ts`, `style.ts`, `web.ts`) imports `./mask` and `./panel-helpers`, so those two also have a base `mask.ts` / `panel-helpers.ts` that iOS and Android resolve to; it only declares the shared types and stubs that run behind `__WINDOWS__`.
 
 ## The style buffer
 
