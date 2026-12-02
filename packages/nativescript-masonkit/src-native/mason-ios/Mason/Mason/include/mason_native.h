@@ -246,6 +246,12 @@ bool mason_css_apply_style(uint8_t property,
  */
 uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);
 
+/**
+ * A `style` attribute's declarations, parsed by mason-core: the ones stored in the style buffer
+ * are written into the `len`-byte `buffer`, and their state bits go to `out_state` (low, high).
+ * Returns the rest as `name US value RS ...` (ASCII 0x1F / 0x1E), freed with
+ * `mason_util_destroy_string`, or null when there is none.
+ */
 char *mason_css_apply_declarations(const char *block,
                                    float em,
                                    float rem,
