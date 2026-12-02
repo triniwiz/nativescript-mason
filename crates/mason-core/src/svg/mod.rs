@@ -38,7 +38,7 @@ pub fn parse_document(svg: &str, shaper: &mut dyn TextShaper) -> Option<SvgDocum
     let mut vb_w = view_box.map_or(0.0, |v| v[2]);
     let mut vb_h = view_box.map_or(0.0, |v| v[3]);
     let size = |k: &str| {
-        root.attr(k).filter(|v| !lexical::jvm_trim(v).ends_with('%')).and_then(|v| parse_length(Some(v), 0.0)).filter(|v| *v > 0.0)
+        root.attr(k).filter(|v| !lexical::trim_space(v).ends_with('%')).and_then(|v| parse_length(Some(v), 0.0)).filter(|v| *v > 0.0)
     };
     let (w, h) = (size("width"), size("height"));
     let ratio = (vb_w > 0.0 && vb_h > 0.0).then(|| vb_w / vb_h);

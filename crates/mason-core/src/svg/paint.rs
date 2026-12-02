@@ -1,10 +1,8 @@
 //! Paint values, gradients and patterns.
 
 use super::builder::{Builder, LazyBounds};
-use super::geometry::{
-    java_max, multiply, parse_length, parse_number_list, parse_preserve_aspect_ratio, parse_transform, translation, IDENTITY,
-};
-use super::lexical::{jvm_trim, to_float};
+use super::geometry::{multiply, parse_length, parse_number_list, parse_preserve_aspect_ratio, parse_transform, translation, IDENTITY};
+use super::lexical::{number, trim_space};
 use super::model::{view_box_transform, SvgGradient, SvgGradientStop, SvgPaint, SvgPattern, SvgSpread};
 use super::style::StyleState;
 use super::xml::TEXT_NODE;
@@ -30,18 +28,18 @@ pub(super) enum Paint {
 
 /// `fill`/`stroke` value; `None` when it is not a valid paint (the property is then ignored).
 pub(super) fn parse_paint(raw: &str) -> Option<Paint> {
-    let v = jvm_trim(raw);
+    let v = trim_space(raw);
     if v.is_empty() {
         return None;
     }
-    let lower = v.to_lowercase();
+    let lower = v.to_ascii_lowercase();
     match lower.as_str() {
         "none" => Some(Paint::None),
         "currentcolor" => Some(Paint::CurrentColor),
         "transparent" => Some(Paint::Color(0)),
         _ if lower.starts_with("url(") => {
             let Some(close) = v.find(')') else { return Some(Paint::None) };
-            let rest = jvm_trim(&v[close + 1..]);
+            let rest = trim_space(&v[close + 1..]);
             let fallback = if rest.is_empty() { None } else { parse_paint(rest).map(Rc::new) };
             Some(Paint::Ref(Rc::from(url_fragment(&v[..=close]).unwrap_or("")), fallback))
         }
@@ -51,31 +49,35 @@ pub(super) fn parse_paint(raw: &str) -> Option<Paint> {
 
 /// The id in a local `url(#id)` (quotes allowed), else `None`.
 pub(super) fn url_fragment(value: &str) -> Option<&str> {
-    let v = jvm_trim(value);
+    let v = trim_space(value);
     if !v.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("url(")) {
         return None;
     }
     let close = v.find(')')?;
-    let inner = jvm_trim(jvm_trim(&v[4..close]).trim_matches(['"', '\'']));
+    let inner = trim_space(trim_space(&v[4..close]).trim_matches(['"', '\'']));
     inner.strip_prefix('#').filter(|id| !id.is_empty())
 }
 
 /// A CSS color as ARGB; `currentColor` and invalid values are `None`.
 pub(super) fn parse_color(value: &str) -> Option<u32> {
-    match parse_color_str(value.trim_end_matches(';').trim())? {
+    match parse_color_str(value)? {
         CssColor::Argb(argb) => Some(argb),
         CssColor::CurrentColor => None,
     }
 }
 
+/// A number, or a percentage as a fraction.
+fn percent_or_number(v: &str) -> Option<f64> {
+    match v.strip_suffix('%') {
+        Some(p) => Some(number(p)? / 100.0),
+        None => number(v),
+    }
+}
+
 /// An opacity, plain or a percentage, clamped to 0..1.
 pub(super) fn parse_opacity(raw: &str) -> Option<f32> {
-    let v = jvm_trim(raw);
-    let n = match v.strip_suffix('%') {
-        Some(p) => to_float(jvm_trim(p))? / 100.0,
-        None => to_float(v)?,
-    };
-    Some(n.clamp(0.0, 1.0))
+    let v = trim_space(raw);
+    Some((percent_or_number(v)? as f32).clamp(0.0, 1.0))
 }
 
 impl Builder<'_> {
@@ -133,7 +135,7 @@ impl Builder<'_> {
                 if same_type && n.name != node_name {
                     return None;
                 }
-                n.attr(k).map(jvm_trim).filter(|v| !v.is_empty())
+                n.attr(k).map(trim_space).filter(|v| !v.is_empty())
             })
         };
 
@@ -146,18 +148,10 @@ impl Builder<'_> {
         let mut last = 0f32;
         for stop in stop_nodes {
             let props = self.cascade(stop);
-            let offset = tree
-                .node(stop)
-                .attr("offset")
-                .map(jvm_trim)
-                .and_then(|o| match o.strip_suffix('%') {
-                    Some(p) => to_float(jvm_trim(p)).map(|v| v / 100.0),
-                    None => to_float(o),
-                })
-                .unwrap_or(0.0);
-            last = java_max(last, offset.clamp(0.0, 1.0));
+            let offset = tree.node(stop).attr("offset").map(trim_space).and_then(percent_or_number).map(|o| o as f32).unwrap_or(0.0);
+            last = last.max(offset.clamp(0.0, 1.0));
             let opacity = props.get("stop-opacity").and_then(|o| parse_opacity(o)).unwrap_or(1.0);
-            let raw = props.get("stop-color").map(|c| jvm_trim(c)).filter(|c| !c.is_empty() && *c != "inherit").unwrap_or("black");
+            let raw = props.get("stop-color").map(|c| trim_space(c)).filter(|c| !c.is_empty() && *c != "inherit").unwrap_or("black");
             let mut argb = BLACK;
             let mut current = false;
             if raw.eq_ignore_ascii_case("currentcolor") {
@@ -276,7 +270,7 @@ impl Builder<'_> {
     fn pattern_paint(&mut self, node: usize, bounds: &mut LazyBounds) -> Option<SvgPaint> {
         let tree = self.tree;
         let chain = self.href_chain(node, &["pattern"]);
-        let attr = |k: &str| chain.iter().find_map(|&c| tree.node(c).attr(k).map(jvm_trim).filter(|v| !v.is_empty()));
+        let attr = |k: &str| chain.iter().find_map(|&c| tree.node(c).attr(k).map(trim_space).filter(|v| !v.is_empty()));
         let content = *chain.iter().find(|&&c| tree.node(c).children.iter().any(|&ch| tree.node(ch).name != TEXT_NODE))?;
         if self.on_stack[content] {
             return None;

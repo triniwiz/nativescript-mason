@@ -4,7 +4,7 @@ use super::geometry::{
     ellipse_commands, multiply, parse_length, parse_preserve_aspect_ratio, parse_transform, path_bounds, poly_commands, rect_commands,
     transform_bounds, translation, union_bounds, IDENTITY,
 };
-use super::lexical::{is_java_space, jvm_trim};
+use super::lexical::{is_space, trim_space};
 use super::model::{Affine, Bounds, SvgImage, SvgOp, SvgPaint, SvgShape};
 use super::paint::parse_opacity;
 use super::style::{apply_style, parse_declarations, parse_stylesheet, put_declaration, Props, Rule, StyleState};
@@ -81,7 +81,7 @@ pub(super) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     pub fn new(tree: &'a Tree, shaper: &'a mut dyn TextShaper, vb_w: f32, vb_h: f32) -> Self {
-        let rules = if jvm_trim(&tree.css).is_empty() { Vec::new() } else { parse_stylesheet(&tree.css) };
+        let rules = if trim_space(&tree.css).is_empty() { Vec::new() } else { parse_stylesheet(&tree.css) };
         Builder {
             tree,
             shaper,
@@ -112,9 +112,8 @@ impl<'a> Builder<'a> {
         let mut out = n.attrs.clone();
         let mut matched: Vec<&Rule> = Vec::new();
         if !self.rules.is_empty() {
-            let id = n.attr("id").map(jvm_trim);
-            let classes: Vec<&str> =
-                n.attr("class").map(|c| c.split(is_java_space).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
+            let id = n.attr("id").map(trim_space);
+            let classes: Vec<&str> = n.attr("class").map(|c| c.split(is_space).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
             matched = self.rules.iter().filter(|r| r.selector.matches(&n.name, id, &classes)).collect();
             matched.sort_by_key(|r| (r.selector.specificity(), r.order));
         }
@@ -156,7 +155,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn is_hidden(&mut self, node: usize) -> bool {
-        self.cascade(node).get("display").is_some_and(|d| jvm_trim(d) == "none")
+        self.cascade(node).get("display").is_some_and(|d| trim_space(d) == "none")
     }
 
     pub fn opacity_of(props: &Props) -> f32 {

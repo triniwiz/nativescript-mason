@@ -1,6 +1,6 @@
 //! Numbers, lengths, transforms, basic shapes, bounds and marker vertices.
 
-use super::lexical::{is_java_space, jvm_trim};
+use super::lexical::{is_space, trim_space};
 use super::model::{Affine, Bounds};
 use crate::css::path::{command_arity, is_wsp, segments, PathSegment, Scanner, PATH_CLOSE};
 
@@ -21,24 +21,6 @@ const LENGTH_UNITS: [(&str, f64); 9] = [
     ("ex", 8.0),
 ];
 
-/// `Math.min`: NaN wins.
-pub(super) fn java_min(a: f32, b: f32) -> f32 {
-    if a.is_nan() || b.is_nan() {
-        f32::NAN
-    } else {
-        a.min(b)
-    }
-}
-
-/// `Math.max`: NaN wins.
-pub(super) fn java_max(a: f32, b: f32) -> f32 {
-    if a.is_nan() || b.is_nan() {
-        f32::NAN
-    } else {
-        a.max(b)
-    }
-}
-
 /// Every number in a list such as `points`, `viewBox` or `stroke-dasharray`, up to the first non-number.
 pub fn parse_number_list(value: &str) -> Vec<f64> {
     let mut sc = Scanner::new(value);
@@ -54,13 +36,13 @@ pub fn parse_number_list(value: &str) -> Vec<f64> {
 
 /// A length in user units: plain, px, the absolute units, em/ex at 16px, % of `percent_basis`.
 pub fn parse_length(raw: Option<&str>, percent_basis: f32) -> Option<f32> {
-    let v = jvm_trim(raw?);
+    let v = trim_space(raw?);
     if v.is_empty() {
         return None;
     }
     let mut sc = Scanner::new(v);
     let n = sc.number()?;
-    let unit = jvm_trim(&v[sc.i..]).to_lowercase();
+    let unit = trim_space(&v[sc.i..]).to_ascii_lowercase();
     let scale = if unit == "%" { percent_basis as f64 / 100.0 } else { LENGTH_UNITS.iter().find(|(u, _)| *u == unit)?.1 };
     Some((n * scale) as f32)
 }
@@ -84,7 +66,7 @@ pub(super) fn parse_length_list(raw: Option<&str>, percent_basis: f32) -> Vec<f3
 /// `preserveAspectRatio` as (align x, align y, slice); `None` alignment means `none`.
 pub fn parse_preserve_aspect_ratio(raw: Option<&str>) -> (Option<i8>, Option<i8>, bool) {
     let Some(raw) = raw else { return (Some(0), Some(0), false) };
-    let mut parts = jvm_trim(raw).split(is_java_space).filter(|p| !p.is_empty());
+    let mut parts = trim_space(raw).split(is_space).filter(|p| !p.is_empty());
     let align = parts.next().unwrap_or("");
     let slice = parts.next() == Some("slice");
     if align == "none" {
@@ -202,8 +184,8 @@ pub fn rect_commands(x: f32, y: f32, w: f32, h: f32, rx: Option<f32>, ry: Option
     let ry_in = ry.filter(|v| *v >= 0.0);
     let rx = rx_in.or(ry_in).unwrap_or(0.0);
     let ry = ry_in.unwrap_or(rx);
-    let rx = java_min(rx, w / 2.0);
-    let ry = java_min(ry, h / 2.0);
+    let rx = rx.min(w / 2.0);
+    let ry = ry.min(h / 2.0);
     let mut out = Vec::new();
     if rx <= 0.0 || ry <= 0.0 {
         for s in [
@@ -306,10 +288,10 @@ pub fn path_bounds(commands: &[f32]) -> Option<Bounds> {
     let mut any = false;
     let mut add = |x: f32, y: f32| {
         any = true;
-        min_x = java_min(min_x, x);
-        min_y = java_min(min_y, y);
-        max_x = java_max(max_x, x);
-        max_y = java_max(max_y, y);
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
     };
     let (mut px, mut py) = (0f32, 0f32);
     for s in segments(commands) {
@@ -369,10 +351,10 @@ pub(super) fn transform_bounds(m: &Affine, b: &Bounds) -> Bounds {
     }
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (xs[0], ys[0], xs[0], ys[0]);
     for q in 1..4 {
-        min_x = java_min(min_x, xs[q]);
-        min_y = java_min(min_y, ys[q]);
-        max_x = java_max(max_x, xs[q]);
-        max_y = java_max(max_y, ys[q]);
+        min_x = min_x.min(xs[q]);
+        min_y = min_y.min(ys[q]);
+        max_x = max_x.max(xs[q]);
+        max_y = max_y.max(ys[q]);
     }
     [min_x, min_y, max_x, max_y]
 }
@@ -381,7 +363,7 @@ pub(super) fn union_bounds(a: Option<Bounds>, b: Option<Bounds>) -> Option<Bound
     match (a, b) {
         (None, b) => b,
         (a, None) => a,
-        (Some(a), Some(b)) => Some([java_min(a[0], b[0]), java_min(a[1], b[1]), java_max(a[2], b[2]), java_max(a[3], b[3])]),
+        (Some(a), Some(b)) => Some([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]),
     }
 }
 

@@ -1,8 +1,6 @@
 //! The parsed document: draw ops in the root's user space. Path commands use the flat encoding of
 //! [`crate::css::path`].
 
-use super::geometry::{java_max, java_min};
-
 /// Affine `[a, b, c, d, e, f]`: x' = a x + c y + e, y' = b x + d y + f.
 pub type Affine = [f32; 6];
 
@@ -222,7 +220,7 @@ pub fn view_box_transform(vb: &[f32; 4], align_x: Option<i8>, align_y: Option<i8
     let (Some(ax), Some(ay)) = (align_x, align_y) else {
         return [sx, 0.0, 0.0, sy, 0.0 - vb[0] * sx, 0.0 - vb[1] * sy];
     };
-    let s = if slice { java_max(sx, sy) } else { java_min(sx, sy) };
+    let s = if slice { sx.max(sy) } else { sx.min(sy) };
     let mut tx = 0.0 - vb[0] * s;
     let mut ty = 0.0 - vb[1] * s;
     tx += (out_w - vb[2] * s) * (ax as i32 + 1) as f32 / 2.0;

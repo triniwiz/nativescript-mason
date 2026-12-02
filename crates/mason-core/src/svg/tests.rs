@@ -1106,11 +1106,43 @@ fn entity_references() {
 }
 
 #[test]
-fn jvm_number_literals() {
-    assert_eq!(lexical::to_float(" 0.5f "), Some(0.5));
-    assert_eq!(lexical::to_float("1."), Some(1.0));
-    assert_eq!(lexical::to_float("1e"), None);
-    assert_eq!(lexical::to_float("inf"), None);
-    assert!(lexical::to_float("NaN").unwrap().is_nan());
-    assert_eq!(lexical::to_double("5e2d"), Some(500.0));
+fn numbers_follow_the_svg_grammar() {
+    assert_eq!(lexical::number("-.5e2"), Some(-50.0));
+    assert_eq!(lexical::number("+2"), Some(2.0));
+    for bad in ["0.5f", "1d", "NaN", "Infinity", "inf", "1e", " 1", "1 ", "0x10", ""] {
+        assert_eq!(lexical::number(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn non_svg_numbers_are_invalid_values() {
+    let d = doc(r#"<svg viewBox="0 0 10 10">
+        <linearGradient id="g"><stop offset="0.5f" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+        <g fill-opacity=".5" stroke-miterlimit="8">
+          <rect width="1" height="1" fill-opacity="0.25f" stroke-miterlimit="NaN" opacity="Infinity"/>
+          <rect width="1" height="1" fill="url(#g)" stroke-opacity="1d" stroke="red"/>
+        </g></svg>"#);
+    let s = shapes(&d);
+    // Each invalid value keeps the inherited or initial one; opacity stays 1, so no group or folding.
+    assert!(matches!(d.ops[0], SvgOp::Shape(_)));
+    assert_eq!(s[0].fill_opacity, 0.5);
+    assert_eq!(s[0].miter_limit, 8.0);
+    assert_eq!(s[1].stroke_opacity, 1.0);
+    assert_eq!(gradient_of(&s[1].fill).stops[0].offset, 0.0);
+    assert_eq!(parse_font_weight("700d", 400), None);
+    assert_eq!(parse_font_weight("NaN", 400), None);
+    assert_eq!(parse_font_weight("650", 400), Some(650));
+}
+
+#[test]
+fn only_svg_white_space_is_trimmed() {
+    let d = doc("<svg viewBox=\"0 0 10 10\" fill=\"red\">\
+        <rect width=\"1\" height=\"1\" fill=\"\u{a0}blue\"/><rect width=\"1\" height=\"1\" fill=\"\x0c blue\t\"/>\
+        <rect width=\"1\" height=\"1\" fill=\"blue;\"/></svg>");
+    let s = shapes(&d);
+    // A no-break space is not white space, so that paint is invalid and inherits red; so is a stray `;`.
+    assert_eq!(s[0].fill, SvgPaint::Color(0xFFFF0000));
+    assert_eq!(s[1].fill, SvgPaint::Color(0xFF0000FF));
+    assert_eq!(s[2].fill, SvgPaint::Color(0xFFFF0000));
+    assert_eq!(parse_font_weight("\u{a0}bold", 400), None);
 }

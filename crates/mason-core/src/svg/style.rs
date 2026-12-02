@@ -1,7 +1,7 @@
 //! `<style>` sheets, the property cascade and inherited presentation state.
 
 use super::geometry::{parse_length, parse_number_list};
-use super::lexical::{is_java_space, is_jvm_space, jvm_trim, to_double, to_float};
+use super::lexical::{is_space, number, trim_space};
 use super::model::{SvgBaseline, SvgLineCap, SvgLineJoin, SvgTextAnchor};
 use super::paint::{parse_color, parse_opacity, parse_paint, url_fragment, Paint};
 use super::text::SvgFont;
@@ -74,12 +74,12 @@ pub(super) struct Rule {
 }
 
 fn is_ident_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '-' || c == '_' || c as u32 > 0x7F
+    c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii()
 }
 
 /// One compound selector; `None` for anything else (combinators, attributes, pseudo-classes).
 pub(super) fn parse_selector(raw: &str) -> Option<Selector> {
-    let s = jvm_trim(raw);
+    let s = trim_space(raw);
     let first = s.chars().next()?;
     let ident_end = |from: usize| s[from..].find(|c: char| !is_ident_char(c)).map_or(s.len(), |k| from + k);
     let mut i = 0;
@@ -114,12 +114,12 @@ pub(super) fn parse_selector(raw: &str) -> Option<Selector> {
 
 /// Splits a trailing `!important` off a declaration value.
 fn strip_important(value: &str) -> Option<&str> {
-    let v = value.trim_end_matches(is_java_space);
+    let v = value.trim_end_matches(is_space);
     let n = v.len().checked_sub("important".len())?;
     if !v.is_char_boundary(n) || !v[n..].eq_ignore_ascii_case("important") {
         return None;
     }
-    v[..n].trim_end_matches(is_java_space).strip_suffix('!')
+    v[..n].trim_end_matches(is_space).strip_suffix('!')
 }
 
 /// `name: value` pairs split on `;` outside quotes and parentheses.
@@ -130,11 +130,11 @@ pub(super) fn parse_declarations(text: &str) -> Vec<Declaration> {
         if colon == 0 {
             return;
         }
-        let name = jvm_trim(&decl[..colon]).to_lowercase();
-        let mut value = jvm_trim(&decl[colon + 1..]);
+        let name = trim_space(&decl[..colon]).to_ascii_lowercase();
+        let mut value = trim_space(&decl[colon + 1..]);
         let important = match strip_important(value) {
             Some(v) => {
-                value = jvm_trim(v);
+                value = trim_space(v);
                 true
             }
             None => false,
@@ -192,7 +192,7 @@ pub(super) fn parse_stylesheet(raw: &str) -> Vec<Rule> {
     let mut order = 0;
     let mut i = 0;
     while i < n {
-        match css[i..].find(|c: char| !is_jvm_space(c)) {
+        match css[i..].find(|c: char| !is_space(c)) {
             Some(k) => i += k,
             None => break,
         }
@@ -249,7 +249,7 @@ pub fn parse_font_families(raw: &str) -> Vec<String> {
     let mut current = String::new();
     let mut quote = None;
     let mut flush = |current: &mut String| {
-        let t = jvm_trim(current);
+        let t = trim_space(current);
         if !t.is_empty() {
             out.push(t.to_string());
         }
@@ -276,10 +276,10 @@ pub fn parse_font_families(raw: &str) -> Vec<String> {
 
 /// A length where `em` is `font_size` and `%` is a fraction of `percent_basis`.
 fn parse_font_relative_length(raw: &str, font_size: f32, percent_basis: f32) -> Option<f32> {
-    let v = jvm_trim(raw).to_lowercase();
+    let v = trim_space(raw).to_ascii_lowercase();
     let mut sc = Scanner::new(&v);
     let n = sc.number()? as f32;
-    match jvm_trim(&v[sc.i..]) {
+    match trim_space(&v[sc.i..]) {
         "em" => Some(n * font_size),
         "ex" => Some(n * font_size / 2.0),
         "rem" => Some(n * 16.0),
@@ -289,7 +289,7 @@ fn parse_font_relative_length(raw: &str, font_size: f32, percent_basis: f32) -> 
 
 /// A `font-size`; `em` and `%` are relative to the parent's size.
 pub fn parse_font_size(raw: &str, parent: f32) -> Option<f32> {
-    let v = jvm_trim(raw).to_lowercase();
+    let v = trim_space(raw).to_ascii_lowercase();
     if let Some((_, size)) = FONT_SIZE_KEYWORDS.iter().find(|(k, _)| *k == v) {
         return Some(*size);
     }
@@ -302,7 +302,7 @@ pub fn parse_font_size(raw: &str, parent: f32) -> Option<f32> {
 
 /// A `font-weight` as a number; `bolder`/`lighter` step from the parent's.
 pub fn parse_font_weight(raw: &str, parent: i32) -> Option<i32> {
-    match jvm_trim(raw).to_lowercase().as_str() {
+    match trim_space(raw).to_ascii_lowercase().as_str() {
         "normal" => Some(400),
         "bold" => Some(700),
         "bolder" => Some(if parent < 350 {
@@ -319,16 +319,16 @@ pub fn parse_font_weight(raw: &str, parent: i32) -> Option<i32> {
         } else {
             700
         }),
-        v => to_double(v).filter(|w| (1.0..=1000.0).contains(w)).map(|w| w as i32),
+        v => number(v).filter(|w| (1.0..=1000.0).contains(w)).map(|w| w as i32),
     }
 }
 
 /// An angle in degrees: plain, or with `deg`, `rad`, `grad` or `turn`.
 pub fn parse_angle(raw: &str) -> Option<f32> {
-    let v = jvm_trim(raw);
+    let v = trim_space(raw);
     let mut sc = Scanner::new(v);
     let n = sc.number()?;
-    match jvm_trim(&v[sc.i..]).to_lowercase().as_str() {
+    match trim_space(&v[sc.i..]).to_ascii_lowercase().as_str() {
         "" | "deg" => Some(n as f32),
         "rad" => Some(n.to_degrees() as f32),
         "grad" => Some((n * 0.9) as f32),
@@ -415,13 +415,13 @@ impl StyleState {
 
 /// The `font` shorthand: [style || weight || variant || stretch] size[/line-height] family.
 fn apply_font_shorthand(raw: &str, s: &mut StyleState, parent_size: f32, parent_weight: i32) {
-    let mut rest = jvm_trim(raw);
+    let mut rest = trim_space(raw);
     let mut italic = false;
     let mut weight = 400;
     while !rest.is_empty() {
-        let end = rest.find(is_jvm_space).unwrap_or(rest.len());
-        let lower = rest[..end].to_lowercase();
-        let after = rest[end..].trim_start_matches(is_jvm_space);
+        let end = rest.find(is_space).unwrap_or(rest.len());
+        let lower = rest[..end].to_ascii_lowercase();
+        let after = rest[end..].trim_start_matches(is_space);
         let w = parse_font_weight(&lower, parent_weight);
         if lower == "italic" || lower == "oblique" {
             italic = true;
@@ -448,7 +448,7 @@ fn apply_font_shorthand(raw: &str, s: &mut StyleState, parent_size: f32, parent_
 
 /// A marker property: `Some(None)` for `none`, `Some(id)` for a local url, `None` when invalid.
 fn parse_marker_ref(raw: &str) -> Option<Option<Rc<str>>> {
-    let v = jvm_trim(raw);
+    let v = trim_space(raw);
     if v == "none" {
         return Some(None);
     }
@@ -458,7 +458,7 @@ fn parse_marker_ref(raw: &str) -> Option<Option<Rc<str>>> {
 /// `parent` with `props` applied.
 pub(super) fn apply_style(parent: &StyleState, props: &Props) -> StyleState {
     let mut s = parent.clone();
-    let prop = |name: &str| props.get(name).map(|v| jvm_trim(v)).filter(|v| !v.is_empty() && *v != "inherit");
+    let prop = |name: &str| props.get(name).map(|v| trim_space(v)).filter(|v| !v.is_empty() && *v != "inherit");
     if let Some(v) = prop("color") {
         if !v.eq_ignore_ascii_case("currentcolor") {
             if let Some(c) = parse_color(v) {
@@ -503,7 +503,7 @@ pub(super) fn apply_style(parent: &StyleState, props: &Props) -> StyleState {
         Some("bevel") => s.line_join = SvgLineJoin::Bevel,
         _ => {}
     }
-    if let Some(m) = prop("stroke-miterlimit").and_then(to_float).filter(|m| *m >= 1.0) {
+    if let Some(m) = prop("stroke-miterlimit").and_then(number).map(|m| m as f32).filter(|m| *m >= 1.0) {
         s.miter_limit = m;
     }
     if let Some(v) = prop("stroke-dasharray") {

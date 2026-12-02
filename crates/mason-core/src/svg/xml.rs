@@ -1,6 +1,6 @@
 //! A minimal XML reader: the element tree under the first top-level `<svg>`, its ids and its `<style>` text.
 
-use super::lexical::jvm_trim;
+use super::lexical::trim_space;
 use crate::css::path::is_wsp;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ impl Node {
     }
 
     pub fn href(&self) -> Option<&str> {
-        self.attr("href").or_else(|| self.attr("xlink:href")).map(jvm_trim)
+        self.attr("href").or_else(|| self.attr("xlink:href")).map(trim_space)
     }
 }
 
@@ -250,7 +250,7 @@ pub(super) fn build_tree(svg: &str) -> Option<Tree> {
         let parent = t.stack.last().copied().flatten();
         let id = t.nodes.len();
         let attrs = parse_attributes(&body[name_end..]);
-        if let Some(key) = attrs.get("id").map(|v| jvm_trim(v)).filter(|v| !v.is_empty()) {
+        if let Some(key) = attrs.get("id").map(|v| trim_space(v)).filter(|v| !v.is_empty()) {
             ids.entry(key.to_string()).or_insert(id);
         }
         t.nodes.push(Node { name: name.to_string(), attrs, parent, children: Vec::new(), text: String::new() });

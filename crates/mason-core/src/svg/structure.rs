@@ -5,7 +5,7 @@ use super::geometry::{
     box_transform, marker_vertices, multiply, parse_length, parse_number_list, parse_preserve_aspect_ratio, rect_commands, translation,
     MarkerVertex, IDENTITY,
 };
-use super::lexical::jvm_trim;
+use super::lexical::trim_space;
 use super::model::{view_box_transform, Affine, SvgClip, SvgClipPath, SvgMask, SvgOp};
 use super::paint::url_fragment;
 use super::style::{apply_style, parse_angle, Props, StyleState};
@@ -35,7 +35,7 @@ impl Builder<'_> {
             return Resolved::None;
         };
         let mut base = *ctm;
-        if tree.node(clip_node).attr("clipPathUnits").map(jvm_trim) == Some("objectBoundingBox") {
+        if tree.node(clip_node).attr("clipPathUnits").map(trim_space) == Some("objectBoundingBox") {
             let Some(b) = self.bounds(bounds) else { return Resolved::Empty };
             let (w, h) = (b[2] - b[0], b[3] - b[1]);
             if w <= 0.0 || h <= 0.0 {
@@ -132,7 +132,7 @@ impl Builder<'_> {
         let len = |k: &str, def: &str, basis: f32| parse_length(Some(n.attr(k).unwrap_or(def)), basis).unwrap_or(0.0);
         let mut region_t = *ctm;
         let (x, y, w, h);
-        if n.attr("maskUnits").map(jvm_trim) == Some("userSpaceOnUse") {
+        if n.attr("maskUnits").map(trim_space) == Some("userSpaceOnUse") {
             x = len("x", "-10%", self.vb_w);
             y = len("y", "-10%", self.vb_h);
             w = len("width", "120%", self.vb_w);
@@ -152,7 +152,7 @@ impl Builder<'_> {
             return Resolved::Empty;
         }
         let mut content_t = *ctm;
-        if n.attr("maskContentUnits").map(jvm_trim) == Some("objectBoundingBox") {
+        if n.attr("maskContentUnits").map(trim_space) == Some("objectBoundingBox") {
             let Some(b) = self.bounds(bounds) else { return Resolved::Empty };
             if b[2] - b[0] <= 0.0 || b[3] - b[1] <= 0.0 {
                 return Resolved::Empty;
@@ -171,7 +171,7 @@ impl Builder<'_> {
         if ops.is_empty() {
             return Resolved::Empty;
         }
-        let alpha = self.cascade(mask_node).get("mask-type").is_some_and(|t| jvm_trim(t) == "alpha");
+        let alpha = self.cascade(mask_node).get("mask-type").is_some_and(|t| trim_space(t) == "alpha");
         Resolved::Some(SvgMask { ops, region: rect_clip(x, y, w, h, region_t), luminance: !alpha })
     }
 
@@ -249,7 +249,7 @@ impl Builder<'_> {
             Some(v) => multiply(ctm, &view_box_transform(&[v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32], ax, ay, slice, w, h)),
             None => *ctm,
         };
-        let overflow = props.get("overflow").map(|o| jvm_trim(o));
+        let overflow = props.get("overflow").map(|o| trim_space(o));
         let clip = !matches!(overflow, Some("visible" | "auto"));
         let opacity = Self::opacity_of(&props);
         if clip {
@@ -329,7 +329,7 @@ impl Builder<'_> {
         }
         // refX/refY: viewBox units, or the SVG 2 keywords.
         let reference = |raw: Option<&str>, lo: f32, size: f32, low: &str, high: &str| -> f32 {
-            let Some(r) = raw.map(jvm_trim) else { return 0.0 };
+            let Some(r) = raw.map(trim_space) else { return 0.0 };
             if r == low {
                 lo
             } else if r == "center" {
@@ -344,11 +344,11 @@ impl Builder<'_> {
         let ry = reference(n.attr("refY"), vb[1], vb[3], "top", "bottom");
         let ref_x = vb_t[0] * rx + vb_t[2] * ry + vb_t[4];
         let ref_y = vb_t[1] * rx + vb_t[3] * ry + vb_t[5];
-        let scale = if n.attr("markerUnits").map(jvm_trim) == Some("userSpaceOnUse") { 1.0 } else { stroke_width };
+        let scale = if n.attr("markerUnits").map(trim_space) == Some("userSpaceOnUse") { 1.0 } else { stroke_width };
         if scale <= 0.0 {
             return;
         }
-        let angle = match n.attr("orient").map(jvm_trim) {
+        let angle = match n.attr("orient").map(trim_space) {
             None => 0.0,
             Some("auto") => v.auto_angle(),
             Some("auto-start-reverse") => v.auto_angle() + if start { 180.0 } else { 0.0 },
@@ -360,7 +360,7 @@ impl Builder<'_> {
         let viewport = multiply(&multiply(ctm, &[c, sn, -sn, c, v.x, v.y]), &translation(-ref_x, -ref_y));
         let props = self.cascade(marker);
         let style = self.document_style(marker);
-        let overflow = props.get("overflow").map(|o| jvm_trim(o));
+        let overflow = props.get("overflow").map(|o| trim_space(o));
         let clip = (!matches!(overflow, Some("visible" | "auto"))).then(|| rect_clip(0.0, 0.0, mw, mh, viewport));
         self.on_stack[marker] = true;
         let clipped = clip.is_some();
