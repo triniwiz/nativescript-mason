@@ -219,6 +219,7 @@ const CLIP = recordSchema('clip-path-buffer.schema', ['header', 'point'], 'ClipP
 const FILTER = recordSchema('filter-buffer.schema', ['header', 'func'], 'FilterBuffer', 'FilterBuffer', 'mason_filter_buffer');
 const SHADOW = recordSchema('shadow-buffer.schema', ['header', 'shadow'], 'ShadowBuffer', 'ShadowBuffer', 'mason_shadow_buffer');
 const TRANSFORM = recordSchema('transform-buffer.schema', ['header', 'func'], 'TransformBuffer', 'TransformBuffer', 'mason_transform_buffer');
+const BOX = recordSchema('box-shorthand.schema', [], 'BoxShorthand', 'BoxShorthand', 'mason_box_shorthand');
 const NINE = recordSchema('nine-slice-buffer.schema', ['header', 'value'], 'NineSliceBuffer', 'NineSliceBuffer', 'mason_nine_slice_buffer');
 
 export function parseRecordSchema(text, def = BG) {
@@ -343,10 +344,13 @@ function recCpp(s) {
   return out.join('\n');
 }
 
-function bgTs(s) {
+const bgTs = (s) => propertyTs(s, 'Background', 'BackgroundProperty');
+const boxTs = (s) => propertyTs(s, 'Box shorthand', 'BoxProperty');
+
+function propertyTs(s, what, name) {
   // TS only names properties.
   const prop = s.enums.find((e) => e.name === 'PROPERTY');
-  const out = [banner(s), '', '/** Background property codes for the native setters. */', 'export const enum BackgroundProperty {'];
+  const out = [banner(s), '', `/** ${what} property codes for the native setters. */`, `export const enum ${name} {`];
   for (const v of prop.values) out.push(`  ${pascal(v.name)} = ${v.value},`);
   out.push('}', '');
   return out.join('\n');
@@ -373,6 +377,11 @@ const RECORD_FILES = [
   [SHADOW, `${NATIVE}/windows/Mason/ShadowBuffer.h`, recCpp],
   [FILTER, `${KOTLIN_DIR}/FilterBuffer.kt`, recKotlin],
   [FILTER, `${NATIVE}/mason-ios/Mason/Mason/FilterBuffer.swift`, recSwift],
+  [BOX, 'crates/mason-core/src/css/box_keys.rs', recRust],
+  [BOX, `${KOTLIN_DIR}/BoxShorthand.kt`, recKotlin],
+  [BOX, `${NATIVE}/mason-ios/Mason/Mason/BoxShorthand.swift`, recSwift],
+  [BOX, `${NATIVE}/windows/Mason/BoxShorthand.h`, recCpp],
+  [BOX, 'packages/nativescript-masonkit/box-property.ts', boxTs],
   [NINE, `${KOTLIN_DIR}/NineSliceBuffer.kt`, recKotlin],
   [NINE, `${NATIVE}/mason-ios/Mason/Mason/NineSliceBuffer.swift`, recSwift],
   [NINE, `${NATIVE}/windows/Mason/NineSliceBuffer.h`, recCpp],
@@ -409,7 +418,7 @@ function main() {
     const before = existsSync(path) ? read(path) : '';
     outputs.push({ file, path, before, after: render(schema) });
   }
-  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW, TRANSFORM].map((def) => [def, parseRecordSchema(read(def.path), def)]));
+  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW, TRANSFORM, BOX].map((def) => [def, parseRecordSchema(read(def.path), def)]));
   for (const [def, file, render] of RECORD_FILES) {
     const path = resolve(root, file);
     const before = existsSync(path) ? read(path) : '';

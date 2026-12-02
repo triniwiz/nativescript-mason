@@ -167,11 +167,10 @@ private fun clipLength(unit: Int, value: Float): CssLength? = when {
 internal fun parseClipPath(value: String): ClipPathValue? {
   val v = value.trim()
   if (v.isEmpty() || v.equals("none", ignoreCase = true)) return null
-  return decodeClipPath(Style.nativeParseClipPath(v) ?: return null)
+  return decodeClipPath(ParseScratch.parse { Style.nativeParseClipPath(v, it) } ?: return null)
 }
 
-internal fun decodeClipPath(bytes: ByteArray): ClipPathValue {
-  val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+internal fun decodeClipPath(b: ByteBuffer): ClipPathValue {
   val h = ClipPathBuffer.Header
   fun u8(at: Int) = b.get(at).toInt() and 0xFF
   fun len(unitAt: Int, valueAt: Int) = clipLength(u8(unitAt), b.getFloat(valueAt))

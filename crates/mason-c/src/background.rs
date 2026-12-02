@@ -233,6 +233,30 @@ pub extern "C" fn mason_css_transform_affine(
     true
 }
 
+/// Parses a box shorthand (a `BoxShorthand` property code) and writes it into the `len`-byte
+/// style buffer at `buffer`; false when the value is invalid, leaving the buffer as it was.
+#[no_mangle]
+pub extern "C" fn mason_css_apply_box(
+    property: u8,
+    value: *const c_char,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    scale: f32,
+    current_argb: u32,
+    buffer: *mut u8,
+    len: usize,
+) -> bool {
+    use mason_core::css::box_values::{apply, BoxBasis};
+    if buffer.is_null() {
+        return false;
+    }
+    let buf = unsafe { std::slice::from_raw_parts_mut(buffer, len) };
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, scale };
+    apply(property, &as_str(value).unwrap_or_default(), &basis, current_argb, buf)
+}
+
 #[no_mangle]
 pub extern "C" fn mason_background_buffer_release(buffer: *mut CMasonBuffer) {
     crate::node::mason_node_release_float_rects_buffer(buffer);

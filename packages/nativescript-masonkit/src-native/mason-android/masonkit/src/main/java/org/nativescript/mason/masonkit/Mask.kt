@@ -64,8 +64,8 @@ class MaskLayer(
 
 /** One `url()` or gradient as a layer, or null when [token] isn't one. */
 internal fun parseImageSource(token: String): BackgroundLayer? {
-  val bytes = Style.nativeParseImages(token) ?: return null
-  return BackgroundBufferReader.decode(bytes).layers.singleOrNull()
+  val b = ParseScratch.parse { Style.nativeParseImages(token, it) } ?: return null
+  return BackgroundBufferReader.decode(b).layers.singleOrNull()
 }
 
 /** `[repeating-](linear|radial|conic)-gradient(...)`, or null. */
@@ -89,9 +89,10 @@ internal fun parseMaskLayers(
   if (image.isEmpty()) return emptyList()
   // Unset longhands cross as null, so JNI reads only the strings that were set.
   fun set(v: String) = v.ifEmpty { null }
-  return BackgroundBufferReader.decodeMask(
-    Style.nativeParseMask(image, set(size), set(position), set(repeat), set(origin), set(clip), set(mode), set(composite))
-  )
+  val b = ParseScratch.parse {
+    Style.nativeParseMask(image, set(size), set(position), set(repeat), set(origin), set(clip), set(mode), set(composite), it)
+  } ?: return emptyList()
+  return BackgroundBufferReader.decodeMask(b)
 }
 
 /** Alpha = luminance of the layer drawn over black, i.e. luminance x alpha. */

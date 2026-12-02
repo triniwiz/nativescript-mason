@@ -1088,6 +1088,35 @@ pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
     crate::background::set_app_folder(&string(path));
 }
 
+/// A box shorthand (a `BoxShorthand` property code) parsed into the element's style, or with
+/// `foreign` a plain widget's; false when the value is invalid.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_apply_box(
+    w: W,
+    foreign: bool,
+    property: u32,
+    value: *const c_char,
+    em: f32,
+    rem: f32,
+    current_color: u32,
+) -> bool {
+    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::filter::LengthBasis;
+    let css = string(value);
+    let (buf, viewport) = if foreign {
+        let Some(w) = widget(w) else { return false };
+        (engine::style_mut(&foreign_leaf(&w)), (0.0, 0.0))
+    } else {
+        let Some(el) = element(w) else { return false };
+        // The viewport only for viewport units: the root lookup walks the tree.
+        let viewport = if css.contains('v') { el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32)) } else { (0.0, 0.0) };
+        (engine::style_mut(&el.node()), viewport)
+    };
+    // GTK lengths are logical pixels, so CSS px are not scaled.
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport }, scale: 1.0 };
+    apply(property as u8, &css, &basis, current_color, buf)
+}
+
 /// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {

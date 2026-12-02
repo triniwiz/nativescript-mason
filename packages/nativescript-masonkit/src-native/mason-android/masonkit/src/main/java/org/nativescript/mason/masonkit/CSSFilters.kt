@@ -1165,9 +1165,8 @@ class CSSFilters {
     /** A `filter` / `backdrop-filter` value; [currentColor] fills a drop-shadow without a colour. */
     @JvmStatic
     fun parse(value: String, currentColor: Int = Color.BLACK): CSSFilter {
-      val bytes = if (value.isBlank()) null else Style.nativeParseFilter(value)
-      if (bytes == null) return CSSFilter("", emptyList())
-      val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+      val b = (if (value.isBlank()) null else ParseScratch.parse { Style.nativeParseFilter(value, it) })
+        ?: return CSSFilter("", emptyList())
       val f = FilterBuffer.Func
       val filters = List(b.getInt(FilterBuffer.Header.COUNT)) { i ->
         val r = FilterBuffer.Header.STRIDE + i * f.STRIDE

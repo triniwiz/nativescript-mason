@@ -60,208 +60,6 @@ internal fun Int.argbToCssHex(): String {
   return "#%02X%02X%02X%02X".format(r, g, b, a)
 }
 
-/**
- * Parse CSS shorthand for padding (1-4 values) and apply to style.padding
- */
-fun parsePaddingShorthand(style: Style, value: String) {
-  val cleaned = value.trim().removeSuffix(";")
-  if (cleaned.isEmpty()) {
-    if (!style.inBatch) style.inBatch = true
-    style.setPaddingWithValueType(0f, LengthPercentage.Kind.Points.value)
-    if (style.inBatch) style.inBatch = false
-    return
-  }
-
-  // CSS spec: if any value in a shorthand fails to parse, the whole
-  // declaration is invalid — don't drop the bad token and reinterpret the
-  // rest under a different shorthand arity.
-  val rawTokens = SPLIT_REGEX.split(cleaned)
-  if (rawTokens.isEmpty() || rawTokens.size > 4) return
-  val parsedTokens = rawTokens.map { parseLengthPercentage(it) }
-  if (parsedTokens.any { it == null }) return
-  val tokens = parsedTokens.filterNotNull()
-
-  var topType: Byte
-  var topValue: Float
-  var rightType: Byte
-  var rightValue: Float
-  var bottomType: Byte
-  var bottomValue: Float
-  var leftType: Byte
-  var leftValue: Float
-
-  when (tokens.size) {
-    1 -> {
-      val padding = tokens[0]
-      topType = padding.type
-      topValue = padding.value
-
-      rightType = padding.type
-      rightValue = padding.value
-
-      bottomType = padding.type
-      bottomValue = padding.value
-
-      leftType = padding.type
-      leftValue = padding.value
-    }
-
-    2 -> {
-      val tb = tokens[0]
-      val rl = tokens[1]
-
-
-      topType = tb.type
-      topValue = tb.value
-
-      rightType = rl.type
-      rightValue = rl.value
-
-      bottomType = tb.type
-      bottomValue = tb.value
-
-      leftType = rl.type
-      leftValue = rl.value
-
-    }
-
-    3 -> {
-
-      val top = tokens[0]
-      val right = tokens[1]
-      val bottom = tokens[2]
-
-      topType = top.type
-      topValue = top.value
-
-      rightType = right.type
-      rightValue = right.value
-
-      bottomType = bottom.type
-      bottomValue = bottom.value
-
-      leftType = right.type
-      leftValue = right.value
-    }
-
-    else -> {
-      val top = tokens[0]
-      val right = tokens[1]
-      val bottom = tokens[2]
-      val left = tokens[3]
-
-
-      topType = top.type
-      topValue = top.value
-
-      rightType = right.type
-      rightValue = right.value
-
-      bottomType = bottom.type
-      bottomValue = bottom.value
-
-      leftType = left.type
-      leftValue = left.value
-
-    }
-  }
-
-
-
-  style.prepareMut()
-  style.values.put(StyleKeys.PADDING_LEFT_TYPE, leftType)
-  style.values.putFloat(StyleKeys.PADDING_LEFT_VALUE, leftValue)
-
-  style.values.put(StyleKeys.PADDING_RIGHT_TYPE, rightType)
-  style.values.putFloat(StyleKeys.PADDING_RIGHT_VALUE, rightValue)
-
-  style.values.put(StyleKeys.PADDING_TOP_TYPE, topType)
-  style.values.putFloat(StyleKeys.PADDING_TOP_VALUE, topValue)
-
-  style.values.put(StyleKeys.PADDING_BOTTOM_TYPE, bottomType)
-  style.values.putFloat(StyleKeys.PADDING_BOTTOM_VALUE, bottomValue)
-  style.setOrAppendState(StateKeys.PADDING)
-
-}
-
-/**
- * Parse CSS shorthand for margin (1-4 values) and apply to style.margin
- * margin accepts auto so use parseLengthPercentageAuto
- */
-fun parseMarginShorthand(style: Style, value: String) {
-  val cleaned = value.trim().removeSuffix(";")
-  if (cleaned.isEmpty()) {
-    if (!style.inBatch) style.inBatch = true
-    style.margin = Rect(
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero
-    )
-    if (style.inBatch) style.inBatch = false
-    return
-  }
-
-  // See the comment in parsePaddingShorthand above: an invalid token must
-  // invalidate the whole shorthand, not just get silently dropped (which
-  // reinterprets the remaining valid tokens under the wrong arity).
-  val rawParts = SPLIT_REGEX.split(cleaned)
-  if (rawParts.isEmpty() || rawParts.size > 4) return
-  val parsedParts = rawParts.map { parseLengthPercentageAuto(it) }
-  if (parsedParts.any { it == null }) return
-  val tokens = parsedParts.filterNotNull()
-
-  val rect = when (tokens.size) {
-    1 -> Rect.uniform(tokens[0])
-    2 -> Rect(tokens[0], tokens[1], tokens[0], tokens[1])
-    3 -> Rect(tokens[0], tokens[1], tokens[2], tokens[1])
-    else -> Rect(tokens[0], tokens[1], tokens[2], tokens[3])
-  }
-
-  if (!style.inBatch) style.inBatch = true
-  style.margin = rect
-  if (style.inBatch) style.inBatch = false
-}
-
-/**
- * Parse CSS shorthand for inset/position (1-4 values) and apply to style.inset
- */
-fun parseInsetShorthand(style: Style, value: String) {
-  val cleaned = value.trim().removeSuffix(";")
-  if (cleaned.isEmpty()) {
-    if (!style.inBatch) style.inBatch = true
-    style.inset = Rect(
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero
-    )
-    if (style.inBatch) style.inBatch = false
-    return
-  }
-
-  // See the comment in parsePaddingShorthand above: an invalid token must
-  // invalidate the whole shorthand, not just get silently dropped (which
-  // reinterprets the remaining valid tokens under the wrong arity).
-  val rawParts = SPLIT_REGEX.split(cleaned)
-  if (rawParts.isEmpty() || rawParts.size > 4) return
-  val parsedParts = rawParts.map { parseLengthPercentageAuto(it) }
-  if (parsedParts.any { it == null }) return
-  val tokens = parsedParts.filterNotNull()
-
-  val rect = when (tokens.size) {
-    1 -> Rect.uniform(tokens[0])
-    2 -> Rect(tokens[0], tokens[1], tokens[0], tokens[1])
-    3 -> Rect(tokens[0], tokens[1], tokens[2], tokens[1])
-    else -> Rect(tokens[0], tokens[1], tokens[2], tokens[3])
-  }
-
-  if (!style.inBatch) style.inBatch = true
-  style.inset = rect
-  if (style.inBatch) style.inBatch = false
-}
-
-
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
   const val STYLE_BUFFER_SIZE = 744
@@ -1646,9 +1444,9 @@ class Style internal constructor(@Transient internal var node: Node) {
   }
 
   private fun setBackgroundProperty(property: Int, value: String) {
-    val bytes = nativeSetBackground(node.mason.nativePtr, node.nativePtr, property, value) ?: return
+    val b = ParseScratch.parse { nativeSetBackground(node.mason.nativePtr, node.nativePtr, property, value, it) } ?: return
     val bg = ensureBackground()
-    bg.apply(BackgroundBufferReader.decode(bytes))
+    bg.apply(BackgroundBufferReader.decode(b))
     if (property == BackgroundBuffer.Property.SHORTHAND && value.isBlank()) bg.color = null
     isValueInitialized = true
   }
@@ -3147,106 +2945,123 @@ class Style internal constructor(@Transient internal var node: Node) {
     get() = mBorderBottomOrNull ?: Border(this, Border.Side.Bottom).also { mBorderBottomOrNull = it }
 
 
+  /**
+   * Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
+   * False when the value is invalid; the buffer is then unchanged.
+   */
+  internal fun applyBox(property: Int, value: String): Boolean {
+    val buffer = writableValue
+    val mason = node.mason
+    // Only the units a value names need their basis, which can walk the tree.
+    val em = if (value.contains("em")) resolvedFontSize else 0f
+    val viewport = value.contains('v')
+    val current = if (value.contains("urrent", ignoreCase = true)) resolvedColor else 0
+    if (!nativeApplyBox(
+        buffer, property, value, em, mason.rootFontSize,
+        if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
+        mason.scale, current
+      )
+    ) return false
+    when (property) {
+      BoxShorthand.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
+      BoxShorthand.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
+      BoxShorthand.Property.INSET -> setOrAppendState(StateKeys.INSET)
+      in BoxShorthand.Property.BORDER..BoxShorthand.Property.BORDER_BOTTOM -> {
+        setOrAppendState(BORDER_STATES)
+        invalidateBorderRenderer()
+      }
+      else -> {
+        setOrAppendState(StateKeys.BORDER_RADIUS)
+        invalidateBorderRenderer()
+      }
+    }
+    return true
+  }
+
   var border: String
     get() {
       return mBorder
     }
     set(value) {
-      parseBorderShorthand(this, value)
+      if (applyBox(BoxShorthand.Property.BORDER, value)) mBorder = value
     }
 
   var borderLeft: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Left, value)
+      applyBox(BoxShorthand.Property.BORDER_LEFT, value)
     }
 
   var borderTop: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Top, value)
+      applyBox(BoxShorthand.Property.BORDER_TOP, value)
     }
 
   var borderRight: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Right, value)
+      applyBox(BoxShorthand.Property.BORDER_RIGHT, value)
     }
 
   var borderBottom: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Bottom, value)
+      applyBox(BoxShorthand.Property.BORDER_BOTTOM, value)
     }
 
   var borderRadius: String = ""
     set(value) {
       field = value
-      parseBorderRadius(this, value)
+      applyBox(BoxShorthand.Property.BORDER_RADIUS, value)
     }
 
   var paddingCss: String
     get() = padding.cssValue
     set(value) {
-      parsePaddingShorthand(this, value)
+      applyBox(BoxShorthand.Property.PADDING, value)
     }
 
   var marginCss: String
     get() = margin.cssValue
     set(value) {
-      parseMarginShorthand(this, value)
+      applyBox(BoxShorthand.Property.MARGIN, value)
     }
 
   var insetCss: String
     get() = inset.cssValue
     set(value) {
-      parseInsetShorthand(this, value)
+      applyBox(BoxShorthand.Property.INSET, value)
     }
 
   var cornerShape: String = ""
     set(value) {
       field = value
-      parseCornerShape(this, value)
+      applyBox(BoxShorthand.Property.CORNER_SHAPE, value)
     }
 
   var cornerShapeTopLeft: String
     get() = exponentToCornerShapeToken(mBorderTop.corner1Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderTop.corner1Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_LEFT, value)
     }
 
   var cornerShapeTopRight: String
     get() = exponentToCornerShapeToken(mBorderTop.corner2Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderTop.corner2Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_TOP_RIGHT, value)
     }
 
   var cornerShapeBottomRight: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner2Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderBottom.corner2Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_RIGHT, value)
     }
 
   var cornerShapeBottomLeft: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner1Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderBottom.corner1Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyBox(BoxShorthand.Property.CORNER_SHAPE_BOTTOM_LEFT, value)
     }
 
   // ============================================================
@@ -5890,42 +5705,51 @@ class Style internal constructor(@Transient internal var node: Node) {
 
 
     @JvmStatic
-    external fun nativeSetBackground(mason: Long, node: Long, property: Int, value: String): ByteArray?
+    external fun nativeSetBackground(mason: Long, node: Long, property: Int, value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeGetBackgroundCss(mason: Long, node: Long, property: Int): String?
 
     @JvmStatic
-    external fun nativeParseImages(value: String): ByteArray?
+    external fun nativeParseImages(value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeParseMask(
       image: String?, size: String?, position: String?, repeat: String?,
-      origin: String?, clip: String?, mode: String?, composite: String?,
-    ): ByteArray
+      origin: String?, clip: String?, mode: String?, composite: String?, out: ByteBuffer,
+    ): Int
 
     @JvmStatic
-    external fun nativeParseClipPath(value: String): ByteArray?
+    external fun nativeParseClipPath(value: String, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeParseNineSlice(
       source: String?, slice: String?, width: String?, outset: String?, repeat: String?, mode: String?, mask: Boolean,
-    ): ByteArray?
+      out: ByteBuffer,
+    ): Int
 
     @JvmStatic
-    external fun nativeParseNineSliceShorthand(value: String, mask: Boolean): ByteArray?
+    external fun nativeParseNineSliceShorthand(value: String, mask: Boolean, out: ByteBuffer): Int
 
     @JvmStatic
     external fun nativeSplitNineSlice(value: String, mask: Boolean): String?
 
     @JvmStatic
-    external fun nativeParseFilter(value: String): ByteArray?
+    external fun nativeParseFilter(value: String, out: ByteBuffer): Int
 
     @JvmStatic
-    external fun nativeParseShadows(value: String, text: Boolean): ByteArray?
+    external fun nativeParseShadows(value: String, text: Boolean, out: ByteBuffer): Int
 
     @JvmStatic
-    external fun nativeParseTransform(value: String): ByteArray?
+    external fun nativeParseTransform(value: String, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeApplyBox(
+      buffer: ByteBuffer, property: Int, value: String, em: Float, rem: Float,
+      viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int
+    ): Boolean
+
+    private val BORDER_STATES = arrayOf(StateKeys.BORDER, StateKeys.BORDER_STYLE, StateKeys.BORDER_COLOR)
 
     @JvmStatic
     external fun nativeNonBufferData(

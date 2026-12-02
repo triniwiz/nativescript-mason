@@ -615,6 +615,17 @@ struct CMasonBuffer *mason_css_filter_steps(const char *value,
                                            float viewport_height,
                                            uint32_t current_argb);
 
+bool mason_css_apply_box(uint8_t property,
+                         const char *value,
+                         float em,
+                         float rem,
+                         float viewport_width,
+                         float viewport_height,
+                         float scale,
+                         uint32_t current_argb,
+                         uint8_t *buffer,
+                         uintptr_t len);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 /**

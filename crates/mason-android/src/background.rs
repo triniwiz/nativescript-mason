@@ -1,6 +1,6 @@
 use crate::style::get_string_lossy;
-use jni::objects::{JClass, JString};
-use jni::sys::{jbyteArray, jint, jlong, jstring};
+use jni::objects::{JByteBuffer, JClass, JString};
+use jni::sys::{jint, jlong, jstring};
 use jni::JNIEnv;
 use mason_core::css::background::{parse_image_list, BgProperty};
 use mason_core::css::buffer::encode_images;
@@ -10,11 +10,17 @@ use mason_core::css::nine_slice::{nine_slice_buffer, nine_slice_shorthand_buffer
 use jni::sys::jboolean;
 use mason_core::{Mason, NodeRef};
 
-fn to_array(env: &mut JNIEnv, bytes: Option<Vec<u8>>) -> jbyteArray {
-    match bytes.and_then(|b| env.byte_array_from_slice(&b).ok()) {
-        Some(array) => array.into_raw(),
-        None => std::ptr::null_mut(),
+/// Copies `bytes` into the caller's direct buffer `out` when they fit and returns their length
+/// (larger than `out` means call again with a bigger one); -1 when there is no result.
+fn write_out(env: &mut JNIEnv, out: &JByteBuffer, bytes: Option<Vec<u8>>) -> jint {
+    let Some(bytes) = bytes else { return -1 };
+    let (Ok(ptr), Ok(cap)) = (env.get_direct_buffer_address(out), env.get_direct_buffer_capacity(out)) else {
+        return -1;
+    };
+    if bytes.len() <= cap {
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
     }
+    bytes.len() as jint
 }
 
 #[no_mangle]
@@ -25,11 +31,12 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeSetBackg
     node: jlong,
     property: jint,
     value: JString,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     if mason == 0 || node == 0 {
-        return std::ptr::null_mut();
+        return -1;
     }
-    let Some(prop) = BgProperty::from_u8(property as u8) else { return std::ptr::null_mut() };
+    let Some(prop) = BgProperty::from_u8(property as u8) else { return -1 };
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         let value = value.as_deref().unwrap_or("");
@@ -39,7 +46,7 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeSetBackg
             mason.set_background(node.id(), prop, value)
         }
     };
-    to_array(&mut env, bytes)
+    write_out(&mut env, &out, bytes)
 }
 
 #[no_mangle]
@@ -67,12 +74,13 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseIma
     mut env: JNIEnv,
     _: JClass,
     value: JString,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         parse_image_list(value.as_deref().unwrap_or("")).map(|images| encode_images(&images))
     };
-    to_array(&mut env, bytes)
+    write_out(&mut env, &out, bytes)
 }
 
 #[no_mangle]
@@ -87,7 +95,8 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseMas
     clip: JString,
     mode: JString,
     composite: JString,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let image = get_string_lossy(&mut env, &image);
         let size = get_string_lossy(&mut env, &size);
@@ -108,24 +117,25 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseMas
             composite: composite.as_deref().unwrap_or(""),
         })
     };
-    to_array(&mut env, Some(bytes))
+    write_out(&mut env, &out, Some(bytes))
 }
 
-/// Null when nothing clips.
+/// -1 when nothing clips.
 #[no_mangle]
 pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseClipPath(
     mut env: JNIEnv,
     _: JClass,
     value: JString,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         clip_path_buffer(value.as_deref().unwrap_or(""))
     };
-    to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
+    write_out(&mut env, &out, Some(bytes).filter(|b| !b.is_empty()))
 }
 
-/// Null when nothing is drawn.
+/// -1 when nothing is drawn.
 #[no_mangle]
 pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseNineSlice(
     mut env: JNIEnv,
@@ -137,7 +147,8 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseNin
     repeat: JString,
     mode: JString,
     mask: jboolean,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let source = get_string_lossy(&mut env, &source);
         let slice = get_string_lossy(&mut env, &slice);
@@ -157,22 +168,23 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseNin
             mask != 0,
         )
     };
-    to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
+    write_out(&mut env, &out, Some(bytes).filter(|b| !b.is_empty()))
 }
 
-/// Null when nothing is drawn.
+/// -1 when nothing is drawn.
 #[no_mangle]
 pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseNineSliceShorthand(
     mut env: JNIEnv,
     _: JClass,
     value: JString,
     mask: jboolean,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         nine_slice_shorthand_buffer(value.as_deref().unwrap_or(""), mask != 0)
     };
-    to_array(&mut env, Some(bytes).filter(|b| !b.is_empty()))
+    write_out(&mut env, &out, Some(bytes).filter(|b| !b.is_empty()))
 }
 
 /// The shorthand's longhands joined by NUL, or null when it draws nothing.
@@ -193,45 +205,74 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeSplitNin
     }
 }
 
-/// Null when the value is invalid.
+/// -1 when the value is invalid.
 #[no_mangle]
 pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseFilter(
     mut env: JNIEnv,
     _: JClass,
     value: JString,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         mason_core::css::filter::filter_buffer(value.as_deref().unwrap_or(""))
     };
-    to_array(&mut env, bytes)
+    write_out(&mut env, &out, bytes)
 }
 
-/// Null when the value is invalid.
+/// -1 when the value is invalid.
 #[no_mangle]
 pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseShadows(
     mut env: JNIEnv,
     _: JClass,
     value: JString,
     text: jboolean,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         mason_core::css::shadow::shadow_buffer(value.as_deref().unwrap_or(""), text != 0)
     };
-    to_array(&mut env, bytes)
+    write_out(&mut env, &out, bytes)
 }
 
-/// Null when the value is invalid.
+/// -1 when the value is invalid.
 #[no_mangle]
 pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseTransform(
     mut env: JNIEnv,
     _: JClass,
     value: JString,
-) -> jbyteArray {
+    out: JByteBuffer,
+) -> jint {
     let bytes = {
         let value = get_string_lossy(&mut env, &value);
         mason_core::css::transform::transform_buffer(value.as_deref().unwrap_or(""))
     };
-    to_array(&mut env, bytes)
+    write_out(&mut env, &out, bytes)
+}
+
+/// Parses a box shorthand and writes it into `buffer`, the style's direct buffer; false when invalid.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeApplyBox(
+    mut env: JNIEnv,
+    _: JClass,
+    buffer: jni::objects::JByteBuffer,
+    property: jint,
+    value: JString,
+    em: jni::sys::jfloat,
+    rem: jni::sys::jfloat,
+    viewport_width: jni::sys::jfloat,
+    viewport_height: jni::sys::jfloat,
+    scale: jni::sys::jfloat,
+    current_argb: jint,
+) -> jboolean {
+    use mason_core::css::box_values::{apply, BoxBasis};
+    use mason_core::css::filter::LengthBasis;
+    let (Ok(ptr), Ok(len)) = (env.get_direct_buffer_address(&buffer), env.get_direct_buffer_capacity(&buffer)) else {
+        return 0;
+    };
+    let value = get_string_lossy(&mut env, &value);
+    let buf = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport: (viewport_width, viewport_height) }, scale };
+    apply(property as u8, value.as_deref().unwrap_or(""), &basis, current_argb as u32, buf) as jboolean
 }

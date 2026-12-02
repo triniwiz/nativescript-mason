@@ -2,10 +2,14 @@
 
 use crate::css::Filter;
 use crate::element::{Element, Kind};
+use crate::engine;
 use crate::ffi::*;
 use crate::gtk_test::on_gtk;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
+use mason_core::css::box_keys::property;
+use mason_core::css::box_values::LPA_AUTO;
+use mason_core::style::StyleKeys;
 use std::ffi::CString;
 
 const RED: u32 = 0xffff_0000;
@@ -89,5 +93,48 @@ fn transforms_resolve_against_the_box() {
         assert!(el.css_ref().matrix.is_none(), "an invalid value clears the transform");
         set("none");
         assert!(el.css_ref().matrix.is_none());
+    });
+}
+
+fn f32_at(buf: &[u8], key: StyleKeys) -> f32 {
+    let at = key as usize;
+    f32::from_le_bytes(buf[at..at + 4].try_into().unwrap())
+}
+
+fn u32_at(buf: &[u8], key: StyleKeys) -> u32 {
+    let at = key as usize;
+    u32::from_le_bytes(buf[at..at + 4].try_into().unwrap())
+}
+
+fn apply_box(w: *mut gtk::ffi::GtkWidget, foreign: bool, property: u8, value: &str) -> bool {
+    unsafe { mason_gtk_css_apply_box(w, foreign, property as u32, c(value).as_ptr(), 10.0, 20.0, RED) }
+}
+
+#[test]
+fn box_shorthands_write_the_style_buffer() {
+    on_gtk(|| {
+        let el = element();
+        let style = || engine::style(&el.node());
+
+        assert!(apply_box(ptr(&el), false, property::PADDING, "4px 1em"));
+        assert_eq!(f32_at(style(), StyleKeys::PADDING_LEFT_VALUE), 10.0);
+        assert!(apply_box(ptr(&el), false, property::MARGIN, "1px auto 2rem 10%"));
+        assert_eq!(style()[StyleKeys::MARGIN_RIGHT_TYPE as usize], LPA_AUTO as u8);
+        assert_eq!(f32_at(style(), StyleKeys::MARGIN_BOTTOM_VALUE), 40.0);
+
+        assert!(apply_box(ptr(&el), false, property::BORDER_LEFT, "3px dashed currentColor"));
+        assert_eq!(f32_at(style(), StyleKeys::BORDER_LEFT_VALUE), 3.0);
+        assert_eq!(u32_at(style(), StyleKeys::BORDER_LEFT_COLOR), RED);
+        assert!(!apply_box(ptr(&el), false, property::BORDER_LEFT, "3px 4px solid"), "an invalid value is rejected");
+        assert_eq!(f32_at(style(), StyleKeys::BORDER_LEFT_VALUE), 3.0, "and leaves the buffer as it was");
+
+        assert!(apply_box(ptr(&el), false, property::BORDER_RADIUS, "8px 12px / 4px"));
+        assert_eq!(f32_at(style(), StyleKeys::BORDER_RADIUS_TOP_RIGHT_X_VALUE), 12.0);
+        assert_eq!(f32_at(style(), StyleKeys::BORDER_RADIUS_TOP_LEFT_Y_VALUE), 4.0, "vertical radii after the slash");
+
+        let label = gtk::Label::new(None);
+        let widget: *mut gtk::ffi::GtkWidget = label.upcast_ref::<gtk::Widget>().to_glib_none().0;
+        assert!(apply_box(widget, true, property::PADDING, "6px"));
+        assert_eq!(f32_at(engine::style(&crate::element::foreign_leaf(label.upcast_ref())), StyleKeys::PADDING_LEFT_VALUE), 6.0);
     });
 }

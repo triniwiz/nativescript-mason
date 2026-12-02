@@ -96,4 +96,56 @@ final class BorderBufferSyncTests: XCTestCase {
       view.syncStyle(String(Int64(bitPattern: state.low)), String(Int64(bitPattern: state.high)))
     })
   }
+
+  // Box shorthands parsed by mason-core straight into the buffer.
+
+  func testShorthandSidesFollowTheShorthandOrder() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    let style = view.style
+    let scale = NSCMason.scale
+    style.paddingCss = "1px 10% 3px"
+    XCTAssertEqual(style.padding.top, .Points(1 * scale))
+    XCTAssertEqual(style.padding.right, .Percent(0.1))
+    XCTAssertEqual(style.padding.bottom, .Points(3 * scale))
+    XCTAssertEqual(style.padding.left, .Percent(0.1))
+    style.marginCss = "auto 4px"
+    XCTAssertEqual(style.margin.top, .Auto)
+    XCTAssertEqual(style.margin.left, .Points(4 * scale))
+    style.marginCss = "1px red"
+    XCTAssertEqual(style.margin.left, .Points(4 * scale), "an invalid value is ignored whole")
+    withExtendedLifetime(view) {}
+  }
+
+  func testBorderShorthandFillsLeftOutParts() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    let style = view.style
+    let scale = NSCMason.scale
+    style.border = "2px dashed red"
+    XCTAssertEqual(style.mBorderTop.width, .Points(2 * scale))
+    XCTAssertEqual(style.mBorderLeft.style, .dashed())
+    XCTAssertEqual(style.mBorderBottom.argb, 0xFFFF0000)
+    XCTAssertEqual(style.border, "2px dashed red")
+    style.borderLeft = "thick"
+    XCTAssertEqual(style.mBorderLeft.width, .Points(5 * scale))
+    XCTAssertEqual(style.mBorderLeft.style, .solid)
+    XCTAssertEqual(style.mBorderLeft.argb, 0xFF000000)
+    XCTAssertEqual(style.mBorderRight.style, .dashed())
+    withExtendedLifetime(view) {}
+  }
+
+  func testRadiusShorthandKeepsCornerShape() {
+    let view = MasonUIView(mason: NSCMason.shared)
+    let style = view.style
+    let scale = NSCMason.scale
+    style.cornerShape = "squircle bevel"
+    style.borderRadius = "4px 50% / 2px"
+    XCTAssertEqual(style.mBorderRender.radius.topLeft.horizontal, .Points(4 * scale))
+    XCTAssertEqual(style.mBorderRender.radius.topLeft.vertical, .Points(2 * scale))
+    XCTAssertEqual(style.mBorderRender.radius.topRight.horizontal, .Percent(0.5))
+    XCTAssertEqual(style.cornerShapeTopLeft, "squircle")
+    XCTAssertEqual(style.cornerShapeTopRight, "bevel")
+    style.cornerShapeBottomRight = "superellipse(3)"
+    XCTAssertEqual(style.cornerShapeBottomRight, "superellipse(3)")
+    withExtendedLifetime(view) {}
+  }
 }

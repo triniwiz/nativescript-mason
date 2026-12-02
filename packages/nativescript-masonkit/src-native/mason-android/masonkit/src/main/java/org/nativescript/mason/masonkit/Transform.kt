@@ -33,8 +33,7 @@ private fun transformLength(unit: Int, value: Float): CssLength? = when {
 /** The functions of a `transform` value, or null when any of it is invalid. `none` is empty. */
 internal fun parseTransformList(value: String): List<TransformFn>? {
   if (value.isBlank()) return emptyList()
-  val bytes = Style.nativeParseTransform(value) ?: return null
-  val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+  val b = ParseScratch.parse { Style.nativeParseTransform(value, it) } ?: return null
   val f = TransformBuffer.Func
   val count = b.getInt(TransformBuffer.Header.COUNT)
   val matricesAt = TransformBuffer.Header.STRIDE + count * f.STRIDE

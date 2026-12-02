@@ -532,6 +532,19 @@ struct CMasonBuffer *mason_css_filter_steps(const char *value,
                                            float viewport_height,
                                            uint32_t current_argb);
 
+uint8_t *mason_style_prepare_mut_ptr(struct CMason *mason, struct CMasonNode *node);
+
+bool mason_css_apply_box(uint8_t property,
+                         const char *value,
+                         float em,
+                         float rem,
+                         float viewport_width,
+                         float viewport_height,
+                         float scale,
+                         uint32_t current_argb,
+                         uint8_t *buffer,
+                         uintptr_t len);
+
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
 const uint8_t *mason_style_get_style_data(struct CMason *mason, struct CMasonNode *node, uintptr_t *out_len);

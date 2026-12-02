@@ -51,8 +51,7 @@ internal data class BorderImageSpec(
 private val NINE_UNITS = arrayOf("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")
 
 /** A 9-slice buffer from mason-core as a spec. */
-internal fun decodeNineSlice(bytes: ByteArray): BorderImageSpec {
-  val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+internal fun decodeNineSlice(b: ByteBuffer): BorderImageSpec {
   val h = NineSliceBuffer.Header
   val v = NineSliceBuffer.Value
   fun u8(at: Int) = b.get(at).toInt() and 0xFF
@@ -72,7 +71,7 @@ internal fun decodeNineSlice(bytes: ByteArray): BorderImageSpec {
   val imageBytes = b.getInt(h.IMAGE_BYTES)
   val sourceAt = h.STRIDE + 12 * v.STRIDE + imageBytes
   return BorderImageSpec(
-    source = String(bytes, sourceAt, b.getInt(h.SOURCE_BYTES), Charsets.UTF_8),
+    source = b.utf8(sourceAt, b.getInt(h.SOURCE_BYTES)),
     slice = List(4) { side(it) ?: CssLength.ZERO },
     fill = u8(h.FILL) != 0,
     width = List(4) { side(4 + it) },
@@ -101,15 +100,16 @@ internal fun parseBorderImageLonghands(
 ): BorderImageSpec? {
   if (source.isEmpty()) return null
   fun set(v: String) = v.ifEmpty { null }
-  val bytes = Style.nativeParseNineSlice(source, set(slice), set(width), set(outset), set(repeat), set(mode), mask) ?: return null
-  return decodeNineSlice(bytes)
+  return decodeNineSlice(
+    ParseScratch.parse { Style.nativeParseNineSlice(source, set(slice), set(width), set(outset), set(repeat), set(mode), mask, it) } ?: return null
+  )
 }
 
 /** The whole `border-image` shorthand, or null when it draws nothing. */
 internal fun parseBorderImage(value: String): BorderImageSpec? {
   val v = value.trim()
   if (v.isEmpty() || v.equals("none", ignoreCase = true)) return null
-  return decodeNineSlice(Style.nativeParseNineSliceShorthand(v, false) ?: return null)
+  return decodeNineSlice(ParseScratch.parse { Style.nativeParseNineSliceShorthand(v, false, it) } ?: return null)
 }
 
 // MARK: - Geometry

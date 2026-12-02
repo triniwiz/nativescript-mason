@@ -748,19 +748,17 @@ public class HTMLParser: NSObject {
       if let v = parseDimensionAuto(value) { style.maxHeight = v }
       
     case "border":
-      style.mBorderRender.parseBorderShorthand(value)
+      style.border = value
     case "border-left":
-      style.mBorderRender.parseBorderSideShorthand(.left, value)
+      style.borderLeft = value
     case "border-right":
-      style.mBorderRender.parseBorderSideShorthand(.right, value)
+      style.borderRight = value
     case "border-top":
-      style.mBorderRender.parseBorderSideShorthand(.top, value)
+      style.borderTop = value
     case "border-bottom":
-      style.mBorderRender.parseBorderSideShorthand(.bottom, value)
+      style.borderBottom = value
     case "padding":
-      if let v = parseDimension(value) {
-        style.padding = MasonRect(v, v, v, v)
-      }
+      style.paddingCss = value
     case "padding-left":
       if let v = parseDimension(value) { style.paddingLeft = v }
     case "padding-right":
@@ -771,9 +769,7 @@ public class HTMLParser: NSObject {
       if let v = parseDimension(value) { style.paddingBottom = v }
 
     case "margin":
-      if let v = parseLengthPercentageAuto(value) {
-        style.margin = MasonRect(v, v, v, v)
-      }
+      style.marginCss = value
     case "margin-left":
       if let v = parseLengthPercentageAuto(value) { style.marginLeft = v }
     case "margin-right":
@@ -865,7 +861,7 @@ public class HTMLParser: NSObject {
     // MARK: Positioning
 
     case "inset":
-      applyInsetShorthand(value, to: style)
+      style.insetCss = value
     case "top":
       if let v = parseLengthPercentageAuto(value) { style.topInset = v }
     case "right":
@@ -1170,18 +1166,6 @@ public class HTMLParser: NSObject {
 
   /// Parses the `inset` shorthand (1–4 length/percentage/auto values, CSS order
   /// top / right / bottom / left).
-  private func applyInsetShorthand(_ value: String, to style: MasonStyle) {
-    let tokens = value.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    let parsed = tokens.compactMap { parseLengthPercentageAuto($0) }
-    guard !parsed.isEmpty else { return }
-
-    let top = parsed[0]
-    let right = parsed.count > 1 ? parsed[1] : top
-    let bottom = parsed.count > 2 ? parsed[2] : top
-    let left = parsed.count > 3 ? parsed[3] : right
-    style.inset = MasonRect(top, right, bottom, left)
-  }
-
   private func parseFloatValue(_ value: String) -> Float? {
     if value.hasSuffix("px") {
       return Float(value.dropLast(2))

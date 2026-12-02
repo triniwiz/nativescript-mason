@@ -26,8 +26,7 @@ class Shadow {
     /** Shadows in device px; [text] parses `text-shadow`. An invalid value is no shadows. */
     private inline fun <T> decode(style: Style, value: String, text: Boolean, make: (ByteBuffer, Int, (Int, Int) -> Float, Int) -> T): List<T> {
       if (value.isBlank()) return emptyList()
-      val bytes = Style.nativeParseShadows(value, text) ?: return emptyList()
-      val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+      val b = ParseScratch.parse { Style.nativeParseShadows(value, text, it) } ?: return emptyList()
       val s = ShadowBuffer.Shadow
       val em = style.resolvedFontSize
       val scale = Mason.shared.scale
