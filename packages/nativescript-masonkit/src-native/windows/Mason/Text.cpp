@@ -163,6 +163,8 @@ namespace
 
     // Layouts a text asks for in a row when the floats beside it moved after it was measured.
     constexpr uint8_t kFloatRelayouts = 2;
+    // currentColor in text-decoration-color: the decoration follows the text color.
+    constexpr uint32_t kUnsetColor = 0xDEADBEEF;
 
     winrt::NativeScript::Mason::Node NodeOfBox(mux::UIElement const& box)
     {
@@ -1325,7 +1327,7 @@ namespace winrt::NativeScript::Mason::implementation
             }
             m_decoration = line < 8 ? line : 0;
             m_decorationStyle = u8(sk::kDecorationStyleState) ? u8(sk::kDecorationStyle) : 0;
-            m_hasDecorationColor = u8(sk::kDecorationColorState) != 0;
+            m_hasDecorationColor = u8(sk::kDecorationColorState) != 0 && u32(sk::kDecorationColor) != kUnsetColor;
             m_decorationColor = m_hasDecorationColor ? u32(sk::kDecorationColor) : 0;
             m_decorationThickness = u8(sk::kDecorationThicknessState) ? f32(sk::kDecorationThickness) : 0.0f;
             m_hasTransform = u8(sk::kTextTransformState) != 0;
