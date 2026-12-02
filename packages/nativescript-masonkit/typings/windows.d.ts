@@ -239,7 +239,8 @@ declare namespace NativeScript.Mason {
     static ReparentChild(parent: any, child: any, index: number): void;
     static RemoveChild(parent: any, child: any): void;
     static ApplyShadow(element: any, offsetX: number, offsetY: number, blurRadius: number, argb: number, cornerRadius: number): void;
-    static SetBoxShadow(element: any, shadows: string): void;
+    /** box-shadow as written; lengths resolve against `em` and `rem` (DIPs), colours default to `currentColor`. */
+    static SetBoxShadow(element: any, shadows: string, currentColor: number, em: number, rem: number): void;
     /** The filter as written; lengths resolve against `em` and `rem` (DIPs), drop-shadows default to `currentColor`. */
     static SetFilter(element: any, filter: string, currentColor: number, em: number, rem: number): void;
     static SetBackdropFilter(element: any, filter: string, currentColor: number, em: number, rem: number): void;
@@ -305,7 +306,7 @@ declare namespace NativeScript.Mason {
     IsLink: boolean;
     IsListItem: boolean;
     SetFontFeatureSettings(value: string): void;
-    SetTextShadow(shadows: string): void;
+    SetTextShadow(shadows: string, currentColor: number, em: number, rem: number): void;
   }
 
   // Frame and layout-pass counters for benchmarks; JS-assigned EventHandler<Object> handlers never fire.

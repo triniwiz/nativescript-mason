@@ -206,3 +206,18 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseFil
     };
     to_array(&mut env, bytes)
 }
+
+/// Null when the value is invalid.
+#[no_mangle]
+pub extern "system" fn Java_org_nativescript_mason_masonkit_Style_nativeParseShadows(
+    mut env: JNIEnv,
+    _: JClass,
+    value: JString,
+    text: jboolean,
+) -> jbyteArray {
+    let bytes = {
+        let value = get_string_lossy(&mut env, &value);
+        mason_core::css::shadow::shadow_buffer(value.as_deref().unwrap_or(""), text != 0)
+    };
+    to_array(&mut env, bytes)
+}

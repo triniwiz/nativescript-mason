@@ -5922,6 +5922,9 @@ class Style internal constructor(@Transient internal var node: Node) {
     external fun nativeParseFilter(value: String): ByteArray?
 
     @JvmStatic
+    external fun nativeParseShadows(value: String, text: Boolean): ByteArray?
+
+    @JvmStatic
     external fun nativeNonBufferData(
       mason: Long,
       node: Long,

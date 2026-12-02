@@ -39,6 +39,7 @@
 #include "SvgPrepare.h"
 #include "SvgSource.h"
 #include "BackgroundDecode.h"
+#include "CssSteps.h"
 #include "Style.h"
 
 using namespace winrt;
@@ -392,21 +393,6 @@ namespace
         };
         return viewport;
     }
-
-    // mason-core's drawing steps for a filter value (see mason_filter::StepFloats); empty for
-    // none or an invalid value.
-    std::wstring FilterSteps(mux::UIElement const& element, winrt::hstring const& value, uint32_t current, float em, float rem)
-    {
-        const std::string css = winrt::to_string(value);
-        if (css.empty()) return {};
-        const auto [vw, vh] = ViewportOf(element).Get();
-        auto buffer = mason_css_filter_steps(css.c_str(), em, rem, vw, vh, current);
-        if (!buffer) return {};
-        std::wstring out;
-        if (buffer->data && buffer->size) out.assign(reinterpret_cast<wchar_t const*>(buffer->data), buffer->size / sizeof(wchar_t));
-        mason_background_buffer_release(buffer);
-        return out;
-    }
 }
 
 namespace winrt::NativeScript::Mason::implementation
@@ -418,37 +404,39 @@ namespace winrt::NativeScript::Mason::implementation
 
     }
 
-    void Css::SetBoxShadow(mux::UIElement const& element, hstring const& shadows)
+    void Css::SetBoxShadow(mux::UIElement const& element, hstring const& shadows, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_shadow::Set(element, shadows);
+        mason_shadow::Set(element, mason_steps::Shadows(element, shadows, false, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
     void Css::SetFilter(mux::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_filter::Set(element, false, FilterSteps(element, filter, currentColor, em, rem));
+        mason_filter::Set(element, false, mason_steps::Filter(element, filter, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
     void Css::SetBackdropFilter(mux::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_filter::Set(element, true, FilterSteps(element, filter, currentColor, em, rem));
+        mason_filter::Set(element, true, mason_steps::Filter(element, filter, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
     void Css::ApplyShadow(mux::UIElement const& element, double ox, double oy, double blur, uint32_t argb, double)
     {
-        wchar_t spec[96]{};
-        swprintf_s(spec, L"0,%g,%g,%g,0,%u", ox, oy, blur, argb);
-        SetBoxShadow(element, spec);
+        if (!element) return;
+        mason_shadow::Set(element, mason_steps::PackShadow(false, static_cast<float>(ox), static_cast<float>(oy), static_cast<float>(blur), 0.0f, argb));
+        element.InvalidateArrange();
     }
 
     void Css::ClearShadow(mux::UIElement const& element)
     {
-        SetBoxShadow(element, L"");
+        if (!element) return;
+        mason_shadow::Set(element, {});
+        element.InvalidateArrange();
     }
 
     void Css::ApplyBackground(mux::UIElement const& element, uint32_t argb)

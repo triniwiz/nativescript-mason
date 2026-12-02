@@ -306,8 +306,8 @@ export class Text extends Element {
     mason_gtk_text_remove_inline_box(this, child);
   }
 
-  SetTextShadow(shadows: string) {
-    mason_gtk_text_set_shadow(this, shadows ?? '');
+  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
+    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
   }
 
   SetFontFeatureSettings(value: string) {
@@ -369,8 +369,8 @@ class EditableElement extends Element {
     mason_gtk_input_set_value(this, value ?? '');
   }
 
-  SetTextShadow(shadows: string) {
-    mason_gtk_text_set_shadow(this, shadows ?? '');
+  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
+    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
   }
 
   get Placeholder(): string {
@@ -739,8 +739,8 @@ export class Css {
     return transformed(element) ? mason_gtk_css_set_background(element, property, value ?? '') : -1;
   }
 
-  static SetBoxShadow(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_box_shadow(element, spec ?? '');
+  static SetBoxShadow(element: Element, shadows: string, currentColor: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_box_shadow(element, shadows ?? '', currentColor, em, rem);
   }
 
   static SetFilter(element: Element, value: string, currentColor: number, em: number, rem: number) {

@@ -1,44 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
 
-// The native Input takes text-shadow through SetTextShadow, encoded as for Text: one
-// "inset,x,y,blur,spread,argb" entry per shadow, ';'-separated.
+// The native Input takes text-shadow through SetTextShadow as written, with the current colour
+// and the em and rem sizes; mason-core parses and resolves it.
 function inputStyle() {
   const t = styleUnderTest();
-  const calls: string[] = [];
-  (t.style as any).nativeView = { SetTextShadow: (spec: string) => calls.push(spec) };
+  const calls: unknown[][] = [];
+  (t.style as any).nativeView = { SetTextShadow: (...args: unknown[]) => calls.push(args) };
   return { style: t.style as any, calls };
 }
 
-const parse = (spec: string) => spec.split(';').map((entry) => entry.split(',').map(Number));
-
 describe('text-shadow on a Windows <input>', () => {
-  it('hands every layer of an outline to the native input', () => {
+  it('hands the value to the native input as written', () => {
     const { style, calls } = inputStyle();
-    style.textShadow = '2.6px 2.6px 0 #2b2340, -2.6px -2.6px 0 #2b2340, 2.6px -2.6px 0 #2b2340, -2.6px 2.6px 0 #2b2340, 0 4.4px 0 #2b2340, 0 7.9px 13.2px rgba(10,6,24,.45)';
+    const outline = '2.6px 2.6px 0 #2b2340, -2.6px -2.6px 0 #2b2340, 0 7.9px 13.2px rgba(10,6,24,.45)';
+    style.textShadow = outline;
     expect(calls).toHaveLength(1);
-    const layers = parse(calls[0]);
-    expect(layers).toHaveLength(6);
-    const ink = 0xff2b2340;
-    expect(layers.slice(0, 5)).toEqual([
-      [0, 2.6, 2.6, 0, 0, ink],
-      [0, -2.6, -2.6, 0, 0, ink],
-      [0, 2.6, -2.6, 0, 0, ink],
-      [0, -2.6, 2.6, 0, 0, ink],
-      [0, 0, 4.4, 0, 0, ink],
-    ]);
-    const [inset, x, y, blur, spread, argb] = layers[5];
-    expect([inset, x, y, blur, spread]).toEqual([0, 0, 7.9, 13.2, 0]);
-    expect(argb >>> 24).toBe(Math.round(0.45 * 255));
-    expect(argb & 0xffffff).toBe(0x0a0618);
+    const [value, current, em, rem] = calls[0] as [string, number, number, number];
+    expect(value).toBe(outline);
+    expect(current >>> 24).toBe(0xff);
+    expect(em).toBeGreaterThan(0);
+    expect(rem).toBeGreaterThan(0);
   });
 
-  it('clears the shadow with an empty list', () => {
+  it('passes none through to clear the shadow', () => {
     const { style, calls } = inputStyle();
     style.textShadow = '0 1px 0 red';
     style.textShadow = 'none';
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toBe('');
+    expect(calls[1][0]).toBe('none');
   });
 
   it('keeps the value for the getter', () => {

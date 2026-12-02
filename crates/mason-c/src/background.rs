@@ -161,6 +161,32 @@ pub extern "C" fn mason_css_filter_steps(
     into_buffer(steps_to_bytes(&filter_steps(&fns, &basis, current_argb)))
 }
 
+/// `box-shadow` (or with `text`, `text-shadow`) as a shadow buffer, or null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_parse_shadows(value: *const c_char, text: bool) -> *mut CMasonBuffer {
+    match mason_core::css::shadow::shadow_buffer(&as_str(value).unwrap_or_default(), text) {
+        Some(bytes) => into_buffer(bytes),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Shadows resolved for drawing (see `resolved_to_bytes`); empty for `none`, null when invalid.
+#[no_mangle]
+pub extern "C" fn mason_css_shadow_steps(
+    value: *const c_char,
+    text: bool,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    current_argb: u32,
+) -> *mut CMasonBuffer {
+    use mason_core::css::shadow::{parse_shadows, resolve_shadows, resolved_to_bytes};
+    let Some(shadows) = parse_shadows(&as_str(value).unwrap_or_default(), text) else { return std::ptr::null_mut() };
+    let basis = LengthBasis { em, rem, viewport: (viewport_width, viewport_height) };
+    into_buffer(resolved_to_bytes(&resolve_shadows(&shadows, &basis, current_argb)))
+}
+
 #[no_mangle]
 pub extern "C" fn mason_background_buffer_release(buffer: *mut CMasonBuffer) {
     crate::node::mason_node_release_float_rects_buffer(buffer);

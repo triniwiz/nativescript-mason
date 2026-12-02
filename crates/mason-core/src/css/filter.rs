@@ -23,12 +23,12 @@ pub enum FilterFn {
     DropShadow { color: Option<CssColor>, x: Len, y: Len, blur: Len },
 }
 
-/// A non-negative length; a bare zero is allowed.
+/// A length; a bare number is px, as elsewhere in Mason.
 fn length<'i>(input: &mut Parser<'i, '_>, non_negative: bool) -> PResult<'i, Len> {
     let location = input.current_source_location();
     let len = match *input.next()? {
         Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit),
-        Token::Number { value, .. } if value == 0.0 => Some(Len::ZERO),
+        Token::Number { value, .. } => Some(Len::px(value)),
         _ => None,
     };
     match len {
@@ -348,6 +348,7 @@ mod tests {
         );
         assert_eq!(f("brightness(150%) grayscale(2) hue-rotate(0.5turn)"), vec![FilterFn::Brightness(1.5), FilterFn::Grayscale(1.0), FilterFn::HueRotate(180.0)]);
         assert_eq!(f("blur(2em)"), vec![FilterFn::Blur(Len { unit: LenUnit::Em, value: 2.0 })]);
+        assert_eq!(f("blur(3)"), vec![FilterFn::Blur(Len::px(3.0))], "bare numbers are px");
     }
 
     #[test]

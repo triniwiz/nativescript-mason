@@ -1,6 +1,9 @@
 #pragma once
+
 // Paragraphs laid out with DirectWrite for Text. An IDWriteTextLayout costs a fraction of a
 // TextBlock layout and answers every width Taffy asks about without XAML; TextAtlas.h draws it.
+
+#include "CssSteps.h"
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -342,24 +345,19 @@ namespace mason_dwrite
 
     // The text-shadow list style.ts encodes (encodeBoxShadows): "inset,x,y,blur,spread,argb" per
     // shadow, ';'-separated. Transparent shadows are dropped.
+    // `spec` is packed floats from mason_steps::Shadows: inset, x, y, blur, spread, ARGB bits.
     inline std::vector<Shadow> ParseShadows(std::wstring_view spec)
     {
         std::vector<Shadow> parsed;
-        size_t pos = 0;
-        while (pos < spec.size())
+        const auto v = mason_steps::StepFloats(spec);
+        for (size_t i = 0; i + 6 <= v.size(); i += 6)
         {
-            size_t end = spec.find(L';', pos);
-            if (end == std::wstring_view::npos) end = spec.size();
-            const std::wstring part(spec.substr(pos, end - pos));
-            float inset = 0.0f, spread = 0.0f;
-            double argb = 0.0;
             Shadow s;
-            if (swscanf_s(part.c_str(), L"%f,%f,%f,%f,%f,%lf", &inset, &s.x, &s.y, &s.blur, &spread, &argb) == 6)
-            {
-                s.color = static_cast<uint32_t>(argb);
-                if ((s.color >> 24) != 0) parsed.push_back(s);
-            }
-            pos = end + 1;
+            s.x = v[i + 1];
+            s.y = v[i + 2];
+            s.blur = v[i + 3];
+            s.color = mason_steps::Bits(v[i + 5]);
+            if ((s.color >> 24) != 0) parsed.push_back(s);
         }
         return parsed;
     }

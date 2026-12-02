@@ -49,3 +49,24 @@ fn filters_resolve_lengths_and_colors() {
         assert!(matches!(el.css_ref().backdrop[..], [Filter::Matrix(m)] if (m[0] - 0.2126).abs() < 1e-4));
     });
 }
+
+#[test]
+fn shadows_resolve_lengths_and_colors() {
+    on_gtk(|| {
+        let el = element();
+        unsafe { mason_gtk_css_set_box_shadow(ptr(&el), c("0 4px 1em rgba(0,0,0,0.5), inset 1px 2px 3px 1rem").as_ptr(), RED, 10.0, 20.0) };
+        let shadows = el.css_ref().shadows.clone();
+        assert_eq!(shadows.len(), 2, "{shadows:?}");
+        let (a, b) = (shadows[0], shadows[1]);
+        assert!(!a.inset && a.dx == 0.0 && a.dy == 4.0 && a.blur == 10.0 && a.argb == 0x8000_0000, "{a:?}");
+        assert!(b.inset && b.dx == 1.0 && b.spread == 20.0 && b.argb == RED, "a shadow without a colour uses currentColor: {b:?}");
+
+        unsafe { mason_gtk_css_set_box_shadow(ptr(&el), c("1px 1px red blue").as_ptr(), RED, 10.0, 20.0) };
+        assert!(el.css_ref().shadows.is_empty(), "an invalid value clears the shadows");
+
+        unsafe { mason_gtk_text_set_shadow(ptr(&el), c("1px 2px 3px").as_ptr(), RED, 10.0, 20.0) };
+        assert!(matches!(el.css_ref().text_shadows[..], [s] if s.dy == 2.0 && s.blur == 3.0 && s.argb == RED));
+        unsafe { mason_gtk_text_set_shadow(ptr(&el), c("inset 1px 2px").as_ptr(), RED, 10.0, 20.0) };
+        assert!(el.css_ref().text_shadows.is_empty(), "text shadows take no inset");
+    });
+}

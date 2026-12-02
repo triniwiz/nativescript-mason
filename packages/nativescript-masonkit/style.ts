@@ -5,7 +5,6 @@ import { isMasonView_, style_ } from './symbols';
 import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
-import { encodeBoxShadows, parseBoxShadows } from './box-shadow';
 import { resolveCssColors } from './css-colors';
 import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
 import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
@@ -2072,8 +2071,7 @@ export class Style {
       const view: any = this.nativeView;
       if (view && typeof view.SetTextShadow === 'function') {
         const current = (this.color as unknown as number) >>> 0 || 0xff000000;
-        const shadows = parseBoxShadows(typeof value === 'string' ? value : '', (token) => cssLengthToDip(token, this.emBasisFor(token)));
-        view.SetTextShadow(encodeBoxShadows(shadows, (color) => (color && color.toLowerCase() !== 'currentcolor' ? (normalizeColorValue(color) ?? current) : current)));
+        view.SetTextShadow(typeof value === 'string' ? value.trim() : '', current, this.emBasis(), cssUnits.rootFontSize);
       }
       return;
     }
