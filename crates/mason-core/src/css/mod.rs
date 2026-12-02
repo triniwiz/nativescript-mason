@@ -1,6 +1,7 @@
 pub mod background;
 pub mod style_write;
 pub mod style_write_keys;
+pub mod svg_keys;
 pub mod box_values;
 pub mod declarations;
 pub mod decoration;

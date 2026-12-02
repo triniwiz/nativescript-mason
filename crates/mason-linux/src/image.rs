@@ -7,6 +7,7 @@ use gtk::glib::translate::*;
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, glib, graphene};
 use mason_core::style::StyleKeys;
+use mason_core::svg::SvgDocument;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
@@ -17,8 +18,21 @@ pub struct ImageState {
     pub src: String,
 }
 
+/// A decoded image: the texture at its intrinsic size, and for SVG the document to draw at others.
+#[derive(Clone)]
+pub(crate) struct Loaded {
+    pub texture: gdk::Texture,
+    svg: Option<Rc<SvgSource>>,
+}
+
+/// An SVG image and its latest renders, keyed by px size and currentColor.
+struct SvgSource {
+    doc: SvgDocument,
+    renders: RefCell<Vec<((i32, i32, u32), gdk::Texture)>>,
+}
+
 enum Entry {
-    Ready(gdk::Texture),
+    Ready(Loaded),
     Loading(Vec<glib::WeakRef<gtk::Widget>>),
     Failed,
 }
@@ -34,7 +48,7 @@ pub fn set_loader(loader: Option<UrlLoader>) {
     LOADER.with(|l| l.set(loader));
 }
 
-fn decode_data_uri(src: &str) -> Option<glib::Bytes> {
+pub(crate) fn decode_data_uri(src: &str) -> Option<glib::Bytes> {
     let (meta, data) = src.strip_prefix("data:")?.split_once(',')?;
     if meta.ends_with(";base64") {
         Some(glib::Bytes::from_owned(glib::base64_decode(data)))
@@ -50,6 +64,8 @@ fn decode_data_uri(src: &str) -> Option<glib::Bytes> {
 const MAX_PIXELS: i64 = 1 << 26;
 /// Encoded image files over this are refused.
 const MAX_FILE_BYTES: u64 = 128 << 20;
+/// Renders of one SVG kept for the sizes and colors it was last drawn at.
+const MAX_SVG_RENDERS: usize = 4;
 
 fn fits(w: i32, h: i32) -> bool {
     w > 0 && h > 0 && w as i64 * h as i64 <= MAX_PIXELS
@@ -75,11 +91,23 @@ fn declared_size(bytes: &[u8]) -> Option<(i32, i32)> {
     size.get()
 }
 
-fn decode(bytes: &glib::Bytes) -> Option<gdk::Texture> {
+/// SVG documents are drawn by svg.rs, other formats decoded by gdk-pixbuf.
+pub(crate) fn decode(bytes: &glib::Bytes) -> Option<Loaded> {
+    if crate::svg::is_svg(bytes) {
+        let doc = crate::svg::parse(bytes)?;
+        let (w, h) = crate::svg::pixel_size(&doc);
+        if !fits(w, h) {
+            return None;
+        }
+        let texture = crate::svg::texture(&doc, w, h, crate::svg::DEFAULT_COLOR)?;
+        let svg = Some(Rc::new(SvgSource { doc, renders: RefCell::new(Vec::new()) }));
+        return Some(Loaded { texture, svg });
+    }
     if declared_size(bytes).is_some_and(|(w, h)| !fits(w, h)) {
         return None;
     }
-    gdk::Texture::from_bytes(bytes).ok()
+    let texture = gdk::Texture::from_bytes(bytes).ok()?;
+    Some(Loaded { texture, svg: None })
 }
 
 /// A local image: an absolute path to a regular file (not one relative to the CWD, nor a device
@@ -99,7 +127,7 @@ fn read_file(path: &str) -> Option<glib::Bytes> {
     Some(glib::Bytes::from_owned(bytes))
 }
 
-fn load_now(src: &str) -> Option<Result<gdk::Texture, ()>> {
+fn load_now(src: &str) -> Option<Result<Loaded, ()>> {
     if src.starts_with("data:") {
         return Some(decode_data_uri(src).and_then(|b| decode(&b)).ok_or(()));
     }
@@ -110,8 +138,41 @@ fn load_now(src: &str) -> Option<Result<gdk::Texture, ()>> {
     Some(read_file(path).and_then(|b| decode(&b)).ok_or(()))
 }
 
-/// The texture for `src`, or None while it loads; `waiter` is laid out again when it arrives.
+/// The texture for `src` at its intrinsic size, or None while it loads; `waiter` is laid out
+/// again when it arrives.
 pub fn texture_for(src: &str, waiter: &gtk::Widget) -> Option<gdk::Texture> {
+    loaded_for(src, waiter).map(|l| l.texture)
+}
+
+/// `src` for `el` to draw over `w` x `h` device px: an SVG is drawn at that size with the
+/// element's color as currentColor, other images come as decoded.
+pub fn texture_at(src: &str, el: &Element, w: f32, h: f32) -> Option<gdk::Texture> {
+    let loaded = loaded_for(src, el.upcast_ref())?;
+    let Some(svg) = &loaded.svg else { return Some(loaded.texture) };
+    let (pw, ph) = (w.round() as i32, h.round() as i32);
+    let color = if svg.doc.uses_current_color {
+        crate::paint::current_color(el)
+    } else {
+        crate::svg::DEFAULT_COLOR
+    };
+    let intrinsic = (loaded.texture.width(), loaded.texture.height());
+    if !fits(pw, ph) || ((pw, ph) == intrinsic && color == crate::svg::DEFAULT_COLOR) {
+        return Some(loaded.texture);
+    }
+    let key = (pw, ph, color);
+    let mut renders = svg.renders.borrow_mut();
+    if let Some(i) = renders.iter().position(|(k, _)| *k == key) {
+        let hit = renders.remove(i);
+        renders.insert(0, hit.clone());
+        return Some(hit.1);
+    }
+    let Some(texture) = crate::svg::texture(&svg.doc, pw, ph, color) else { return Some(loaded.texture) };
+    renders.insert(0, (key, texture.clone()));
+    renders.truncate(MAX_SVG_RENDERS);
+    Some(texture)
+}
+
+fn loaded_for(src: &str, waiter: &gtk::Widget) -> Option<Loaded> {
     if src.is_empty() {
         return None;
     }
@@ -131,12 +192,12 @@ pub fn texture_for(src: &str, waiter: &gtk::Widget) -> Option<gdk::Texture> {
         return result;
     }
     match load_now(src) {
-        Some(Ok(texture)) => {
+        Some(Ok(loaded)) => {
             CACHE.with(|c| {
                 c.borrow_mut()
-                    .insert(src.to_string(), Entry::Ready(texture.clone()))
+                    .insert(src.to_string(), Entry::Ready(loaded.clone()))
             });
-            Some(texture)
+            Some(loaded)
         }
         Some(Err(())) => {
             CACHE.with(|c| c.borrow_mut().insert(src.to_string(), Entry::Failed));
@@ -163,15 +224,15 @@ pub fn texture_for(src: &str, waiter: &gtk::Widget) -> Option<gdk::Texture> {
 
 /// Bytes JS fetched for `src` (empty when the fetch failed).
 pub fn texture_loaded(src: &str, bytes: &[u8]) {
-    let texture = if bytes.is_empty() {
+    let loaded = if bytes.is_empty() {
         None
     } else {
         decode(&glib::Bytes::from(bytes))
     };
     let waiters = CACHE.with(|c| {
         let mut cache = c.borrow_mut();
-        let entry = match &texture {
-            Some(t) => Entry::Ready(t.clone()),
+        let entry = match loaded {
+            Some(l) => Entry::Ready(l),
             None => Entry::Failed,
         };
         match cache.insert(src.to_string(), entry) {
@@ -272,6 +333,8 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         (Some(x), Some(y)) => place_object(&dest, &rect, x, y),
         _ => dest,
     };
+    let scale = el.scale_factor().max(1) as f32;
+    let texture = texture_at(&src, el, dest.width() * scale, dest.height() * scale).unwrap_or(texture);
     s.push_rounded_clip(&content);
     s.append_texture(&texture, &dest);
     s.pop();
@@ -325,7 +388,65 @@ mod tests {
             .is_ok());
         let _ = std::fs::remove_file(&path);
         let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='20000' height='20000'/>";
-        eprintln!("svg declared size: {:?}", declared_size(svg));
+        assert!(decode(&glib::Bytes::from_static(svg)).is_none(), "too large to draw");
+    }
+
+    #[test]
+    fn svg_sources() {
+        let uri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 4' width='3'%3E%3Crect width='6' height='4' fill='red'/%3E%3C/svg%3E";
+        let texture = load_now(uri).unwrap().unwrap().texture;
+        assert_eq!((texture.width(), texture.height()), (3, 2));
+        let mut pixels = [0u8; 24];
+        texture.download(&mut pixels, 12);
+        assert_eq!(u32::from_ne_bytes(pixels[..4].try_into().unwrap()), 0xffff_0000);
+        let path = std::env::temp_dir().join(format!("mason-img-{}.svg", std::process::id()));
+        std::fs::write(&path, "<?xml version='1.0'?>\n<svg xmlns='http://www.w3.org/2000/svg' width='5' height='7'/>").unwrap();
+        let texture = load_now(&path.display().to_string()).unwrap().unwrap().texture;
+        assert_eq!((texture.width(), texture.height()), (5, 7));
+        let _ = std::fs::remove_file(&path);
+        assert!(load_now("data:image/svg+xml,%3Csvg%3E").unwrap().is_err(), "no size");
+    }
+
+    #[test]
+    fn svg_drawn_at_size() {
+        crate::gtk_test::on_gtk(|| {
+            let el = Element::new(crate::element::Kind::View);
+            let style = engine::style_mut(&el.node());
+            style[StyleKeys::FONT_COLOR_STATE as usize] = 1;
+            let at = StyleKeys::FONT_COLOR as usize;
+            style[at..at + 4].copy_from_slice(&0xff00_ff00u32.to_le_bytes());
+            let uri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect width='2' height='2' fill='currentColor'/%3E%3C/svg%3E";
+            let w = el.upcast_ref::<gtk::Widget>();
+            let texture = texture_at(uri, &el, 30.0, 20.0).unwrap();
+            assert_eq!((texture.width(), texture.height()), (30, 20));
+            let mut pixels = vec![0u8; 30 * 20 * 4];
+            texture.download(&mut pixels, 30 * 4);
+            let at = |x: usize, y: usize| u32::from_ne_bytes(pixels[(y * 30 + x) * 4..][..4].try_into().unwrap());
+            // xMidYMid meet: a 20 px square in the middle, in the element's color.
+            assert_eq!(at(15, 10), 0xff00_ff00);
+            assert_eq!(at(2, 10), 0);
+            assert_eq!(texture_for(uri, w).map(|t| (t.width(), t.height())), Some((2, 2)));
+            let again = texture_at(uri, &el, 30.0, 20.0).unwrap();
+            assert_eq!(again, texture, "reused");
+
+            // A 2 px circle as a 40 px background is drawn at 40 px, not scaled up.
+            let src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Ccircle cx='1' cy='1' r='1'/%3E%3C/svg%3E";
+            let image = crate::css::Image::Url { src: src.to_string() };
+            let snapshot = gtk::Snapshot::new();
+            let rect = graphene::Rect::new(0.0, 0.0, 40.0, 40.0);
+            crate::paint::draw_image(&el, &snapshot, &image, rect, 2, (1, 1));
+            let node = snapshot.to_node().expect("node");
+            let renderer = gtk::gsk::CairoRenderer::new();
+            renderer.realize(None::<&gdk::Surface>).expect("realize");
+            let texture = renderer.render_texture(&node, Some(&rect));
+            renderer.unrealize();
+            let mut pixels = vec![0u8; 40 * 40 * 4];
+            texture.download(&mut pixels, 40 * 4);
+            let alpha = |x: usize, y: usize| pixels[(y * 40 + x) * 4 + 3];
+            assert_eq!(alpha(20, 20), 255);
+            assert_eq!(alpha(2, 2), 0, "corner outside the circle");
+            assert!(alpha(20, 0) > 200, "edge of the circle at the top");
+        });
     }
 
     #[test]

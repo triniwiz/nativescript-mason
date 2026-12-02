@@ -517,15 +517,9 @@ fn is_word_separator(ch: char) -> bool {
     matches!(ch, ' ' | '\u{a0}' | '\u{1361}' | '\u{3000}')
 }
 
-fn font_desc(style: &TextStyle) -> pango::FontDescription {
-    let mut desc = pango::FontDescription::new();
-    desc.set_family(&crate::fonts::resolve(
-        &style.family,
-        style.weight,
-        style.italic,
-    ));
-    desc.set_absolute_size(style.size as f64 * pango::SCALE as f64);
-    desc.set_weight(match style.weight {
+/// The Pango weight nearest a CSS font-weight.
+pub(crate) fn pango_weight(weight: i32) -> pango::Weight {
+    match weight {
         w if w <= 150 => pango::Weight::Thin,
         w if w <= 250 => pango::Weight::Ultralight,
         w if w <= 350 => pango::Weight::Light,
@@ -535,7 +529,18 @@ fn font_desc(style: &TextStyle) -> pango::FontDescription {
         w if w <= 750 => pango::Weight::Bold,
         w if w <= 850 => pango::Weight::Ultrabold,
         _ => pango::Weight::Heavy,
-    });
+    }
+}
+
+fn font_desc(style: &TextStyle) -> pango::FontDescription {
+    let mut desc = pango::FontDescription::new();
+    desc.set_family(&crate::fonts::resolve(
+        &style.family,
+        style.weight,
+        style.italic,
+    ));
+    desc.set_absolute_size(style.size as f64 * pango::SCALE as f64);
+    desc.set_weight(pango_weight(style.weight));
     desc.set_style(if style.italic {
         pango::Style::Italic
     } else {

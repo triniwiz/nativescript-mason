@@ -8,6 +8,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+/**
+ * A shaped run being reported by a `CSvgShapeFn`.
+ */
+typedef struct CSvgShapeResult CSvgShapeResult;
+
 typedef Mason CMason;
 
 typedef NodeRef CMasonNode;
@@ -80,6 +85,20 @@ typedef struct AvailableSpace {
     };
   };
 } AvailableSpace;
+
+/**
+ * Shapes `text` for `<text>` layout and reports the run with `mason_svg_shape_result`. `families`
+ * is the font-family list joined by U+001F.
+ */
+typedef void (*CSvgShapeFn)(void *ctx,
+                            const char *text,
+                            const char *families,
+                            float size,
+                            int32_t weight,
+                            bool italic,
+                            float letter_spacing,
+                            float word_spacing,
+                            struct CSvgShapeResult *out);
 
 typedef struct CMasonMinMax {
   int32_t min_type;
@@ -712,6 +731,25 @@ char *mason_style_get_grid_row_end_css(CMason *mason, CMasonNode *node);
 char *mason_style_get_grid_template_rows_css(CMason *mason, CMasonNode *node);
 
 char *mason_style_get_grid_template_columns_css(CMason *mason, CMasonNode *node);
+
+/**
+ * Reports a shaped run: metrics, then the outline as css::path tags and coordinates.
+ */
+void mason_svg_shape_result(struct CSvgShapeResult *out,
+                            float advance,
+                            float ascent,
+                            float descent,
+                            float x_height,
+                            const float *commands,
+                            uintptr_t count);
+
+/**
+ * Parses an SVG document into an svg-buffer.schema buffer, shaping `<text>` through `shape`.
+ * Null when it isn't a usable SVG; release with `mason_svg_buffer_release`.
+ */
+struct CMasonBuffer *mason_svg_parse(const char *svg, CSvgShapeFn shape, void *ctx);
+
+void mason_svg_buffer_release(struct CMasonBuffer *buffer);
 
 struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int32_t track_type,
                                                                             float track_value);

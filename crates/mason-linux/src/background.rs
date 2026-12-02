@@ -310,7 +310,6 @@ mod tests {
     /// Paints `css` into a `w` x `h` texture through paint.rs; needs a display.
     fn render(css: &str, w: i32, h: i32) -> Vec<u8> {
         use gtk::prelude::*;
-        gtk::init().expect("gtk");
         let el = crate::element::Element::new(crate::element::Kind::View);
         let image = match parse_single_image(css).unwrap() {
             Image::Gradient(g) => css::Image::Gradient(g),
@@ -335,27 +334,27 @@ mod tests {
         (buf[i + 2] as i32, buf[i + 1] as i32, buf[i] as i32)
     }
 
-    /// Needs a display and GTK to itself: `cargo test -p mason-linux --lib paints -- --ignored`.
     #[test]
-    #[ignore]
     fn paints_gradients() {
-        let (w, h) = (400, 20);
-        let b = render("linear-gradient(to right, rgb(255, 0, 0), 25%, rgb(0, 0, 255))", w, h);
-        let (r, _, bl) = px(&b, w, w / 4, 10);
-        assert!((r - 128).abs() <= 8 && (bl - 128).abs() <= 8, "hint midpoint {r} {bl}");
-        assert!(px(&b, w, w / 2, 10).2 > 170);
+        crate::gtk_test::on_gtk(|| {
+            let (w, h) = (400, 20);
+            let b = render("linear-gradient(to right, rgb(255, 0, 0), 25%, rgb(0, 0, 255))", w, h);
+            let (r, _, bl) = px(&b, w, w / 4, 10);
+            assert!((r - 128).abs() <= 8 && (bl - 128).abs() <= 8, "hint midpoint {r} {bl}");
+            assert!(px(&b, w, w / 2, 10).2 > 170);
 
-        let (w, h) = (400, 200);
-        let b = render("linear-gradient(to bottom right, rgb(255, 0, 0), rgb(0, 0, 255))", w, h);
-        let (r, _, bl) = px(&b, w, w - 1, 0);
-        assert!((r - 128).abs() <= 8 && (bl - 128).abs() <= 8, "corner keyword halfway {r} {bl}");
+            let (w, h) = (400, 200);
+            let b = render("linear-gradient(to bottom right, rgb(255, 0, 0), rgb(0, 0, 255))", w, h);
+            let (r, _, bl) = px(&b, w, w - 1, 0);
+            assert!((r - 128).abs() <= 8 && (bl - 128).abs() <= 8, "corner keyword halfway {r} {bl}");
 
-        let (w, h) = (200, 100);
-        let b = render("radial-gradient(closest-side, rgb(255, 0, 0) 0 90%, rgb(0, 0, 255) 90%)", w, h);
-        assert!(px(&b, w, 185, 50).0 > 200, "inside on the long axis");
-        assert!(px(&b, w, 100, 2).2 > 200, "outside on the short axis");
-        let b = render("conic-gradient(from 90deg, rgb(255, 0, 0) 0 50%, rgb(0, 0, 255) 50%)", w, h);
-        assert!(px(&b, w, 100, 90).0 > 200, "below the centre is the first half from 90deg");
-        assert!(px(&b, w, 100, 10).2 > 200, "above the centre is the second half");
+            let (w, h) = (200, 100);
+            let b = render("radial-gradient(closest-side, rgb(255, 0, 0) 0 90%, rgb(0, 0, 255) 90%)", w, h);
+            assert!(px(&b, w, 185, 50).0 > 200, "inside on the long axis");
+            assert!(px(&b, w, 100, 2).2 > 200, "outside on the short axis");
+            let b = render("conic-gradient(from 90deg, rgb(255, 0, 0) 0 50%, rgb(0, 0, 255) 50%)", w, h);
+            assert!(px(&b, w, 100, 90).0 > 200, "below the centre is the first half from 90deg");
+            assert!(px(&b, w, 100, 10).2 > 200, "above the centre is the second half");
+        });
     }
 }

@@ -251,7 +251,10 @@ class ClipPathParsingTest {
   fun pathUsesTheSvgPathParser() {
     val p = shape("path('M0 0 L10 0 L0 10 Z')") as BasicShape.PathData
     assertEquals(false, p.evenOdd)
-    assertEquals(parseSvgPathData("M0 0 L10 0 L0 10 Z"), p.commands)
+    assertEquals(
+      listOf(SvgPathCommand.MoveTo(0f, 0f), SvgPathCommand.LineTo(10f, 0f), SvgPathCommand.LineTo(0f, 10f), SvgPathCommand.Close),
+      p.commands
+    )
     val eo = shape("path(evenodd, \"M 0 0 h 10 v 10 z\")") as BasicShape.PathData
     assertTrue(eo.evenOdd)
     assertEquals(4, eo.commands.size)

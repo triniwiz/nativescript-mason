@@ -17,6 +17,19 @@ pub fn rgba(argb: u32) -> gdk::RGBA {
     )
 }
 
+/// The `color` that `currentColor` means for `el`: its own or the nearest ancestor's.
+pub fn current_color(el: &Element) -> u32 {
+    let mut cur = Some(el.clone());
+    while let Some(e) = cur {
+        let style = e.style();
+        if style.u8(StyleKeys::FONT_COLOR_STATE) != 0 {
+            return style.u32(StyleKeys::FONT_COLOR);
+        }
+        cur = Element::mason_parent(e.upcast_ref());
+    }
+    crate::svg::DEFAULT_COLOR
+}
+
 /// Corner radii (x, y) as tl, tr, br, bl, resolved against the box.
 pub fn radii(style: &StyleView, w: f32, h: f32) -> [(f32, f32); 4] {
     use StyleKeys::*;
@@ -608,6 +621,9 @@ pub fn draw_image(
             if let Some(texture) = crate::image::texture_for(src, el.upcast_ref()) {
                 let (tw, th) = (texture.width() as f32, texture.height() as f32);
                 let dest = fit_rect(fit, align, tw, th, rect);
+                let scale = el.scale_factor().max(1) as f32;
+                let (dw, dh) = (dest.width() * scale, dest.height() * scale);
+                let texture = crate::image::texture_at(src, el, dw, dh).unwrap_or(texture);
                 s.push_clip(&rect);
                 s.append_texture(&texture, &dest);
                 s.pop();

@@ -5,6 +5,7 @@ pub mod background;
 pub mod ffi;
 pub mod node;
 pub mod style;
+pub mod svg;
 pub mod util;
 
 #[derive(Debug)]

@@ -19,5 +19,6 @@ mod mask;
 mod paint;
 mod pointer;
 mod scroll;
+mod svg;
 mod text;
 mod textnode;

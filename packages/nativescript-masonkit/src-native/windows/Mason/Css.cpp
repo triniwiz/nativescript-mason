@@ -36,7 +36,6 @@
 #include "Positioning.h"
 #include "ScrollHost.h"
 #include "Invalidation.h"
-#include "SvgPrepare.h"
 #include "SvgSource.h"
 #include "BackgroundDecode.h"
 #include "CssSteps.h"
@@ -156,39 +155,6 @@ namespace
 
 namespace
 {
-    winrt::fire_and_forget LoadBitmap(winrt::Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap, winrt::hstring source)
-    {
-        using namespace winrt::Windows::Security::Cryptography;
-        using namespace winrt::Windows::Storage::Streams;
-        try
-        {
-            winrt::apartment_context ui;
-            const std::wstring_view v = source;
-            if (v.starts_with(L"data:"))
-            {
-                const size_t comma = v.find(L',');
-                if (comma == std::wstring_view::npos) co_return;
-                const std::wstring_view header = v.substr(5, comma - 5);
-                const winrt::hstring payload{ v.substr(comma + 1) };
-                const IBuffer bytes = header.ends_with(L";base64")
-                    ? CryptographicBuffer::DecodeFromBase64String(payload)
-                    : CryptographicBuffer::ConvertStringToBinary(winrt::Windows::Foundation::Uri::UnescapeComponent(payload), BinaryStringEncoding::Utf8);
-                InMemoryRandomAccessStream stream;
-                co_await stream.WriteAsync(bytes);
-                stream.Seek(0);
-                co_await ui;
-                co_await bitmap.SetSourceAsync(stream);
-                co_return;
-            }
-            auto file = co_await winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(source);
-            auto stream = co_await file.OpenReadAsync();
-            co_await ui;
-            co_await bitmap.SetSourceAsync(stream);
-        }
-        catch (...)
-        {
-        }
-    }
 }
 
 namespace
@@ -260,125 +226,6 @@ namespace
 
     bool IsAsciiSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 
-    // Value of attribute `name` inside one start tag, if present.
-    bool FindAttribute(std::string const& tag, std::string_view name, std::string& value)
-    {
-        size_t i = 0;
-        while ((i = tag.find(name, i)) != std::string::npos)
-        {
-            const bool startOk = i > 0 && IsAsciiSpace(tag[i - 1]);
-            size_t j = i + name.size();
-            while (j < tag.size() && IsAsciiSpace(tag[j])) ++j;
-            if (startOk && j < tag.size() && tag[j] == '=')
-            {
-                ++j;
-                while (j < tag.size() && IsAsciiSpace(tag[j])) ++j;
-                if (j < tag.size() && (tag[j] == '"' || tag[j] == '\''))
-                {
-                    const char q = tag[j];
-                    const size_t end = tag.find(q, j + 1);
-                    value = tag.substr(j + 1, end == std::string::npos ? std::string::npos : end - j - 1);
-                }
-                else
-                {
-                    size_t end = j;
-                    while (end < tag.size() && !IsAsciiSpace(tag[end]) && tag[end] != '>' && tag[end] != '/') ++end;
-                    value = tag.substr(j, end - j);
-                }
-                return true;
-            }
-            i += name.size();
-        }
-        return false;
-    }
-
-    std::string PrepareSvg(std::string svg, uint32_t currentColor)
-    {
-        // currentColor -> #rrggbb (case-insensitive, it is a CSS keyword).
-        char hex[8];
-        std::snprintf(hex, sizeof(hex), "#%02x%02x%02x", (currentColor >> 16) & 0xFF, (currentColor >> 8) & 0xFF, currentColor & 0xFF);
-        constexpr std::string_view keyword = "currentcolor";
-        for (size_t i = 0; i + keyword.size() <= svg.size();)
-        {
-            bool match = true;
-            for (size_t k = 0; k < keyword.size(); ++k)
-            {
-                if (std::tolower(static_cast<unsigned char>(svg[i + k])) != keyword[k]) { match = false; break; }
-            }
-            if (match)
-            {
-                svg.replace(i, keyword.size(), hex);
-                i += 7;
-            }
-            else
-            {
-                ++i;
-            }
-        }
-
-        // Root <svg> without width/height: size it from its viewBox (CSS px = SVG user units).
-        size_t open = svg.find("<svg");
-        while (open != std::string::npos && open + 4 < svg.size() && !IsAsciiSpace(svg[open + 4]) && svg[open + 4] != '>')
-        {
-            open = svg.find("<svg", open + 4);
-        }
-        if (open == std::string::npos) return svg;
-        size_t close = open;
-        char quote = 0;
-        for (; close < svg.size(); ++close)
-        {
-            const char c = svg[close];
-            if (quote) { if (c == quote) quote = 0; }
-            else if (c == '"' || c == '\'') quote = c;
-            else if (c == '>') break;
-        }
-        const std::string tag = svg.substr(open, close - open);
-        std::string value;
-        // With one of width/height given, D2D derives the other from the viewBox ratio.
-        if (FindAttribute(tag, "width", value) || FindAttribute(tag, "height", value)) return svg;
-        if (!FindAttribute(tag, "viewBox", value)) return svg;
-        for (auto& c : value) if (c == ',') c = ' ';
-        double nums[4] = {};
-        const char* p = value.c_str();
-        for (int k = 0; k < 4; ++k)
-        {
-            char* end = nullptr;
-            nums[k] = std::strtod(p, &end);
-            if (end == p) return svg;
-            p = end;
-        }
-        if (nums[2] <= 0 || nums[3] <= 0) return svg;
-        char attrs[64];
-        std::snprintf(attrs, sizeof(attrs), " width=\"%g\" height=\"%g\"", nums[2], nums[3]);
-        svg.insert(open + 4, attrs);
-        return svg;
-    }
-
-    // The element's resolved CSS `color` (ARGB): its own, else the nearest Mason ancestor's.
-    uint32_t ResolveCurrentColor(mux::UIElement const& element)
-    {
-        return mason_visual::CurrentColor(element);
-    }
-
-    winrt::fire_and_forget LoadSvg(imaging::SvgImageSource svg, std::string text)
-    {
-        using namespace winrt::Windows::Security::Cryptography;
-        using namespace winrt::Windows::Storage::Streams;
-        try
-        {
-            winrt::apartment_context ui;
-            const auto* begin = reinterpret_cast<const uint8_t*>(text.data());
-            const IBuffer bytes = CryptographicBuffer::CreateFromByteArray(winrt::array_view<uint8_t const>(begin, begin + text.size()));
-            InMemoryRandomAccessStream stream;
-            co_await stream.WriteAsync(bytes);
-            stream.Seek(0);
-            co_await ui;
-            co_await svg.SetSourceAsync(stream);
-        }
-        catch (...)
-        {
-        }
-    }
 }
 
 namespace
@@ -737,49 +584,6 @@ namespace winrt::NativeScript::Mason::implementation
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
-    void Css::ApplyBackgroundImage(mux::UIElement const& element, winrt::hstring const& source, int32_t fit, int32_t alignX, int32_t alignY)
-    {
-        auto panel = element ? element.try_as<muxc::Panel>() : nullptr;
-        if (!panel || source.empty()) return;
-        namespace imaging = winrt::Microsoft::UI::Xaml::Media::Imaging;
-        const std::wstring_view v = source;
-        muxm::ImageBrush brush;
-        if (IsSvgDataUri(v))
-        {
-            std::string svg = DecodeSvgDataUri(v);
-            if (svg.empty()) return;
-            imaging::SvgImageSource svgSource;
-            LoadSvg(svgSource, PrepareSvg(mason_svg::Resolve(std::move(svg)), ResolveCurrentColor(element)));
-            brush.ImageSource(svgSource);
-        }
-        else
-        {
-            imaging::BitmapImage bitmap;
-            const bool path = (v.size() > 2 && v[1] == L':') || (!v.empty() && (v[0] == L'/' || v[0] == L'\\'));
-            if (v.starts_with(L"data:") || path)
-            {
-                LoadBitmap(bitmap, source);
-            }
-            else
-            {
-                try
-                {
-                    bitmap.UriSource(winrt::Windows::Foundation::Uri{ source });
-                }
-                catch (...)
-                {
-                    return;
-                }
-            }
-            brush.ImageSource(bitmap);
-        }
-        brush.Stretch(fit == 1 ? muxm::Stretch::Fill : fit == 2 ? muxm::Stretch::Uniform : fit == 3 ? muxm::Stretch::UniformToFill : muxm::Stretch::None);
-        brush.AlignmentX(alignX == 0 ? muxm::AlignmentX::Left : alignX == 2 ? muxm::AlignmentX::Right : muxm::AlignmentX::Center);
-        brush.AlignmentY(alignY == 0 ? muxm::AlignmentY::Top : alignY == 2 ? muxm::AlignmentY::Bottom : muxm::AlignmentY::Center);
-        panel.Background(brush);
-        if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
-    }
-
     void Css::ReparentChild(muxc::Panel const& parent, mux::UIElement const& child, int32_t index)
     {
         if (!parent || !child) return;
@@ -891,6 +695,13 @@ namespace
         return true;
     }
 
+    void SetSvg(mason_cssmask::Image& image, std::string const& svg)
+    {
+        image.svg = mason_svgdraw::Parse(svg);
+        image.currentColor = image.svg && image.svg->usesCurrentColor;
+        image.kind = image.svg ? mason_cssmask::Image::Kind::Svg : mason_cssmask::Image::Kind::None;
+    }
+
     mason_cssmask::Image LoadMaskImage(std::wstring const& source)
     {
         using namespace winrt::Windows::Security::Cryptography;
@@ -902,8 +713,7 @@ namespace
             {
                 std::string svg = DecodeSvgDataUri(v);
                 if (svg.empty()) return image;
-                image.svg = mason_cssmask::HoistRootPaint(PrepareSvg(mason_cssmask::MarkCurrentColor(mason_svg::Resolve(std::move(svg)), image.currentColor), 0xFF000000u));
-                image.kind = mason_cssmask::Image::Kind::Svg;
+                SetSvg(image, svg);
                 return image;
             }
             const bool path = (v.size() > 2 && v[1] == L':') || (!v.empty() && (v[0] == L'/' || v[0] == L'\\'));
@@ -912,8 +722,7 @@ namespace
                 std::ifstream file(source, std::ios::binary);
                 std::string svg((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
                 if (svg.empty()) return image;
-                image.svg = mason_cssmask::HoistRootPaint(PrepareSvg(mason_cssmask::MarkCurrentColor(mason_svg::Resolve(std::move(svg)), image.currentColor), 0xFF000000u));
-                image.kind = mason_cssmask::Image::Kind::Svg;
+                SetSvg(image, svg);
                 return image;
             }
             auto factory = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
@@ -1134,8 +943,7 @@ namespace mason_css
     {
         mason_cssmask::Image image;
         if (svg.empty()) return image;
-        image.svg = mason_cssmask::HoistRootPaint(PrepareSvg(mason_cssmask::MarkCurrentColor(mason_svg::Resolve(std::move(svg)), image.currentColor), 0xFF000000u));
-        image.kind = mason_cssmask::Image::Kind::Svg;
+        SetSvg(image, svg);
         return image;
     }
 }
