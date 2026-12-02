@@ -12,6 +12,8 @@ typedef struct CMason CMason;
 
 typedef struct CMasonNode CMasonNode;
 
+typedef struct CMasonCssEngine CMasonCssEngine;
+
 /**
  * User-agent default (font-size, margin) for a block text tag ("p",
  * "h1".."h6", "blockquote", "pre"), in unscaled CSS px. Callers apply their
@@ -603,5 +605,116 @@ struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int3
                                                                             float track_value);
 
 void mason_util_destroy_string(char *string);
+
+struct CMasonCssEngine *mason_css_init(void);
+
+void mason_css_release(struct CMasonCssEngine *engine);
+
+void mason_css_free_string(char *ptr);
+
+void mason_css_set_color_scheme(struct CMasonCssEngine *engine, bool is_dark);
+
+void mason_css_set_viewport(struct CMasonCssEngine *engine, float width, float device_scale);
+
+void mason_css_set_root_font_size(struct CMasonCssEngine *engine, float size_px);
+
+uintptr_t mason_css_set_stylesheet(struct CMasonCssEngine *engine,
+                                   const char *sheet_id,
+                                   const char *css);
+
+bool mason_css_remove_stylesheet(struct CMasonCssEngine *engine, const char *sheet_id);
+
+int32_t mason_css_insert_rule(struct CMasonCssEngine *engine,
+                              const char *sheet_id,
+                              const char *rule_css,
+                              uintptr_t index);
+
+bool mason_css_delete_rule(struct CMasonCssEngine *engine,
+                           const char *sheet_id,
+                           uintptr_t index);
+
+uintptr_t mason_css_total_rule_count(struct CMasonCssEngine *engine);
+
+void mason_css_register_node(struct CMasonCssEngine *engine,
+                             uint64_t node_id,
+                             const char *tag,
+                             struct CMasonNode *mason_node);
+
+void mason_css_unregister_node(struct CMasonCssEngine *engine, uint64_t node_id);
+
+void mason_css_append_child(struct CMasonCssEngine *engine, uint64_t parent_id, uint64_t child_id);
+
+void mason_css_insert_before(struct CMasonCssEngine *engine,
+                             uint64_t parent_id,
+                             uint64_t child_id,
+                             uint64_t ref_child_id);
+
+void mason_css_remove_child(struct CMasonCssEngine *engine, uint64_t parent_id, uint64_t child_id);
+
+void mason_css_set_id(struct CMasonCssEngine *engine, uint64_t node_id, const char *element_id);
+
+void mason_css_set_classes(struct CMasonCssEngine *engine,
+                           uint64_t node_id,
+                           const char *class_list);
+
+void mason_css_add_class(struct CMasonCssEngine *engine, uint64_t node_id, const char *class_name);
+
+void mason_css_remove_class(struct CMasonCssEngine *engine,
+                            uint64_t node_id,
+                            const char *class_name);
+
+void mason_css_set_attribute(struct CMasonCssEngine *engine,
+                             uint64_t node_id,
+                             const char *name,
+                             const char *value);
+
+void mason_css_remove_attribute(struct CMasonCssEngine *engine, uint64_t node_id, const char *name);
+
+void mason_css_set_pseudo_state(struct CMasonCssEngine *engine,
+                                uint64_t node_id,
+                                uint32_t pseudo_bits);
+
+void mason_css_set_inline_style(struct CMasonCssEngine *engine,
+                                uint64_t node_id,
+                                const char *css_text);
+
+void mason_css_set_inline_property(struct CMasonCssEngine *engine,
+                                   uint64_t node_id,
+                                   const char *property,
+                                   const char *value);
+
+uintptr_t mason_css_restyle_subtree(struct CMasonCssEngine *engine,
+                                    struct CMason *mason,
+                                    uint64_t root_id,
+                                    uint64_t *out_ids,
+                                    uint64_t *out_state_low,
+                                    uint64_t *out_state_high,
+                                    uintptr_t capacity);
+
+char *mason_css_get_computed_property(struct CMasonCssEngine *engine,
+                                      uint64_t node_id,
+                                      const char *property);
+
+char *mason_css_get_extra_style_json(struct CMasonCssEngine *engine, uint64_t node_id);
+
+char *mason_css_get_keyframes_json(struct CMasonCssEngine *engine, const char *name);
+
+char *mason_css_get_pseudo_element_json(struct CMasonCssEngine *engine,
+                                        uint64_t node_id,
+                                        uint32_t pseudo_kind);
+
+uint64_t mason_css_query_selector(struct CMasonCssEngine *engine,
+                                  uint64_t root_id,
+                                  const char *selector);
+
+uintptr_t mason_css_query_selector_all(struct CMasonCssEngine *engine,
+                                       uint64_t root_id,
+                                       const char *selector,
+                                       uint64_t *out_ids,
+                                       uintptr_t capacity);
+
+bool mason_css_matches_selector(struct CMasonCssEngine *engine,
+                                uint64_t node_id,
+                                const char *selector);
 
 #endif  /* MASON_C_H */

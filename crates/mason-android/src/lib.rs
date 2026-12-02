@@ -11,6 +11,7 @@ use mason_core::{Mason, NodeRef};
 use once_cell::sync::OnceCell;
 use std::ffi::c_void;
 
+pub mod css;
 mod icu_breaks;
 mod node;
 mod prepared_text;
