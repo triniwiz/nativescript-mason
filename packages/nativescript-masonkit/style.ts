@@ -6,7 +6,7 @@ import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
 import { resolveCssColors } from './css-colors';
-import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
+import { evaluateCssMath, evaluateCssMathMixed, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
 import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
 import { StyleWriteProperty } from './style-write-property';
@@ -50,7 +50,9 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 744,
+  STYLE_BUFFER_SIZE = 832,
+
+  CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
   DISPLAY = 0,
   POSITION = 1,
@@ -352,6 +354,30 @@ enum StyleKeys {
   TEXT_SPACING_TRIM = 740, // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
   TEXT_SPACING_TRIM_STATE = 741,
   VISIBILITY = 742, // 0 visible, 1 hidden, 2 collapse
+
+  // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+  // fraction and this the length.
+  INSET_LEFT_CALC_LENGTH = 744, // f32 (744-747)
+  INSET_RIGHT_CALC_LENGTH = 748, // f32 (748-751)
+  INSET_TOP_CALC_LENGTH = 752, // f32 (752-755)
+  INSET_BOTTOM_CALC_LENGTH = 756, // f32 (756-759)
+  MARGIN_LEFT_CALC_LENGTH = 760, // f32 (760-763)
+  MARGIN_RIGHT_CALC_LENGTH = 764, // f32 (764-767)
+  MARGIN_TOP_CALC_LENGTH = 768, // f32 (768-771)
+  MARGIN_BOTTOM_CALC_LENGTH = 772, // f32 (772-775)
+  PADDING_LEFT_CALC_LENGTH = 776, // f32 (776-779)
+  PADDING_RIGHT_CALC_LENGTH = 780, // f32 (780-783)
+  PADDING_TOP_CALC_LENGTH = 784, // f32 (784-787)
+  PADDING_BOTTOM_CALC_LENGTH = 788, // f32 (788-791)
+  FLEX_BASIS_CALC_LENGTH = 792, // f32 (792-795)
+  WIDTH_CALC_LENGTH = 796, // f32 (796-799)
+  HEIGHT_CALC_LENGTH = 800, // f32 (800-803)
+  MIN_WIDTH_CALC_LENGTH = 804, // f32 (804-807)
+  MIN_HEIGHT_CALC_LENGTH = 808, // f32 (808-811)
+  MAX_WIDTH_CALC_LENGTH = 812, // f32 (812-815)
+  MAX_HEIGHT_CALC_LENGTH = 816, // f32 (816-819)
+  GAP_ROW_CALC_LENGTH = 820, // f32 (820-823)
+  GAP_COLUMN_CALC_LENGTH = 824, // f32 (824-827)
   // </style-keys:offsets>
 }
 
@@ -400,8 +426,10 @@ function windowsSetGrid(nativeView: any, field: string, value: string) {
 
 // The buffer holds device pixels; `px` on the way out means a CSS pixel, the
 // same as on the way in, so a get/set round-trip is lossless.
-function parseDimension(type: number, value: number): DimensionLength {
+function parseDimension(type: number, value: number, view?: DataView, calcKey?: number): DimensionLength {
   switch (type) {
+    case StyleKeys.CALC_TYPE:
+      return calcCss(value, view, calcKey) as DimensionLength;
     case 0:
       return 'auto';
     case 1:
@@ -425,8 +453,15 @@ function parseDimension(type: number, value: number): DimensionLength {
   }
 }
 
-function parseLengthPercentageAuto(type: number, value: number): LengthAuto {
-  return parseDimension(type, value) as LengthAuto;
+function parseLengthPercentageAuto(type: number, value: number, view?: DataView, calcKey?: number): LengthAuto {
+  return parseDimension(type, value, view, calcKey) as LengthAuto;
+}
+
+/** A calc() slot read back as CSS: `calc(50% - 8px)`. */
+function calcCss(percent: number, view: DataView | undefined, calcKey: number | undefined): string {
+  const length = view && calcKey !== undefined ? layout.toDeviceIndependentPixels(getFloat32(view, calcKey)) : 0;
+  const round = (n: number) => Math.round(n * 10000) / 10000;
+  return `calc(${round(percent * 100)}% ${length < 0 ? '-' : '+'} ${round(Math.abs(length))}px)`;
 }
 
 // CSS `px` is a CSS pixel, which is the same size as a dip — so it scales with
@@ -551,16 +586,22 @@ export function resolveGridTrackUnits(value: string, emBasis?: number): string {
   return out;
 }
 
+/** A slot's type and value, and for a calc() type the length that goes in its `*_CALC_LENGTH`. */
+type EncodedLength = { type: number; value: number; length?: number };
+
 /**
  * A math function in a `<length-percentage>` as the buffer's type/value pair,
- * or undefined when `t` isn't one or doesn't resolve.
+ * or undefined when `t` isn't one or doesn't resolve. With `calcType`, a sum of
+ * `%` and a length keeps both, for layout to resolve.
  */
-function mathLengthPercentage(t: string, emBasis: number | undefined, lengthType: number, percentType: number): { type: number; value: number } | undefined {
+function mathLengthPercentage(t: string, emBasis: number | undefined, lengthType: number, percentType: number, calcType?: number): EncodedLength | undefined {
   if (!isCssMathFunction(t)) {
     return undefined;
   }
-  const math = evaluateLengthMath(t, emBasis);
+  const math = calcType === undefined ? evaluateLengthMath(t, emBasis) : evaluateCssMathMixed(t, (n, unit) => unitToCssPx(n, unit, emBasis));
   switch (math?.kind) {
+    case 'mixed':
+      return { type: calcType!, value: finite(math.percent) / 100, length: layout.toDevicePixels(finite(math.px)) };
     case 'length':
       return { type: lengthType, value: layout.toDevicePixels(finite(math.px)) };
     case 'number':
@@ -725,7 +766,8 @@ function sizingKeywordOf(value: { unit?: unknown }): string | undefined {
   return isSizingKeyword(value?.unit) ? (value.unit as string) : undefined;
 }
 
-function dimensionFromString(value: string, emBasis?: number): { type: number; value: number } {
+// `calc` lets a calc() mixing % with a length through (type 10), for the slots that store one.
+function dimensionFromString(value: string, emBasis?: number, calc = false): EncodedLength {
   const plain = plainLength(value);
   if (plain) {
     return plain.percent ? { type: 2, value: plain.value } : { type: 1, value: layout.toDevicePixels(plain.value) };
@@ -746,7 +788,7 @@ function dimensionFromString(value: string, emBasis?: number): { type: number; v
     case 'content':
       return { type: 9, value: 0 };
   }
-  const math = mathLengthPercentage(t, emBasis, 1, 2);
+  const math = mathLengthPercentage(t, emBasis, 1, 2, calc ? StyleKeys.CALC_TYPE : undefined);
   if (math) {
     return math;
   }
@@ -768,7 +810,7 @@ function dimensionFromString(value: string, emBasis?: number): { type: number; v
 }
 
 // Shared parser for LengthPercentageAuto props (min/max width/height, margin, inset)
-function lengthPercentageAutoFromString(value: string, emBasis?: number): { type: number; value: number } {
+function lengthPercentageAutoFromString(value: string, emBasis?: number, calc = false): EncodedLength {
   const plain = plainLength(value);
   if (plain) {
     return plain.percent ? { type: 2, value: plain.value } : { type: 1, value: layout.toDevicePixels(plain.value) };
@@ -777,7 +819,7 @@ function lengthPercentageAutoFromString(value: string, emBasis?: number): { type
   if (t === '' || t === 'auto') {
     return { type: 0, value: 0 };
   }
-  const math = mathLengthPercentage(t, emBasis, 1, 2);
+  const math = mathLengthPercentage(t, emBasis, 1, 2, calc ? StyleKeys.CALC_TYPE : undefined);
   if (math) {
     return math;
   }
@@ -789,13 +831,13 @@ function lengthPercentageAutoFromString(value: string, emBasis?: number): { type
 }
 
 // Same as lengthPercentageAutoFromString but for padding (no "auto", type 0/1 swapped)
-function lengthPercentageFromString(value: string, emBasis?: number): { type: number; value: number } {
+function lengthPercentageFromString(value: string, emBasis?: number, calc = false): EncodedLength {
   const plain = plainLength(value);
   if (plain) {
     return plain.percent ? { type: 1, value: plain.value } : { type: 0, value: layout.toDevicePixels(plain.value) };
   }
   const t = value.trim();
-  const math = mathLengthPercentage(t, emBasis, 0, 1);
+  const math = mathLengthPercentage(t, emBasis, 0, 1, calc ? StyleKeys.CALC_TYPE : undefined);
   if (math) {
     return math;
   }
@@ -806,8 +848,10 @@ function lengthPercentageFromString(value: string, emBasis?: number): { type: nu
   return { type: 0, value: tokenToDevicePx(t, n, emBasis) };
 }
 
-function parseLengthPercentage(type: number, value: number): Length {
+function parseLengthPercentage(type: number, value: number, view?: DataView, calcKey?: number): Length {
   switch (type) {
+    case StyleKeys.CALC_TYPE:
+      return calcCss(value, view, calcKey) as Length;
     case 0:
       return { value: layout.toDeviceIndependentPixels(value), unit: 'px' };
     case 1:
@@ -1023,8 +1067,28 @@ export function windowsAppFile(url: string): string {
 // Split a `margin`/`padding`/`inset` shorthand into its four sides in CSS order.
 // The raw token strings are handed to the longhand setters rather than parsed
 // here, so there stays exactly one place that knows how to read a length.
+/** `value` split at white space outside parentheses, so `calc(50% - 8px)` stays one part. */
+function splitTopLevel(value: string): string[] {
+  if (!value.includes('(')) return value.trim().split(/\s+/).filter(Boolean);
+  const parts: string[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i <= value.length; i++) {
+    const ch = value[i];
+    if (ch === undefined || (depth === 0 && /\s/.test(ch))) {
+      if (start !== -1) parts.push(value.slice(start, i));
+      start = -1;
+      continue;
+    }
+    if (start === -1) start = i;
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+  }
+  return parts;
+}
+
 function expandSidesShorthand(value: string): [string, string, string, string] | null {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const parts = splitTopLevel(value);
   if (parts.length < 2) return null;
   switch (parts.length) {
     case 2:
@@ -2837,15 +2901,16 @@ export class Style {
   get minWidth() {
     const type = getInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH);
   }
   set minWidth(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -2886,16 +2951,17 @@ export class Style {
   get minHeight() {
     const type = getInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH);
   }
 
   set minHeight(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -2934,15 +3000,16 @@ export class Style {
   get width() {
     const type = getInt8(this.style_view, StyleKeys.WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.WIDTH_VALUE);
-    return parseDimension(type, value);
+    return parseDimension(type, value, this.style_view, StyleKeys.WIDTH_CALC_LENGTH);
   }
   set width(value: DimensionLength) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = dimensionFromString(value, this.emBasisFor(value));
+        const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.WIDTH_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.WIDTH_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -2991,15 +3058,16 @@ export class Style {
   get height() {
     const type = getInt8(this.style_view, StyleKeys.HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.HEIGHT_VALUE);
-    return parseDimension(type, value);
+    return parseDimension(type, value, this.style_view, StyleKeys.HEIGHT_CALC_LENGTH);
   }
   set height(value: DimensionLength) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = dimensionFromString(value, this.emBasisFor(value));
+        const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.HEIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.HEIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3048,15 +3116,16 @@ export class Style {
   get maxWidth() {
     const type = getInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH);
   }
   set maxWidth(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3095,15 +3164,16 @@ export class Style {
   get maxHeight() {
     const type = getInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH);
   }
   set maxHeight(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3330,12 +3400,14 @@ export class Style {
 
     var type;
     var insetValue;
+    let calcLength: number | undefined;
 
     switch (typeof value) {
       case 'string': {
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         type = dim.type;
         insetValue = dim.value;
+        calcLength = dim.length;
         break;
       }
       case 'number':
@@ -3370,6 +3442,11 @@ export class Style {
 
       this.u8View.set(f32Buffer, StyleKeys.INSET_LEFT_VALUE);
 
+      if (calcLength !== undefined) {
+        f32View.fill(calcLength);
+        this.u8View.set(f32Buffer, StyleKeys.INSET_LEFT_CALC_LENGTH);
+      }
+
       this.stampPhysical('inset', 0b1111);
 
       this.commitState(StateKeys.INSET);
@@ -3379,16 +3456,17 @@ export class Style {
   get left(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_LEFT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_LEFT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_LEFT_CALC_LENGTH);
   }
 
   set left(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_LEFT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_LEFT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3423,16 +3501,17 @@ export class Style {
   get right(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_RIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_RIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_RIGHT_CALC_LENGTH);
   }
 
   set right(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_RIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_RIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3467,16 +3546,17 @@ export class Style {
   get top(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_TOP_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_TOP_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_TOP_CALC_LENGTH);
   }
 
   set top(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_TOP_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_TOP_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3511,16 +3591,17 @@ export class Style {
   get bottom(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_BOTTOM_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_BOTTOM_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_BOTTOM_CALC_LENGTH);
   }
 
   set bottom(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_BOTTOM_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_BOTTOM_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3571,12 +3652,14 @@ export class Style {
 
     var type;
     var marginValue;
+    let calcLength: number | undefined;
 
     switch (typeof value) {
       case 'string': {
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         type = dim.type;
         marginValue = dim.value;
+        calcLength = dim.length;
         break;
       }
       case 'number':
@@ -3611,6 +3694,11 @@ export class Style {
 
       this.u8View.set(f32Buffer, StyleKeys.MARGIN_LEFT_VALUE);
 
+      if (calcLength !== undefined) {
+        f32View.fill(calcLength);
+        this.u8View.set(f32Buffer, StyleKeys.MARGIN_LEFT_CALC_LENGTH);
+      }
+
       this.stampPhysical('margin', 0b1111);
 
       this.commitState(StateKeys.MARGIN);
@@ -3620,16 +3708,17 @@ export class Style {
   get marginLeft() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_LEFT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_LEFT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_LEFT_CALC_LENGTH);
   }
 
   set marginLeft(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_LEFT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_LEFT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3664,16 +3753,17 @@ export class Style {
   get marginRight() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_RIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_RIGHT_CALC_LENGTH);
   }
 
   set marginRight(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3708,16 +3798,17 @@ export class Style {
   get marginTop() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_TOP_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_TOP_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_TOP_CALC_LENGTH);
   }
 
   set marginTop(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_TOP_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_TOP_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3752,15 +3843,16 @@ export class Style {
   get marginBottom() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_BOTTOM_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_BOTTOM_CALC_LENGTH);
   }
   set marginBottom(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3820,16 +3912,17 @@ export class Style {
   get paddingLeft() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_LEFT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_LEFT_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_LEFT_CALC_LENGTH);
   }
 
   set paddingLeft(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_LEFT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_LEFT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3864,15 +3957,16 @@ export class Style {
   get paddingRight() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_RIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_RIGHT_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_RIGHT_CALC_LENGTH);
   }
   set paddingRight(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_RIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_RIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3907,16 +4001,17 @@ export class Style {
   get paddingTop() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_TOP_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_TOP_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_TOP_CALC_LENGTH);
   }
 
   set paddingTop(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_TOP_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_TOP_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3951,15 +4046,16 @@ export class Style {
   get paddingBottom() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_BOTTOM_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_BOTTOM_CALC_LENGTH);
   }
   set paddingBottom(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4100,16 +4196,17 @@ export class Style {
   get rowGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_ROW_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH);
   }
 
   set rowGap(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4144,16 +4241,17 @@ export class Style {
   get columnGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH);
   }
 
   set columnGap(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4204,16 +4302,17 @@ export class Style {
   get flexBasis(): DimensionLength {
     const type = getInt8(this.style_view, StyleKeys.FLEX_BASIS_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.FLEX_BASIS_VALUE);
-    return parseDimension(type, value);
+    return parseDimension(type, value, this.style_view, StyleKeys.FLEX_BASIS_CALC_LENGTH);
   }
 
   set flexBasis(value: DimensionLength) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = dimensionFromString(value, this.emBasisFor(value));
+        const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.FLEX_BASIS_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.FLEX_BASIS_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.FLEX_BASIS_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':

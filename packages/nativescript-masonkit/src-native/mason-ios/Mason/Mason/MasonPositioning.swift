@@ -61,12 +61,20 @@ enum MasonPositioning {
     return size
   }
 
-  private static func resolvedInset(_ v: MasonLengthPercentageAuto, relativeTo dimension: CGFloat) -> CGFloat? {
+  /// `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset adds its length to the percentage.
+  private static func resolvedInset(_ style: MasonStyle, _ side: Int, _ v: MasonLengthPercentageAuto, relativeTo dimension: CGFloat) -> CGFloat? {
     switch v {
     case .Auto: return nil
     case .Zero: return 0
-    case .Points(let p): return CGFloat(p)
-    case .Percent(let p): return dimension * CGFloat(p) / 100
+    // Lengths are device pixels; the scroller works in points.
+    case .Points(let p): return CGFloat(p) / CGFloat(NSCMason.scale)
+    case .Percent(let p):
+      var calc: CGFloat = 0
+      if style.getInt8(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE {
+        calc = CGFloat(style.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)) / CGFloat(NSCMason.scale)
+      }
+      // A percentage is stored as a fraction.
+      return dimension * CGFloat(p) + calc
     }
   }
 
@@ -219,10 +227,10 @@ enum MasonPositioning {
     let inset = node.style.inset
 
     var dy: CGFloat = 0
-    if let top = resolvedInset(inset.top, relativeTo: cb.height) {
+    if let top = resolvedInset(node.style, 2, inset.top, relativeTo: cb.height) {
       let minY = viewport.origin.y + top
       if natural.y < minY { dy = minY - natural.y }
-    } else if let bottom = resolvedInset(inset.bottom, relativeTo: cb.height) {
+    } else if let bottom = resolvedInset(node.style, 3, inset.bottom, relativeTo: cb.height) {
       let maxY = viewport.origin.y + viewport.height - bottom - size.height
       if natural.y > maxY { dy = maxY - natural.y }
     }
@@ -231,10 +239,10 @@ enum MasonPositioning {
     dy = max(minDy, min(dy, maxDy))
 
     var dx: CGFloat = 0
-    if let left = resolvedInset(inset.left, relativeTo: cb.width) {
+    if let left = resolvedInset(node.style, 0, inset.left, relativeTo: cb.width) {
       let minX = viewport.origin.x + left
       if natural.x < minX { dx = minX - natural.x }
-    } else if let right = resolvedInset(inset.right, relativeTo: cb.width) {
+    } else if let right = resolvedInset(node.style, 1, inset.right, relativeTo: cb.width) {
       let maxX = viewport.origin.x + viewport.width - right - size.width
       if natural.x > maxX { dx = maxX - natural.x }
     }

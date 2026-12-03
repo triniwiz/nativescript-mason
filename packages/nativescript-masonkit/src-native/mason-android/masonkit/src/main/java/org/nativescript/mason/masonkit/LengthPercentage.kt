@@ -34,6 +34,8 @@ sealed class LengthPercentage {
       return when (type) {
         Kind.Points.value -> Points(value)
         Kind.Percent.value -> Percent(value)
+        // calc() mixing % with a length; layout reads its length from the style buffer.
+        StyleKeys.CALC_TYPE -> Percent(value)
         else -> null
       }
     }

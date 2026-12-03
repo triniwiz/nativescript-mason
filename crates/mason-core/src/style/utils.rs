@@ -14,7 +14,78 @@ use taffy::style::{
 use taffy::style_helpers::{
     FromLength, FromPercent, TaffyAuto, TaffyFitContent, TaffyMaxContent, TaffyMinContent,
 };
-use taffy::{CompactLength, Dimension, MaxTrackSizingFunction, Rect, Size};
+use taffy::{CalcHandle, CompactLength, Dimension, MaxTrackSizingFunction, Rect, Size};
+
+// <style-keys:codes> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
+pub const CALC_TYPE: i8 = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+// </style-keys:codes>
+
+/// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so
+/// the percentage is rounded to 20 mantissa bits (well under 1/64 px at any real size).
+#[inline(always)]
+pub fn calc_handle(percent: f32, length: f32) -> CalcHandle {
+    let rounded = percent.to_bits().wrapping_add(4) & !0x7;
+    // The handle must be non-zero.
+    let low = if rounded == 0 && length.to_bits() == 0 { 0x8 } else { rounded };
+    CalcHandle::from_bits(((length.to_bits() as u64) << 32) | low as u64)
+}
+
+/// The (percentage, length) a [`calc_handle`] holds.
+#[inline(always)]
+pub fn calc_parts(handle: CalcHandle) -> (f32, f32) {
+    let bits = handle.to_bits();
+    (f32::from_bits(bits as u32 & !0x7), f32::from_bits((bits >> 32) as u32))
+}
+
+/// A calc value against `basis`: taffy's `resolve_calc_value` and every resolve outside it.
+#[inline(always)]
+pub fn resolve_calc(handle: CalcHandle, basis: f32) -> f32 {
+    let (percent, length) = calc_parts(handle);
+    percent * basis + length
+}
+
+/// The length part of a calc value, 0 for any other value.
+#[inline(always)]
+pub fn calc_length(raw: CompactLength) -> f32 {
+    if raw.is_plain_calc() {
+        calc_parts(raw.calc_value()).1
+    } else {
+        0.0
+    }
+}
+
+#[inline(always)]
+fn calc_format(raw: CompactLength) -> String {
+    let (percent, length) = calc_parts(raw.calc_value());
+    std::format!("calc({:?}% + {:?})", percent * 100.0, length)
+}
+
+#[inline(always)]
+#[track_caller]
+pub fn length_percentage_auto_from_slot(value_type: i8, value: f32, data: &[u8], calc: StyleKeys) -> LengthPercentageAuto {
+    if value_type == CALC_TYPE {
+        return LengthPercentageAuto::calc(calc_handle(value, get_style_data_f32(data, calc)));
+    }
+    length_percentage_auto_from_type_value(value_type, value)
+}
+
+#[inline(always)]
+#[track_caller]
+pub fn length_percentage_from_slot(value_type: i8, value: f32, data: &[u8], calc: StyleKeys) -> LengthPercentage {
+    if value_type == CALC_TYPE {
+        return LengthPercentage::calc(calc_handle(value, get_style_data_f32(data, calc)));
+    }
+    length_percentage_from_type_value(value_type, value)
+}
+
+#[inline(always)]
+#[track_caller]
+pub fn dimension_from_slot(value_type: i8, value: f32, data: &[u8], calc: StyleKeys) -> Dimension {
+    if value_type == CALC_TYPE {
+        return Dimension::calc(calc_handle(value, get_style_data_f32(data, calc)));
+    }
+    dimension_from_type_value(value_type, value)
+}
 
 #[inline(always)]
 #[track_caller]
@@ -23,6 +94,8 @@ pub fn length_percentage_auto_from_type_value(value_type: i8, value: f32) -> Len
         0 => LengthPercentageAuto::auto(),
         1 => LengthPercentageAuto::length(value),
         2 => LengthPercentageAuto::percent(value),
+        // A calc() read without its length keeps the percentage.
+        CALC_TYPE => LengthPercentageAuto::percent(value),
         _ => unreachable!(),
     }
 }
@@ -33,6 +106,9 @@ pub fn length_percentage_auto_to_type_value(value: LengthPercentageAuto) -> (i8,
         return (0, 0.0);
     }
     let raw = value.into_raw();
+    if raw.is_plain_calc() {
+        return (CALC_TYPE, calc_parts(raw.calc_value()).0);
+    }
     match raw.tag() {
         CompactLength::LENGTH_TAG => (1, raw.value()),
         CompactLength::PERCENT_TAG => (2, raw.value()),
@@ -46,6 +122,9 @@ pub fn length_percentage_auto_to_format_type_value(value: LengthPercentageAuto) 
         return "auto".to_string();
     }
     let raw = value.into_raw();
+    if raw.is_plain_calc() {
+        return calc_format(raw);
+    }
     match raw.tag() {
         CompactLength::LENGTH_TAG => std::format!("{:?}", raw.value()),
         CompactLength::PERCENT_TAG => std::format!("{:?}%", raw.value()),
@@ -56,6 +135,9 @@ pub fn length_percentage_auto_to_format_type_value(value: LengthPercentageAuto) 
 #[inline(always)]
 pub fn length_percentage_to_type_value(value: LengthPercentage) -> (i8, f32) {
     let raw = value.into_raw();
+    if raw.is_plain_calc() {
+        return (CALC_TYPE, calc_parts(raw.calc_value()).0);
+    }
     match raw.tag() {
         CompactLength::LENGTH_TAG => (0, raw.value()),
         CompactLength::PERCENT_TAG => (1, raw.value()),
@@ -66,6 +148,9 @@ pub fn length_percentage_to_type_value(value: LengthPercentage) -> (i8, f32) {
 #[inline(always)]
 pub fn length_percentage_to_format_type_value(value: LengthPercentage) -> String {
     let raw = value.into_raw();
+    if raw.is_plain_calc() {
+        return calc_format(raw);
+    }
     match raw.tag() {
         CompactLength::LENGTH_TAG => std::format!("{:?}", raw.value()),
         CompactLength::PERCENT_TAG => std::format!("{:?}%", raw.value()),
@@ -79,6 +164,7 @@ pub fn length_percentage_from_type_value(value_type: i8, value: f32) -> LengthPe
     match value_type {
         0 => LengthPercentage::length(value),
         1 => LengthPercentage::percent(value),
+        CALC_TYPE => LengthPercentage::percent(value),
         _ => unreachable!(),
     }
 }
@@ -98,6 +184,7 @@ pub fn dimension_from_type_value(value_type: i8, value: f32) -> Dimension {
         7 => Dimension::fit_content_percent(value),
         8 => Dimension::stretch(),
         9 => Dimension::content(),
+        CALC_TYPE => Dimension::percent(value),
         _ => unreachable!(),
     }
 }
@@ -108,6 +195,9 @@ pub fn dimension_to_type_value(value: Dimension) -> (i8, f32) {
         return (0, 0.0);
     }
     let raw = value.into_raw();
+    if raw.is_plain_calc() {
+        return (CALC_TYPE, calc_parts(raw.calc_value()).0);
+    }
     match raw.tag() {
         CompactLength::LENGTH_TAG => (1, raw.value()),
         CompactLength::PERCENT_TAG => (2, raw.value()),
@@ -128,6 +218,9 @@ pub fn dimension_to_format_type_value(value: Dimension) -> String {
         return "auto".to_string();
     }
     let raw = value.into_raw();
+    if raw.is_plain_calc() {
+        return calc_format(raw);
+    }
     match raw.tag() {
         CompactLength::LENGTH_TAG => std::format!("{:?}", raw.value()),
         CompactLength::PERCENT_TAG => std::format!("{:?}%", raw.value()),

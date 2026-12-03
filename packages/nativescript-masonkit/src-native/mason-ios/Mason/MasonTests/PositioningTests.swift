@@ -47,6 +47,46 @@ final class PositioningTests: XCTestCase {
     XCTAssertEqual(sticky.frame.origin.y, 1200, accuracy: 0.5)
   }
 
+  /// A sticky direct child of a 500pt scroller (2000pt of content) with `top` set by `configure`.
+  private func stickyTop(at offset: CGFloat, _ configure: (MasonStyle) -> Void) -> CGFloat {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let scroll = MasonUIView(mason: mason)
+    scroll.isScrollContainer = true
+    scroll.configure { $0.overflow = MasonPoint(.Visible, .Auto) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 390, height: 500)
+    scroll.contentSize = CGSize(width: 390, height: 2000)
+    window.addSubview(scroll)
+
+    let sticky = MasonUIView(mason: mason)
+    sticky.configure {
+      $0.position = .Sticky
+      $0.inset = MasonRect(.Auto, .Auto, .Auto, .Auto)
+    }
+    configure(sticky.node.style)
+    scroll.addSubview(sticky)
+
+    var frame = CGRect(x: 0, y: 0, width: 390, height: 48)
+    MasonPositioning.captureSticky(node: sticky.node, view: sticky, frame: &frame)
+    scroll.contentOffset = CGPoint(x: 0, y: offset)
+    let registered = NSHashTable<UIView>.weakObjects()
+    registered.add(sticky)
+    MasonPositioning.recomputeSticky(scrollHost: scroll, descendants: registered)
+    return sticky.frame.origin.y
+  }
+
+  func testStickyInsetResolvesLengthsPercentagesAndCalc() {
+    // Lengths are device pixels in the buffer.
+    XCTAssertEqual(stickyTop(at: 1200) { $0.inset = MasonRect(.Points(self.px(10)), .Auto, .Auto, .Auto) }, 1210, accuracy: 0.5)
+    // A percentage is a fraction of the containing block, here the 2000pt scroll area.
+    XCTAssertEqual(stickyTop(at: 1200) { $0.inset = MasonRect(.Percent(0.1), .Auto, .Auto, .Auto) }, 1400, accuracy: 0.5)
+    // calc(10% + 4px): the percentage in the value slot, the length in its CALC_LENGTH.
+    XCTAssertEqual(stickyTop(at: 1200) {
+      $0.setInt8(StyleKeys.INSET_TOP_TYPE, StyleKeys.CALC_TYPE)
+      $0.setFloat(StyleKeys.INSET_TOP_VALUE, 0.1)
+      $0.setFloat(StyleKeys.INSET_TOP_CALC_LENGTH, self.px(4))
+    }, 1404, accuracy: 0.5)
+  }
+
   // MARK: - Fixed
 
   /// container > fixed box at top: 0, in a root under a plain view at y = 116.

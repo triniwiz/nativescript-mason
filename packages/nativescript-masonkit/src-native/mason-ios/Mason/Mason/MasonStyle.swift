@@ -40,7 +40,9 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 744
+  public static let STYLE_BUFFER_SIZE = 832
+
+  public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -342,6 +344,30 @@ public struct StyleKeys {
   public static let TEXT_SPACING_TRIM = 740 // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
   public static let TEXT_SPACING_TRIM_STATE = 741
   public static let VISIBILITY = 742 // 0 visible, 1 hidden, 2 collapse
+
+  // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+  // fraction and this the length.
+  public static let INSET_LEFT_CALC_LENGTH = 744 // f32 (744-747)
+  public static let INSET_RIGHT_CALC_LENGTH = 748 // f32 (748-751)
+  public static let INSET_TOP_CALC_LENGTH = 752 // f32 (752-755)
+  public static let INSET_BOTTOM_CALC_LENGTH = 756 // f32 (756-759)
+  public static let MARGIN_LEFT_CALC_LENGTH = 760 // f32 (760-763)
+  public static let MARGIN_RIGHT_CALC_LENGTH = 764 // f32 (764-767)
+  public static let MARGIN_TOP_CALC_LENGTH = 768 // f32 (768-771)
+  public static let MARGIN_BOTTOM_CALC_LENGTH = 772 // f32 (772-775)
+  public static let PADDING_LEFT_CALC_LENGTH = 776 // f32 (776-779)
+  public static let PADDING_RIGHT_CALC_LENGTH = 780 // f32 (780-783)
+  public static let PADDING_TOP_CALC_LENGTH = 784 // f32 (784-787)
+  public static let PADDING_BOTTOM_CALC_LENGTH = 788 // f32 (788-791)
+  public static let FLEX_BASIS_CALC_LENGTH = 792 // f32 (792-795)
+  public static let WIDTH_CALC_LENGTH = 796 // f32 (796-799)
+  public static let HEIGHT_CALC_LENGTH = 800 // f32 (800-803)
+  public static let MIN_WIDTH_CALC_LENGTH = 804 // f32 (804-807)
+  public static let MIN_HEIGHT_CALC_LENGTH = 808 // f32 (808-811)
+  public static let MAX_WIDTH_CALC_LENGTH = 812 // f32 (812-815)
+  public static let MAX_HEIGHT_CALC_LENGTH = 816 // f32 (816-819)
+  public static let GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
+  public static let GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6

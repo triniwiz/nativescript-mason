@@ -7,6 +7,7 @@ use super::filter::LengthBasis;
 use super::style_write_keys::property;
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::style_write::{put_f32, put_i8, put_u32, put_u8};
+use crate::style::utils::CALC_TYPE;
 use crate::style::StyleKeys;
 use cssparser::{ParseError, Parser, Token};
 
@@ -28,11 +29,25 @@ pub const LPA_AUTO: i8 = 0;
 pub const LPA_LENGTH: i8 = 1;
 pub const LPA_PERCENT: i8 = 2;
 
+/// An [`Encoded`] value with its calc() length: (type, value, length). The length is 0 unless
+/// the type is [`CALC_TYPE`], where the value is the percentage and the length the rest.
+pub type EncodedCalc = (i8, f32, f32);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Value {
     Auto,
     Len(Len),
 }
+
+/// A [`Value`] or a `calc()` sum: each unit's coefficient, indexed by [`LenUnit`]. Kept apart
+/// from `Value` so the common parse stays small.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum CalcValue {
+    Plain(Value),
+    Sum([f32; UNITS]),
+}
+
+const UNITS: usize = LenUnit::Dppx as usize + 1;
 
 /// A length-percentage; a bare number is px, as elsewhere in Mason.
 pub(super) fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, Value> {
@@ -47,6 +62,99 @@ pub(super) fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, V
     .ok_or_else(|| location.new_custom_error(()))
 }
 
+/// A length-percentage that may also be a `calc()` sum of lengths and percentages. Only sums
+/// and products by numbers are taken; `min()`, `max()` and `clamp()` are not.
+pub(super) fn value_calc<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, CalcValue> {
+    if let Ok(v) = input.try_parse(|i| value(i, auto)) {
+        return Ok(CalcValue::Plain(v));
+    }
+    let location = input.current_source_location();
+    let name = input.expect_function()?.clone();
+    if !name.eq_ignore_ascii_case("calc") {
+        return Err(location.new_custom_error(()));
+    }
+    let sum = input.parse_nested_block(calc_sum)?;
+    Ok(if sum.number { CalcValue::Plain(Value::Len(Len::px(sum.c[0]))) } else { CalcValue::Sum(sum.c) })
+}
+
+/// A calc() term: a plain number (in `c[0]`) or a sum of units.
+#[derive(Clone, Copy)]
+struct Lin {
+    number: bool,
+    c: [f32; UNITS],
+}
+
+fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
+    let mut acc = calc_product(i)?;
+    loop {
+        let sign = i.try_parse(|i| {
+            let location = i.current_source_location();
+            match *i.next()? {
+                Token::Delim('+') => Ok(1.0),
+                Token::Delim('-') => Ok(-1.0),
+                _ => Err(location.new_custom_error::<_, ()>(())),
+            }
+        });
+        let Ok(sign) = sign else { break };
+        let location = i.current_source_location();
+        let rhs = calc_product(i)?;
+        if rhs.number != acc.number {
+            return Err(location.new_custom_error(()));
+        }
+        for k in 0..UNITS {
+            acc.c[k] += sign * rhs.c[k];
+        }
+    }
+    Ok(acc)
+}
+
+fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
+    let mut acc = calc_operand(i)?;
+    loop {
+        let op = i.try_parse(|i| {
+            let location = i.current_source_location();
+            match *i.next()? {
+                Token::Delim('*') => Ok(true),
+                Token::Delim('/') => Ok(false),
+                _ => Err(location.new_custom_error::<_, ()>(())),
+            }
+        });
+        let Ok(multiply) = op else { break };
+        let location = i.current_source_location();
+        let rhs = calc_operand(i)?;
+        let (lin, by) = match (multiply, acc.number, rhs.number) {
+            (true, true, _) => (rhs, acc.c[0]),
+            (_, _, true) => (acc, if multiply { rhs.c[0] } else { 1.0 / rhs.c[0] }),
+            _ => return Err(location.new_custom_error(())),
+        };
+        if !by.is_finite() {
+            return Err(location.new_custom_error(()));
+        }
+        acc = Lin { number: lin.number, c: lin.c.map(|x| x * by) };
+    }
+    Ok(acc)
+}
+
+fn calc_operand<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
+    let location = i.current_source_location();
+    let mut c = [0.0; UNITS];
+    match *i.next()? {
+        Token::Number { value, .. } => {
+            c[0] = value;
+            return Ok(Lin { number: true, c });
+        }
+        Token::Percentage { unit_value, .. } => c[LenUnit::Percent as usize] = unit_value,
+        Token::Dimension { value, ref unit, .. } => {
+            let l = len_from_dimension(value, unit).ok_or_else(|| location.new_custom_error(()))?;
+            c[l.unit as usize] = l.value;
+        }
+        Token::ParenthesisBlock => return i.parse_nested_block(calc_sum),
+        Token::Function(ref name) if name.eq_ignore_ascii_case("calc") => return i.parse_nested_block(calc_sum),
+        _ => return Err(location.new_custom_error(())),
+    }
+    Ok(Lin { number: false, c })
+}
+
 /// Lengths past this many CSS px are clamped (`calc(infinity * 1px)` arrives as f32::MAX).
 const MAX_PX: f32 = 9999.0;
 
@@ -56,6 +164,57 @@ pub(super) fn encode(v: Value, basis: &BoxBasis) -> Encoded {
         Value::Len(l) if l.unit == LenUnit::Percent => (LPA_PERCENT, l.value),
         Value::Len(l) if l.unit == LenUnit::Dppx => (LPA_LENGTH, l.value.clamp(-MAX_PX, MAX_PX)),
         Value::Len(l) => (LPA_LENGTH, basis.lengths.px(l).clamp(-MAX_PX, MAX_PX) * basis.scale),
+    }
+}
+
+/// As [`encode`], keeping a calc() sum of a percentage and a length as both.
+pub(super) fn encode_calc(v: CalcValue, basis: &BoxBasis) -> EncodedCalc {
+    let c = match v {
+        CalcValue::Plain(v) => {
+            let (t, value) = encode(v, basis);
+            return (t, value, 0.0);
+        }
+        CalcValue::Sum(c) => c,
+    };
+    let percent = c[LenUnit::Percent as usize];
+    let mut length = c[LenUnit::Dppx as usize];
+    for (k, coefficient) in c.iter().enumerate() {
+        if coefficient.abs() > 0.0 && k != LenUnit::Percent as usize && k != LenUnit::Dppx as usize {
+            let unit = UNIT_ORDER[k];
+            length += basis.lengths.px(Len { unit, value: *coefficient }) * basis.scale;
+        }
+    }
+    let length = length.clamp(-MAX_PX * basis.scale, MAX_PX * basis.scale);
+    if !percent.is_finite() || !length.is_finite() {
+        return (LPA_LENGTH, 0.0, 0.0);
+    }
+    if percent == 0.0 {
+        (LPA_LENGTH, length, 0.0)
+    } else if length == 0.0 {
+        (LPA_PERCENT, percent, 0.0)
+    } else {
+        (CALC_TYPE, percent, length)
+    }
+}
+
+const UNIT_ORDER: [LenUnit; UNITS] = [
+    LenUnit::Px,
+    LenUnit::Percent,
+    LenUnit::Em,
+    LenUnit::Rem,
+    LenUnit::Vw,
+    LenUnit::Vh,
+    LenUnit::Vmin,
+    LenUnit::Vmax,
+    LenUnit::Dppx,
+];
+
+/// Length-percentage codes for an [`EncodedCalc`].
+pub fn lp_codes_calc((t, v, l): EncodedCalc) -> EncodedCalc {
+    match t {
+        LPA_PERCENT => (1, v, l),
+        CALC_TYPE => (CALC_TYPE, v, l),
+        _ => (0, v, l),
     }
 }
 
@@ -94,13 +253,18 @@ pub enum SidesKind {
 
 /// Sides in the buffer's order: left, right, top, bottom; length-percentage-auto codes.
 /// `padding` takes no `auto` and no negative values.
-pub fn sides(css: &str, kind: SidesKind, basis: &BoxBasis) -> Option<[Encoded; 4]> {
+pub fn sides(css: &str, kind: SidesKind, basis: &BoxBasis) -> Option<[EncodedCalc; 4]> {
     let auto = kind != SidesKind::Padding;
-    let [t, r, b, l] = parse_with(css.trim(), |i| list(i, |i| value(i, auto)))?;
-    if kind == SidesKind::Padding && [t, r, b, l].iter().any(|v| matches!(v, Value::Len(l) if l.value < 0.0)) {
+    let css = css.trim();
+    let [t, r, b, l] = match parse_with(css, |i| list(i, |i| value(i, auto))) {
+        Some(plain) => plain.map(CalcValue::Plain),
+        None => parse_with(css, |i| list(i, |i| value_calc(i, auto)))?,
+    };
+    if kind == SidesKind::Padding && [t, r, b, l].iter().any(|v| matches!(v, CalcValue::Plain(Value::Len(l)) if l.value < 0.0)) {
         return None;
     }
-    Some([encode(l, basis), encode(r, basis), encode(t, basis), encode(b, basis)])
+    let e = |v: CalcValue| encode_calc(v, basis);
+    Some([e(l), e(r), e(t), e(b)])
 }
 
 fn non_negative<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Value> {
@@ -267,6 +431,12 @@ const INSET_KEYS: [(K, K); 4] = [
     (K::INSET_TOP_TYPE, K::INSET_TOP_VALUE),
     (K::INSET_BOTTOM_TYPE, K::INSET_BOTTOM_VALUE),
 ];
+const PADDING_CALC_KEYS: [K; 4] =
+    [K::PADDING_LEFT_CALC_LENGTH, K::PADDING_RIGHT_CALC_LENGTH, K::PADDING_TOP_CALC_LENGTH, K::PADDING_BOTTOM_CALC_LENGTH];
+const MARGIN_CALC_KEYS: [K; 4] =
+    [K::MARGIN_LEFT_CALC_LENGTH, K::MARGIN_RIGHT_CALC_LENGTH, K::MARGIN_TOP_CALC_LENGTH, K::MARGIN_BOTTOM_CALC_LENGTH];
+const INSET_CALC_KEYS: [K; 4] =
+    [K::INSET_LEFT_CALC_LENGTH, K::INSET_RIGHT_CALC_LENGTH, K::INSET_TOP_CALC_LENGTH, K::INSET_BOTTOM_CALC_LENGTH];
 /// Per side, left, right, top, bottom: width type, width value, style, color.
 const BORDER_KEYS: [(K, K, K, K); 4] = [
     (K::BORDER_LEFT_TYPE, K::BORDER_LEFT_VALUE, K::BORDER_LEFT_STYLE, K::BORDER_LEFT_COLOR),
@@ -304,12 +474,20 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
                 property::MARGIN => (SidesKind::Margin, &MARGIN_KEYS),
                 _ => (SidesKind::Inset, &INSET_KEYS),
             };
-            let zero = if kind == SidesKind::Padding { (0, 0.0) } else { (LPA_LENGTH, 0.0) };
-            let Some(values) = (if empty { Some([zero; 4]) } else { sides(css, kind, basis) }) else {
+            let calc_keys = match prop {
+                property::PADDING => &PADDING_CALC_KEYS,
+                property::MARGIN => &MARGIN_CALC_KEYS,
+                _ => &INSET_CALC_KEYS,
+            };
+            let Some(values) = (if empty { Some([(LPA_LENGTH, 0.0, 0.0); 4]) } else { sides(css, kind, basis) }) else {
                 return false;
             };
-            for (v, k) in values.into_iter().zip(keys) {
-                put(buf, if kind == SidesKind::Padding { lp_codes(v) } else { v }, *k);
+            for ((v, k), c) in values.into_iter().zip(keys).zip(calc_keys) {
+                let (t, value, length) = if kind == SidesKind::Padding { lp_codes_calc(v) } else { v };
+                put(buf, (t, value), *k);
+                if length != 0.0 {
+                    put_f32(buf, *c, length);
+                }
             }
         }
         property::BORDER..=property::BORDER_BOTTOM => {
@@ -402,11 +580,11 @@ mod tests {
 
     #[test]
     fn padding_margin_inset() {
-        assert_eq!(sides("1px 2em", SidesKind::Padding, &BASIS), Some([(1, 40.0), (1, 40.0), (1, 2.0), (1, 2.0)]));
-        assert_eq!(sides("10% 3", SidesKind::Margin, &BASIS), Some([(1, 6.0), (1, 6.0), (2, 0.1), (2, 0.1)]));
-        assert_eq!(sides("auto 1px 2px", SidesKind::Margin, &BASIS).unwrap()[2], (LPA_AUTO, 0.0));
-        assert_eq!(sides("-1px", SidesKind::Margin, &BASIS).unwrap()[0], (1, -2.0));
-        assert_eq!(sides("4dppx", SidesKind::Inset, &BASIS).unwrap()[0], (1, 4.0));
+        assert_eq!(sides("1px 2em", SidesKind::Padding, &BASIS), Some([(1, 40.0, 0.0), (1, 40.0, 0.0), (1, 2.0, 0.0), (1, 2.0, 0.0)]));
+        assert_eq!(sides("10% 3", SidesKind::Margin, &BASIS), Some([(1, 6.0, 0.0), (1, 6.0, 0.0), (2, 0.1, 0.0), (2, 0.1, 0.0)]));
+        assert_eq!(sides("auto 1px 2px", SidesKind::Margin, &BASIS).unwrap()[2], (LPA_AUTO, 0.0, 0.0));
+        assert_eq!(sides("-1px", SidesKind::Margin, &BASIS).unwrap()[0], (1, -2.0, 0.0));
+        assert_eq!(sides("4dppx", SidesKind::Inset, &BASIS).unwrap()[0], (1, 4.0, 0.0));
         assert!(sides("-1px", SidesKind::Padding, &BASIS).is_none());
         assert!(sides("auto", SidesKind::Padding, &BASIS).is_none());
         assert!(sides("1px 2px 3px 4px 5px", SidesKind::Margin, &BASIS).is_none());
@@ -453,6 +631,37 @@ mod tests {
 
     fn f32_at(buf: &[u8], k: StyleKeys) -> f32 {
         f32::from_le_bytes(buf[k as usize..k as usize + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn calc_sums() {
+        let one = |css: &str| sides(css, SidesKind::Inset, &BASIS).map(|s| s[0]);
+        assert_eq!(one("calc(50% - 8px)"), Some((CALC_TYPE, 0.5, -16.0)));
+        assert_eq!(one("calc(1rem + 2em - 25% * 2)"), Some((CALC_TYPE, -0.5, 72.0)));
+        assert_eq!(one("calc((100% - 4px) / 2)"), Some((CALC_TYPE, 0.5, -4.0)));
+        assert_eq!(one("calc(2 * 3px + 1dppx)"), Some((LPA_LENGTH, 13.0, 0.0)));
+        assert_eq!(one("calc(25% + 25%)"), Some((LPA_PERCENT, 0.5, 0.0)));
+        assert_eq!(one("calc(10vw - calc(10% + 1px))"), Some((CALC_TYPE, -0.1, 78.0)));
+        assert!(one("calc(50% * 2px)").is_none());
+        assert!(one("calc(1px + 2)").is_none());
+        assert!(one("min(50%, 10px)").is_none());
+        assert_eq!(
+            sides("calc(10% + 1px) 0", SidesKind::Padding, &BASIS).map(|s| lp_codes_calc(s[2])),
+            Some((CALC_TYPE, 0.1, 2.0))
+        );
+    }
+
+    #[test]
+    fn apply_writes_calc_lengths() {
+        let mut buf = vec![0u8; crate::style::arena::STYLE_BUFFER_SIZE];
+        assert!(apply(property::INSET, "calc(50% - 8px) 0", &BASIS, 0, &mut buf));
+        assert_eq!(buf[K::INSET_TOP_TYPE as usize] as i8, CALC_TYPE);
+        assert_eq!(f32_at(&buf, K::INSET_TOP_VALUE), 0.5);
+        assert_eq!(f32_at(&buf, K::INSET_TOP_CALC_LENGTH), -16.0);
+        assert_eq!(buf[K::INSET_LEFT_TYPE as usize] as i8, LPA_LENGTH);
+        assert_eq!(f32_at(&buf, K::INSET_LEFT_CALC_LENGTH), 0.0);
+        assert!(apply(property::INSET, "1px", &BASIS, 0, &mut buf));
+        assert_eq!(buf[K::INSET_TOP_TYPE as usize] as i8, LPA_LENGTH, "a plain value replaces the calc type");
     }
 
     #[test]

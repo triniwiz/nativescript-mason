@@ -1,12 +1,16 @@
 /**
  * `calc()`, `min()`, `max()` and `clamp()` evaluated with Mason's units. Lengths resolve to CSS px
- * as read; a pure `%` result stays a percentage, `%` mixed with a length is left unresolved.
+ * as read; a pure `%` result stays a percentage. A sum of `%` and a length is kept as both parts
+ * for layout to resolve; `min()`/`max()` across them is unresolved.
  */
 
 /** `n<unit>` in CSS px, a percentage (e.g. `em` on `font-size`), or undefined if unresolvable. */
 export type CssUnitResolver = (n: number, unit: string) => number | { percent: number } | undefined;
 
 export type CssMathResult = { kind: 'length'; px: number } | { kind: 'percent'; percent: number } | { kind: 'number'; value: number };
+
+/** A length plus a percentage, e.g. `calc(50% - 8px)`, resolved against the containing block during layout. */
+export type CssMathMixed = { kind: 'mixed'; px: number; percent: number };
 
 /** A length (px), a percentage (pct) or both, or a plain number. */
 interface Value {
@@ -244,6 +248,16 @@ function compare(args: Value[], pick: (...values: number[]) => number): Value | 
  * when it isn't one, doesn't parse, or mixes `%` with a length.
  */
 export function evaluateCssMath(value: string, resolveUnit: CssUnitResolver): CssMathResult | undefined {
+  const result = evaluate(value, resolveUnit);
+  return result?.kind === 'mixed' ? undefined : result;
+}
+
+/** As {@link evaluateCssMath}, but a sum of `%` and a length is kept as both parts. */
+export function evaluateCssMathMixed(value: string, resolveUnit: CssUnitResolver): CssMathResult | CssMathMixed | undefined {
+  return evaluate(value, resolveUnit);
+}
+
+function evaluate(value: string, resolveUnit: CssUnitResolver): CssMathResult | CssMathMixed | undefined {
   const source = value.trim();
   if (!MATH_FUNCTION.test(source)) {
     return undefined;
@@ -261,7 +275,7 @@ export function evaluateCssMath(value: string, resolveUnit: CssUnitResolver): Cs
     return Number.isFinite(result.px) ? { kind: 'number', value: result.px } : undefined;
   }
   if (result.pct !== 0 && result.px !== 0) {
-    return undefined;
+    return Number.isFinite(result.pct) && Number.isFinite(result.px) ? { kind: 'mixed', px: result.px, percent: result.pct } : undefined;
   }
   if (result.pct !== 0) {
     return Number.isFinite(result.pct) ? { kind: 'percent', percent: result.pct } : undefined;

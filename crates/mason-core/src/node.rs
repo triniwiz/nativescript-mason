@@ -1105,12 +1105,15 @@ impl Node {
             // Type+value pair properties
             if is_pseudo_set!(SK::INSET) {
                 copy_keys!(INSET_LEFT_TYPE, MARGIN_LEFT_TYPE);
+                copy_keys!(INSET_LEFT_CALC_LENGTH, MARGIN_LEFT_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::MARGIN) {
                 copy_keys!(MARGIN_LEFT_TYPE, PADDING_LEFT_TYPE);
+                copy_keys!(MARGIN_LEFT_CALC_LENGTH, PADDING_LEFT_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::PADDING) {
                 copy_keys!(PADDING_LEFT_TYPE, BORDER_LEFT_TYPE);
+                copy_keys!(PADDING_LEFT_CALC_LENGTH, FLEX_BASIS_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::BORDER) {
                 copy_keys!(BORDER_LEFT_TYPE, FLEX_GROW);
@@ -1123,18 +1126,24 @@ impl Node {
             }
             if is_pseudo_set!(SK::FLEX_BASIS) {
                 copy_keys!(FLEX_BASIS_TYPE, WIDTH_TYPE);
+                copy_keys!(FLEX_BASIS_CALC_LENGTH, WIDTH_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::SIZE) {
                 copy_keys!(WIDTH_TYPE, MIN_WIDTH_TYPE);
+                copy_keys!(WIDTH_CALC_LENGTH, MIN_WIDTH_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::MIN_SIZE) {
                 copy_keys!(MIN_WIDTH_TYPE, MAX_WIDTH_TYPE);
+                copy_keys!(MIN_WIDTH_CALC_LENGTH, MAX_WIDTH_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::MAX_SIZE) {
                 copy_keys!(MAX_WIDTH_TYPE, GAP_ROW_TYPE);
+                copy_keys!(MAX_WIDTH_CALC_LENGTH, GAP_ROW_CALC_LENGTH);
             }
             if is_pseudo_set!(SK::GAP) {
                 copy_keys!(GAP_ROW_TYPE, ASPECT_RATIO);
+                let start = StyleKeys::GAP_ROW_CALC_LENGTH as usize;
+                dst.data_mut()[start..start + 8].copy_from_slice(&src.data()[start..start + 8]);
             }
             if is_pseudo_set!(SK::ASPECT_RATIO) {
                 copy_keys!(ASPECT_RATIO, GRID_AUTO_FLOW);

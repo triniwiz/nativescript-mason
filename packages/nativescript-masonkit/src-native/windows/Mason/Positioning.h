@@ -28,6 +28,7 @@
 #include "Node.h"
 #include "FixedLayer.h"
 #include "FixedSlot.h"
+#include "StyleKeys.h"
 
 namespace mason_position
 {
@@ -50,6 +51,7 @@ namespace mason_position
         INSET_RIGHT_VALUE = 21,
         INSET_TOP_VALUE = 25,
         INSET_BOTTOM_VALUE = 29,
+        INSET_LEFT_CALC_LENGTH = mason_style_keys::kInsetLeftCalcLength, // f32 per side, left right top bottom
     };
 
     constexpr int8_t kFixed = 3;
@@ -87,6 +89,7 @@ namespace mason_position
             {
             case 1: return F32(valueOff);
             case 2: return F32(valueOff) * basis;
+            case mason_style_keys::kCalcType: return F32(valueOff) * basis + F32(INSET_LEFT_CALC_LENGTH + (typeOff - INSET_LEFT_TYPE) * 4);
             default: return std::nullopt;
             }
         }
