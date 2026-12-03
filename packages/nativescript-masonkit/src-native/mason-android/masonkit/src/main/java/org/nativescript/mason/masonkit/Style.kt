@@ -720,6 +720,12 @@ class Style internal constructor(@Transient internal var node: Node) {
   // layout divs that never touch a font property. Deferring construction
   // until font is actually read or written avoids that for the common case.
   private var _font: FontFace? = null
+
+  // The app font file `_font` was built from (FontFace keeps its source private), when this
+  // style built it; a face assigned from outside is used as given.
+  private var fontSource: String? = null
+  private var fontSourceKnown = false
+
   var font: FontFace
     get() {
       var current = _font
@@ -735,6 +741,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       val old = _font
       if (old !== value) {
         _font = value
+        fontSourceKnown = false
         old?.removeOnReloadListener(reloadListener)
         value.addOnReloadListener(reloadListener)
         invalidateResolvedFontFace()
@@ -1576,12 +1583,15 @@ class Style internal constructor(@Transient internal var node: Node) {
         // Create new font with updated family
         font.removeOnReloadListener(reloadListener)
         val ctx = (node.view as? android.view.View)?.context
-        font = FontFace(value, AppFonts.resolve(value, ctx)).apply {
+        val source = AppFonts.resolve(value, oldFont.weight.weight, oldFont.style is FontStyle.Italic, ctx)
+        font = FontFace(value, source).apply {
           weight = oldFont.weight
           style = oldFont.style
           display = oldFont.display
           addOnReloadListener(reloadListener)
         }
+        fontSource = source
+        fontSourceKnown = true
 
         values.put(StyleKeys.FONT_FAMILY_STATE, StyleState.SET)
         if (inBatch) {
@@ -4696,7 +4706,12 @@ class Style internal constructor(@Transient internal var node: Node) {
 
       // If everything matches current font, return it
       val own = _font
-      if (own != null && own.fontFamily == baseFamily && own.weight == resolvedWeight && own.style == resolvedStyle) {
+      val italic = resolvedStyle is FontStyle.Italic
+      val context = (node.view as? View)?.context
+      if (own != null && own.fontFamily == baseFamily && own.weight == resolvedWeight && own.style == resolvedStyle &&
+        // Its file was picked for the weight and style it had then.
+        (!fontSourceKnown || AppFonts.resolve(baseFamily, resolvedWeight.weight, italic, context).let { it == null || it == fontSource })
+      ) {
         _cachedResolvedFontFace = font
         _resolvedFontFaceDirty = false
         ensureResolvedFontLoaded(font)
@@ -4724,7 +4739,7 @@ class Style internal constructor(@Transient internal var node: Node) {
           if (it.font != null) fontDirty = true
         }
       } else {
-        FontFace(baseFamily, AppFonts.resolve(baseFamily)).apply {
+        FontFace(baseFamily, AppFonts.resolve(baseFamily, resolvedWeight.weight, italic, null)).apply {
           weight = resolvedWeight
           style = resolvedStyle
         }
@@ -5504,7 +5519,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     ): FontFace {
       val key = fontFaceCacheKey(family, weight, style)
       sharedFontFaces[key]?.let { return it }
-      val face = FontFace(family, AppFonts.resolve(family, context)).apply {
+      val face = FontFace(family, AppFonts.resolve(family, weight.weight, style is FontStyle.Italic, context)).apply {
         this.weight = weight
         this.style = style
       }
