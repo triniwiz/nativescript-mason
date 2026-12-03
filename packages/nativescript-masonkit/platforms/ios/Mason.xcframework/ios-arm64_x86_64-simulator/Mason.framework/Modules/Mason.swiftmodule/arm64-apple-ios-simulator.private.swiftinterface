@@ -1575,6 +1575,7 @@ public let MasonLengthPercentageAutoRectZero: Mason.MasonRect<Mason.MasonLengthP
 public let MasonLengthPercentageRectZero: Mason.MasonRect<Mason.MasonLengthPercentage>
 public struct StyleKeys {
   public static let STYLE_BUFFER_SIZE: Swift.Int
+  public static let CALC_TYPE: Swift.Int8
   public static let DISPLAY: Swift.Int
   public static let POSITION: Swift.Int
   public static let DIRECTION: Swift.Int
@@ -1840,6 +1841,27 @@ public struct StyleKeys {
   public static let TEXT_SPACING_TRIM: Swift.Int
   public static let TEXT_SPACING_TRIM_STATE: Swift.Int
   public static let VISIBILITY: Swift.Int
+  public static let INSET_LEFT_CALC_LENGTH: Swift.Int
+  public static let INSET_RIGHT_CALC_LENGTH: Swift.Int
+  public static let INSET_TOP_CALC_LENGTH: Swift.Int
+  public static let INSET_BOTTOM_CALC_LENGTH: Swift.Int
+  public static let MARGIN_LEFT_CALC_LENGTH: Swift.Int
+  public static let MARGIN_RIGHT_CALC_LENGTH: Swift.Int
+  public static let MARGIN_TOP_CALC_LENGTH: Swift.Int
+  public static let MARGIN_BOTTOM_CALC_LENGTH: Swift.Int
+  public static let PADDING_LEFT_CALC_LENGTH: Swift.Int
+  public static let PADDING_RIGHT_CALC_LENGTH: Swift.Int
+  public static let PADDING_TOP_CALC_LENGTH: Swift.Int
+  public static let PADDING_BOTTOM_CALC_LENGTH: Swift.Int
+  public static let FLEX_BASIS_CALC_LENGTH: Swift.Int
+  public static let WIDTH_CALC_LENGTH: Swift.Int
+  public static let HEIGHT_CALC_LENGTH: Swift.Int
+  public static let MIN_WIDTH_CALC_LENGTH: Swift.Int
+  public static let MIN_HEIGHT_CALC_LENGTH: Swift.Int
+  public static let MAX_WIDTH_CALC_LENGTH: Swift.Int
+  public static let MAX_HEIGHT_CALC_LENGTH: Swift.Int
+  public static let GAP_ROW_CALC_LENGTH: Swift.Int
+  public static let GAP_COLUMN_CALC_LENGTH: Swift.Int
   public static let TRANSFORM_OP_SIZE: Swift.Int
   public static let MAX_INLINE_TRANSFORM_OPS: Swift.Int
   public static let TRANSFORM_FLAG_HAS_MATRIX: Swift.UInt8
