@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F0A7E1C2D3B4000100C0DE01 /* FontWeightFaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE02 /* FontWeightFaceTests.swift */; };
+		F0A7E1C2D3B4000100C0DE05 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE06 /* Fonts */; };
 		0AE3F6404DEC1D298257A893 /* MasonPositioning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3566126DEDA2AF8CE957357F /* MasonPositioning.swift */; };
 		1AF2FF69B11149D230637010 /* ApplyToViewPerfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5459FF307D3F16D85FCF73 /* ApplyToViewPerfTests.swift */; };
 		1B0E7A11C4F2D6E8A9B3C501 /* InlineBoxAfterTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B0E7A11C4F2D6E8A9B3C502 /* InlineBoxAfterTextTests.swift */; };
@@ -174,6 +176,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F0A7E1C2D3B4000100C0DE02 /* FontWeightFaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontWeightFaceTests.swift; sourceTree = "<group>"; };
+		F0A7E1C2D3B4000100C0DE06 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
 		1B0E7A11C4F2D6E8A9B3C502 /* InlineBoxAfterTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineBoxAfterTextTests.swift; sourceTree = "<group>"; };
 		3566126DEDA2AF8CE957357F /* MasonPositioning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonPositioning.swift; sourceTree = "<group>"; };
 		5A7E0C1DB0A15F6E00C0FE02 /* SvgParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgParser.swift; sourceTree = "<group>"; };
@@ -495,6 +499,8 @@
 				AD5459FF307D3F16D85FCF73 /* ApplyToViewPerfTests.swift */,
 				B4D8E1F2A3C60011AABBCD10 /* CoreLayoutInteropTests.swift */,
 				C0FFEE5C0011AABBCC000001 /* ScrollTests.swift */,
+				F0A7E1C2D3B4000100C0DE02 /* FontWeightFaceTests.swift */,
+				F0A7E1C2D3B4000100C0DE06 /* Fonts */,
 			);
 			path = MasonTests;
 			sourceTree = "<group>";
@@ -712,6 +718,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0A7E1C2D3B4000100C0DE05 /* Fonts in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -844,6 +851,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F184839C293534D800EC35F4 /* MasonTests.swift in Sources */,
+				F0A7E1C2D3B4000100C0DE01 /* FontWeightFaceTests.swift in Sources */,
 				A1B2C3D4E5F60001AABBCC01 /* SuperellipseTests.swift in Sources */,
 				A1B2C3D4E5F60001AABBCD01 /* LengthScanTests.swift in Sources */,
 				F1A7C0DE0000000000000A01 /* LayerPaintTests.swift in Sources */,
