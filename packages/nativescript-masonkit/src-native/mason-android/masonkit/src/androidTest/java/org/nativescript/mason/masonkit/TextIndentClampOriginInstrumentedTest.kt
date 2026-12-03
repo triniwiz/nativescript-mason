@@ -99,6 +99,30 @@ class TextIndentClampOriginInstrumentedTest {
   }
 
   @Test
+  fun lineClampAppliesToAnInlineSpanBlockifiedByAFlexColumn() {
+    for (prepared in listOf(false, true)) {
+      PreparedText.enabled = prepared
+      val width = 300f * density
+      fun inlineSpan(value: String, clamp: Int): TextView {
+        val mason = createMason()
+        val root = column(mason)
+        val tv = mason.createTextView(context, TextType.Span).apply { textContent = value }
+        assertEquals(Display.Inline, tv.style.display)
+        if (clamp > 0) tv.style.lineClamp = clamp
+        root.addView(tv)
+        layOut(root, width)
+        return tv
+      }
+      val oneLine = inlineSpan("Short", 0)
+      val clamped = inlineSpan(longText, 2)
+      assertTrue(
+        "prepared=$prepared: a 2-line clamp should be about two lines tall (${clamped.height} vs line ${oneLine.height})",
+        abs(clamped.height - 2 * oneLine.height) <= 2
+      )
+    }
+  }
+
+  @Test
   fun lineClampOnAContainerReachesItsText() {
     val width = 300f * density
     val oneLine = laidOutText(width, "Short") { _, _ -> }
