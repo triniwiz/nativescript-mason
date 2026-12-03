@@ -3,7 +3,8 @@
 //! platform's own setters (backgrounds, masks, shadows, filters, transforms, fonts, grid).
 
 use super::background::parse_with;
-use super::box_values::{encode, value, BoxBasis, Value, LPA_AUTO};
+use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
+use crate::style::utils::CALC_TYPE;
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
@@ -245,29 +246,30 @@ fn number(css: &str) -> Option<f32> {
 }
 
 /// A length, percentage or `auto` in the buffer's length-percentage-auto encoding.
-fn lpa(css: &str, basis: &BoxBasis, auto: bool) -> Option<(i8, f32)> {
-    parse_with(css.trim(), |i| value(i, auto)).map(|v| encode(v, basis))
+fn lpa(css: &str, basis: &BoxBasis, auto: bool) -> Option<EncodedCalc> {
+    let css = css.trim();
+    parse_with(css, |i| value(i, auto))
+        .map(CalcValue::Plain)
+        .or_else(|| parse_with(css, |i| value_calc(i, auto)))
+        .map(|v| encode_calc(v, basis))
 }
 
 /// A width or height: `auto`, a length, a percentage or a content keyword (`max-*` take `none`).
-fn dimension(css: &str, basis: &BoxBasis, none_is_auto: bool) -> Option<(i8, f32)> {
+fn dimension(css: &str, basis: &BoxBasis, none_is_auto: bool) -> Option<EncodedCalc> {
     let t = css.trim();
     match t.to_ascii_lowercase().as_str() {
-        "none" if none_is_auto => return Some((LPA_AUTO, 0.0)),
-        "min-content" => return Some((3, 0.0)),
-        "max-content" => return Some((4, 0.0)),
-        "fit-content" => return Some((5, 0.0)),
+        "none" if none_is_auto => return Some((LPA_AUTO, 0.0, 0.0)),
+        "min-content" => return Some((3, 0.0, 0.0)),
+        "max-content" => return Some((4, 0.0, 0.0)),
+        "fit-content" => return Some((5, 0.0, 0.0)),
         _ => {}
     }
     lpa(t, basis, true)
 }
 
 /// A length-percentage (`padding`, gaps): types 0 length, 1 percent.
-fn lp(css: &str, basis: &BoxBasis) -> Option<(i8, f32)> {
-    match lpa(css, basis, false)? {
-        (2, v) => Some((1, v)),
-        (_, v) => Some((0, v)),
-    }
+fn lp(css: &str, basis: &BoxBasis) -> Option<EncodedCalc> {
+    lpa(css, basis, false).map(lp_codes_calc)
 }
 
 /// A length in CSS px, resolved against the basis but not scaled.
@@ -286,9 +288,21 @@ fn css_px<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, Len> {
     .ok_or_else(|| location.new_custom_error(()))
 }
 
-fn put_lpa(buf: &mut [u8], (ty, v): (i8, f32), keys: (K, K)) {
+/// One or two gap values; `calc` also takes calc() sums.
+fn gap_pair<'i>(i: &mut Parser<'i, '_>, calc: bool) -> Result<(CalcValue, Option<CalcValue>), ParseError<'i, ()>> {
+    let one = |i: &mut Parser<'i, '_>| if calc { value_calc(i, false) } else { value(i, false).map(CalcValue::Plain) };
+    let first = one(i)?;
+    let second = i.try_parse(one).ok();
+    Ok((first, second))
+}
+
+/// Writes a slot's type and value, and a calc() value's length to `keys.2` (only read for those).
+fn put_lpa(buf: &mut [u8], (ty, v, length): EncodedCalc, keys: (K, K, K)) {
     put_i8(buf, keys.0, ty);
     put_f32(buf, keys.1, v);
+    if length != 0.0 {
+        put_f32(buf, keys.2, length);
+    }
 }
 
 /// Writes one declaration; `None` when the property isn't stored in the buffer. A known
@@ -373,15 +387,15 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::FLEX_SHRINK)
         }
         "flex-basis" => {
-            let basis_value = if v.eq_ignore_ascii_case("content") { (9, 0.0) } else { or_ignore!(dimension(v, basis, false)) };
-            put_lpa(buf, basis_value, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE));
+            let basis_value = if v.eq_ignore_ascii_case("content") { (9, 0.0, 0.0) } else { or_ignore!(dimension(v, basis, false)) };
+            put_lpa(buf, basis_value, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE, K::FLEX_BASIS_CALC_LENGTH));
             done(StateKeys::FLEX_BASIS)
         }
         "flex" => {
             let (grow, shrink, flex_basis) = or_ignore!(flex(v, basis));
             put_f32(buf, K::FLEX_GROW, grow);
             put_f32(buf, K::FLEX_SHRINK, shrink);
-            put_lpa(buf, flex_basis, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE));
+            put_lpa(buf, flex_basis, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE, K::FLEX_BASIS_CALC_LENGTH));
             done(StateKeys::FLEX_GROW | StateKeys::FLEX_SHRINK | StateKeys::FLEX_BASIS)
         }
         "align-items" | "align-self" | "justify-items" | "justify-self" => {
@@ -406,32 +420,30 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(state)
         }
         "gap" | "row-gap" | "column-gap" => {
-            let mut parts = v.split_whitespace();
-            let first = or_ignore!(parts.next().and_then(|p| lp(p, basis)));
-            let second = match parts.next() {
-                Some(p) => or_ignore!(lp(p, basis)),
-                None => first,
-            };
-            if parts.next().is_some() || (name != "gap" && second != first) {
+            let parts = or_ignore!(parse_with(v, |i| gap_pair(i, false)).or_else(|| parse_with(v, |i| gap_pair(i, true))));
+            if name != "gap" && parts.1.is_some() {
                 return Some(0);
             }
+            let encode = |v: CalcValue| lp_codes_calc(encode_calc(v, basis));
+            let first = encode(parts.0);
+            let second = parts.1.map_or(first, encode);
             if name != "column-gap" {
-                put_lpa(buf, first, (K::GAP_ROW_TYPE, K::GAP_ROW_VALUE));
+                put_lpa(buf, first, (K::GAP_ROW_TYPE, K::GAP_ROW_VALUE, K::GAP_ROW_CALC_LENGTH));
             }
             if name != "row-gap" {
-                put_lpa(buf, if name == "gap" { second } else { first }, (K::GAP_COLUMN_TYPE, K::GAP_COLUMN_VALUE));
+                put_lpa(buf, second, (K::GAP_COLUMN_TYPE, K::GAP_COLUMN_VALUE, K::GAP_COLUMN_CALC_LENGTH));
             }
             done(StateKeys::GAP)
         }
         "width" | "height" | "min-width" | "min-height" | "max-width" | "max-height" => {
             let size = or_ignore!(dimension(v, basis, name.starts_with("max-")));
             let (keys, state) = match name {
-                "width" => ((K::WIDTH_TYPE, K::WIDTH_VALUE), StateKeys::SIZE),
-                "height" => ((K::HEIGHT_TYPE, K::HEIGHT_VALUE), StateKeys::SIZE),
-                "min-width" => ((K::MIN_WIDTH_TYPE, K::MIN_WIDTH_VALUE), StateKeys::MIN_SIZE),
-                "min-height" => ((K::MIN_HEIGHT_TYPE, K::MIN_HEIGHT_VALUE), StateKeys::MIN_SIZE),
-                "max-width" => ((K::MAX_WIDTH_TYPE, K::MAX_WIDTH_VALUE), StateKeys::MAX_SIZE),
-                _ => ((K::MAX_HEIGHT_TYPE, K::MAX_HEIGHT_VALUE), StateKeys::MAX_SIZE),
+                "width" => ((K::WIDTH_TYPE, K::WIDTH_VALUE, K::WIDTH_CALC_LENGTH), StateKeys::SIZE),
+                "height" => ((K::HEIGHT_TYPE, K::HEIGHT_VALUE, K::HEIGHT_CALC_LENGTH), StateKeys::SIZE),
+                "min-width" => ((K::MIN_WIDTH_TYPE, K::MIN_WIDTH_VALUE, K::MIN_WIDTH_CALC_LENGTH), StateKeys::MIN_SIZE),
+                "min-height" => ((K::MIN_HEIGHT_TYPE, K::MIN_HEIGHT_VALUE, K::MIN_HEIGHT_CALC_LENGTH), StateKeys::MIN_SIZE),
+                "max-width" => ((K::MAX_WIDTH_TYPE, K::MAX_WIDTH_VALUE, K::MAX_WIDTH_CALC_LENGTH), StateKeys::MAX_SIZE),
+                _ => ((K::MAX_HEIGHT_TYPE, K::MAX_HEIGHT_VALUE, K::MAX_HEIGHT_CALC_LENGTH), StateKeys::MAX_SIZE),
             };
             put_lpa(buf, size, keys);
             done(state)
@@ -439,10 +451,10 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
         "top" | "right" | "bottom" | "left" => {
             let side = or_ignore!(lpa(v, basis, true));
             let keys = match name {
-                "top" => (K::INSET_TOP_TYPE, K::INSET_TOP_VALUE),
-                "right" => (K::INSET_RIGHT_TYPE, K::INSET_RIGHT_VALUE),
-                "bottom" => (K::INSET_BOTTOM_TYPE, K::INSET_BOTTOM_VALUE),
-                _ => (K::INSET_LEFT_TYPE, K::INSET_LEFT_VALUE),
+                "top" => (K::INSET_TOP_TYPE, K::INSET_TOP_VALUE, K::INSET_TOP_CALC_LENGTH),
+                "right" => (K::INSET_RIGHT_TYPE, K::INSET_RIGHT_VALUE, K::INSET_RIGHT_CALC_LENGTH),
+                "bottom" => (K::INSET_BOTTOM_TYPE, K::INSET_BOTTOM_VALUE, K::INSET_BOTTOM_CALC_LENGTH),
+                _ => (K::INSET_LEFT_TYPE, K::INSET_LEFT_VALUE, K::INSET_LEFT_CALC_LENGTH),
             };
             put_lpa(buf, side, keys);
             done(StateKeys::INSET)
@@ -450,21 +462,21 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
         "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => {
             let side = or_ignore!(lpa(v, basis, true));
             let keys = match name {
-                "margin-top" => (K::MARGIN_TOP_TYPE, K::MARGIN_TOP_VALUE),
-                "margin-right" => (K::MARGIN_RIGHT_TYPE, K::MARGIN_RIGHT_VALUE),
-                "margin-bottom" => (K::MARGIN_BOTTOM_TYPE, K::MARGIN_BOTTOM_VALUE),
-                _ => (K::MARGIN_LEFT_TYPE, K::MARGIN_LEFT_VALUE),
+                "margin-top" => (K::MARGIN_TOP_TYPE, K::MARGIN_TOP_VALUE, K::MARGIN_TOP_CALC_LENGTH),
+                "margin-right" => (K::MARGIN_RIGHT_TYPE, K::MARGIN_RIGHT_VALUE, K::MARGIN_RIGHT_CALC_LENGTH),
+                "margin-bottom" => (K::MARGIN_BOTTOM_TYPE, K::MARGIN_BOTTOM_VALUE, K::MARGIN_BOTTOM_CALC_LENGTH),
+                _ => (K::MARGIN_LEFT_TYPE, K::MARGIN_LEFT_VALUE, K::MARGIN_LEFT_CALC_LENGTH),
             };
             put_lpa(buf, side, keys);
             done(StateKeys::MARGIN)
         }
         "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => {
-            let side = or_ignore!(lp(v, basis).filter(|(_, x)| *x >= 0.0));
+            let side = or_ignore!(lp(v, basis).filter(|(t, x, _)| *t == CALC_TYPE || *x >= 0.0));
             let keys = match name {
-                "padding-top" => (K::PADDING_TOP_TYPE, K::PADDING_TOP_VALUE),
-                "padding-right" => (K::PADDING_RIGHT_TYPE, K::PADDING_RIGHT_VALUE),
-                "padding-bottom" => (K::PADDING_BOTTOM_TYPE, K::PADDING_BOTTOM_VALUE),
-                _ => (K::PADDING_LEFT_TYPE, K::PADDING_LEFT_VALUE),
+                "padding-top" => (K::PADDING_TOP_TYPE, K::PADDING_TOP_VALUE, K::PADDING_TOP_CALC_LENGTH),
+                "padding-right" => (K::PADDING_RIGHT_TYPE, K::PADDING_RIGHT_VALUE, K::PADDING_RIGHT_CALC_LENGTH),
+                "padding-bottom" => (K::PADDING_BOTTOM_TYPE, K::PADDING_BOTTOM_VALUE, K::PADDING_BOTTOM_CALC_LENGTH),
+                _ => (K::PADDING_LEFT_TYPE, K::PADDING_LEFT_VALUE, K::PADDING_LEFT_CALC_LENGTH),
             };
             put_lpa(buf, side, keys);
             done(StateKeys::PADDING)
@@ -706,8 +718,8 @@ fn position(css: &str, basis: &BoxBasis, allow_z: bool) -> Option<((u8, f32), (u
 }
 
 /// `none | auto | initial | <grow> <shrink>? <basis>? | <basis>`, as grow, shrink and basis.
-fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, (i8, f32))> {
-    let auto = (LPA_AUTO, 0.0);
+fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, EncodedCalc)> {
+    let auto = (LPA_AUTO, 0.0, 0.0);
     match css.to_ascii_lowercase().as_str() {
         "none" => return Some((0.0, 0.0, auto)),
         "auto" => return Some((1.0, 1.0, auto)),
@@ -716,14 +728,15 @@ fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, (i8, f32))> {
     }
     let parts: Vec<&str> = css.split_whitespace().collect();
     let numbers: Vec<f32> = parts.iter().map_while(|p| number(p)).collect();
-    let rest = &parts[numbers.len()..];
-    if numbers.len() > 2 || rest.len() > 1 || numbers.iter().any(|n| *n < 0.0) {
+    if numbers.len() > 2 || numbers.iter().any(|n| *n < 0.0) {
         return None;
     }
-    let flex_basis = match rest.first() {
-        Some(p) => dimension(p, basis, false)?,
+    let flex_basis = match &parts[numbers.len()..] {
         // A unitless shorthand's basis is 0%.
-        None => (2, 0.0),
+        [] => (2, 0.0, 0.0),
+        [one] => dimension(one, basis, false)?,
+        // A calc() basis has spaces in it.
+        rest => dimension(&rest.join(" "), basis, false)?,
     };
     match numbers.as_slice() {
         [] => Some((1.0, 1.0, flex_basis)),
@@ -776,6 +789,24 @@ mod tests {
             ("background".into(), "url(\"a;b.png\")".into()),
             ("width".into(), "10px".into()),
         ]);
+    }
+
+    #[test]
+    fn writes_calc_lengths() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block(
+            "left: calc(50% - 8px); width: calc(100% - 2rem); padding-top: calc(10% + 1px); gap: calc(5% + 1px) 3px; flex: 1 1 calc(50% - 4px)",
+            &BASIS,
+            0,
+            &mut buf,
+        );
+        let slot = |t: K, v: K, c: K| (buf[t as usize] as i8, f32_at(&buf, v), f32_at(&buf, c));
+        assert_eq!(slot(K::INSET_LEFT_TYPE, K::INSET_LEFT_VALUE, K::INSET_LEFT_CALC_LENGTH), (CALC_TYPE, 0.5, -16.0));
+        assert_eq!(slot(K::WIDTH_TYPE, K::WIDTH_VALUE, K::WIDTH_CALC_LENGTH), (CALC_TYPE, 1.0, -64.0));
+        assert_eq!(slot(K::PADDING_TOP_TYPE, K::PADDING_TOP_VALUE, K::PADDING_TOP_CALC_LENGTH), (CALC_TYPE, 0.1, 2.0));
+        assert_eq!(slot(K::GAP_ROW_TYPE, K::GAP_ROW_VALUE, K::GAP_ROW_CALC_LENGTH), (CALC_TYPE, 0.05, 2.0));
+        assert_eq!(slot(K::GAP_COLUMN_TYPE, K::GAP_COLUMN_VALUE, K::GAP_COLUMN_CALC_LENGTH), (0, 6.0, 0.0));
+        assert_eq!(slot(K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE, K::FLEX_BASIS_CALC_LENGTH), (CALC_TYPE, 0.5, -8.0));
     }
 
     #[test]

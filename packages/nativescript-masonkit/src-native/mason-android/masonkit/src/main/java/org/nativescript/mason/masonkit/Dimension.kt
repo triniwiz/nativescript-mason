@@ -56,6 +56,8 @@ sealed class Dimension(val isZero: Boolean) {
         Kind.FitContentPercent.value -> FitContentPercent(value)
         Kind.Stretch.value -> Stretch
         Kind.Content.value -> Content
+        // calc() mixing % with a length; layout reads its length from the style buffer.
+        StyleKeys.CALC_TYPE -> Percent(value)
         else -> null
       }
     }

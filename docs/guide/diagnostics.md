@@ -61,7 +61,7 @@ interface CssDiagnostic {
 | `unsupported-unit` | `width: 10ch` | An unknown unit is treated as CSS px. |
 | `unsupported-unit` | `height: 50vh` before the viewport size is known | Resolves to `0`. |
 | `not-implemented` | `width: var(--w)` set from code | `var()` is only expanded in stylesheets. Resolves to `0`. |
-| `not-implemented` | `width: calc(100% - 20px)` | Math that mixes `%` with a length can't be resolved before layout. Resolves to `0`. |
+| `not-implemented` | `width: min(100%, 20px)` | `min()`, `max()` and `clamp()` that mix `%` with a length can't be resolved before layout, nor can a mixed `calc()` outside insets, sizes, margins, padding, gaps and `flex-basis`. Resolves to `0`. |
 | `unparsable-value` | A length that is not a finite number, such as `1e999px` | Treated as `0`. |
 | `unparsable-value` | `aspect-ratio: -1` or `aspect-ratio: 2 / 0` | Ignored. Use a positive number, a ratio like `16 / 9`, or `auto`. |
 

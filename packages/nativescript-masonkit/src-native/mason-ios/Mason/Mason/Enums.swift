@@ -378,6 +378,8 @@ public enum MasonDimension: Codable, Equatable {
   
   static func fromValueType(_ value: Float, _ type: Int) -> MasonDimension? {
     switch(type){
+    case Int(StyleKeys.CALC_TYPE):
+      return Percent(value)
     case 0:
       return Auto
     case 1:
@@ -634,6 +636,8 @@ public enum MasonLengthPercentage: Codable, Equatable {
   
   static func fromValueType(_ value: Float, _ type: Int) -> MasonLengthPercentage? {
     switch(type){
+    case Int(StyleKeys.CALC_TYPE):
+      return Percent(value)
     case 0:
       return Points(value)
     case 1:
@@ -759,6 +763,8 @@ public enum MasonLengthPercentageAuto: Codable, Equatable {
   
   static func fromValueType(_ value: Float, _ type: Int) -> MasonLengthPercentageAuto? {
     switch(type){
+    case Int(StyleKeys.CALC_TYPE):
+      return Percent(value)
     case 0:
       return Auto
     case 1:

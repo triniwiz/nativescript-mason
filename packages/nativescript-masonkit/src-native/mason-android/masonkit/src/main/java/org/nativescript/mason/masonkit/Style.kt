@@ -62,7 +62,9 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 744
+  const val STYLE_BUFFER_SIZE = 832
+
+  const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -364,6 +366,30 @@ object StyleKeys {
   const val TEXT_SPACING_TRIM = 740 // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
   const val TEXT_SPACING_TRIM_STATE = 741
   const val VISIBILITY = 742 // 0 visible, 1 hidden, 2 collapse
+
+  // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+  // fraction and this the length.
+  const val INSET_LEFT_CALC_LENGTH = 744 // f32 (744-747)
+  const val INSET_RIGHT_CALC_LENGTH = 748 // f32 (748-751)
+  const val INSET_TOP_CALC_LENGTH = 752 // f32 (752-755)
+  const val INSET_BOTTOM_CALC_LENGTH = 756 // f32 (756-759)
+  const val MARGIN_LEFT_CALC_LENGTH = 760 // f32 (760-763)
+  const val MARGIN_RIGHT_CALC_LENGTH = 764 // f32 (764-767)
+  const val MARGIN_TOP_CALC_LENGTH = 768 // f32 (768-771)
+  const val MARGIN_BOTTOM_CALC_LENGTH = 772 // f32 (772-775)
+  const val PADDING_LEFT_CALC_LENGTH = 776 // f32 (776-779)
+  const val PADDING_RIGHT_CALC_LENGTH = 780 // f32 (780-783)
+  const val PADDING_TOP_CALC_LENGTH = 784 // f32 (784-787)
+  const val PADDING_BOTTOM_CALC_LENGTH = 788 // f32 (788-791)
+  const val FLEX_BASIS_CALC_LENGTH = 792 // f32 (792-795)
+  const val WIDTH_CALC_LENGTH = 796 // f32 (796-799)
+  const val HEIGHT_CALC_LENGTH = 800 // f32 (800-803)
+  const val MIN_WIDTH_CALC_LENGTH = 804 // f32 (804-807)
+  const val MIN_HEIGHT_CALC_LENGTH = 808 // f32 (808-811)
+  const val MAX_WIDTH_CALC_LENGTH = 812 // f32 (812-815)
+  const val MAX_HEIGHT_CALC_LENGTH = 816 // f32 (816-819)
+  const val GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
+  const val GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6

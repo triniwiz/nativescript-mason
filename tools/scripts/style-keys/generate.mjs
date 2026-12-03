@@ -1,5 +1,5 @@
 // Generates StyleKeys (style buffer byte offsets) and StateKeys (dirty-mask bits)
-// for every language from style-keys.schema.
+// for every language from style-keys.schema, plus the value-type codes the slots share.
 //
 //   node tools/scripts/style-keys/generate.mjs           rewrite the generated blocks
 //   node tools/scripts/style-keys/generate.mjs --check   exit 1 when one is stale
@@ -17,10 +17,13 @@ const SCHEMA_REL = relative(root, SCHEMA).replaceAll('\\', '/');
 
 const SIZES = { u8: 1, i8: 1, i32: 4, u32: 4, f32: 4, i64: 8 };
 const LANGS = ['rust', 'kotlin', 'swift', 'ts', 'cpp'];
+// [codes] types per language: rust, kotlin, swift, cpp.
+const CODE_TYPES = { i8: ['i8', 'Byte', 'Int8', 'int8_t'], u8: ['u8', 'UByte', 'UInt8', 'uint8_t'], i32: ['i32', 'Int', 'Int32', 'int32_t'] };
 
 export function parseSchema(text) {
   const style = [];
   const state = [];
+  const codes = [];
   let section = null;
   let offset = 0;
   let bit = 0;
@@ -36,10 +39,10 @@ export function parseSchema(text) {
     const header = /^\[(\w+)\]$/.exec(body);
     if (header) {
       section = header[1];
-      if (section !== 'style' && section !== 'state') fail(line, `unknown section [${section}]`);
+      if (!['style', 'state', 'codes'].includes(section)) fail(line, `unknown section [${section}]`);
       return;
     }
-    const list = section === 'style' ? style : section === 'state' ? state : null;
+    const list = { style, state, codes }[section];
     if (!list) return;
     // Blank lines and whole-line comments become section breaks in the output.
     if (!body) {
@@ -50,7 +53,12 @@ export function parseSchema(text) {
     const name = tokens.shift();
     if (!/^[A-Z][A-Z0-9_]*$/.test(name)) fail(line, `bad name "${name}"`);
 
-    if (section === 'style') {
+    if (section === 'codes') {
+      const [type, value, ...rest] = tokens;
+      if (!CODE_TYPES[type]) fail(line, `${name}: unknown type "${type}"`);
+      if (!/^-?\d+$/.test(value ?? '') || rest.length) fail(line, `${name}: expected "${name} ${type} <integer>"`);
+      codes.push({ kind: 'code', name, type, value: Number(value), comment, line });
+    } else if (section === 'style') {
       const type = tokens.shift();
       const bytes = /^bytes\((\d+)\)$/.exec(type ?? '');
       const size = bytes ? Number(bytes[1]) : SIZES[type];
@@ -84,14 +92,15 @@ export function parseSchema(text) {
   });
 
   const seen = new Map();
-  for (const entry of [...style, ...state]) {
+  for (const entry of [...style, ...state, ...codes]) {
     if (!entry.name) continue;
     const key = `${entry.kind}:${entry.name}`;
     if (seen.has(key)) fail(entry.line, `${entry.name} is already defined on line ${seen.get(key)}`);
     seen.set(key, entry.line);
   }
 
-  return { style, state, bufferSize: Math.ceil(offset / 4) * 4 };
+  // The style arena packs buffers back to back and reads them as 8-byte aligned.
+  return { style, state, codes, bufferSize: Math.ceil(offset / 8) * 8 };
 }
 
 const camel = (name) => name.toLowerCase().replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
@@ -156,18 +165,26 @@ function alignComments(out, comment) {
   return result;
 }
 
+// [codes] entries, then a blank line when there are any.
+function codeLines(s, render) {
+  const out = lines(s.codes, '//', render);
+  return out.length ? [...out, ''] : out;
+}
+const codeType = (c, lang) => CODE_TYPES[c.type][['rust', 'kotlin', 'swift', 'cpp'].indexOf(lang)];
+
 const RENDER = {
+  'rust:codes': (s) => alignComments(lines(s.codes, '//', (c) => `pub const ${c.name}: ${codeType(c, 'rust')} = ${c.value};`), '//'),
   'rust:offsets': (s) => alignComments(lines(s.style, '//', (f) => `${f.name} = ${f.offset},`), '//'),
   'rust:state': (s) => alignComments(lines(s.state, '//', (b) => `const ${stateName(b, 'rust')} = 1u128 << ${b.bit};`), '//'),
   'rust:size': (s) => [`pub const STYLE_BUFFER_SIZE: usize = ${s.bufferSize};`],
 
-  'kotlin:offsets': (s) => [`const val STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...lines(s.style, '//', (f) => `const val ${f.name} = ${f.offset}`)],
+  'kotlin:offsets': (s) => [`const val STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...codeLines(s, (c) => `const val ${c.name}: ${codeType(c, 'kotlin')} = ${c.value}`), ...lines(s.style, '//', (f) => `const val ${f.name} = ${f.offset}`)],
   'kotlin:state': (s) => lines(s.state, '//', (b) => (stateName(b, 'kotlin') ? `val ${stateName(b, 'kotlin')} = flag(${b.bit})` : null)),
 
-  'swift:offsets': (s) => [`public static let STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...lines(s.style, '//', (f) => `public static let ${f.name} = ${f.offset}`)],
+  'swift:offsets': (s) => [`public static let STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...codeLines(s, (c) => `public static let ${c.name}: ${codeType(c, 'swift')} = ${c.value}`), ...lines(s.style, '//', (f) => `public static let ${f.name} = ${f.offset}`)],
   'swift:state': (s) => lines(s.state, '//', (b) => (stateName(b, 'swift') ? `public static let ${stateName(b, 'swift')} = StateKeys(${b.bit})` : null)),
 
-  'ts:offsets': (s) => [`STYLE_BUFFER_SIZE = ${s.bufferSize},`, '', ...lines(s.style, '//', (f) => `${f.name} = ${f.offset},`)],
+  'ts:offsets': (s) => [`STYLE_BUFFER_SIZE = ${s.bufferSize},`, '', ...codeLines(s, (c) => `${c.name} = ${c.value},`), ...lines(s.style, '//', (f) => `${f.name} = ${f.offset},`)],
   'ts:state': (s) => lines(s.state, '//', (b) => (stateName(b, 'ts') ? `static readonly ${stateName(b, 'ts')} = StateKeys.flag(${b.bit});` : null)),
 };
 
@@ -175,6 +192,7 @@ const NATIVE = 'packages/nativescript-masonkit/src-native';
 const REGIONS = [
   { file: 'crates/mason-core/src/style/mod.rs', blocks: ['rust:offsets', 'rust:state'] },
   { file: 'crates/mason-core/src/style/arena.rs', blocks: ['rust:size'] },
+  { file: 'crates/mason-core/src/style/utils.rs', blocks: ['rust:codes'] },
   { file: `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit/Style.kt`, blocks: ['kotlin:offsets', 'kotlin:state'] },
   { file: `${NATIVE}/mason-ios/Mason/Mason/MasonStyle.swift`, blocks: ['swift:offsets', 'swift:state'] },
   { file: 'packages/nativescript-masonkit/style.ts', blocks: ['ts:offsets', 'ts:state'] },
@@ -194,6 +212,7 @@ function cppHeader(s) {
     '{',
     indent(`inline constexpr uint32_t kStyleBufferSize = ${s.bufferSize};`),
     '',
+    ...codeLines(s, (c) => `inline constexpr ${codeType(c, 'cpp')} ${cppName(c.name)} = ${c.value};`).map(indent),
     ...field.map(indent),
     '}',
     '',

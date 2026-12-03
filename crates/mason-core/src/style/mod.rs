@@ -1,5 +1,6 @@
 use crate::style::utils::{
-    dimension_from_type_value, dimension_to_type_value, get_style_data_bool, get_style_data_f32,
+    calc_length, dimension_from_slot, dimension_from_type_value, dimension_to_type_value,
+    length_percentage_auto_from_slot, length_percentage_from_slot, get_style_data_bool, get_style_data_f32,
     get_style_data_i8, get_style_data_u8, length_percentage_auto_from_type_value,
     length_percentage_auto_to_type_value, length_percentage_from_type_value,
     length_percentage_to_type_value, set_style_data_bool, set_style_data_f32, set_style_data_i32,
@@ -42,6 +43,9 @@ pub mod utils;
 
 #[inline]
 pub(crate) fn dimension_to_length_percentage_auto(value: Dimension) -> LengthPercentageAuto {
+    if value.into_raw().is_plain_calc() {
+        return LengthPercentageAuto::calc(value.calc_value());
+    }
     match value.tag() {
         CompactLength::LENGTH_TAG => LengthPercentageAuto::length(value.value()),
         CompactLength::PERCENT_TAG => LengthPercentageAuto::percent(value.value()),
@@ -752,6 +756,30 @@ pub enum StyleKeys {
     TEXT_SPACING_TRIM = 740, // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
     TEXT_SPACING_TRIM_STATE = 741,
     VISIBILITY = 742, // 0 visible, 1 hidden, 2 collapse
+
+    // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+    // fraction and this the length.
+    INSET_LEFT_CALC_LENGTH = 744,     // f32 (744-747)
+    INSET_RIGHT_CALC_LENGTH = 748,    // f32 (748-751)
+    INSET_TOP_CALC_LENGTH = 752,      // f32 (752-755)
+    INSET_BOTTOM_CALC_LENGTH = 756,   // f32 (756-759)
+    MARGIN_LEFT_CALC_LENGTH = 760,    // f32 (760-763)
+    MARGIN_RIGHT_CALC_LENGTH = 764,   // f32 (764-767)
+    MARGIN_TOP_CALC_LENGTH = 768,     // f32 (768-771)
+    MARGIN_BOTTOM_CALC_LENGTH = 772,  // f32 (772-775)
+    PADDING_LEFT_CALC_LENGTH = 776,   // f32 (776-779)
+    PADDING_RIGHT_CALC_LENGTH = 780,  // f32 (780-783)
+    PADDING_TOP_CALC_LENGTH = 784,    // f32 (784-787)
+    PADDING_BOTTOM_CALC_LENGTH = 788, // f32 (788-791)
+    FLEX_BASIS_CALC_LENGTH = 792,     // f32 (792-795)
+    WIDTH_CALC_LENGTH = 796,          // f32 (796-799)
+    HEIGHT_CALC_LENGTH = 800,         // f32 (800-803)
+    MIN_WIDTH_CALC_LENGTH = 804,      // f32 (804-807)
+    MIN_HEIGHT_CALC_LENGTH = 808,     // f32 (808-811)
+    MAX_WIDTH_CALC_LENGTH = 812,      // f32 (812-815)
+    MAX_HEIGHT_CALC_LENGTH = 816,     // f32 (816-819)
+    GAP_ROW_CALC_LENGTH = 820,        // f32 (820-823)
+    GAP_COLUMN_CALC_LENGTH = 824,     // f32 (824-827)
     // </style-keys:offsets>
 }
 
@@ -1752,16 +1780,28 @@ impl Style {
             ];
 
             Rect {
-                left: length_percentage_auto_from_type_value(inset_type[0], values[0]),
-                right: length_percentage_auto_from_type_value(inset_type[1], values[1]),
-                top: length_percentage_auto_from_type_value(inset_type[2], values[2]),
-                bottom: length_percentage_auto_from_type_value(inset_type[3], values[3]),
+                left: length_percentage_auto_from_slot(inset_type[0], values[0], data, StyleKeys::INSET_LEFT_CALC_LENGTH),
+                right: length_percentage_auto_from_slot(inset_type[1], values[1], data, StyleKeys::INSET_RIGHT_CALC_LENGTH),
+                top: length_percentage_auto_from_slot(inset_type[2], values[2], data, StyleKeys::INSET_TOP_CALC_LENGTH),
+                bottom: length_percentage_auto_from_slot(inset_type[3], values[3], data, StyleKeys::INSET_BOTTOM_CALC_LENGTH),
+            }
+        }
+    }
+
+    /// Writes the length part of calc() values to their `*_CALC_LENGTH`. Other values leave it
+    /// alone: it is only read when the slot's type is a calc code.
+    #[inline(always)]
+    fn set_calc_lengths(&mut self, slots: &[(StyleKeys, CompactLength)]) {
+        for &(key, raw) in slots {
+            if raw.is_plain_calc() {
+                set_style_data_f32(self.data_mut(), key, calc_length(raw));
             }
         }
     }
 
     pub fn set_inset(&mut self, value: Rect<LengthPercentageAuto>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::INSET_LEFT_CALC_LENGTH, value.left.into_raw()), (StyleKeys::INSET_RIGHT_CALC_LENGTH, value.right.into_raw()), (StyleKeys::INSET_TOP_CALC_LENGTH, value.top.into_raw()), (StyleKeys::INSET_BOTTOM_CALC_LENGTH, value.bottom.into_raw())]);
         self.stamp_physical(StyleKeys::INSET_ORDER, 8, 0b1111);
         let (lt, lv) = length_percentage_auto_to_type_value(value.left);
         let (rt, rv) = length_percentage_auto_to_type_value(value.right);
@@ -1791,6 +1831,7 @@ impl Style {
 
     pub fn set_left_inset(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::INSET_LEFT_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::INSET_ORDER, 8, 0b1000);
         let left = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::INSET_LEFT_TYPE, left.0);
@@ -1798,14 +1839,16 @@ impl Style {
     }
 
     pub fn left_inset(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::INSET_LEFT_TYPE),
             get_style_data_f32(self.data(), StyleKeys::INSET_LEFT_VALUE),
+            self.data(), StyleKeys::INSET_LEFT_CALC_LENGTH,
         )
     }
 
     pub fn set_right_inset(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::INSET_RIGHT_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::INSET_ORDER, 8, 0b10);
         let right = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::INSET_RIGHT_TYPE, right.0);
@@ -1813,14 +1856,16 @@ impl Style {
     }
 
     pub fn right_inset(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::INSET_RIGHT_TYPE),
             get_style_data_f32(self.data(), StyleKeys::INSET_RIGHT_VALUE),
+            self.data(), StyleKeys::INSET_RIGHT_CALC_LENGTH,
         )
     }
 
     pub fn set_top_inset(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::INSET_TOP_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::INSET_ORDER, 8, 0b1);
         let top = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::INSET_TOP_TYPE, top.0);
@@ -1828,14 +1873,16 @@ impl Style {
     }
 
     pub fn top_inset(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::INSET_TOP_TYPE),
             get_style_data_f32(self.data(), StyleKeys::INSET_TOP_VALUE),
+            self.data(), StyleKeys::INSET_TOP_CALC_LENGTH,
         )
     }
 
     pub fn set_bottom_inset(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::INSET_BOTTOM_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::INSET_ORDER, 8, 0b100);
         let bottom = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::INSET_BOTTOM_TYPE, bottom.0);
@@ -1843,9 +1890,10 @@ impl Style {
     }
 
     pub fn bottom_inset(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::INSET_BOTTOM_TYPE),
             get_style_data_f32(self.data(), StyleKeys::INSET_BOTTOM_VALUE),
+            self.data(), StyleKeys::INSET_BOTTOM_CALC_LENGTH,
         )
     }
 
@@ -1870,16 +1918,17 @@ impl Style {
             ];
 
             Rect {
-                left: length_percentage_auto_from_type_value(margin_type[0], values[0]),
-                right: length_percentage_auto_from_type_value(margin_type[1], values[1]),
-                top: length_percentage_auto_from_type_value(margin_type[2], values[2]),
-                bottom: length_percentage_auto_from_type_value(margin_type[3], values[3]),
+                left: length_percentage_auto_from_slot(margin_type[0], values[0], data, StyleKeys::MARGIN_LEFT_CALC_LENGTH),
+                right: length_percentage_auto_from_slot(margin_type[1], values[1], data, StyleKeys::MARGIN_RIGHT_CALC_LENGTH),
+                top: length_percentage_auto_from_slot(margin_type[2], values[2], data, StyleKeys::MARGIN_TOP_CALC_LENGTH),
+                bottom: length_percentage_auto_from_slot(margin_type[3], values[3], data, StyleKeys::MARGIN_BOTTOM_CALC_LENGTH),
             }
         }
     }
 
     pub fn set_margin(&mut self, value: Rect<LengthPercentageAuto>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MARGIN_LEFT_CALC_LENGTH, value.left.into_raw()), (StyleKeys::MARGIN_RIGHT_CALC_LENGTH, value.right.into_raw()), (StyleKeys::MARGIN_TOP_CALC_LENGTH, value.top.into_raw()), (StyleKeys::MARGIN_BOTTOM_CALC_LENGTH, value.bottom.into_raw())]);
         self.stamp_physical(StyleKeys::MARGIN_ORDER, 8, 0b1111);
         let (lt, lv) = length_percentage_auto_to_type_value(value.left);
         let (rt, rv) = length_percentage_auto_to_type_value(value.right);
@@ -1909,6 +1958,7 @@ impl Style {
 
     pub fn set_left_margin(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MARGIN_LEFT_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::MARGIN_ORDER, 8, 0b1000);
         let left = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::MARGIN_LEFT_TYPE, left.0);
@@ -1916,14 +1966,16 @@ impl Style {
     }
 
     pub fn left_margin(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::MARGIN_LEFT_TYPE),
             get_style_data_f32(self.data(), StyleKeys::MARGIN_LEFT_VALUE),
+            self.data(), StyleKeys::MARGIN_LEFT_CALC_LENGTH,
         )
     }
 
     pub fn set_right_margin(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MARGIN_RIGHT_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::MARGIN_ORDER, 8, 0b10);
         let right = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::MARGIN_RIGHT_TYPE, right.0);
@@ -1931,14 +1983,16 @@ impl Style {
     }
 
     pub fn right_margin(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::MARGIN_RIGHT_TYPE),
             get_style_data_f32(self.data(), StyleKeys::MARGIN_RIGHT_VALUE),
+            self.data(), StyleKeys::MARGIN_RIGHT_CALC_LENGTH,
         )
     }
 
     pub fn set_top_margin(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MARGIN_TOP_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::MARGIN_ORDER, 8, 0b1);
         let top = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::MARGIN_TOP_TYPE, top.0);
@@ -1946,14 +2000,16 @@ impl Style {
     }
 
     pub fn top_margin(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::MARGIN_TOP_TYPE),
             get_style_data_f32(self.data(), StyleKeys::MARGIN_TOP_VALUE),
+            self.data(), StyleKeys::MARGIN_TOP_CALC_LENGTH,
         )
     }
 
     pub fn set_bottom_margin(&mut self, value: LengthPercentageAuto) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MARGIN_BOTTOM_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::MARGIN_ORDER, 8, 0b100);
         let bottom = length_percentage_auto_to_type_value(value);
         set_style_data_i8(self.data_mut(), StyleKeys::MARGIN_BOTTOM_TYPE, bottom.0);
@@ -1961,9 +2017,10 @@ impl Style {
     }
 
     pub fn bottom_margin(&self) -> LengthPercentageAuto {
-        length_percentage_auto_from_type_value(
+        length_percentage_auto_from_slot(
             get_style_data_i8(self.data(), StyleKeys::MARGIN_BOTTOM_TYPE),
             get_style_data_f32(self.data(), StyleKeys::MARGIN_BOTTOM_VALUE),
+            self.data(), StyleKeys::MARGIN_BOTTOM_CALC_LENGTH,
         )
     }
 
@@ -1988,16 +2045,17 @@ impl Style {
             ];
 
             Rect {
-                left: length_percentage_from_type_value(padding_type[0], values[0]),
-                right: length_percentage_from_type_value(padding_type[1], values[1]),
-                top: length_percentage_from_type_value(padding_type[2], values[2]),
-                bottom: length_percentage_from_type_value(padding_type[3], values[3]),
+                left: length_percentage_from_slot(padding_type[0], values[0], data, StyleKeys::PADDING_LEFT_CALC_LENGTH),
+                right: length_percentage_from_slot(padding_type[1], values[1], data, StyleKeys::PADDING_RIGHT_CALC_LENGTH),
+                top: length_percentage_from_slot(padding_type[2], values[2], data, StyleKeys::PADDING_TOP_CALC_LENGTH),
+                bottom: length_percentage_from_slot(padding_type[3], values[3], data, StyleKeys::PADDING_BOTTOM_CALC_LENGTH),
             }
         }
     }
 
     pub fn set_padding(&mut self, value: Rect<LengthPercentage>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::PADDING_LEFT_CALC_LENGTH, value.left.into_raw()), (StyleKeys::PADDING_RIGHT_CALC_LENGTH, value.right.into_raw()), (StyleKeys::PADDING_TOP_CALC_LENGTH, value.top.into_raw()), (StyleKeys::PADDING_BOTTOM_CALC_LENGTH, value.bottom.into_raw())]);
         self.stamp_physical(StyleKeys::PADDING_ORDER, 8, 0b1111);
 
         let (lt, lv) = length_percentage_to_type_value(value.left);
@@ -2099,13 +2157,15 @@ impl Style {
             let ptr = data.as_ptr().add(StyleKeys::WIDTH_VALUE as usize) as *const u32;
 
             Size {
-                width: dimension_from_type_value(
+                width: dimension_from_slot(
                     size_type[0],
                     f32::from_bits(ptr.add(0).read_unaligned()),
+                    data, StyleKeys::WIDTH_CALC_LENGTH,
                 ),
-                height: dimension_from_type_value(
+                height: dimension_from_slot(
                     size_type[1],
                     f32::from_bits(ptr.add(1).read_unaligned()),
+                    data, StyleKeys::HEIGHT_CALC_LENGTH,
                 ),
             }
         }
@@ -2113,6 +2173,7 @@ impl Style {
 
     pub fn set_size(&mut self, value: Size<Dimension>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::WIDTH_CALC_LENGTH, value.width.into_raw()), (StyleKeys::HEIGHT_CALC_LENGTH, value.height.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b11);
         let (wt, wv) = dimension_to_type_value(value.width);
         let (ht, hv) = dimension_to_type_value(value.height);
@@ -2137,21 +2198,24 @@ impl Style {
     }
 
     pub fn width(&self) -> Dimension {
-        dimension_from_type_value(
+        dimension_from_slot(
             get_style_data_i8(self.data(), StyleKeys::WIDTH_TYPE),
             get_style_data_f32(self.data(), StyleKeys::WIDTH_VALUE),
+            self.data(), StyleKeys::WIDTH_CALC_LENGTH,
         )
     }
 
     pub fn height(&self) -> Dimension {
-        dimension_from_type_value(
+        dimension_from_slot(
             get_style_data_i8(self.data(), StyleKeys::HEIGHT_TYPE),
             get_style_data_f32(self.data(), StyleKeys::HEIGHT_VALUE),
+            self.data(), StyleKeys::HEIGHT_CALC_LENGTH,
         )
     }
 
     pub fn set_width(&mut self, value: Dimension) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::WIDTH_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b1);
         let data = self.data_mut();
         let width = dimension_to_type_value(value);
@@ -2161,6 +2225,7 @@ impl Style {
 
     pub fn set_height(&mut self, value: Dimension) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::HEIGHT_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b10);
         let data = self.data_mut();
         let height = dimension_to_type_value(value);
@@ -2182,13 +2247,15 @@ impl Style {
             let ptr = data.as_ptr().add(StyleKeys::MIN_WIDTH_VALUE as usize) as *const u32;
 
             Size {
-                width: dimension_from_type_value(
+                width: dimension_from_slot(
                     size_type[0],
                     f32::from_bits(ptr.add(0).read_unaligned()),
+                    data, StyleKeys::MIN_WIDTH_CALC_LENGTH,
                 ),
-                height: dimension_from_type_value(
+                height: dimension_from_slot(
                     size_type[1],
                     f32::from_bits(ptr.add(1).read_unaligned()),
+                    data, StyleKeys::MIN_HEIGHT_CALC_LENGTH,
                 ),
             }
         }
@@ -2196,6 +2263,7 @@ impl Style {
 
     pub fn set_min_size(&mut self, value: Size<Dimension>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MIN_WIDTH_CALC_LENGTH, value.width.into_raw()), (StyleKeys::MIN_HEIGHT_CALC_LENGTH, value.height.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b1100);
         let (wt, wv) = dimension_to_type_value(value.width);
         let (ht, hv) = dimension_to_type_value(value.height);
@@ -2221,6 +2289,7 @@ impl Style {
 
     pub fn set_min_width(&mut self, value: Dimension) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MIN_WIDTH_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b100);
         let data = self.data_mut();
         let width = dimension_to_type_value(value);
@@ -2230,6 +2299,7 @@ impl Style {
 
     pub fn set_min_height(&mut self, value: Dimension) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MIN_HEIGHT_CALC_LENGTH, value.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b1000);
         let data = self.data_mut();
         let height = dimension_to_type_value(value);
@@ -2251,13 +2321,15 @@ impl Style {
             let ptr = data.as_ptr().add(StyleKeys::MAX_WIDTH_VALUE as usize) as *const u32;
 
             Size {
-                width: dimension_from_type_value(
+                width: dimension_from_slot(
                     size_type[0],
                     f32::from_bits(ptr.add(0).read_unaligned()),
+                    data, StyleKeys::MAX_WIDTH_CALC_LENGTH,
                 ),
-                height: dimension_from_type_value(
+                height: dimension_from_slot(
                     size_type[1],
                     f32::from_bits(ptr.add(1).read_unaligned()),
+                    data, StyleKeys::MAX_HEIGHT_CALC_LENGTH,
                 ),
             }
         }
@@ -2265,6 +2337,7 @@ impl Style {
 
     pub fn set_max_size(&mut self, value: Size<Dimension>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::MAX_WIDTH_CALC_LENGTH, value.width.into_raw()), (StyleKeys::MAX_HEIGHT_CALC_LENGTH, value.height.into_raw())]);
         self.stamp_physical(StyleKeys::SIZE_ORDER, 12, 0b110000);
         let (wt, wv) = dimension_to_type_value(value.width);
         let (ht, hv) = dimension_to_type_value(value.height);
@@ -2317,13 +2390,15 @@ impl Style {
 
             // width = column-gap (slot 1), height = row-gap (slot 0)
             Size {
-                width: length_percentage_from_type_value(
+                width: length_percentage_from_slot(
                     gap_type[1],
                     f32::from_bits(ptr.add(1).read_unaligned()),
+                    data, StyleKeys::GAP_COLUMN_CALC_LENGTH,
                 ),
-                height: length_percentage_from_type_value(
+                height: length_percentage_from_slot(
                     gap_type[0],
                     f32::from_bits(ptr.add(0).read_unaligned()),
+                    data, StyleKeys::GAP_ROW_CALC_LENGTH,
                 ),
             }
         }
@@ -2331,6 +2406,7 @@ impl Style {
 
     pub fn set_gap(&mut self, value: Size<LengthPercentage>) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::GAP_ROW_CALC_LENGTH, value.height.into_raw()), (StyleKeys::GAP_COLUMN_CALC_LENGTH, value.width.into_raw())]);
         let (rt, rv) = length_percentage_to_type_value(value.height);
         let (ct, cv) = length_percentage_to_type_value(value.width);
 
@@ -2541,14 +2617,16 @@ impl Style {
     }
 
     pub fn get_flex_basis(&self) -> Dimension {
-        dimension_from_type_value(
+        dimension_from_slot(
             get_style_data_i8(self.data(), StyleKeys::FLEX_BASIS_TYPE),
             get_style_data_f32(self.data(), StyleKeys::FLEX_BASIS_VALUE),
+            self.data(), StyleKeys::FLEX_BASIS_CALC_LENGTH,
         )
     }
 
     pub fn set_flex_basis(&mut self, value: Dimension) {
         self.prepare_mut();
+        self.set_calc_lengths(&[(StyleKeys::FLEX_BASIS_CALC_LENGTH, value.into_raw())]);
         let basis = dimension_to_type_value(value);
 
         let data = self.data_mut();

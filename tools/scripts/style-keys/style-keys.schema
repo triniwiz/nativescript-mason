@@ -9,7 +9,7 @@
 #
 # [style] fields are packed in the order listed. `@N` pins a field to byte N and
 # leaves the bytes before it unused. Types: u8 i8 i32 u32 f32 i64 bytes(N).
-# The buffer size is the end of the last field rounded up to 4.
+# The buffer size is the end of the last field rounded up to 8.
 #
 # Offsets are shared between the Rust core and the platform layers: append new
 # fields at the end (or into a free gap) and never move or resize an existing one.
@@ -17,6 +17,8 @@
 # [state] bits are numbered in the order listed; `@N` pins a bit. A `lang=Name`
 # option renames the constant in one language, `lang=-` leaves it out there.
 # Swift names default to camelCase, C++ names to kPascalCase.
+#
+# [codes] are value-type codes the slots share: `NAME type value`, types i8 u8 i32.
 
 [style]
 DISPLAY                              u8
@@ -319,6 +321,33 @@ TEXT_COMBINE_UPRIGHT_STATE           u8
 TEXT_SPACING_TRIM                    u8           # 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
 TEXT_SPACING_TRIM_STATE              u8
 VISIBILITY                           u8           # 0 visible, 1 hidden, 2 collapse
+
+# calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+# fraction and this the length.
+INSET_LEFT_CALC_LENGTH               f32    @744
+INSET_RIGHT_CALC_LENGTH              f32
+INSET_TOP_CALC_LENGTH                f32
+INSET_BOTTOM_CALC_LENGTH             f32
+MARGIN_LEFT_CALC_LENGTH              f32
+MARGIN_RIGHT_CALC_LENGTH             f32
+MARGIN_TOP_CALC_LENGTH               f32
+MARGIN_BOTTOM_CALC_LENGTH            f32
+PADDING_LEFT_CALC_LENGTH             f32
+PADDING_RIGHT_CALC_LENGTH            f32
+PADDING_TOP_CALC_LENGTH              f32
+PADDING_BOTTOM_CALC_LENGTH           f32
+FLEX_BASIS_CALC_LENGTH               f32
+WIDTH_CALC_LENGTH                    f32
+HEIGHT_CALC_LENGTH                   f32
+MIN_WIDTH_CALC_LENGTH                f32
+MIN_HEIGHT_CALC_LENGTH               f32
+MAX_WIDTH_CALC_LENGTH                f32
+MAX_HEIGHT_CALC_LENGTH               f32
+GAP_ROW_CALC_LENGTH                  f32
+GAP_COLUMN_CALC_LENGTH               f32
+
+[codes]
+CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
 [state]
 DISPLAY

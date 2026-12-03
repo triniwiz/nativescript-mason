@@ -1,5 +1,6 @@
 use crate::node::{NodeMeasure, NodeType};
 use crate::style::{DisplayMode, FontMetrics, VerticalAlign, VerticalAlignValue};
+use crate::style::utils::resolve_calc;
 use crate::{Id, InlineSegment, Tree};
 
 use taffy::{
@@ -1248,8 +1249,8 @@ impl Tree {
         if !size.width.is_auto() || !size.height.is_auto() {
             return false;
         }
-        let spacing = style.get_padding().resolve_or_zero(Some(100.0), |_v, _b| 0.0)
-            + style.border().resolve_or_zero(Some(100.0), |_v, _b| 0.0);
+        let spacing = style.get_padding().resolve_or_zero(Some(100.0), resolve_calc)
+            + style.border().resolve_or_zero(Some(100.0), resolve_calc);
         if spacing.left > 0.0 || spacing.right > 0.0 || spacing.top > 0.0 || spacing.bottom > 0.0 {
             return false;
         }
@@ -1554,11 +1555,11 @@ impl Tree {
                 let padding = child
                     .style()
                     .get_padding()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
                 let border = child
                     .style()
                     .border()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
 
                 // Content size is the layout size minus padding and border
                 let content_size = Size {
@@ -1668,7 +1669,7 @@ impl Tree {
             let layout = compute_leaf_layout(
                 inputs,
                 &adjusted_style,
-                |_val, _basis| 0.0,
+                resolve_calc,
                 |known_dimensions, available_space| {
                     let measure_known = if is_inline {
                         Size::NONE
@@ -1687,11 +1688,11 @@ impl Tree {
                 let padding = child
                     .style()
                     .get_padding()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
                 let border = child
                     .style()
                     .border()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
 
                 child.unrounded_layout.location = Point::zero();
                 child.unrounded_layout.size = layout.size;
@@ -1903,7 +1904,7 @@ impl Tree {
             let layout = compute_leaf_layout(
                 inputs,
                 &adjusted_style,
-                |_val, _basis| 0.0,
+                resolve_calc,
                 |known_dimensions, available_space| {
                     let measure_known = if is_inline {
                         Size::NONE
@@ -1920,11 +1921,11 @@ impl Tree {
                 let padding = child
                     .style()
                     .get_padding()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
                 let border = child
                     .style()
                     .border()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
 
                 child.unrounded_layout.location = Point::zero();
                 child.unrounded_layout.size = layout.size;
@@ -1979,11 +1980,11 @@ impl Tree {
                 let padding = self.nodes()[child_id]
                     .style()
                     .get_padding()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
                 let border = self.nodes()[child_id]
                     .style()
                     .border()
-                    .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(inputs.parent_size, resolve_calc);
 
                 let size = Size {
                     width: content_size.width
@@ -2062,11 +2063,11 @@ impl Tree {
             let padding = child
                 .style()
                 .get_padding()
-                .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                .resolve_or_zero(inputs.parent_size, resolve_calc);
             let border = child
                 .style()
                 .border()
-                .resolve_or_zero(inputs.parent_size, |_v, _b| 0.0);
+                .resolve_or_zero(inputs.parent_size, resolve_calc);
 
             child.unrounded_layout.location = Point::zero();
             child.unrounded_layout.border = border;
@@ -2154,7 +2155,7 @@ impl Tree {
             if let AvailableSpace::Definite(avail) = available_width {
                 let child_margin = child_style
                     .get_margin_em(self.inner().margin_em_basis(child_id))
-                    .resolve_or_zero(Size::NONE, |_v, _b| 0.0);
+                    .resolve_or_zero(Size::NONE, resolve_calc);
                 let w = (avail - child_margin.left - child_margin.right).max(0.0);
                 Some(w)
             } else {
@@ -2252,7 +2253,7 @@ impl Tree {
         let margin = node
             .style()
             .get_margin_em(em_basis)
-            .resolve_or_zero(Size::NONE, |_v, _b| 0.0);
+            .resolve_or_zero(Size::NONE, resolve_calc);
         let size = node.unrounded_layout.size;
         let is_block = self.is_block_level(child_id);
         let vertical_align = self.get_vertical_align(child_id);
@@ -2302,14 +2303,14 @@ impl Tree {
                     width: Some(cb_width),
                     height: Some(cb_height),
                 },
-                |_v, _b| 0.0,
+                resolve_calc,
             );
             let child_max_size = child_style.max_size().maybe_resolve(
                 Size {
                     width: Some(cb_width),
                     height: Some(cb_height),
                 },
-                |_v, _b| 0.0,
+                resolve_calc,
             );
             // clamp specified size to min/max before use
             let child_size = child_style
@@ -2319,7 +2320,7 @@ impl Tree {
                         width: Some(cb_width),
                         height: Some(cb_height),
                     },
-                    |_v, _b| 0.0,
+                    resolve_calc,
                 )
                 .maybe_clamp(child_min_size, child_max_size);
             let child_margin = child_style
@@ -2329,14 +2330,14 @@ impl Tree {
                     width: Some(cb_width),
                     height: Some(cb_height),
                 },
-                |_v, _b| 0.0,
+                resolve_calc,
             );
 
             let inset = child_style.get_inset();
-            let inset_left = inset.left.maybe_resolve(Some(cb_width), |_v, _b| 0.0);
-            let inset_right = inset.right.maybe_resolve(Some(cb_width), |_v, _b| 0.0);
-            let inset_top = inset.top.maybe_resolve(Some(cb_height), |_v, _b| 0.0);
-            let inset_bottom = inset.bottom.maybe_resolve(Some(cb_height), |_v, _b| 0.0);
+            let inset_left = inset.left.maybe_resolve(Some(cb_width), resolve_calc);
+            let inset_right = inset.right.maybe_resolve(Some(cb_width), resolve_calc);
+            let inset_top = inset.top.maybe_resolve(Some(cb_height), resolve_calc);
+            let inset_bottom = inset.bottom.maybe_resolve(Some(cb_height), resolve_calc);
 
             // Determine known width: if left+right are both specified
             // and width is auto, shrink to fit. Otherwise use explicit width.
@@ -2418,10 +2419,10 @@ impl Tree {
                     child_layout.scrollable_overflow_rect;
                 let child_padding = child_style
                     .get_padding()
-                    .resolve_or_zero(parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(parent_size, resolve_calc);
                 let child_border = child_style
                     .border()
-                    .resolve_or_zero(parent_size, |_v, _b| 0.0);
+                    .resolve_or_zero(parent_size, resolve_calc);
                 node.unrounded_layout.padding = child_padding;
                 node.unrounded_layout.border = child_border;
             }
@@ -2497,10 +2498,10 @@ impl Tree {
 
         let padding = style
             .get_padding()
-            .resolve_or_zero(parent_size.width, |_v, _b| 0.0);
+            .resolve_or_zero(parent_size.width, resolve_calc);
         let border = style
             .border()
-            .resolve_or_zero(parent_size.width, |_v, _b| 0.0);
+            .resolve_or_zero(parent_size.width, resolve_calc);
         let pb = padding + border;
         let box_sizing = style.get_box_sizing();
         let box_sizing_adjustment = if box_sizing == BoxSizing::ContentBox {
@@ -2515,17 +2516,17 @@ impl Tree {
             SizingMode::InherentSize => {
                 let style_size = style
                     .size()
-                    .maybe_resolve(parent_size, |_v, _b| 0.0)
+                    .maybe_resolve(parent_size, resolve_calc)
                     .maybe_apply_aspect_ratio(aspect_ratio)
                     .maybe_add(box_sizing_adjustment);
                 let style_min_size = style
                     .min_size()
-                    .maybe_resolve(parent_size, |_v, _b| 0.0)
+                    .maybe_resolve(parent_size, resolve_calc)
                     .maybe_apply_aspect_ratio(aspect_ratio)
                     .maybe_add(box_sizing_adjustment);
                 let style_max_size = style
                     .max_size()
-                    .maybe_resolve(parent_size, |_v, _b| 0.0)
+                    .maybe_resolve(parent_size, resolve_calc)
                     .maybe_add(box_sizing_adjustment);
 
                 let node_size =
@@ -2640,7 +2641,7 @@ impl Tree {
             let mut ret = compute_leaf_layout(
                 inputs,
                 &adjusted_style,
-                |_val, _basis| 0.0,
+                resolve_calc,
                 |known_dimensions, available_space| {
                     let measure_known = if is_inline {
                         Size::NONE
@@ -2991,7 +2992,7 @@ impl Tree {
                 compute_leaf_layout(
                     inputs,
                     &style,
-                    |_val, _basis| 0.0,
+                    resolve_calc,
                     |known_dimensions, available_space| {
                         let known = if replaced {
                             known_dimensions.or(own_known)
@@ -3002,7 +3003,7 @@ impl Tree {
                     },
                 )
             } else {
-                compute_leaf_layout(inputs, &style, |_val, _basis| 0.0, |_, _| Size::ZERO)
+                compute_leaf_layout(inputs, &style, resolve_calc, |_, _| Size::ZERO)
             };
             if !abs_child_ids.is_empty() {
                 self.layout_absolute_children(
@@ -3186,7 +3187,7 @@ impl Tree {
         let mut output = compute_leaf_layout(
             inputs,
             &style,
-            |_val, _basis| 0.0,
+            resolve_calc,
             |_known_dimensions, _available_space| Size {
                 width: content_width,
                 height: content_height,

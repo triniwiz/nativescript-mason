@@ -3,7 +3,7 @@ import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-t
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
-import { evaluateCssMath, substituteCssMath, type CssUnitResolver } from './css-math';
+import { evaluateCssMath, evaluateCssMathMixed, substituteCssMath, type CssUnitResolver } from './css-math';
 import { cssLengthToDip, resolveCssMathIn } from './style';
 import { setCssUnitContext } from './units';
 import './properties';
@@ -126,6 +126,55 @@ describe('Mason lengths evaluate math functions with its units', () => {
     t.style.fontSize = 20 as never;
     (t.style as any).paddingLeft = 'calc(1em + 1rem)';
     expect(t.getFloat32(styleKey('PADDING_LEFT_VALUE'))).toBeCloseTo(36, 3);
+  });
+
+  it('keeps a sum of % and a length for layout', () => {
+    expect(evaluateCssMathMixed('calc(50% - 8px)', units)).toEqual({ kind: 'mixed', percent: 50, px: -8 });
+    expect(evaluateCssMathMixed('calc((100% - 1rem) / 2)', units)).toEqual({ kind: 'mixed', percent: 50, px: -8 });
+    expect(evaluateCssMathMixed('calc(10px + 2px)', units)).toEqual({ kind: 'length', px: 12 });
+    expect(evaluateCssMathMixed('min(100%, 20px)', units)).toBeUndefined();
+    expect(evaluateCssMath('calc(50% - 8px)', units)).toBeUndefined();
+  });
+
+  it('writes a calc() mixing % and a length as both parts', () => {
+    setScreenScale(2);
+    const t = styleUnderTest();
+    const s = t.style as any;
+    s.left = 'calc(50% - 8px)';
+    expect(t.getInt8(styleKey('INSET_LEFT_TYPE'))).toBe(styleKey('CALC_TYPE'));
+    expect(t.getFloat32(styleKey('INSET_LEFT_VALUE'))).toBeCloseTo(0.5, 6);
+    expect(t.getFloat32(styleKey('INSET_LEFT_CALC_LENGTH'))).toBeCloseTo(-16, 4);
+    expect(s.left).toBe('calc(50% - 8px)');
+
+    s.width = 'calc(100% - 2rem)';
+    expect(t.getInt8(styleKey('WIDTH_TYPE'))).toBe(styleKey('CALC_TYPE'));
+    expect(t.getFloat32(styleKey('WIDTH_CALC_LENGTH'))).toBeCloseTo(-64, 4);
+    expect(s.width).toBe('calc(100% - 32px)');
+
+    s.paddingTop = 'calc(10% + 1px)';
+    expect(t.getInt8(styleKey('PADDING_TOP_TYPE'))).toBe(styleKey('CALC_TYPE'));
+    expect(t.getFloat32(styleKey('PADDING_TOP_CALC_LENGTH'))).toBeCloseTo(2, 4);
+    expect(s.paddingTop).toBe('calc(10% + 1px)');
+
+    s.margin = 'calc(5% + 3px)';
+    for (const side of ['LEFT', 'RIGHT', 'TOP', 'BOTTOM']) {
+      expect(t.getInt8(styleKey(`MARGIN_${side}_TYPE`))).toBe(styleKey('CALC_TYPE'));
+      expect(t.getFloat32(styleKey(`MARGIN_${side}_CALC_LENGTH`))).toBeCloseTo(6, 4);
+    }
+
+    // A plain value replaces the calc type.
+    s.left = '10%';
+    expect(t.getInt8(styleKey('INSET_LEFT_TYPE'))).toBe(2);
+    expect(s.left.unit).toBe('%');
+    expect(s.left.value).toBeCloseTo(0.1, 6);
+  });
+
+  it('a stylesheet calc() mixing % and a length reaches the setter', () => {
+    setScreenScale(2);
+    const { under, style } = masonHost();
+    (style as any)['top'] = 'calc(25% + 2px)';
+    expect(under.getInt8(styleKey('INSET_TOP_TYPE'))).toBe(styleKey('CALC_TYPE'));
+    expect(under.getFloat32(styleKey('INSET_TOP_CALC_LENGTH'))).toBeCloseTo(4, 4);
   });
 
   it('a pure percentage stays a percentage', () => {
