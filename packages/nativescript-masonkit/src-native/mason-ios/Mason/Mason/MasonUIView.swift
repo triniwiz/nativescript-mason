@@ -51,8 +51,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   private func updateDrawFlagsIfNeeded() {
     guard _drawFlagsDirty else { return }
     _drawFlagsDirty = false
-    let bgString = style.background.trimmingCharacters(in: .whitespacesAndNewlines)
-    _cachedHasBackground = !bgString.isEmpty || !style.mBackground.layers.isEmpty || style.resolvedBackgroundColor != 0
+    _cachedHasBackground = !style.mBackground.layers.isEmpty || style.resolvedBackgroundColor != 0
     _cachedHasBoxShadow = !style.boxShadows.isEmpty
     _cachedHasBorder = style.hasBorderImage || style.mBorderRender.hasVisibleBorder
     _cachedHasFilter = !style.resolvedFilterString.isEmpty

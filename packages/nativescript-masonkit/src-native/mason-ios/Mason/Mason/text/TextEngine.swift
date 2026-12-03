@@ -1339,8 +1339,8 @@ public class TextEngine: NSObject {
     // A background image/gradient needs a real box; a plain color is painted per
     // run when flattened, like an inline box's background on the web (and Android).
     let hasBackgroundImage: Bool = {
-      let bgString = container.node.style.background.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !bgString.isEmpty { return true }
+      // Parsed layers: the shorthand's text is never empty, it serializes the initial values.
+      if !container.node.style.mBackground.layers.isEmpty { return true }
 #if canImport(UIKit)
       let viewBackground = container.node.view?.backgroundColor
 #else

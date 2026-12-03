@@ -305,8 +305,8 @@ public class MasonTextLayer: CALayer {
       resolvedBg = bg
       let hasOwnBg = bg != 0 || !tv.style.mBackground.layers.isEmpty
       if tv.type == .P && !hasOwnBg { skipBackground = true }
-      let parentBg = tv.node.parent?.style.background.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      if !parentBg.isEmpty && !hasOwnBg { skipBackground = true }
+      let parentHasBg = tv.node.parent.map { $0.style.resolvedBackgroundColor != 0 || !$0.style.mBackground.layers.isEmpty } ?? false
+      if parentHasBg && !hasOwnBg { skipBackground = true }
     }
 
     let clipsToText = !skipBackground && textView.style.mBackground.hasTextClip
