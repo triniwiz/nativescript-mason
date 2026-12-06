@@ -99,7 +99,8 @@ export function stageWindowsSources(features) {
       text = replace(text, section(text, '            const bool text = hit.try_as<nsm::Text>()', '            // pointer-events: none'),
         '            if (!hit.try_as<nsm::IMasonElement>() || ClippedOut(hit, point)) continue;\n');
       text = replace(text, ' || cur.try_as<nsm::Text>()');
-      text = replace(text, ' || child.try_as<nsm::Text>()');
+      text = replace(text, 'child.try_as<nsm::IMasonElement>() || child.try_as<nsm::Text>()',
+        'static_cast<bool>(child.try_as<nsm::IMasonElement>())');
       text = replace(text, '(entry && (entry->hooked || entry->pointerHooked)) || element.try_as<nsm::Text>()', 'entry && (entry->hooked || entry->pointerHooked)');
       if (text.includes('nsm::Text')) throw new Error('WinRT events still reference the rich-text class.');
       return text;

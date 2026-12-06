@@ -91,6 +91,7 @@ jobs:
     name: WinRT metadata (${{ matrix.profile }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - profile: layout
