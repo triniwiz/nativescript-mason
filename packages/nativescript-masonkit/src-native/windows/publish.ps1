@@ -11,7 +11,8 @@
 .PARAMETER Target
   windows (default): the WinUI 3 flavor, into platforms/windows/{x64,arm64}.
   xbox: the UWP flavor (NsXamlFlavor=UWP, system Windows.UI.Xaml), into platforms/xbox/x64.
-  NativeScript.FontManager comes from @nativescript/font-manager's platforms/xbox.
+  NativeScript.FontManager comes from @nativescript/font-manager's platforms/xbox (its winmd,
+  from node_modules: npm install first), not from the desktop NuGet package.
 
 .PARAMETER Configuration
   MSBuild configuration. Defaults to Release.

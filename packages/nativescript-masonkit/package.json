@@ -46,7 +46,7 @@
   },
   "bootstrapper": "@nativescript/plugin-seed",
   "dependencies": {
-    "@nativescript/font-manager": "^1.0.24"
+    "@nativescript/font-manager": "^1.0.25"
   },
   "peerDependencies": {
     "@angular/core": ">=19.0.0",

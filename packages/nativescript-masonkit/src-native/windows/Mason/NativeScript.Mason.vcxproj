@@ -227,9 +227,28 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" Condition="'$(NsXamlFlavor)'!='UWP'" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
     <!-- Fonts (CSS Font Loading API). Keep in step with @nativescript/font-manager, whose
-         plugin.props gives the app the same NuGet package. -->
-    <PackageReference Include="NativeScript.FontManager" Version="1.0.22" />
+         plugin.props gives the app the same NuGet package. WinUI only: see below for UWP. -->
+    <PackageReference Include="NativeScript.FontManager" Version="1.0.22" Condition="'$(NsXamlFlavor)'!='UWP'" />
   </ItemGroup>
+
+  <!-- UWP (Xbox): the app gets NativeScript.FontManager from @nativescript/font-manager's
+       platforms/xbox/x64, not from the desktop NuGet package. Mason only needs its winmd, for the
+       C++/WinRT projection (Text.cpp), referenced as the NuGet package's build/native targets do.
+       Looked up in the package's node_modules, then the repo's; -p:NsFontManagerWinmd=... overrides. -->
+  <PropertyGroup Condition="'$(NsXamlFlavor)'=='UWP'">
+    <_NsFontManagerXbox>node_modules\@nativescript\font-manager\platforms\xbox\x64\NativeScript.FontManager.winmd</_NsFontManagerXbox>
+    <NsFontManagerWinmd Condition="'$(NsFontManagerWinmd)'=='' and Exists('$(MSBuildProjectDirectory)\..\..\..\$(_NsFontManagerXbox)')">$(MSBuildProjectDirectory)\..\..\..\$(_NsFontManagerXbox)</NsFontManagerWinmd>
+    <NsFontManagerWinmd Condition="'$(NsFontManagerWinmd)'==''">$(MasonRepoRoot)$(_NsFontManagerXbox)</NsFontManagerWinmd>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NsXamlFlavor)'=='UWP'">
+    <Reference Include="$(NsFontManagerWinmd)">
+      <IsWinMDFile>true</IsWinMDFile>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="NsCheckFontManagerWinmd" BeforeTargets="PrepareForBuild" Condition="'$(NsXamlFlavor)'=='UWP' and !Exists('$(NsFontManagerWinmd)')">
+    <Error Text="NativeScript.FontManager.winmd not found at $(NsFontManagerWinmd). Install @nativescript/font-manager (1.0.25 or later ships platforms/xbox) with npm, or pass -p:NsFontManagerWinmd=&lt;path&gt;." />
+  </Target>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
