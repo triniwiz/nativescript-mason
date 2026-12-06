@@ -268,8 +268,10 @@ namespace mason_atlas
             s->brush.Stretch(mucomp::CompositionStretch::None);
             s->brush.HorizontalAlignmentRatio(0.0f);
             s->brush.VerticalAlignmentRatio(0.0f);
-            // Slots land on whole device pixels, so nearest keeps the glyphs exactly as drawn.
-            s->brush.BitmapInterpolationMode(mucomp::CompositionBitmapInterpolationMode::NearestNeighbor);
+            // Linear: upright, slots land on whole device pixels and sample as drawn; under a
+            // rotate/skew transform nearest would stair-step the glyph edges. Slots are padded,
+            // so filtering never reaches a neighbour.
+            s->brush.BitmapInterpolationMode(mucomp::CompositionBitmapInterpolationMode::Linear);
             s->visual.Brush(s->brush);
         }
         if (s->shown != page)
