@@ -141,6 +141,23 @@
       },
       "executor": "nx:run-commands"
     },
+    "verify.profile.android": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build.profile.android"],
+      "options": { "command": "node tools/masonkit-profiles/verify-android-profile.mjs" }
+    },
+    "build.profile.android": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build.native.android.profile"],
+      "options": { "command": "node tools/masonkit-profiles/build-runtime.mjs" }
+    },
+    "build.native.android.profile": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "node tools/masonkit-profiles/build-android-host.mjs" }
+    },
     "build.native.android.release": {
       "outputs": ["{workspaceRoot}/dist/packages"],
       "options": {

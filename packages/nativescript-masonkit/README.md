@@ -87,3 +87,40 @@ Building the native libraries from source, running the tests and the repo layout
 ## License
 
 Apache License Version 2.0
+## Android feature profiles for downstream frameworks
+
+The standard MasonKit package includes every feature. A framework can build an
+Android arm64 package with the same package name and its selected features.
+The application uses that one package through the framework's dependency setup.
+
+| Feature | Includes | Requires |
+| --- | --- | --- |
+| `inputs` | Input, TextArea and their native controls | Layout |
+| `rich-text` | Text, TextNode, Br, styled runs and live inline views | Layout |
+| `images` | Img | Layout |
+| `buttons` | Button and rich labels | `rich-text` |
+| `lists` | Data-bound ordered and unordered lists | `rich-text` |
+| `web-elements` | HTML-shaped elements, including static lists and Details | `rich-text` |
+| `html` | Native parsing and `innerHTML` | `web-elements` |
+
+Layout, scrolling, box styles, and foreign-view hosting are always included.
+The `layout` preset starts with just those capabilities. The `full` preset
+starts with every feature. The resolver adds prerequisites and rejects an
+explicit `disable` that conflicts with an enabled feature. HTML tags such as
+`<input>` and `<img>` require their corresponding widget feature.
+
+Run this from the repository root with Android SDK Platform 36 and Java 21 available.
+
+```sh
+MASONKIT_FEATURES='{"preset":"layout","enable":["inputs"]}' \
+  npx nx run nativescript-masonkit:verify.profile.android
+npm pack ./dist/packages/masonkit-android-profiles/layout-inputs
+```
+
+The build generates Android bridge types from the selected AAR. The verification
+target checks the packed JavaScript exports, declarations, native classes and
+single arm64 JNI library. Frameworks can use `getMasonKitElements` from the
+`@triniwiz/nativescript-masonkit/elements` entry point for registration.
+Keep the selected tarball in a profile-specific location when locking it in a
+framework's consumer tooling. The generated profiles cover Android arm64.
+The standard package still supplies iOS, Windows, Linux, and the other Android ABIs.
