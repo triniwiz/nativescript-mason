@@ -1,21 +1,27 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { androidProfile } from './android-profile.mjs';
 import { generateAndroidTypes } from './android-native-types.mjs';
+import { generateIosTypes } from './ios-native-types.mjs';
 import { androidProfileElementsSource, androidRichCommonSource, layoutCommonSource, layoutTypes, profileTreeSource } from './runtime-sources.mjs';
 import { fullSourceRoot, workspaceRoot } from './sources.mjs';
 
-const { features, stage, native, output } = androidProfile();
+const { features, name, stage: androidStage, native, output: androidOutput } = androidProfile();
+const mobile = process.argv.includes('--mobile');
+const stage = mobile ? androidStage + '-mobile' : androidStage;
+const output = mobile ? resolve(workspaceRoot, 'dist/packages/masonkit-mobile-profiles', name) : androidOutput;
+const iosNative = resolve(workspaceRoot, 'dist/native/masonkit-ios-profiles', name);
+const iosFramework = resolve(iosNative, 'Mason.xcframework');
 const sourceRoot = resolve(stage, 'runtime');
 const compiled = resolve(stage, 'compiled');
 const enabled = new Set(features);
 const options = {
   images: enabled.has('images'), inputs: enabled.has('inputs'), rich: enabled.has('rich-text'),
-  buttons: enabled.has('buttons'), lists: enabled.has('lists'),
+  buttons: enabled.has('buttons'), lists: enabled.has('lists'), mobile,
 };
 const web = enabled.has('web-elements');
 
@@ -47,7 +53,7 @@ for (const name of readdirSync(fullSourceRoot)) {
   if (/\.ts$/.test(name) && !/\.(ios|linux|windows|spec|test)\./.test(name) && !projected.has(name)) copy(name);
 }
 for (const directory of ['view', 'scroll', 'utils']) {
-  for (const name of ['index.android.ts', 'index.d.ts']) copy(`${directory}/${name}`);
+  for (const name of ['index.android.ts', 'index.d.ts', ...(mobile ? ['index.ios.ts'] : [])]) copy(`${directory}/${name}`);
 }
 write('common.ts', options.rich ? androidRichCommonSource(features) : layoutCommonSource(options));
 if (!options.rich) {
@@ -72,7 +78,7 @@ const widgets = [
   ...(options.lists ? [{ name: 'OrderedList, UnorderedList', directory: 'list', common: true }, { name: 'Li', directory: 'li', root: false }] : []),
 ];
 for (const { directory, common } of widgets) {
-  for (const name of ['index.android.ts', 'index.d.ts', ...(common ? ['common.ts'] : [])]) copy(`${directory}/${name}`);
+  for (const name of ['index.android.ts', 'index.d.ts', ...(mobile ? ['index.ios.ts'] : []), ...(common ? ['common.ts'] : [])]) copy(`${directory}/${name}`);
 }
 const exports = widgets.filter(({ root }) => root !== false)
   .map(({ name, directory }) => `export { ${name} } from './${directory}';\n`).join('');
@@ -93,7 +99,14 @@ const fullAndroidEntry = readFileSync(resolve(fullSourceRoot, 'index.android.ts'
 const shadowOptions = fullAndroidEntry.slice(fullAndroidEntry.indexOf('export type BoxShadowRenderMode'));
 const entry = baseline + exports + textExports + (web ? "export * from './web';\n" : '');
 write('index.android.ts', "import { registerAppFontsDirectory } from './fonts';\n" + entry + shadowOptions);
-write('index.d.ts', '/// <reference path="./typings/android.d.ts" />\nexport type * from "./layout-types";\n' + entry + `
+if (mobile) {
+  const iosManifest = readJson(resolve(iosNative, 'manifest.json'));
+  assert.deepEqual(iosManifest.features, features, 'The Apple framework has a different feature selection.');
+  const fullIosEntry = readFileSync(resolve(fullSourceRoot, 'index.ios.ts'), 'utf8');
+  write('index.ios.ts', entry + fullIosEntry.slice(fullIosEntry.indexOf('export type BoxShadowRenderMode')));
+  write('tree/index.ios.ts', profileTreeSource('ios', options));
+}
+write('index.d.ts', (mobile ? '/// <reference path="./typings/objc!Mason.d.ts" />\n' : '') + '/// <reference path="./typings/android.d.ts" />\nexport type * from "./layout-types";\n' + entry + `
 export declare function setBoxShadowRenderMode(mode: 'auto' | 'render-node' | 'software'): void;
 export declare function setBoxShadowSoftwareRasterScale(scale: number | null): void;
 `);
@@ -102,10 +115,18 @@ write('tree/index.android.ts', profileTreeSource('android', options));
 write('tree/index.d.ts', profileTreeSource('types', options));
 write('elements.ts', androidProfileElementsSource(widgets.filter(({ register }) => register !== false), web));
 
-// Shared TS still has platform branches for the full build. Desktop and Apple
-// ambient declarations are used for compilation and omitted from this package.
+// Shared TS still has platform branches for the full build. The mobile package
+// replaces the Apple ambient declarations with metadata from the selected framework.
 for (const name of ['objc!Mason.d.ts', 'objc!ObjectiveC.d.ts', 'windows.d.ts', 'linux.d.ts']) copy(`typings/${name}`);
 await generateAndroidTypes(aar, resolve(sourceRoot, 'typings'), resolve(stage, 'typegen'));
+if (mobile) {
+  const simulator = readdirSync(iosFramework).find((item) => /^ios-.*-simulator$/.test(item));
+  assert.ok(simulator, 'Apple framework has no iOS Simulator slice.');
+  const generated = resolve(stage, 'ios-types');
+  mkdirSync(generated, { recursive: true });
+  generateIosTypes(resolve(iosFramework, simulator), generated);
+  copyFileSync(resolve(generated, 'objc!Mason.d.ts'), resolve(sourceRoot, 'typings/objc!Mason.d.ts'));
+}
 const modules = relative(sourceRoot, resolve(workspaceRoot, 'node_modules')).replaceAll('\\', '/');
 write('references.d.ts', [
   ...['@nativescript/core/global-types.d.ts', '@nativescript/types-ios/index.d.ts', '@nativescript/types-android/index.d.ts']
@@ -128,7 +149,7 @@ for (const filename of files(compiled)) {
   mkdirSync(dirname(dest), { recursive: true });
   if (name.endsWith('.js')) {
     const source = readFileSync(filename, 'utf8');
-    writeFileSync(dest, source.replace(/\b__(WINDOWS|LINUX|APPLE)__\b/g, 'false'));
+    writeFileSync(dest, source.replace(mobile ? /\b__(WINDOWS|LINUX)__\b/g : /\b__(WINDOWS|LINUX|APPLE)__\b/g, 'false'));
   } else {
     copyFileSync(filename, dest);
   }
@@ -136,6 +157,7 @@ for (const filename of files(compiled)) {
 for (const name of [
   'index.d.ts', 'layout-types.d.ts', 'view/index.d.ts', 'scroll/index.d.ts', 'tree/index.d.ts',
   'typings/android.d.ts', 'typings/android-declarations.d.ts',
+  ...(mobile ? ['typings/objc!Mason.d.ts', 'typings/objc!ObjectiveC.d.ts'] : []),
   ...widgets.map(({ directory }) => `${directory}/index.d.ts`),
 ]) {
   const dest = resolve(output, name);
@@ -147,11 +169,17 @@ mkdirSync(android, { recursive: true });
 for (const file of ['masonkit-release.aar', 'include.gradle', 'manifest.json']) {
   copyFileSync(resolve(native, file), resolve(android, file));
 }
+if (mobile) {
+  const ios = resolve(output, 'platforms/ios');
+  mkdirSync(ios, { recursive: true });
+  cpSync(iosFramework, resolve(ios, 'Mason.xcframework'), { recursive: true });
+  copyFileSync(resolve(iosNative, 'manifest.json'), resolve(ios, 'manifest.json'));
+}
 const pkg = readJson(resolve(fullSourceRoot, 'package.json'));
 writeFileSync(resolve(output, 'package.json'), JSON.stringify({
   name: pkg.name, version: pkg.version, description: pkg.description, license: pkg.license,
   main: pkg.main, types: './index.d.ts', dependencies: pkg.dependencies,
-  nativescript: { platforms: { android: '9.1.1' } },
+  nativescript: { platforms: { android: '9.1.1', ...(mobile ? { ios: '9.1.0' } : {}) } },
   masonkit: { features, androidAbis: manifest.abis },
 }, null, 2) + '\n');
 for (const name of ['nativescript.webpack.js', 'postcss-guard.js', 'README.md']) {

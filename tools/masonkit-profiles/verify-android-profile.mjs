@@ -5,8 +5,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import { androidProfile } from './android-profile.mjs';
+import { workspaceRoot } from './sources.mjs';
 
-const { features, output, stage } = androidProfile();
+const { features, output: androidOutput, stage, name } = androidProfile();
+const mobile = process.argv.includes('--mobile');
+const output = mobile ? resolve(workspaceRoot, 'dist/packages/masonkit-mobile-profiles', name) : androidOutput;
 const enabled = new Set(features);
 const scratch = mkdtempSync(resolve(stage, 'verify-'));
 const javaNamespace = 'org/nativescript/mason/masonkit';
@@ -23,18 +26,47 @@ const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const sha256 = (content) => createHash('sha256').update(content).digest('hex');
 
 function run(command, args, options = {}) {
-  return execFileSync(command, args, { maxBuffer: 16 * 1024 * 1024, ...options });
+  return execFileSync(command, args, { maxBuffer: 64 * 1024 * 1024, ...options });
 }
 
 try {
   const manifest = readJson(resolve(output, 'package.json'));
   assert.equal(manifest.name, '@triniwiz/nativescript-masonkit');
   assert.deepEqual(manifest.masonkit.features, features);
-  assert.deepEqual(Object.keys(manifest.nativescript.platforms), ['android']);
+  assert.deepEqual(Object.keys(manifest.nativescript.platforms), mobile ? ['android', 'ios'] : ['android']);
   const archive = resolve(scratch, `triniwiz-nativescript-masonkit-${manifest.version}.tgz`);
-  run('npm', ['pack', '--pack-destination', scratch], { cwd: output });
+  run('npm', ['pack', '--silent', '--pack-destination', scratch], { cwd: output });
   const inventory = run('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n');
   const getFile = (name) => run('tar', ['-xOzf', archive, `package/${name}`]);
+  if (mobile) {
+    const iosRoot = 'platforms/ios/Mason.xcframework';
+    const iosManifest = JSON.parse(getFile('platforms/ios/manifest.json').toString());
+    assert.deepEqual(iosManifest.features, features);
+    const paths = { iphoneos: 'ios-arm64', iphonesimulator: 'ios-arm64_x86_64-simulator' };
+    assert.deepEqual(iosManifest.slices.map(({ sdk }) => sdk), Object.keys(paths));
+    const bridge = getFile('typings/objc!Mason.d.ts').toString();
+    const names = new Map([
+      ['MasonImg', 'images'], ['MasonInput', 'inputs'], ['MasonTextArea', 'inputs'],
+      ['MasonText', 'rich-text'], ['MasonTextNode', 'rich-text'], ['MasonButton', 'buttons'],
+      ['MasonList', 'lists'], ['MasonListItem', 'lists'],
+    ]);
+    assert.match(bridge, /declare class MasonScroll\b/);
+    for (const [sdk, slice] of Object.entries(paths)) {
+      const binary = getFile(`${iosRoot}/${slice}/Mason.framework/Mason`);
+      const header = getFile(`${iosRoot}/${slice}/Mason.framework/Headers/Mason-Swift.h`).toString();
+      assert.equal(sha256(binary), iosManifest.slices.find((item) => item.sdk === sdk).sha256);
+      const filename = resolve(scratch, `Mason-${sdk}`);
+      writeFileSync(filename, binary);
+      assert.deepEqual(run('lipo', ['-archs', filename], { encoding: 'utf8' }).trim().split(/\s+/).sort(),
+        sdk === 'iphoneos' ? ['arm64'] : ['arm64', 'x86_64']);
+      const symbols = run('nm', ['-gU', filename], { encoding: 'utf8' });
+      for (const [name, feature] of names) {
+        assert.equal(new RegExp(`@interface ${name}\\b`).test(header), enabled.has(feature), `${sdk} header ${name}`);
+        assert.equal(new RegExp(`_OBJC_CLASS_\\$_${name}\\b`).test(symbols), enabled.has(feature), `${sdk} symbol ${name}`);
+        assert.equal(new RegExp(`declare class ${name}\\b`).test(bridge), enabled.has(feature), `iOS declaration ${name}`);
+      }
+    }
+  }
 
   const aars = inventory.filter((file) => file.endsWith('.aar'));
   assert.deepEqual(aars, ['package/platforms/android/masonkit-release.aar']);
@@ -85,6 +117,7 @@ try {
       const exported = new RegExp(`export \\{[^}]*\\b${name}\\b[^}]*\\}`);
       assert.equal(exported.test(root), enabled.has(feature), `TypeScript export ${name}`);
       assert.equal(exported.test(js), enabled.has(feature), `Android JS export ${name}`);
+      if (mobile) assert.equal(exported.test(getFile('index.ios.js').toString()), enabled.has(feature), `iOS JS export ${name}`);
     }
     for (const name of surface.modules ?? []) {
       assert.equal(inventory.includes(`package/${name}/index.android.js`), enabled.has(feature), `Android subpath ${name}`);
@@ -92,7 +125,7 @@ try {
   }
   assert.equal(inventory.includes('package/web.js'), enabled.has('web-elements'));
   assert.equal(/\bget innerHTML\(\)/.test(getFile('common.js').toString()), enabled.has('html'));
-  console.log(`Verified packed Android MasonKit (${features.join(', ') || 'layout'}), ${aarBytes.length} AAR bytes.`);
+  console.log(`Verified packed ${mobile ? 'mobile' : 'Android'} MasonKit (${features.join(', ') || 'layout'}), ${aarBytes.length} AAR bytes.`);
 } finally {
   rmSync(scratch, { force: true, recursive: true });
 }

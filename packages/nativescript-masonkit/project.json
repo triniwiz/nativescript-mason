@@ -153,6 +153,23 @@
       "dependsOn": ["build.native.android.profile"],
       "options": { "command": "node tools/masonkit-profiles/build-runtime.mjs" }
     },
+    "verify.profile.mobile": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build.profile.mobile"],
+      "options": { "command": "node tools/masonkit-profiles/verify-android-profile.mjs --mobile" }
+    },
+    "build.profile.mobile": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build.native.android.profile", "build.native.ios.profile"],
+      "options": { "command": "node tools/masonkit-profiles/build-runtime.mjs --mobile" }
+    },
+    "build.native.ios.profile": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "node tools/masonkit-profiles/build-ios-host.mjs" }
+    },
     "build.native.android.profile": {
       "executor": "nx:run-commands",
       "cache": false,
@@ -166,6 +183,11 @@
         "parallel": false
       },
       "executor": "nx:run-commands"
+    },
+    "build.native.linux.profile": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "bash tools/scripts/masonkit-build-linux.sh --profile" }
     },
     "build.native.windows.release": {
       "outputs": ["{workspaceRoot}/dist/packages"],

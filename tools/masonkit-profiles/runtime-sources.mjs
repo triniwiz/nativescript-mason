@@ -36,7 +36,7 @@ function required(nodes, names, file) {
 }
 
 /** Project the shared view without text, HTML, and widget code for a layout profile. */
-export function layoutCommonSource({ images = false, inputs = false } = {}) {
+export function layoutCommonSource({ images = false, inputs = false, mobile = false } = {}) {
   const file = parse('common.ts');
   const [view] = required(file.statements, ['ViewBase'], file);
   const edits = [];
@@ -63,7 +63,7 @@ export function layoutCommonSource({ images = false, inputs = false } = {}) {
     const [inputEvent] = required(file.statements, ['InputEvent'], file);
     const branches = inputEvent.members.flatMap((member) => member.body?.statements ?? []);
     for (const branch of branches) {
-      if (ts.isIfStatement(branch) && branch.expression.getText(file) !== '__ANDROID__') edits.push({ node: branch });
+      if (ts.isIfStatement(branch) && !['__ANDROID__', ...(mobile ? ['__IOS__'] : [])].includes(branch.expression.getText(file))) edits.push({ node: branch });
     }
   }
 
@@ -98,7 +98,7 @@ export function layoutCommonSource({ images = false, inputs = false } = {}) {
   return output;
 }
 
-export function profileTreeSource(platform, { images = false, inputs = false, rich = false, buttons = false, lists = false } = {}) {
+export function profileTreeSource(platform, { images = false, inputs = false, rich = false, buttons = false, lists = false, mobile = false } = {}) {
   const file = parse(platform === 'types' ? 'tree/index.d.ts' : `tree/index.${platform}.ts`);
   const [tree] = required(file.statements, ['Tree'], file);
   const keep = new Set(['_base', '_tree', 'constructor', 'instance', 'native', 'createView', 'createScrollView', 'preflight']);
@@ -115,11 +115,11 @@ export function profileTreeSource(platform, { images = false, inputs = false, ri
     if ((!rich && ts.isEnumDeclaration(node) && nameOf(node, file) === 'TextType') ||
       (!inputs && ts.isImportDeclaration(node) && node.moduleSpecifier.text === '..')) edits.push({ node });
   }
-  if (images && platform === 'types') {
+  if (images && platform === 'types' && !mobile) {
     const [factory] = required(tree.members, ['createImageView'], file);
     edits.push({ node: factory, text: '\n  createImageView(context: globalAndroid.content.Context): org.nativescript.mason.masonkit.Img;' });
   }
-  if (inputs && platform === 'types') {
+  if (inputs && platform === 'types' && !mobile) {
     const [input] = required(tree.members, ['createInputView'], file);
     edits.push({ node: input, text: '\n  createInputView(context?: globalAndroid.content.Context, type?: InputType): org.nativescript.mason.masonkit.Input;' });
   }

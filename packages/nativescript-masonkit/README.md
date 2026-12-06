@@ -87,10 +87,10 @@ Building the native libraries from source, running the tests and the repo layout
 ## License
 
 Apache License Version 2.0
-## Android feature profiles for downstream frameworks
+## Build-time feature profiles for downstream frameworks
 
-The standard MasonKit package includes every feature. A framework can build an
-Android package with the same package name and its selected features.
+The standard MasonKit package includes every feature. A framework can build a
+package with the same package name and its selected features.
 The application uses that one package through the framework's dependency setup.
 
 | Feature | Includes | Requires |
@@ -123,4 +123,22 @@ matching JNI library for each supported ABI. Frameworks can use `getMasonKitElem
 `@triniwiz/nativescript-masonkit/elements` entry point for registration.
 Keep the selected tarball in a profile-specific location when locking it in a
 framework's consumer tooling. The generated profiles cover all four Android ABIs.
-The standard package also supplies iOS, Windows, and Linux.
+
+On macOS with the iOS Rust targets and Xcode installed, use `verify.profile.mobile`
+to build and verify one tarball with both Android and iOS artifacts.
+
+```sh
+MASONKIT_FEATURES='{"preset":"layout","enable":["rich-text"]}' \
+  npx nx run nativescript-masonkit:verify.profile.mobile
+npm pack ./dist/packages/masonkit-mobile-profiles/layout-rich-text
+```
+
+The mobile target generates Apple bridge declarations from the selected
+XCFramework. Verification checks the packed Objective-C classes and symbols
+for the arm64 device slice and the arm64/x86_64 simulator slice.
+
+On a Linux host with the GTK 4 development files and NativeScript font-manager
+installed, `build.native.linux.profile` builds a matching
+`libmasonkit.so` and C header under `dist/native/masonkit-linux-profiles`.
+This target builds the GTK artifacts for the host architecture. Desktop
+NativeScript packages currently use the standard full distribution.
