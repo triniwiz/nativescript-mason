@@ -152,7 +152,7 @@ writeFileSync(resolve(output, 'package.json'), JSON.stringify({
   name: pkg.name, version: pkg.version, description: pkg.description, license: pkg.license,
   main: pkg.main, types: './index.d.ts', dependencies: pkg.dependencies,
   nativescript: { platforms: { android: '9.1.1' } },
-  masonkit: { features, androidAbis: [manifest.abi] },
+  masonkit: { features, androidAbis: manifest.abis },
 }, null, 2) + '\n');
 for (const name of ['nativescript.webpack.js', 'postcss-guard.js', 'README.md']) {
   copyFileSync(resolve(fullSourceRoot, name), resolve(output, name));

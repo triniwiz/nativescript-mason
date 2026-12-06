@@ -15,6 +15,7 @@ const sourceModule = resolve(androidProjectRoot, 'masonkit');
 const rich = features.includes('rich-text');
 const inputs = features.includes('inputs');
 const images = features.includes('images');
+const abis = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'];
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 function write(name, text) {
@@ -65,7 +66,7 @@ android {
   defaultConfig {
     minSdk 21
     consumerProguardFiles 'consumer-rules.pro'
-    ndk { abiFilters 'arm64-v8a' }
+    ndk { abiFilters ${abis.map((abi) => `'${abi}'`).join(', ')} }
   }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = '17' }
@@ -77,12 +78,15 @@ write('local.properties', `sdk.dir=${sdk.replaceAll('\\', '\\\\')}\n`);
 cpSync(resolve(androidProjectRoot, 'gradle'), resolve(project, 'gradle'), { recursive: true });
 copyFileSync(resolve(androidProjectRoot, 'gradlew'), resolve(project, 'gradlew'));
 
-const jni = resolve(module, 'src/main/jniLibs/arm64-v8a/libmasonnative.so');
-mkdirSync(dirname(jni), { recursive: true });
+const shippedAar = resolve(fullSourceRoot, 'platforms/android/masonkit-release.aar');
 // Use the engine that ships alongside the default Android library at this revision.
-execFileSync('unzip', [
-  '-joq', resolve(fullSourceRoot, 'platforms/android/masonkit-release.aar'), 'jni/arm64-v8a/libmasonnative.so', '-d', dirname(jni),
-]);
+const jni = Object.fromEntries(abis.map((abi) => {
+  const destination = resolve(module, 'src/main/jniLibs', abi);
+  mkdirSync(destination, { recursive: true });
+  const member = `jni/${abi}/libmasonnative.so`;
+  execFileSync('unzip', ['-joq', shippedAar, member, '-d', destination]);
+  return [member, sha256(resolve(destination, 'libmasonnative.so'))];
+}));
 execFileSync('bash', ['gradlew', '--no-daemon', '--max-workers=2', ':masonkit:assembleRelease'], {
   cwd: project, stdio: 'inherit',
   env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME || execFileSync('/usr/libexec/java_home', ['-v', '21'], { encoding: 'utf8' }).trim() },
@@ -92,5 +96,5 @@ const aar = resolve(native, 'masonkit-release.aar');
 copyFileSync(resolve(module, 'build/outputs/aar/masonkit-release.aar'), aar);
 writeFileSync(resolve(native, 'include.gradle'), dependencyScript);
 writeFileSync(resolve(native, 'manifest.json'), JSON.stringify({
-  features, abi: 'arm64-v8a', aarSha256: sha256(aar), jni: { librarySha256: sha256(jni) },
+  features, abis, aarSha256: sha256(aar), jni,
 }, null, 2) + '\n');

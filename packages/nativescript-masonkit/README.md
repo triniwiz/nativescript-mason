@@ -90,7 +90,7 @@ Apache License Version 2.0
 ## Android feature profiles for downstream frameworks
 
 The standard MasonKit package includes every feature. A framework can build an
-Android arm64 package with the same package name and its selected features.
+Android package with the same package name and its selected features.
 The application uses that one package through the framework's dependency setup.
 
 | Feature | Includes | Requires |
@@ -119,8 +119,8 @@ npm pack ./dist/packages/masonkit-android-profiles/layout-inputs
 
 The build generates Android bridge types from the selected AAR. The verification
 target checks the packed JavaScript exports, declarations, native classes and
-single arm64 JNI library. Frameworks can use `getMasonKitElements` from the
+matching JNI library for each supported ABI. Frameworks can use `getMasonKitElements` from the
 `@triniwiz/nativescript-masonkit/elements` entry point for registration.
 Keep the selected tarball in a profile-specific location when locking it in a
-framework's consumer tooling. The generated profiles cover Android arm64.
-The standard package still supplies iOS, Windows, Linux, and the other Android ABIs.
+framework's consumer tooling. The generated profiles cover all four Android ABIs.
+The standard package also supplies iOS, Windows, and Linux.

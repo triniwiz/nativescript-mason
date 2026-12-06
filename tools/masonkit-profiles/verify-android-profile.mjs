@@ -45,10 +45,13 @@ try {
   assert.deepEqual(nativeManifest.features, features);
   assert.equal(nativeManifest.aarSha256, sha256(aarBytes));
   writeFileSync(aar, aarBytes);
-  const jni = 'jni/arm64-v8a/libmasonnative.so';
   const aarFiles = run('unzip', ['-Z1', aar], { encoding: 'utf8' }).trim().split('\n');
-  assert.deepEqual(aarFiles.filter((file) => file.endsWith('.so')), [jni]);
-  assert.equal(sha256(run('unzip', ['-p', aar, jni])), nativeManifest.jni.librarySha256);
+  assert.deepEqual(manifest.masonkit.androidAbis, nativeManifest.abis);
+  const libraries = nativeManifest.abis.map((abi) => `jni/${abi}/libmasonnative.so`);
+  assert.deepEqual(aarFiles.filter((file) => file.endsWith('.so')).sort(), [...libraries].sort());
+  for (const library of libraries) {
+    assert.equal(sha256(run('unzip', ['-p', aar, library])), nativeManifest.jni[library], library);
+  }
   writeFileSync(jar, run('unzip', ['-p', aar, 'classes.jar']));
   const classes = run('unzip', ['-Z1', jar], { encoding: 'utf8' }).trim().split('\n');
   assert.equal(new Set(classes).size, classes.length, 'Duplicate Android classes in the AAR.');
