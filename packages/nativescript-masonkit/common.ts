@@ -947,10 +947,13 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         } else if (arg === 'click' || arg === 'tap') {
           try {
             const NSWinRT_: any = (globalThis as any).NSWinRT;
-            const MUX: any = (globalThis as any).Microsoft;
+            // Xbox runs UWP's system XAML (Windows.UI.*) rather than WinUI 3 (Microsoft.UI.*).
+            const onXbox = typeof __XBOX__ !== 'undefined' && __XBOX__;
+            const root = onXbox ? 'Windows' : 'Microsoft';
+            const MUX: any = (globalThis as any)[root];
             const owner = this;
             const view: any = (this as any)._view;
-            const delegate = NSWinRT_.asDelegate('Microsoft.UI.Xaml.Input.TappedEventHandler', (_sender: any, _e: any) => {
+            const delegate = NSWinRT_.asDelegate(`${root}.UI.Xaml.Input.TappedEventHandler`, (_sender: any, _e: any) => {
               const ret: any = {};
               ret[native_] = _e;
               ret._target = owner;

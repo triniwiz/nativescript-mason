@@ -4,6 +4,7 @@ import { Style } from '../style';
 import { Tree } from '../tree';
 import { style_, isText_, isMasonView_, native_, runMember_ } from '../symbols';
 import { masonDelegate, removeNativeChild } from '../panel-helpers';
+import { XAML_NS } from '../winui';
 
 @CSSType('Button')
 export class Button extends ButtonBase {
@@ -54,7 +55,7 @@ export class Button extends ButtonBase {
   initNativeView() {
     super.initNativeView();
     const ref = new WeakRef(this);
-    this._invoked = masonDelegate('Microsoft.UI.Xaml.RoutedEventHandler', () => ref.deref()?._dispatchTap());
+    this._invoked = masonDelegate(`${XAML_NS}.RoutedEventHandler`, () => ref.deref()?._dispatchTap());
     // @ts-ignore
     this._view.Invoked = this._invoked;
   }
