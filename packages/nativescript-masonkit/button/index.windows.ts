@@ -27,6 +27,17 @@ export class Button extends ButtonBase {
     return this._view;
   }
 
+  /**
+   * As on the web: a negative tabIndex keeps the button out of keyboard/gamepad focus (XAML
+   * TabStop). Games that read the pad themselves use it so XAML doesn't also move focus.
+   */
+  get tabIndex(): number {
+    return this._view.TabStop ? 0 : -1;
+  }
+  set tabIndex(value: number) {
+    this._view.TabStop = !(Number(value) < 0);
+  }
+
   get _styleHelper(): Style {
     if (this[style_] === undefined) {
       this[style_] = Style.fromView(this as never, this._view);
