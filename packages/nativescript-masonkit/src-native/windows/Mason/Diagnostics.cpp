@@ -1,11 +1,9 @@
 #include "pch.h"
 #include "Diagnostics.h"
 #include "Diagnostics.g.cpp"
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-
 namespace
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
+    namespace mux = winrt::xaml;
 
     uint64_t frames = 0;
     bool rendering = false;

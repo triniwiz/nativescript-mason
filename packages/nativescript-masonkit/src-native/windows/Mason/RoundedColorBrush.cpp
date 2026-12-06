@@ -4,7 +4,7 @@
 
 namespace winrt::NativeScript::Mason::implementation
 {
-    void RoundedColorBrush::SetCompositionBrush(winrt::Microsoft::UI::Composition::CompositionBrush const& brush)
+    void RoundedColorBrush::SetCompositionBrush(winrt::xaml_composition::CompositionBrush const& brush)
     {
         // CompositionBrush is the protected paint slot inherited from XamlCompositionBrushBase; the
         // framework renders it across the element's bounds.

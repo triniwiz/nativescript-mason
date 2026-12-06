@@ -17,12 +17,6 @@
 #include <unordered_map>
 #include <vector>
 #include <winrt/Windows.Foundation.Numerics.h>
-#include <winrt/Microsoft.UI.Composition.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/NativeScript.Mason.h>
 #include "BufferUtil.h"
 #include "Node.h"
@@ -32,11 +26,11 @@
 
 namespace mason_position
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxh = winrt::Microsoft::UI::Xaml::Hosting;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxh = winrt::xaml::Hosting;
+    namespace muxm = winrt::xaml::Media;
+    namespace mucomp = winrt::xaml_composition;
     namespace nsm = winrt::NativeScript::Mason;
     namespace wf = winrt::Windows::Foundation;
 
@@ -548,7 +542,7 @@ namespace mason_position
         auto& deferred = Deferred();
         deferred.ops.push_back(std::move(op));
         if (deferred.scheduled) return;
-        auto dispatcher = anchor.DispatcherQueue();
+        auto dispatcher = winrt::ns_xaml::DispatcherQueueOf(anchor);
         if (!dispatcher) return;
         deferred.scheduled = dispatcher.TryEnqueue([]
         {

@@ -1,10 +1,11 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 import "TextNode.idl";
 
 namespace NativeScript.Mason
 {
     [default_interface]
-    runtimeclass Text : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass Text : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         Text();
         // A button: laid out as a button node, focusable, and exposed with the button role.
@@ -12,8 +13,11 @@ namespace NativeScript.Mason
         Boolean IsButton{ get; };
         // Dims a held button; off when it styles :active itself.
         Boolean DimsWhenPressed;
+        // Whether a button takes keyboard/gamepad focus (HTML's tabindex="-1" turns it off): for
+        // UIs that drive their buttons from the controller themselves.
+        Boolean TabStop;
         // A button activated by Enter, Space or UI Automation's Invoke.
-        event Microsoft.UI.Xaml.RoutedEventHandler Invoked;
+        event XAML_NAMESPACE.RoutedEventHandler Invoked;
         Node Node{ get; };
         Style Style{ get; };
         String Content;
@@ -41,8 +45,8 @@ namespace NativeScript.Mason
 
         // An inline-level element (inline-block, button, image) placed in this one's text and arranged
         // where the text puts it. The index counts runs, nested elements and boxes together.
-        void SetInlineBox(Microsoft.UI.Xaml.UIElement child, Int32 index);
-        void RemoveInlineBox(Microsoft.UI.Xaml.UIElement child);
+        void SetInlineBox(XAML_NAMESPACE.UIElement child, Int32 index);
+        void RemoveInlineBox(XAML_NAMESPACE.UIElement child);
 
         // Holds a block's inline content (CSS's anonymous block box), so it is never an event target.
         Boolean IsAnonymous;

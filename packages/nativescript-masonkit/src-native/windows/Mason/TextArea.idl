@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 import "Event.idl";
 
@@ -5,7 +6,7 @@ namespace NativeScript.Mason
 {
   
     [default_interface]
-    runtimeclass TextArea : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass TextArea : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         TextArea();
         Node Node{ get; };

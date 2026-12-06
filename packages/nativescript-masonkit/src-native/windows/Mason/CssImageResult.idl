@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 namespace NativeScript.Mason
 {
     // Result of a rasterized visual (CSS box-shadow or border): an Image plus its pixel size and the
@@ -5,7 +6,7 @@ namespace NativeScript.Mason
     // can position the Image — e.g. a shadow extends beyond the element bounds).
     runtimeclass CssImageResult
     {
-        Microsoft.UI.Xaml.Controls.Image Image{ get; };
+        XAML_NAMESPACE.Controls.Image Image{ get; };
         Double Width{ get; };
         Double Height{ get; };
         Double Overhang{ get; };

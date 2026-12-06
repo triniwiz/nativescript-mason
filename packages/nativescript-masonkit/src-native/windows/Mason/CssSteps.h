@@ -9,12 +9,10 @@
 #include <utility>
 #include <string_view>
 #include <vector>
-#include <winrt/Microsoft.UI.Xaml.h>
-
 namespace mason_steps
 {
     // The element's window size in DIPs, for vw and vh.
-    inline std::pair<float, float> ViewportOf(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    inline std::pair<float, float> ViewportOf(winrt::xaml::UIElement const& element)
     {
         auto root = element ? element.XamlRoot() : nullptr;
         if (!root) return { 0.0f, 0.0f };
@@ -23,7 +21,7 @@ namespace mason_steps
     }
 
     // The viewport only when `css` has a viewport unit: the lookup costs WinRT calls.
-    inline std::pair<float, float> ViewportFor(winrt::Microsoft::UI::Xaml::UIElement const& element, std::string_view css)
+    inline std::pair<float, float> ViewportFor(winrt::xaml::UIElement const& element, std::string_view css)
     {
         for (size_t i = 0; i + 1 < css.size(); ++i)
         {
@@ -58,7 +56,7 @@ namespace mason_steps
 
     // Resolved steps by value and inputs: the same values recur across elements and re-renders.
     template <typename Resolve>
-    inline std::wstring Cached(wchar_t kind, winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value,
+    inline std::wstring Cached(wchar_t kind, winrt::xaml::UIElement const& element, winrt::hstring const& value,
         uint32_t current, float em, float rem, Resolve&& resolve)
     {
         if (value.empty()) return {};
@@ -78,7 +76,7 @@ namespace mason_steps
     }
 
     // Filter steps (mason_css_filter_steps); empty for none or an invalid value.
-    inline std::wstring Filter(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value, uint32_t current, float em, float rem)
+    inline std::wstring Filter(winrt::xaml::UIElement const& element, winrt::hstring const& value, uint32_t current, float em, float rem)
     {
         return Cached(L'f', element, value, current, em, rem, [&](std::string const& css, float vw, float vh)
         {
@@ -87,7 +85,7 @@ namespace mason_steps
     }
 
     // Shadows, six floats each: inset, x, y, blur, spread, ARGB bits (mason_css_shadow_steps).
-    inline std::wstring Shadows(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::hstring const& value, bool text, uint32_t current, float em, float rem)
+    inline std::wstring Shadows(winrt::xaml::UIElement const& element, winrt::hstring const& value, bool text, uint32_t current, float em, float rem)
     {
         return Cached(text ? L't' : L'b', element, value, current, em, rem, [&](std::string const& css, float vw, float vh)
         {

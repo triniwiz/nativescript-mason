@@ -12,17 +12,20 @@
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 #include <dwrite_3.h>
-#include <winrt/Microsoft.Graphics.DirectX.h>
-#include <winrt/Microsoft.UI.Composition.h>
+#ifdef NS_XAML_UWP
+#include <windows.ui.composition.interop.h>
+namespace xaml_composition_interop = ABI::Windows::UI::Composition;
+#else
 #include <winrt/Microsoft.UI.Composition.Interop.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
+namespace xaml_composition_interop = winrt::xaml_composition;
+#endif
 #include "Decoration.h"
 #include "RoundedMask.h"
 #include "DWriteText.h"
 
 namespace mason_atlas
 {
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mucomp = winrt::xaml_composition;
 
     // Widest row of slots; a wider text gets a row of its own.
     constexpr int kPage = 2048;
@@ -107,8 +110,8 @@ namespace mason_atlas
         page->width = width;
         page->height = height;
         page->surface = device.graphics.CreateDrawingSurface2({ width, height },
-            winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+            winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
         Page* raw = page.get();
         a.pages.push_back(std::move(page));
         return raw;
@@ -152,7 +155,7 @@ namespace mason_atlas
     {
         if (a.hooked || a.pending.empty()) return;
         a.hooked = true;
-        a.rendering = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering([](auto&&, auto&&) { Flush(); });
+        a.rendering = winrt::xaml::Media::CompositionTarget::Rendering([](auto&&, auto&&) { Flush(); });
     }
 
     inline void Queue(Sprite* s)
@@ -574,7 +577,7 @@ namespace mason_atlas
 
     inline HRESULT Draw(Atlas& a, Region const& region)
     {
-        auto interop = region.page->surface.as<mucomp::ICompositionDrawingSurfaceInterop>();
+        auto interop = region.page->surface.as<xaml_composition_interop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         const HRESULT begun = interop->BeginDraw(&region.rect, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
@@ -665,7 +668,7 @@ namespace mason_atlas
         auto& a = State();
         if (a.hooked)
         {
-            winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(a.rendering);
+            winrt::xaml::Media::CompositionTarget::Rendering(a.rendering);
             a.hooked = false;
         }
         if (a.pending.empty()) return;

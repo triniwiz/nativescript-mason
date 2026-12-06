@@ -57,15 +57,15 @@ namespace winrt::NativeScript::Mason::implementation
         float FieldWidth();
         void SyncOrientation();
         void SyncTextStyle(bool force);
-        winrt::Microsoft::UI::Xaml::FrameworkElement BuildColor();
-        winrt::Microsoft::UI::Xaml::FrameworkElement BuildFile();
+        winrt::xaml::FrameworkElement BuildColor();
+        winrt::xaml::FrameworkElement BuildFile();
         winrt::fire_and_forget PickFiles();
         void FilesPicked(std::vector<hstring> names, std::vector<hstring> uris);
         void ResetFiles();
 
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
-        winrt::Microsoft::UI::Xaml::FrameworkElement m_control{ nullptr };
+        winrt::xaml::FrameworkElement m_control{ nullptr };
         int32_t m_type{ 0 };
         hstring m_value;
         hstring m_checkableValue{ L"on" };
@@ -80,9 +80,9 @@ namespace winrt::NativeScript::Mason::implementation
         std::shared_ptr<mason_form::Events> m_events;
         mason_form::TextStyle m_textApplied;
         mason_form::TextShadows m_textShadows;
-        winrt::Microsoft::UI::Xaml::Controls::Border m_swatch{ nullptr };
-        winrt::Microsoft::UI::Xaml::Controls::Button m_fileButton{ nullptr };
-        winrt::Microsoft::UI::Xaml::Controls::TextBlock m_fileLabel{ nullptr };
+        winrt::xaml::Controls::Border m_swatch{ nullptr };
+        winrt::xaml::Controls::Button m_fileButton{ nullptr };
+        winrt::xaml::Controls::TextBlock m_fileLabel{ nullptr };
         std::vector<hstring> m_fileNames;
         bool m_picking{ false };
         bool m_wasHidden{ false };

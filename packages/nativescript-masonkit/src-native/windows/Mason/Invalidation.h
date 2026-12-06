@@ -3,9 +3,6 @@
 #include <cstdint>
 #include <initializer_list>
 #include <utility>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/NativeScript.Mason.h>
 #include "LeafCommon.h"
 #include "Node.h"
@@ -18,10 +15,10 @@ namespace mason_leaf
     // panel reads that layout in Arrange. So every Mason ancestor is arranged again but only the root
     // measured; a panel whose children change is measured where they change, to sync them. The engine
     // marks the node's ancestors dirty itself.
-    inline void InvalidateLayoutRoot(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    inline void InvalidateLayoutRoot(winrt::xaml::UIElement const& element)
     {
-        winrt::Microsoft::UI::Xaml::FrameworkElement top{ nullptr };
-        auto cur = element.try_as<winrt::Microsoft::UI::Xaml::FrameworkElement>();
+        winrt::xaml::FrameworkElement top{ nullptr };
+        auto cur = element.try_as<winrt::xaml::FrameworkElement>();
         while (cur)
         {
             if (cur.try_as<winrt::NativeScript::Mason::IMasonElement>())
@@ -32,12 +29,12 @@ namespace mason_leaf
                 top = cur;
             }
             auto parent = cur.Parent();
-            cur = parent ? parent.try_as<winrt::Microsoft::UI::Xaml::FrameworkElement>() : nullptr;
+            cur = parent ? parent.try_as<winrt::xaml::FrameworkElement>() : nullptr;
         }
         if (top) top.InvalidateMeasure();
     }
 
-    inline void StyleChanged(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node)
+    inline void StyleChanged(winrt::xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node)
     {
         if (node) node.MarkDirty();
         InvalidateLayoutRoot(element);
@@ -82,7 +79,7 @@ namespace mason_leaf
 
     struct HiddenState
     {
-        winrt::weak_ref<winrt::Microsoft::UI::Xaml::UIElement> element;
+        winrt::weak_ref<winrt::xaml::UIElement> element;
         uint8_t reasons{ 0 };
         bool collapsedHere{ false };
     };
@@ -96,9 +93,9 @@ namespace mason_leaf
     // Sets or clears one reason to hide [target]. With [resync] its parent re-syncs its Mason
     // children (collapsed children are left out of them) and the layout root computes again;
     // a parent changing its own children during its measure passes false.
-    inline void SetHidden(winrt::Microsoft::UI::Xaml::UIElement const& target, uint8_t reason, bool hidden, bool resync = true)
+    inline void SetHidden(winrt::xaml::UIElement const& target, uint8_t reason, bool hidden, bool resync = true)
     {
-        namespace mux = winrt::Microsoft::UI::Xaml;
+        namespace mux = winrt::xaml;
         if (!target) return;
         auto& registry = HiddenRegistry();
         void* key = winrt::get_abi(target.as<winrt::Windows::Foundation::IUnknown>());
@@ -150,18 +147,18 @@ namespace mason_leaf
 
     // What a parent panel lays out for [element]: a scrolling element is the content of a
     // ScrollViewer, which is the child.
-    inline winrt::Microsoft::UI::Xaml::UIElement LayoutChildOf(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    inline winrt::xaml::UIElement LayoutChildOf(winrt::xaml::UIElement const& element)
     {
-        if (auto fe = element.try_as<winrt::Microsoft::UI::Xaml::FrameworkElement>())
+        if (auto fe = element.try_as<winrt::xaml::FrameworkElement>())
         {
-            if (auto host = fe.Parent().try_as<winrt::Microsoft::UI::Xaml::Controls::ScrollViewer>()) return host;
+            if (auto host = fe.Parent().try_as<winrt::xaml::Controls::ScrollViewer>()) return host;
         }
         return element;
     }
 
     // `display: none` takes the element out of layout, but its XAML content (text above all)
     // would still draw past its empty box, so it's collapsed too.
-    inline void SyncDisplay(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node)
+    inline void SyncDisplay(winrt::xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node)
     {
         if (!element || !node) return;
         uint32_t size = 0;
@@ -172,7 +169,7 @@ namespace mason_leaf
         SetHidden(LayoutChildOf(element), HiddenByDisplay, display == 0);
     }
 
-    inline void StyleSynced(winrt::Microsoft::UI::Xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node, StyleDirty const& dirty)
+    inline void StyleSynced(winrt::xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node, StyleDirty const& dirty)
     {
         SyncDisplay(element, node);
         if (AnyDirty(dirty, kLayoutKeys)) StyleChanged(element, node);

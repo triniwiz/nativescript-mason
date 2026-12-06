@@ -17,8 +17,6 @@
 #include <vector>
 #include <winrt/NativeScript.Mason.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include "Invalidation.h"
 #include "LeafCommon.h"
 #include "Node.h"
@@ -31,8 +29,8 @@
 namespace mason_panel
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
 
     // Percentage width/height of a non-Mason child (Mason.SetPercentWidth/Height): XAML sizes have
     // no percentages. NaN when unset.

@@ -2,11 +2,9 @@
 #include "InlineAutomationPeer.h"
 #include "InlineAutomationPeer.g.cpp"
 #include "Events.h"
-#include <winrt/Microsoft.UI.Xaml.Automation.h>
-
 namespace winrt::NativeScript::Mason::implementation
 {
-    namespace peers = winrt::Microsoft::UI::Xaml::Automation::Peers;
+    namespace peers = winrt::xaml::Automation::Peers;
 
     InlineAutomationPeer::InlineAutomationPeer(winrt::NativeScript::Mason::Text const& host, winrt::Windows::Foundation::IInspectable const& element)
         : m_host(host), m_element(element)

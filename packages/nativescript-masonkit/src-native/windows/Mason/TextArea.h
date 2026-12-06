@@ -44,7 +44,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
-        winrt::Microsoft::UI::Xaml::Controls::TextBox m_box{ nullptr };
+        winrt::xaml::Controls::TextBox m_box{ nullptr };
         int32_t m_rows{ 0 };
         int32_t m_cols{ 0 };
         hstring m_fontFamily;

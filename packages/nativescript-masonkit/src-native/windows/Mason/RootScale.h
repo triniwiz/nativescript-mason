@@ -5,14 +5,12 @@
 #include <algorithm>
 #include <functional>
 #include <vector>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/NativeScript.Mason.h>
 #include "VisualState.h"
 
 namespace mason_visual
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
+    namespace mux = winrt::xaml;
 
     struct RootScale
     {

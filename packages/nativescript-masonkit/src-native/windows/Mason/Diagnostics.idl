@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 namespace NativeScript.Mason
 {
     // Frame and layout-pass counters for benchmarks. Handlers the JS runtime assigns to
@@ -9,7 +10,7 @@ namespace NativeScript.Mason
         static UInt64 FrameCount{ get; };
 
         // Count `element`'s LayoutUpdated passes, replacing the previous element; null stops.
-        static void WatchLayout(Microsoft.UI.Xaml.FrameworkElement element);
+        static void WatchLayout(XAML_NAMESPACE.FrameworkElement element);
         static UInt64 LayoutPassCount{ get; };
     }
 }

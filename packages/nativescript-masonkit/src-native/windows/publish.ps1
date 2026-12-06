@@ -6,7 +6,12 @@
   and @nativescript/font-manager).
 
 .PARAMETER Platforms
-  Which platforms to build. Defaults to x64 and ARM64.
+  Which platforms to build. Defaults to x64 and ARM64 (Xbox: x64 only).
+
+.PARAMETER Target
+  windows (default): the WinUI 3 flavor, into platforms/windows/{x64,arm64}.
+  xbox: the UWP flavor (NsXamlFlavor=UWP, system Windows.UI.Xaml), into platforms/xbox/x64.
+  NativeScript.FontManager comes from @nativescript/font-manager's platforms/xbox.
 
 .PARAMETER Configuration
   MSBuild configuration. Defaults to Release.
@@ -14,17 +19,23 @@
 .EXAMPLE
   pwsh ./publish.ps1
   pwsh ./publish.ps1 -Platforms x64
+  pwsh ./publish.ps1 -Target xbox
 #>
 param(
   [string[]] $Platforms = @('x64', 'ARM64'),
-  [string] $Configuration = 'Release'
+  [string] $Configuration = 'Release',
+  [ValidateSet('windows', 'xbox')]
+  [string] $Target = 'windows'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $project = Join-Path $root 'Mason\NativeScript.Mason.vcxproj'
 $repoRoot = (Resolve-Path (Join-Path $root '..\..\..\..')).Path
-$platformsRoot = Join-Path $root '..\..\platforms\windows'
+$platformsRoot = Join-Path $root "..\..\platforms\$Target"
+$xbox = $Target -eq 'xbox'
+if ($xbox) { $Platforms = @('x64') }
+$flavor = if ($xbox) { 'UWP' } else { 'WinUI' }
 
 # Per-platform Rust target triple + output arch folder (matches core/platforms/windows: x64, arm64).
 $rustTriple = @{ 'x64' = 'x86_64-pc-windows-msvc'; 'ARM64' = 'aarch64-pc-windows-msvc' }
@@ -72,10 +83,11 @@ foreach ($plat in $Platforms) {
     if (-not (Test-Path $rustLib)) { throw "expected Rust lib missing: $rustLib" }
 
     # 2. C++/WinRT component (links the Rust lib produced above).
-    $outDir = Join-Path $root "Mason\bin\$plat\$Configuration\"
+    $outDir = if ($xbox) { Join-Path $root "Mason\bin\uwp\$plat\$Configuration\" } else { Join-Path $root "Mason\bin\$plat\$Configuration\" }
     & $msbuild $project -restore `
       -p:Configuration=$Configuration `
       -p:Platform=$plat `
+      -p:NsXamlFlavor=$flavor `
       "-p:OutDir=$outDir" `
       -m -v:minimal
     if ($LASTEXITCODE -ne 0) { throw "MSBuild exited with code $LASTEXITCODE" }

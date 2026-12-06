@@ -28,19 +28,14 @@
 #include "SvgDraw.h"
 #include <d2d1effects.h>
 #include <shlwapi.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include "RoundedMask.h"
 #include "Decoration.h"
 
 namespace mason_cssmask
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace mucomp = winrt::xaml_composition;
     namespace wf = winrt::Windows::Foundation;
 
     // px plus a percentage of whatever the value is resolved against.
@@ -1383,8 +1378,8 @@ namespace mason_cssmask
         if (!painted.surface)
         {
             painted.surface = device->graphics.CreateDrawingSurface({ w, h },
-                winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+                winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
         }
         else if (painted.surface.Size().Width != w || painted.surface.Size().Height != h)
         {
@@ -1808,7 +1803,7 @@ namespace mason_cssmask
     inline void RepaintTextClips(mux::UIElement const& element, bool ancestors)
     {
         if (g_textClips <= 0) return;
-        for (auto e = element; e; e = ancestors ? winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent(e).try_as<mux::UIElement>() : nullptr)
+        for (auto e = element; e; e = ancestors ? winrt::xaml::Media::VisualTreeHelper::GetParent(e).try_as<mux::UIElement>() : nullptr)
         {
             auto* entry = Find(e);
             if (entry && entry->background && entry->background->hasTextClip) RepaintBackground(e);
@@ -1858,9 +1853,9 @@ namespace mason_cssmask
         auto brush = PaintBackgroundFor(element, *entry, color, textColor, scale);
         if (brush && entry->watched == Unanchored && !entry->unhooks.empty())
         {
-            if (auto queue = element.DispatcherQueue())
+            if (auto queue = winrt::ns_xaml::DispatcherQueueOf(element))
             {
-                queue.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
+                queue.TryEnqueue(winrt::xaml_dispatching::DispatcherQueuePriority::Low,
                     [weak = winrt::make_weak(element)] { if (auto e = weak.get()) RepaintBackground(e); });
             }
         }

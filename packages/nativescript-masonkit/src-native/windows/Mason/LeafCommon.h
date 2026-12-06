@@ -63,7 +63,7 @@ namespace mason_leaf
         return available;
     }
 
-    inline int64_t MeasureXaml(winrt::Microsoft::UI::Xaml::UIElement const& element, float kw, float kh, float aw, float ah)
+    inline int64_t MeasureXaml(winrt::xaml::UIElement const& element, float kw, float kh, float aw, float ah)
     {
         element.Measure(winrt::Windows::Foundation::Size{ XamlConstraint(kw, aw), XamlConstraint(kh, ah) });
         auto d = element.DesiredSize();

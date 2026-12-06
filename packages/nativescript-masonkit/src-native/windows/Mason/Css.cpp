@@ -3,11 +3,6 @@
 #include "CssImageResult.h"
 #include "Css.g.cpp"
 #include "CssImageResult.g.cpp"
-
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Composition.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Security.Cryptography.h>
@@ -47,10 +42,10 @@ using namespace winrt;
 
 namespace
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace imaging = winrt::Microsoft::UI::Xaml::Media::Imaging;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxm = winrt::xaml::Media;
+    namespace imaging = winrt::xaml::Media::Imaging;
     namespace nsm = winrt::NativeScript::Mason;
 
     // Re-lay-out after an off-pass child mutation under the single-root compute model. TWO things are
@@ -248,8 +243,8 @@ namespace winrt::NativeScript::Mason::implementation
 {
     namespace
     {
-        namespace mucomp = winrt::Microsoft::UI::Composition;
-        namespace hosting = winrt::Microsoft::UI::Xaml::Hosting;
+        namespace mucomp = winrt::xaml_composition;
+        namespace hosting = winrt::xaml::Hosting;
 
     }
 
@@ -557,14 +552,40 @@ namespace winrt::NativeScript::Mason::implementation
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
+#ifdef NS_XAML_UWP
+    // UWP's system XAML has no RadialGradientBrush (it shipped in WinUI only). Composition has one:
+    // paint it through RoundedColorBrush, the XAML brush that hosts a Composition brush. Center and
+    // radii are relative to the element's bounds, as RadialGradientBrush's default mapping is.
+    static muxm::Brush UwpRadialGradient(float cx, float cy, float rx, float ry, winrt::hstring const& stops, winrt::hstring const& interpolation)
+    {
+        muxm::GradientStopCollection parsed;
+        AppendGradientStops(parsed, std::wstring_view(stops), std::wstring_view(interpolation));
+        auto compositor = winrt::xaml::Window::Current().Compositor();
+        auto radial = compositor.CreateRadialGradientBrush();
+        radial.EllipseCenter({ cx, cy });
+        radial.EllipseRadius({ rx, ry });
+        for (auto const& stop : parsed)
+        {
+            radial.ColorStops().Append(compositor.CreateColorGradientStop(static_cast<float>(stop.Offset()), stop.Color()));
+        }
+        winrt::NativeScript::Mason::RoundedColorBrush brush;
+        brush.SetCompositionBrush(radial);
+        return brush;
+    }
+#endif
+
     void Css::ApplyRadialGradient(mux::UIElement const& element, winrt::hstring const& stops, winrt::hstring const& interpolation)
     {
         auto panel = element ? element.try_as<muxc::Panel>() : nullptr;
         if (!panel) return;
 
+#ifdef NS_XAML_UWP
+        panel.Background(UwpRadialGradient(0.5f, 0.5f, 0.5f, 0.5f, stops, interpolation));
+#else
         muxm::RadialGradientBrush brush{};
         AppendGradientStops(brush.GradientStops(), std::wstring_view(stops), std::wstring_view(interpolation));
         panel.Background(brush);
+#endif
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
@@ -573,6 +594,10 @@ namespace winrt::NativeScript::Mason::implementation
     {
         auto panel = element ? element.try_as<muxc::Panel>() : nullptr;
         if (!panel) return;
+#ifdef NS_XAML_UWP
+        panel.Background(UwpRadialGradient(static_cast<float>(centerX), static_cast<float>(centerY),
+            static_cast<float>(radiusX), static_cast<float>(radiusY), stops, interpolation));
+#else
         muxm::RadialGradientBrush brush{};
         const winrt::Windows::Foundation::Point center{ static_cast<float>(centerX), static_cast<float>(centerY) };
         brush.Center(center);
@@ -581,6 +606,7 @@ namespace winrt::NativeScript::Mason::implementation
         brush.RadiusY(radiusY);
         AppendGradientStops(brush.GradientStops(), std::wstring_view(stops), std::wstring_view(interpolation));
         panel.Background(brush);
+#endif
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
