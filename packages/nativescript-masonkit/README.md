@@ -157,7 +157,5 @@ The packager checks feature selections and hashes across all artifacts before
 assembling the tarball. Frameworks own that build and pin the resulting package
 in their dependency setup. Each app installs a single MasonKit build.
 
-Frameworks migrating from Mason Core can switch their dependency and imports
-to the MasonKit `layout` profile, then enable the features their adapters use.
 When an app uses several framework integrations, build one profile with the
 combined feature requirements.
