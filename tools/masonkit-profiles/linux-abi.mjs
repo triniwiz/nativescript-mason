@@ -36,9 +36,11 @@ if (command === 'features') {
   });
   assert.deepEqual(exported, new Set([...expected].filter(([, enabled]) => enabled).map(([symbol]) => symbol)));
   assert.deepEqual(declared, new Set(expected.keys()));
-  writeFileSync(resolve(dest, 'include/mason_linux.h'), projected.join('\n'));
+  const declarations = projected.join('\n');
+  writeFileSync(resolve(dest, 'include/mason_linux.h'), declarations);
   writeFileSync(resolve(dest, 'lib', arch, 'manifest.json'), JSON.stringify({
     features, arch, sha256: createHash('sha256').update(readFileSync(library)).digest('hex'),
+    headerSha256: createHash('sha256').update(declarations).digest('hex'),
   }, null, 2) + '\n');
   console.log(`Verified ${arch} GTK ABI with ${exported.size} exports.`);
 } else {

@@ -7,13 +7,17 @@ import { dirname, relative, resolve } from 'node:path';
 import { androidProfile } from './android-profile.mjs';
 import { generateAndroidTypes } from './android-native-types.mjs';
 import { generateIosTypes } from './ios-native-types.mjs';
-import { androidProfileElementsSource, androidRichCommonSource, layoutCommonSource, layoutTypes, profileTreeSource } from './runtime-sources.mjs';
+import { androidProfileElementsSource, androidRichCommonSource, desktopHtmlSource, layoutCommonSource,
+  layoutTypes, linuxFacadeSource, profileTreeSource, windowsBridgeTypes } from './runtime-sources.mjs';
 import { fullSourceRoot, workspaceRoot } from './sources.mjs';
+import { windowsPackageTargets } from './windows-sources.mjs';
 
 const { features, name, stage: androidStage, native, output: androidOutput } = androidProfile();
-const mobile = process.argv.includes('--mobile');
-const stage = mobile ? androidStage + '-mobile' : androidStage;
-const output = mobile ? resolve(workspaceRoot, 'dist/packages/masonkit-mobile-profiles', name) : androidOutput;
+const desktop = process.argv.includes('--universal');
+const mobile = desktop || process.argv.includes('--mobile');
+const stage = desktop ? androidStage + '-universal' : mobile ? androidStage + '-mobile' : androidStage;
+const output = desktop ? resolve(workspaceRoot, 'dist/packages/masonkit-universal-profiles', name) :
+  mobile ? resolve(workspaceRoot, 'dist/packages/masonkit-mobile-profiles', name) : androidOutput;
 const iosNative = resolve(workspaceRoot, 'dist/native/masonkit-ios-profiles', name);
 const iosFramework = resolve(iosNative, 'Mason.xcframework');
 const sourceRoot = resolve(stage, 'runtime');
@@ -21,9 +25,12 @@ const compiled = resolve(stage, 'compiled');
 const enabled = new Set(features);
 const options = {
   images: enabled.has('images'), inputs: enabled.has('inputs'), rich: enabled.has('rich-text'),
-  buttons: enabled.has('buttons'), lists: enabled.has('lists'), mobile,
+  buttons: enabled.has('buttons'), lists: enabled.has('lists'), mobile, desktop,
 };
 const web = enabled.has('web-elements');
+const desktopHtml = desktop && enabled.has('html');
+const leafFiles = ['index.android.ts', 'index.d.ts', ...(mobile ? ['index.ios.ts'] : []),
+  ...(desktop ? ['index.linux.ts', 'index.windows.ts'] : [])];
 
 function write(name, text) {
   const dest = resolve(sourceRoot, name);
@@ -38,6 +45,7 @@ function files(directory) {
     entry.isDirectory() ? files(resolve(directory, entry.name)) : [resolve(directory, entry.name)]);
 }
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 const aar = resolve(native, 'masonkit-release.aar');
 const manifest = readJson(resolve(native, 'manifest.json'));
@@ -53,7 +61,7 @@ for (const name of readdirSync(fullSourceRoot)) {
   if (/\.ts$/.test(name) && !/\.(ios|linux|windows|spec|test)\./.test(name) && !projected.has(name)) copy(name);
 }
 for (const directory of ['view', 'scroll', 'utils']) {
-  for (const name of ['index.android.ts', 'index.d.ts', ...(mobile ? ['index.ios.ts'] : [])]) copy(`${directory}/${name}`);
+  for (const name of leafFiles) copy(`${directory}/${name}`);
 }
 write('common.ts', options.rich ? androidRichCommonSource(features) : layoutCommonSource(options));
 if (!options.rich) {
@@ -64,7 +72,11 @@ if (!options.rich) {
 for (const name of [
   ...(options.rich ? ['framework-registry.ts', 'text-runs.ts'] : []),
   ...(web ? ['web.ts'] : []),
+  ...(desktop ? ['mask.windows.ts', 'panel-helpers.windows.ts'] : []),
+  ...(desktopHtml ? ['html.ts'] : []),
 ]) copy(name);
+if (desktop) write('native.linux.ts', linuxFacadeSource(features));
+if (desktopHtml) write('inner-html-builder.ts', desktopHtmlSource(options));
 
 const widgets = [
   ...(options.rich ? [
@@ -78,7 +90,16 @@ const widgets = [
   ...(options.lists ? [{ name: 'OrderedList, UnorderedList', directory: 'list', common: true }, { name: 'Li', directory: 'li', root: false }] : []),
 ];
 for (const { directory, common } of widgets) {
-  for (const name of ['index.android.ts', 'index.d.ts', ...(mobile ? ['index.ios.ts'] : []), ...(common ? ['common.ts'] : [])]) copy(`${directory}/${name}`);
+  for (const name of [...leafFiles, ...(common ? ['common.ts'] : [])]) copy(`${directory}/${name}`);
+}
+if (mobile && options.lists) {
+  const file = 'li/index.ios.ts';
+  // Mason adds this selector through the UIView category in Mason-Swift.h.
+  // It is absent when the metadata generator skips UIKit categories.
+  write(file, readFileSync(resolve(fullSourceRoot, file), 'utf8').replace(
+    'const nativeView = this._view;',
+    'const nativeView = this._view as MasonLi & { mason_addChildAtElement(element: MasonElementObjc, index: number): void };',
+  ));
 }
 const exports = widgets.filter(({ root }) => root !== false)
   .map(({ name, directory }) => `export { ${name} } from './${directory}';\n`).join('');
@@ -106,7 +127,17 @@ if (mobile) {
   write('index.ios.ts', entry + fullIosEntry.slice(fullIosEntry.indexOf('export type BoxShadowRenderMode')));
   write('tree/index.ios.ts', profileTreeSource('ios', options));
 }
-write('index.d.ts', (mobile ? '/// <reference path="./typings/objc!Mason.d.ts" />\n' : '') + '/// <reference path="./typings/android.d.ts" />\nexport type * from "./layout-types";\n' + entry + `
+if (desktop) {
+  for (const platform of ['linux', 'windows']) {
+    const fullEntry = readFileSync(resolve(fullSourceRoot, `index.${platform}.ts`), 'utf8');
+    const imports = (platform === 'linux' ? "import './native.linux';\n" : '') +
+      (desktopHtml ? "import './inner-html-builder';\n" : '');
+    write(`index.${platform}.ts`, imports + entry + fullEntry.slice(fullEntry.indexOf('export type BoxShadowRenderMode')));
+    write(`tree/index.${platform}.ts`, profileTreeSource(platform, options));
+  }
+}
+write('index.d.ts', (desktop ? '/// <reference path="./typings/windows.d.ts" />\n/// <reference path="./typings/linux.d.ts" />\n' : '') +
+  (mobile ? '/// <reference path="./typings/objc!Mason.d.ts" />\n' : '') + '/// <reference path="./typings/android.d.ts" />\nexport type * from "./layout-types";\n' + entry + `
 export declare function setBoxShadowRenderMode(mode: 'auto' | 'render-node' | 'software'): void;
 export declare function setBoxShadowSoftwareRasterScale(scale: number | null): void;
 `);
@@ -142,6 +173,46 @@ write('tsconfig.json', JSON.stringify({
 const require = createRequire(import.meta.url);
 execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', resolve(sourceRoot, 'tsconfig.json'), '--pretty', 'false'], { stdio: 'inherit' });
 
+const desktopFiles = [];
+if (desktop) {
+  const linux = resolve(workspaceRoot, 'dist/native/masonkit-linux-profiles', name);
+  const windows = resolve(workspaceRoot, 'dist/native/masonkit-windows-profiles', name);
+  const header = resolve(linux, 'include/mason_linux.h');
+  for (const arch of ['x64', 'arm64']) {
+    const linuxPath = resolve(linux, 'lib', arch);
+    const windowsPath = resolve(windows, arch);
+    const gtk = readJson(resolve(linuxPath, 'manifest.json'));
+    const winrt = readJson(resolve(windowsPath, 'manifest.json'));
+    for (const artifact of [gtk, winrt]) {
+      assert.deepEqual(artifact.features, features, `The desktop ${arch} artifact has a different feature selection.`);
+      assert.equal(artifact.arch, arch);
+    }
+    assert.equal(sha256(readFileSync(header)), gtk.headerSha256, 'GTK header');
+    for (const [dir, destination, artifactHashes] of [
+      [linuxPath, `platforms/linux/lib/${arch}`, { 'libmasonkit.so': gtk.sha256 }],
+      [windowsPath, `platforms/windows/${arch}`, {
+        'NativeScript.Mason.dll': winrt.hashes['NativeScript.Mason.dll'],
+        'NativeScript.Mason.winmd': winrt.hashes['NativeScript.Mason.winmd'],
+      }],
+    ]) {
+      for (const [file, hash] of Object.entries(artifactHashes)) {
+        assert.equal(sha256(readFileSync(resolve(dir, file))), hash, file);
+        desktopFiles.push([resolve(dir, file), `${destination}/${file}`]);
+      }
+      desktopFiles.push([resolve(dir, 'manifest.json'), `${destination}/manifest.json`]);
+    }
+  }
+  const symbols = new Set([...readFileSync(header, 'utf8').matchAll(/\b(mason_gtk_\w+)\(/g)].map((entry) => entry[1]));
+  const facade = readFileSync(resolve(compiled, 'native.linux.js'), 'utf8');
+  for (const [, symbol] of facade.matchAll(/\b(mason_gtk_\w+)\(/g)) assert.ok(symbols.has(symbol), `Unsupplied GTK symbol: ${symbol}`);
+  write('typings/windows.d.ts', windowsBridgeTypes({ ...options, web }));
+  write('typings/linux.d.ts', readFileSync(resolve(sourceRoot, 'typings/linux.d.ts'), 'utf8').split('\n').filter((line) => {
+    const symbol = line.match(/^declare function (mason_gtk_\w+)\(/)?.[1];
+    return !symbol || symbols.has(symbol);
+  }).join('\n'));
+  desktopFiles.push([header, 'platforms/linux/include/mason_linux.h']);
+}
+
 rmSync(output, { recursive: true, force: true });
 for (const filename of files(compiled)) {
   const name = relative(compiled, filename);
@@ -149,7 +220,8 @@ for (const filename of files(compiled)) {
   mkdirSync(dirname(dest), { recursive: true });
   if (name.endsWith('.js')) {
     const source = readFileSync(filename, 'utf8');
-    writeFileSync(dest, source.replace(mobile ? /\b__(WINDOWS|LINUX)__\b/g : /\b__(WINDOWS|LINUX|APPLE)__\b/g, 'false'));
+    writeFileSync(dest, desktop ? source :
+      source.replace(mobile ? /\b__(WINDOWS|LINUX)__\b/g : /\b__(WINDOWS|LINUX|APPLE)__\b/g, 'false'));
   } else {
     copyFileSync(filename, dest);
   }
@@ -158,6 +230,7 @@ for (const name of [
   'index.d.ts', 'layout-types.d.ts', 'view/index.d.ts', 'scroll/index.d.ts', 'tree/index.d.ts',
   'typings/android.d.ts', 'typings/android-declarations.d.ts',
   ...(mobile ? ['typings/objc!Mason.d.ts', 'typings/objc!ObjectiveC.d.ts'] : []),
+  ...(desktop ? ['typings/windows.d.ts', 'typings/linux.d.ts'] : []),
   ...widgets.map(({ directory }) => `${directory}/index.d.ts`),
 ]) {
   const dest = resolve(output, name);
@@ -175,11 +248,20 @@ if (mobile) {
   cpSync(iosFramework, resolve(ios, 'Mason.xcframework'), { recursive: true });
   copyFileSync(resolve(iosNative, 'manifest.json'), resolve(ios, 'manifest.json'));
 }
+if (desktop) {
+  for (const [source, file] of desktopFiles) {
+    const dest = resolve(output, file);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(source, dest);
+  }
+  writeFileSync(resolve(output, 'platforms/windows/plugin.targets'), windowsPackageTargets(features));
+}
 const pkg = readJson(resolve(fullSourceRoot, 'package.json'));
 writeFileSync(resolve(output, 'package.json'), JSON.stringify({
   name: pkg.name, version: pkg.version, description: pkg.description, license: pkg.license,
   main: pkg.main, types: './index.d.ts', dependencies: pkg.dependencies,
-  nativescript: { platforms: { android: '9.1.1', ...(mobile ? { ios: '9.1.0' } : {}) } },
+  nativescript: { platforms: { android: '9.1.1', ...(mobile ? { ios: '9.1.0' } : {}),
+    ...(desktop ? { windows: pkg.nativescript.platforms.windows, linux: pkg.nativescript.platforms.linux } : {}) } },
   masonkit: { features, androidAbis: manifest.abis },
 }, null, 2) + '\n');
 for (const name of ['nativescript.webpack.js', 'postcss-guard.js', 'README.md']) {

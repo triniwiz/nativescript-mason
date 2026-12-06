@@ -36,13 +36,14 @@ function required(nodes, names, file) {
 }
 
 /** Project the shared view without text, HTML, and widget code for a layout profile. */
-export function layoutCommonSource({ images = false, inputs = false, mobile = false } = {}) {
+export function layoutCommonSource({ images = false, inputs = false, mobile = false, desktop = false } = {}) {
   const file = parse('common.ts');
   const [view] = required(file.statements, ['ViewBase'], file);
   const edits = [];
   const removeTop = required(file.statements, [
     'textContentProperty', 'windowsRunCounts', 'hasPseudoClasses', 'setPseudoClass', 'windowsNativeOf', 'windowsBreakRun',
-    'windowsMemberKind', 'windowsInnerHTML', 'setWindowsInnerHTML', 'windowsFontSource',
+    'windowsMemberKind', 'windowsInnerHTML', 'setWindowsInnerHTML',
+    ...(!(desktop && inputs) ? ['windowsFontSource'] : []),
     'TextBase', 'ButtonBase',
     ...(inputs ? [] : ['InputEvent', 'CompositionEvent', 'KeyboardEvent']),
     ...(images ? [] : ['srcProperty', 'ImageBase']),
@@ -63,7 +64,8 @@ export function layoutCommonSource({ images = false, inputs = false, mobile = fa
     const [inputEvent] = required(file.statements, ['InputEvent'], file);
     const branches = inputEvent.members.flatMap((member) => member.body?.statements ?? []);
     for (const branch of branches) {
-      if (ts.isIfStatement(branch) && !['__ANDROID__', ...(mobile ? ['__IOS__'] : [])].includes(branch.expression.getText(file))) edits.push({ node: branch });
+      if (ts.isIfStatement(branch) && !['__ANDROID__', ...(mobile ? ['__APPLE__'] : []),
+        ...(desktop ? ['__WINDOWS__ || __LINUX__'] : [])].includes(branch.expression.getText(file))) edits.push({ node: branch });
     }
   }
 
@@ -84,7 +86,12 @@ export function layoutCommonSource({ images = false, inputs = false, mobile = fa
   for (const name of ['innerHTML', '_windowsNativeIndexOf', '_nativeRemoveChildNode', '_windowsAttachPlaceholder', '_windowsDetachPlaceholder']) {
     const found = view.members.filter((node) => nameOf(node, file) === name);
     if (found.length !== (name === 'innerHTML' ? 2 : 1)) throw new Error(`ViewBase boundary changed: ${name}`);
-    edits.push(...found.map((node) => ({ node })));
+    if (!(desktop && name === '_windowsNativeIndexOf')) edits.push(...found.map((node) => ({ node })));
+  }
+  if (desktop) {
+    const [attach, detach] = required(view.members, ['_windowsAttach', '_windowsDetachChild'], file);
+    edits.find(({ node }) => node === attach).text = '\n  _windowsAttach(_child: any): boolean { return false; }\n';
+    edits.find(({ node }) => node === detach).text = '\n  _windowsDetachChild(child: any) { removeNativeChild((this as any)._view, child); }\n';
   }
   const output = apply(file, edits)
     .replace('[ViewBase.prototype, TextBase.prototype]', '[ViewBase.prototype]')
@@ -114,6 +121,12 @@ export function profileTreeSource(platform, { images = false, inputs = false, ri
   for (const node of file.statements) {
     if ((!rich && ts.isEnumDeclaration(node) && nameOf(node, file) === 'TextType') ||
       (!inputs && ts.isImportDeclaration(node) && node.moduleSpecifier.text === '..')) edits.push({ node });
+    if (platform === 'linux' && ts.isImportDeclaration(node) && node.moduleSpecifier.text === '../native.linux') {
+      const names = node.importClause.namedBindings.elements.map((element) => element.name.text).filter((name) =>
+        ['Mason', 'View', ...(rich ? ['Text', 'TextNode', 'Br'] : []), ...(images ? ['Image'] : []),
+          ...(inputs ? ['Input', 'TextArea'] : []), ...(lists ? ['Li', 'List'] : [])].includes(name));
+      edits.push({ node, text: '\nimport { ' + names.join(', ') + " } from '../native.linux';" });
+    }
   }
   if (images && platform === 'types' && !mobile) {
     const [factory] = required(tree.members, ['createImageView'], file);
@@ -123,6 +136,80 @@ export function profileTreeSource(platform, { images = false, inputs = false, ri
     const [input] = required(tree.members, ['createInputView'], file);
     edits.push({ node: input, text: '\n  createInputView(context?: globalAndroid.content.Context, type?: InputType): org.nativescript.mason.masonkit.Input;' });
   }
+  const output = apply(file, edits);
+  return mobile && platform === 'types' ? output.replaceAll('MasonListItem', 'MasonLi') : output;
+}
+
+export function desktopHtmlSource({ images, inputs, buttons }) {
+  const file = parse('inner-html-builder.ts');
+  const disabled = [
+    ...(!images ? ['img'] : []), ...(!inputs ? ['input', 'textarea'] : []), ...(!buttons ? ['button'] : []),
+  ];
+  const [create] = required(file.statements, ['create'], file);
+  const [classes] = required(file.statements, ['CLASSES'], file);
+  const cases = create.body.statements.find(ts.isSwitchStatement).caseBlock.clauses;
+  const tags = classes.declarationList.declarations[0].initializer;
+  return apply(file, [
+    ...file.statements.filter((node) => ts.isImportDeclaration(node) && disabled.includes(node.moduleSpecifier.text.slice(2))),
+    ...cases.filter((node) => ts.isCaseClause(node) && disabled.includes(node.expression.text)),
+  ].map((node) => ({ node })).concat({
+    node: tags, text: ' {\n' + tags.properties.filter((node) => !disabled.includes(nameOf(node, file)))
+      .map((node) => '  ' + node.getText(file) + ',\n').join('') + '}',
+  }));
+}
+
+export function linuxFacadeSource(features) {
+  const enabled = new Set(features);
+  const file = parse('native.linux.ts');
+  const classes = new Set([
+    ...(!enabled.has('inputs') ? ['EditableElement', 'Input', 'TextArea'] : []),
+    ...(!enabled.has('rich-text') ? ['Text', 'TextNode', 'Br'] : []),
+    ...(!enabled.has('images') ? ['Image'] : []), ...(!enabled.has('lists') ? ['Li', 'List'] : []),
+  ]);
+  const [lookup, namespace, view] = required(file.statements, ['classForKind', 'Namespace', 'View'], file);
+  const cases = lookup.body.statements.find(ts.isSwitchStatement).caseBlock.clauses;
+  const properties = namespace.declarationList.declarations[0].initializer;
+  const edits = [
+    ...file.statements.filter((node) => ts.isClassDeclaration(node) && classes.has(nameOf(node, file))),
+    ...cases.filter((node) => ts.isCaseClause(node) &&
+      (classes.has(node.expression.name?.text) || (!enabled.has('buttons') && node.expression.name?.text === 'Button'))),
+    ...(!enabled.has('web-elements') ? view.members.filter((node) => ['Role', 'Open', 'Details'].includes(nameOf(node, file))) : []),
+  ].map((node) => ({ node }));
+  edits.push({ node: properties, text: ' { ' + properties.properties.filter((node) => !classes.has(nameOf(node, file)))
+    .map((node) => node.getText(file)).join(', ') + ' }' });
+  if (enabled.has('rich-text') && !enabled.has('buttons')) {
+    const [text] = required(file.statements, ['Text'], file);
+    edits.push(...required(text.members, ['CreateButton'], file).map((node) => ({ node })));
+  }
+  if (!enabled.has('rich-text')) {
+    const [flags] = required(file.statements, ['TEXT_FLAGS'], file);
+    edits.push({ node: flags });
+    const loop = file.statements.find((node) => ts.isForOfStatement(node) && node.expression.getText(file) === 'Object.entries(TEXT_FLAGS)');
+    if (!loop) throw new Error('GTK text flag registration changed.');
+    edits.push({ node: loop });
+  }
+  return apply(file, edits);
+}
+
+export function windowsBridgeTypes({ inputs, images, rich, buttons, lists, web }) {
+  const file = parse('typings/windows.d.ts');
+  const namespace = file.statements.find(ts.isModuleDeclaration);
+  const members = namespace.body.body.statements;
+  const classes = [
+    ...(!inputs ? ['Input', 'TextArea'] : []), ...(!images ? ['Image'] : []),
+    ...(!rich ? ['Text', 'TextNode', 'Br'] : []), ...(!buttons ? ['Button'] : []),
+    ...(!lists ? ['Li', 'List'] : []),
+  ];
+  const edits = required(members, classes, file).map((node) => ({ node }));
+  const [mason, view, text] = required(members, ['Mason', 'View', 'Text'], file);
+  const factories = [
+    ...(!rich ? ['CreateTextNode', 'CreateLineBreakNode'] : []),
+    ...(!images ? ['CreateImageNode'] : []), ...(!buttons ? ['CreateButtonNode'] : []),
+    ...(!lists && !web ? ['CreateListItemNode'] : []),
+  ];
+  edits.push(...required(mason.members, factories, file).map((node) => ({ node })));
+  if (!web) edits.push(...required(view.members, ['Role', 'Open', 'Details'], file).map((node) => ({ node })));
+  if (rich && !buttons) edits.push(...required(text.members, ['CreateButton'], file).map((node) => ({ node })));
   return apply(file, edits);
 }
 

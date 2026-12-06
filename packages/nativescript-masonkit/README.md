@@ -137,8 +137,22 @@ The mobile target generates Apple bridge declarations from the selected
 XCFramework. Verification checks the packed Objective-C classes and symbols
 for the arm64 device slice and the arm64/x86_64 simulator slice.
 
-On a Linux host with the GTK 4 development files and NativeScript font-manager
-installed, `build.native.linux.profile` builds a matching
-`libmasonkit.so` and C header under `dist/native/masonkit-linux-profiles`.
-This target builds the GTK artifacts for the host architecture. Desktop
-NativeScript packages currently use the standard full distribution.
+For a four-platform tarball, run the native targets on their build hosts with
+the same `MASONKIT_FEATURES` value.
+
+1. Run `npx nx run nativescript-masonkit:build.native.linux.profile` on x64
+   and arm64 Linux hosts with GTK 4 development files and NativeScript
+   font-manager installed. Collect the profile under
+   `dist/native/masonkit-linux-profiles`.
+2. Run `npx nx run nativescript-masonkit:build.native.windows.profile` on
+   Windows with the x64 and ARM64 Rust targets and C++/WinRT build tools.
+   Collect the DLLs, WinMDs, and manifests under
+   `dist/native/masonkit-windows-profiles`.
+3. Copy both output directories to the same relative locations on the macOS
+   build host. Run `npx nx run nativescript-masonkit:verify.profile.universal`
+   with the same selection. Pack the resulting directory under
+   `dist/packages/masonkit-universal-profiles`.
+
+The packager checks feature selections and hashes across all artifacts before
+assembling the tarball. Frameworks own that build and pin the resulting package
+in their dependency setup. Each app installs a single MasonKit build.

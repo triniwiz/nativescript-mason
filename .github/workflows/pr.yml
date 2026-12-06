@@ -1,10 +1,9 @@
 name: PR
 
-# Everything here runs on a plain ubuntu runner with no device and no browser
-# download. The rule this encodes: a unit or parsing bug has to fail here, before
-# it is allowed to reach the device suite.
+# Build and unit checks use hosted runners without devices or a browser.
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -83,3 +82,36 @@ jobs:
         env:
           MASONKIT_FEATURES: ${{ matrix.features }}
           FONT_MANAGER_DIR: ${{ github.workspace }}/tmp/font-manager/package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: masonkit-gtk-${{ matrix.profile }}-x64
+          path: dist/native/masonkit-linux-profiles
+
+  winrt-profiles:
+    name: WinRT metadata (${{ matrix.profile }})
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - profile: layout
+            features: '{"preset":"layout"}'
+          - profile: inputs
+            features: '{"preset":"layout","enable":["inputs"]}'
+          - profile: rich-text
+            features: '{"preset":"layout","enable":["rich-text"]}'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - run: node tools/masonkit-profiles/build-windows-host.mjs
+        env:
+          MASONKIT_FEATURES: ${{ matrix.features }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: masonkit-winrt-${{ matrix.profile }}
+          path: dist/native/masonkit-windows-profiles

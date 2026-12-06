@@ -8,8 +8,10 @@ import { androidProfile } from './android-profile.mjs';
 import { workspaceRoot } from './sources.mjs';
 
 const { features, output: androidOutput, stage, name } = androidProfile();
-const mobile = process.argv.includes('--mobile');
-const output = mobile ? resolve(workspaceRoot, 'dist/packages/masonkit-mobile-profiles', name) : androidOutput;
+const universal = process.argv.includes('--universal');
+const mobile = universal || process.argv.includes('--mobile');
+const output = universal ? resolve(workspaceRoot, 'dist/packages/masonkit-universal-profiles', name) :
+  mobile ? resolve(workspaceRoot, 'dist/packages/masonkit-mobile-profiles', name) : androidOutput;
 const enabled = new Set(features);
 const scratch = mkdtempSync(resolve(stage, 'verify-'));
 const javaNamespace = 'org/nativescript/mason/masonkit';
@@ -33,11 +35,38 @@ try {
   const manifest = readJson(resolve(output, 'package.json'));
   assert.equal(manifest.name, '@triniwiz/nativescript-masonkit');
   assert.deepEqual(manifest.masonkit.features, features);
-  assert.deepEqual(Object.keys(manifest.nativescript.platforms), mobile ? ['android', 'ios'] : ['android']);
+  const platforms = ['android', ...(mobile ? ['ios'] : []), ...(universal ? ['windows', 'linux'] : [])];
+  assert.deepEqual(Object.keys(manifest.nativescript.platforms), platforms);
   const archive = resolve(scratch, `triniwiz-nativescript-masonkit-${manifest.version}.tgz`);
   run('npm', ['pack', '--silent', '--pack-destination', scratch], { cwd: output });
   const inventory = run('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n');
   const getFile = (name) => run('tar', ['-xOzf', archive, `package/${name}`]);
+  if (universal) {
+    const header = getFile('platforms/linux/include/mason_linux.h');
+    const targets = getFile('platforms/windows/plugin.targets').toString();
+    for (const arch of ['x64', 'arm64']) {
+      const linux = `platforms/linux/lib/${arch}`;
+      const windows = `platforms/windows/${arch}`;
+      const gtk = JSON.parse(getFile(linux + '/manifest.json').toString());
+      const winrt = JSON.parse(getFile(windows + '/manifest.json').toString());
+      assert.deepEqual(gtk.features, features);
+      assert.deepEqual(winrt.features, features);
+      assert.equal(gtk.headerSha256, sha256(header));
+      assert.equal(gtk.sha256, sha256(getFile(linux + '/libmasonkit.so')));
+      for (const name of ['NativeScript.Mason.dll', 'NativeScript.Mason.winmd']) {
+        assert.equal(winrt.hashes[name], sha256(getFile(windows + '/' + name)));
+      }
+    }
+    const activatable = new Set([...targets.matchAll(/<NSMasonActivatableClass Include="NativeScript\.Mason\.(\w+)"/g)].map((entry) => entry[1]));
+    const widgets = {
+      inputs: ['Input', 'TextArea'], 'rich-text': ['Text', 'TextNode', 'Br'],
+      images: ['Image'], buttons: ['Button'], lists: ['Li', 'List'],
+    };
+    for (const [feature, classes] of Object.entries(widgets)) {
+      for (const name of classes) assert.equal(activatable.has(name), enabled.has(feature), `WinRT activation entry for ${name}`);
+    }
+    assert.ok(!inventory.includes('package/platforms/windows/plugin.props'), 'A profile must use its selected WinRT component.');
+  }
   if (mobile) {
     const iosRoot = 'platforms/ios/Mason.xcframework';
     const iosManifest = JSON.parse(getFile('platforms/ios/manifest.json').toString());
@@ -48,7 +77,7 @@ try {
     const names = new Map([
       ['MasonImg', 'images'], ['MasonInput', 'inputs'], ['MasonTextArea', 'inputs'],
       ['MasonText', 'rich-text'], ['MasonTextNode', 'rich-text'], ['MasonButton', 'buttons'],
-      ['MasonList', 'lists'], ['MasonListItem', 'lists'],
+      ['MasonList', 'lists'], ['MasonLi', 'lists'],
     ]);
     assert.match(bridge, /declare class MasonScroll\b/);
     for (const [sdk, slice] of Object.entries(paths)) {
@@ -118,6 +147,11 @@ try {
       assert.equal(exported.test(root), enabled.has(feature), `TypeScript export ${name}`);
       assert.equal(exported.test(js), enabled.has(feature), `Android JS export ${name}`);
       if (mobile) assert.equal(exported.test(getFile('index.ios.js').toString()), enabled.has(feature), `iOS JS export ${name}`);
+      if (universal) {
+        for (const platform of ['windows', 'linux']) {
+          assert.equal(exported.test(getFile(`index.${platform}.js`).toString()), enabled.has(feature), `${platform} JS export ${name}`);
+        }
+      }
     }
     for (const name of surface.modules ?? []) {
       assert.equal(inventory.includes(`package/${name}/index.android.js`), enabled.has(feature), `Android subpath ${name}`);
@@ -125,7 +159,7 @@ try {
   }
   assert.equal(inventory.includes('package/web.js'), enabled.has('web-elements'));
   assert.equal(/\bget innerHTML\(\)/.test(getFile('common.js').toString()), enabled.has('html'));
-  console.log(`Verified packed ${mobile ? 'mobile' : 'Android'} MasonKit (${features.join(', ') || 'layout'}), ${aarBytes.length} AAR bytes.`);
+  console.log(`Verified packed ${platforms.join('/')} MasonKit (${features.join(', ') || 'layout'}), ${aarBytes.length} AAR bytes.`);
 } finally {
   rmSync(scratch, { force: true, recursive: true });
 }

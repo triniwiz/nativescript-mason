@@ -66,7 +66,7 @@ else
     cargo build -p mason-linux "${FLAGS[@]}"
 fi
 mkdir -p "$OUT/lib/$ARCH" "$OUT/include"
-install -m 755 "target/$PROFILE/libmasonkit.so" "$OUT/lib/$ARCH/libmasonkit.so"
+install -m 755 "${CARGO_TARGET_DIR:-target}/$PROFILE/libmasonkit.so" "$OUT/lib/$ARCH/libmasonkit.so"
 if [ "$SELECTION" = "--profile" ]; then
     node tools/masonkit-profiles/linux-abi.mjs verify "$OUT" "$ARCH"
 else
