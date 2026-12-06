@@ -135,10 +135,11 @@ impl Element {
 
 /// The element `el`'s events bubble to: a nested text's host, else its Mason parent.
 pub(crate) fn parent(el: &Element) -> Option<Element> {
-    el.text_state()
-        .as_ref()
-        .and_then(|s| s.host.upgrade())
-        .or_else(|| Element::mason_parent(el.upcast_ref()))
+    #[cfg(feature = "rich-text")]
+    if let Some(host) = el.text_state().as_ref().and_then(|s| s.host.upgrade()) {
+        return Some(host);
+    }
+    Element::mason_parent(el.upcast_ref())
 }
 
 /// The Mason element chain from `el` up, nested texts through their hosts.
@@ -199,11 +200,11 @@ pub fn dispatch(target: &Element, init: EventInit) -> Event {
 
 /// The widget a GTK controller for `el` goes on: a nested text is drawn by its host.
 fn anchor(el: &Element) -> Element {
+    #[cfg(feature = "rich-text")]
     if el.text_state().is_some() {
-        crate::text::top_host(el)
-    } else {
-        el.clone()
+        return crate::text::top_host(el);
     }
+    el.clone()
 }
 
 /// The deepest element at (x, y) in `widget`'s coordinates.
@@ -219,6 +220,7 @@ fn target_at(widget: &Element, x: f64, y: f64) -> Element {
             cur = w.parent();
         }
     }
+    #[cfg(feature = "rich-text")]
     if target.text_state().is_some() {
         if let Some(p) =
             widget.compute_point(&target, &gtk::graphene::Point::new(x as f32, y as f32))
@@ -670,6 +672,7 @@ pub fn remove_listener(el: &Element, kind: &str, id: i32) -> bool {
 }
 
 /// Buttons raise click (and Invoked) on a primary press-release.
+#[cfg(feature = "buttons")]
 pub fn attach_button(el: &Element) {
     let gesture = gtk::GestureClick::new();
     let weak = el.downgrade();

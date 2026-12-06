@@ -314,8 +314,11 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         push_clip(s, &g.padding_box(), g.is_rounded());
     }
     match el.kind() {
+        #[cfg(feature = "rich-text")]
         Kind::Text | Kind::Button => crate::text::snapshot(el, s, g),
+        #[cfg(feature = "images")]
         Kind::Image => crate::image::snapshot(el, s, g),
+        #[cfg(any(feature = "lists", feature = "web-elements"))]
         Kind::Li => crate::text::snapshot_marker(el, s, g),
         _ => {}
     }

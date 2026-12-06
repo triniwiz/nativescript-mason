@@ -7,6 +7,15 @@ edition = "2021"
 name = "masonkit"
 crate-type = ["cdylib"]
 
+[features]
+default = ["inputs", "rich-text", "images", "buttons", "lists", "web-elements"]
+inputs = []
+rich-text = []
+images = []
+buttons = ["rich-text"]
+lists = ["rich-text"]
+web-elements = ["rich-text"]
+
 [dependencies]
 mason-c = { path = "../mason-c" }
 mason-core = { path = "../mason-core" }

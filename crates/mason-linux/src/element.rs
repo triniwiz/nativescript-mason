@@ -1,9 +1,13 @@
 //! `MasonElement`: the GTK widget behind every Mason element; the layout root computes the tree.
 
 use crate::engine::{self, mason, StyleView};
-use crate::{
-    css::CssState, events::Listeners, image::ImageState, input::InputState, paint, text::TextState,
-};
+use crate::{css::CssState, events::Listeners, paint};
+#[cfg(feature = "images")]
+use crate::image::ImageState;
+#[cfg(feature = "inputs")]
+use crate::input::InputState;
+#[cfg(feature = "rich-text")]
+use crate::text::TextState;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -30,13 +34,21 @@ pub enum Kind {
 impl Kind {
     pub fn from_i32(v: i32) -> Kind {
         match v {
+            #[cfg(feature = "rich-text")]
             1 => Kind::Text,
+            #[cfg(feature = "images")]
             2 => Kind::Image,
+            #[cfg(feature = "buttons")]
             3 => Kind::Button,
+            #[cfg(any(feature = "lists", feature = "web-elements"))]
             4 => Kind::Li,
+            #[cfg(feature = "rich-text")]
             5 => Kind::Br,
+            #[cfg(feature = "lists")]
             6 => Kind::List,
+            #[cfg(feature = "inputs")]
             7 => Kind::Input,
+            #[cfg(feature = "inputs")]
             8 => Kind::TextArea,
             _ => Kind::View,
         }
@@ -61,11 +73,16 @@ mod imp {
         pub children_dirty: Cell<bool>,
         /// Size the last root compute ran at.
         pub computed_for: Cell<(f32, f32)>,
+        #[cfg(feature = "web-elements")]
         pub role: Cell<i32>,
+        #[cfg(feature = "web-elements")]
         pub open: Cell<bool>,
         pub css: RefCell<CssState>,
+        #[cfg(feature = "rich-text")]
         pub text: RefCell<Option<TextState>>,
+        #[cfg(feature = "images")]
         pub image: RefCell<Option<ImageState>>,
+        #[cfg(feature = "inputs")]
         pub input: RefCell<Option<InputState>>,
         pub listeners: RefCell<Listeners>,
         pub list_ordered: Cell<bool>,
@@ -87,6 +104,7 @@ mod imp {
     impl ObjectImpl for Element {
         fn dispose(&self) {
             let obj = self.obj();
+            #[cfg(feature = "inputs")]
             if let Some(input) = self.input.borrow_mut().take() {
                 input.dispose();
             }
@@ -144,17 +162,24 @@ impl Element {
         imp.kind.set(kind);
         let engine = mason();
         let node = match kind {
+            #[cfg(feature = "rich-text")]
             Kind::Text | Kind::Button => engine.create_text_node(),
+            #[cfg(feature = "images")]
             Kind::Image => engine.create_image_node(),
+            #[cfg(any(feature = "lists", feature = "web-elements"))]
             Kind::Li => engine.create_list_item_node(),
+            #[cfg(feature = "rich-text")]
             Kind::Br => engine.create_line_break_node(),
             _ => engine.create_node(),
         };
         imp.node.replace(Some(node));
         obj.set_overflow(gtk::Overflow::Visible);
         match kind {
+            #[cfg(feature = "rich-text")]
             Kind::Text | Kind::Button => crate::text::init(&obj, kind == Kind::Button),
+            #[cfg(feature = "images")]
             Kind::Image => crate::image::init(&obj),
+            #[cfg(feature = "inputs")]
             Kind::Input | Kind::TextArea => crate::input::init(&obj, kind == Kind::TextArea),
             _ => {}
         }
@@ -232,26 +257,32 @@ impl Element {
         self.imp().css.borrow()
     }
 
+    #[cfg(feature = "rich-text")]
     pub fn text_state(&self) -> std::cell::Ref<'_, Option<TextState>> {
         self.imp().text.borrow()
     }
 
+    #[cfg(feature = "rich-text")]
     pub fn text_state_mut(&self) -> std::cell::RefMut<'_, Option<TextState>> {
         self.imp().text.borrow_mut()
     }
 
+    #[cfg(feature = "images")]
     pub fn image_state(&self) -> std::cell::Ref<'_, Option<ImageState>> {
         self.imp().image.borrow()
     }
 
+    #[cfg(feature = "images")]
     pub fn image_state_mut(&self) -> std::cell::RefMut<'_, Option<ImageState>> {
         self.imp().image.borrow_mut()
     }
 
+    #[cfg(feature = "inputs")]
     pub fn input_state(&self) -> std::cell::Ref<'_, Option<InputState>> {
         self.imp().input.borrow()
     }
 
+    #[cfg(feature = "inputs")]
     pub fn input_state_mut(&self) -> std::cell::RefMut<'_, Option<InputState>> {
         self.imp().input.borrow_mut()
     }
@@ -268,19 +299,23 @@ impl Element {
         self.imp().listeners.borrow_mut()
     }
 
+    #[cfg(feature = "web-elements")]
     pub fn role(&self) -> i32 {
         self.imp().role.get()
     }
 
+    #[cfg(feature = "web-elements")]
     pub fn set_role(&self, role: i32) {
         self.imp().role.set(role);
         crate::details::role_changed(self);
     }
 
+    #[cfg(feature = "web-elements")]
     pub fn open(&self) -> bool {
         self.imp().open.get()
     }
 
+    #[cfg(feature = "web-elements")]
     pub fn set_open(&self, open: bool) {
         if self.imp().open.replace(open) != open {
             crate::details::open_changed(self);
@@ -380,6 +415,7 @@ impl Element {
             el.invalidate_layout();
         }
         self.mark_children_dirty();
+        #[cfg(feature = "web-elements")]
         crate::details::child_added(self, child);
     }
 
@@ -511,10 +547,13 @@ impl Element {
             self.compute_if_needed(width, height);
         }
         match self.kind() {
+            #[cfg(feature = "rich-text")]
             Kind::Text | Kind::Button => crate::text::allocate(self, width, height),
+            #[cfg(feature = "inputs")]
             Kind::Input | Kind::TextArea => crate::input::allocate(self, width, height),
             _ => {}
         }
+        #[cfg(feature = "rich-text")]
         if self.kind().is_text() {
             return;
         }
@@ -582,10 +621,13 @@ impl Element {
     }
 
     pub fn style_synced(&self, dirty: u128) {
+        #[cfg(feature = "web-elements")]
         crate::details::sync_display(self);
+        #[cfg(feature = "rich-text")]
         if self.kind().is_text() {
             crate::text::style_changed(self, dirty);
         }
+        #[cfg(feature = "inputs")]
         if let Some(input) = self.input_state().as_ref() {
             input.style_changed(self);
         }
