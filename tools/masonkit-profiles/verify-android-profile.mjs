@@ -76,8 +76,8 @@ try {
     const bridge = getFile('typings/objc!Mason.d.ts').toString();
     const names = new Map([
       ['MasonImg', 'images'], ['MasonInput', 'inputs'], ['MasonTextArea', 'inputs'],
-      ['MasonText', 'rich-text'], ['MasonTextNode', 'rich-text'], ['MasonButton', 'buttons'],
-      ['MasonList', 'lists'], ['MasonLi', 'lists'],
+      ['MasonText', 'rich-text'], ['MasonTextNode', 'rich-text'], ['MasonBr', 'rich-text'], ['MasonButton', 'buttons'],
+      ['MasonList', 'lists'], ['MasonLi', 'lists'], ['MasonHTMLParser', 'html'], ['MasonDocument', 'html'],
     ]);
     assert.match(bridge, /declare class MasonScroll\b/);
     for (const [sdk, slice] of Object.entries(paths)) {

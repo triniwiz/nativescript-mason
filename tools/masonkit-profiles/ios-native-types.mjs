@@ -6,14 +6,15 @@ import { workspaceRoot } from './sources.mjs';
 export function generateIosTypes(frameworks, output) {
   const version = '9.1.0';
   const stage = resolve(workspaceRoot, 'tmp/masonkit-ios-profiles/sdk', version);
-  const generator = 'framework/internal/metadata-generator-arm64/bin/objc-metadata-generator';
+  const distribution = 'framework/internal/metadata-generator-' + (process.arch === 'arm64' ? 'arm64' : 'x86_64');
+  const generator = distribution + '/bin/objc-metadata-generator';
   const filename = resolve(stage, 'package', generator);
   if (!existsSync(filename)) {
     mkdirSync(stage, { recursive: true });
     const [packed] = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', `@nativescript/ios@${version}`], {
       cwd: stage, encoding: 'utf8',
     }));
-    execFileSync('tar', ['-xzf', packed.filename, 'package/framework/internal/metadata-generator-arm64'], { cwd: stage });
+    execFileSync('tar', ['-xzf', packed.filename, 'package/' + distribution], { cwd: stage });
   }
   const sdk = (flag) => execFileSync('xcrun', ['--sdk', 'iphonesimulator', flag], { encoding: 'utf8' }).trim();
   rmSync(resolve(output, 'objc!Mason.d.ts'), { force: true });
