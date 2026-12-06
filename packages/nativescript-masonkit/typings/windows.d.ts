@@ -279,6 +279,8 @@ declare namespace NativeScript.Mason {
     // A button: laid out as a button node, focusable, and exposed with the button role.
     static CreateButton(): Text;
     readonly IsButton: boolean;
+    /** Keyboard/gamepad focus stop (on UWP, its focus proxy). */
+    TabStop: boolean;
     // Dims a held button; off when it styles :active itself.
     DimsWhenPressed: boolean;
     // A button activated by Enter, Space or UI Automation's Invoke (a RoutedEventHandler).
