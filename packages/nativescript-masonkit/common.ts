@@ -128,6 +128,12 @@ import { TextNode } from './text-node';
 import { compile } from './pseudo';
 import { frameworkRegistry } from './framework-registry';
 import { reconcileTextRuns } from './text-runs';
+import type { TextRunReconcileOptions } from './text-runs';
+
+const TRIM_BOTH: TextRunReconcileOptions = Object.freeze({ trimLeading: true, trimTrailing: true });
+const TRIM_NONE: TextRunReconcileOptions = Object.freeze({ trimLeading: false, trimTrailing: false });
+const BLOCK_TEXT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li', 'pre']);
+const BLOCKIFYING_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-grid']);
 
 declare const kotlin: any;
 
@@ -2285,9 +2291,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       index?: number;
       isBreak?: boolean;
     } | null = null,
+    textOverride?: string,
   ) {
     this._invalidateAttachCursor();
-    const text = String(node.text ?? node.data ?? '');
+    const text = textOverride !== undefined ? textOverride : String(node.text ?? node.data ?? '');
     const textNode = this._createOrUpdateNativeTextNode(node, text);
 
     if (!operation) return;
@@ -2773,7 +2780,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           }
         }
       } else {
-        reconcileTextRuns(this as any, nodes, (n) => adapter.classify(n));
+        reconcileTextRuns(this as any, nodes, (n) => adapter.classify(n), this._textRunTrimOptions());
         return;
       }
     }
@@ -2810,6 +2817,44 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
     node.text = text;
     this._updateTextNode(node, { type: 'add', index: 0, isBreak: false });
+  }
+
+  private _textRunTrimOptions(): TextRunReconcileOptions {
+    let cur: any = this;
+    while (cur) {
+      const ws = cur.style?.whiteSpace;
+      if (ws === 'pre' || ws === 'pre-wrap' || ws === 'break-spaces') {
+        return TRIM_NONE;
+      }
+      if (ws === 'normal' || ws === 'nowrap' || ws === 'pre-line') {
+        break;
+      }
+      if (cur.cssType === 'pre') {
+        return TRIM_NONE;
+      }
+      cur = cur.parent;
+    }
+
+    const display = (this as any).style?.display;
+    const isInline = display === 'inline' || (display == null && this instanceof TextBase && !(this instanceof ButtonBase) && !BLOCK_TEXT_TAGS.has((this as any).cssType));
+    if (isInline) {
+      const parent: any = this.parent;
+      if (parent && !BLOCKIFYING_DISPLAYS.has(parent.style?.display)) {
+        const siblings = parent._children;
+        if (Array.isArray(siblings)) {
+          const idx = siblings.indexOf(this);
+          if (idx > -1) {
+            const trimLeading = idx === 0;
+            const trimTrailing = idx === siblings.length - 1;
+            if (trimLeading && trimTrailing) return TRIM_BOTH;
+            if (!trimLeading && !trimTrailing) return TRIM_NONE;
+            return { trimLeading, trimTrailing };
+          }
+        }
+      }
+    }
+
+    return TRIM_BOTH;
   }
 
   get filter() {

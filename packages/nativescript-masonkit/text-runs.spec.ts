@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { reconcileTextRuns } from './text-runs';
-import { textNode_ } from './symbols';
+import { text_, textNode_ } from './symbols';
+import { textProperty } from './properties';
+import { P, Pre, Span } from './web';
 
 type Kind = 'text' | 'break' | 'element' | 'none';
 
@@ -131,6 +133,128 @@ describe('reconcileTextRuns', () => {
       run([ngText('a'), br, ngText('b')], ng);
 
       expect(ops).toEqual(['insert(a)@0', 'insert(br)@1', 'insert(b)@2']);
+    });
+  });
+
+  describe('edge whitespace collapsing', () => {
+    function harnessWithText(children: any[] = []) {
+      const ops: string[] = [];
+      const self: any = {
+        _children: children,
+        _nativeRemoveChildNode(_node: unknown, index: number) {
+          ops.push(`remove@${index}`);
+        },
+        _updateTextNode(node: any, operation: { type: string; index?: number; isBreak?: boolean } | null, textOverride?: string) {
+          const text = textOverride ?? node.text ?? node.data ?? '';
+          if (!operation) {
+            ops.push(`update(${text})`);
+            return;
+          }
+          ops.push(`${operation.type}(${operation.isBreak ? 'br' : text})@${operation.index}`);
+          const entry = { [textNode_]: { __raw__: node } };
+          self._children.splice(operation.index, 0, entry);
+        },
+      };
+      return { self, ops };
+    }
+
+    it('trims leading and trailing whitespace on multi-line template text', () => {
+      const { ops, self } = harnessWithText([]);
+      const node = text('\n  Hello world\n');
+
+      reconcileTextRuns(self, [node], domShim);
+
+      expect(ops).toEqual(['insert(Hello world)@0']);
+      // Host framework text node is not mutated.
+      expect(node.text).toBe('\n  Hello world\n');
+    });
+
+    it('drops leading and trailing whitespace-only text nodes around child elements', () => {
+      const span = element('span');
+      const { ops, self } = harnessWithText([span]);
+
+      reconcileTextRuns(self, [text('\n  '), span, text('\n')], domShim);
+
+      expect(ops).toEqual([]);
+      expect(self._children).toEqual([span]);
+    });
+
+    it('keeps inter-element whitespace and inner boundary spaces next to elements', () => {
+      const b = element('b');
+      const i = element('i');
+      const { ops, self } = harnessWithText([b, i]);
+
+      reconcileTextRuns(self, [text('\n  Hello '), b, text(' '), i, text(' world\n  ')], domShim);
+
+      expect(ops).toEqual(['insert(Hello )@0', 'insert( )@2', 'insert( world)@4']);
+    });
+
+    it('keeps non-breaking spaces at edges', () => {
+      const { ops, self } = harnessWithText([]);
+
+      reconcileTextRuns(self, [text('\u00a0Hello\u00a0')], domShim);
+
+      expect(ops).toEqual(['insert(\u00a0Hello\u00a0)@0']);
+    });
+
+    it('removes an existing run when its text becomes whitespace-only', () => {
+      const node = text('   \n  ');
+      const { ops, self } = harnessWithText([{ [textNode_]: { __raw__: node } }]);
+
+      reconcileTextRuns(self, [node], domShim);
+
+      expect(ops).toEqual(['remove@0']);
+      expect(self._children).toEqual([]);
+    });
+
+    it('preserves edge whitespace when trimLeading/trimTrailing are false', () => {
+      const { ops, self } = harnessWithText([]);
+
+      reconcileTextRuns(self, [text('\n  indented\n')], domShim, { trimLeading: false, trimTrailing: false });
+
+      expect(ops).toEqual(['insert(\n  indented\n)@0']);
+    });
+  });
+
+  describe('ViewBase textProperty.setNative edge whitespace', () => {
+    function mountWithDomNodes(el: any, childNodes: any[]) {
+      el.childNodes = childNodes;
+      el._children = childNodes.filter((n) => n.nodeType === 1);
+      el._nativeAddChild = vi.fn();
+      el._nativeRemoveChildNode = vi.fn();
+      el._createOrUpdateNativeTextNode = vi.fn((node: any, value: string) => ({ __raw__: node, data: value }));
+      el[textProperty.setNative]('');
+      return el;
+    }
+
+    it('collapses leading/trailing whitespace on <p> and standalone <span>', () => {
+      const p = mountWithDomNodes(new P(), [{ nodeType: 3, text: '\n  Hello\n' }]);
+      expect(p._children.map((c: any) => c[text_])).toEqual(['Hello']);
+
+      const inner = { nodeType: 1 };
+      const span = mountWithDomNodes(new Span(), [{ nodeType: 3, text: '\n  ' }, inner, { nodeType: 3, text: '\n' }]);
+      expect(span._children).toEqual([inner]);
+    });
+
+    it('preserves edge whitespace inside <pre> and white-space: pre', () => {
+      const pre = mountWithDomNodes(new Pre(), [{ nodeType: 3, text: '\n  code\n' }]);
+      expect(pre._children.map((c: any) => c[text_])).toEqual(['\n  code\n']);
+
+      const p = new P() as any;
+      p.style.viewRef = { get: () => p, deref: () => p };
+      Object.defineProperty(p, '_styleHelper', { value: {} });
+      p.style.whiteSpace = 'pre-wrap';
+      mountWithDomNodes(p, [{ nodeType: 3, text: '  spaced  ' }]);
+      expect(p._children.map((c: any) => c[text_])).toEqual(['  spaced  ']);
+    });
+
+    it('preserves adjacent inline sibling whitespace on <span> inside <p>', () => {
+      const parent = new P() as any;
+      const span = new Span() as any;
+      parent._children = [{ [text_]: 'Hello' }, span];
+      span.parent = parent;
+      mountWithDomNodes(span, [{ nodeType: 3, text: ' world' }]);
+      expect(span._children.map((c: any) => c[text_])).toEqual([' world']);
     });
   });
 });
