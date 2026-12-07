@@ -3,11 +3,9 @@
 #include "TextAutomationPeer.g.cpp"
 #include "Text.h"
 #include "InlineAutomationPeer.h"
-#include <winrt/Microsoft.UI.Xaml.Automation.h>
-
 namespace winrt::NativeScript::Mason::implementation
 {
-    namespace peers = winrt::Microsoft::UI::Xaml::Automation::Peers;
+    namespace peers = winrt::xaml::Automation::Peers;
 
     TextAutomationPeer::TextAutomationPeer(winrt::NativeScript::Mason::Text const& owner)
         : TextAutomationPeerT<TextAutomationPeer>(owner), m_owner(owner)
@@ -32,7 +30,7 @@ namespace winrt::NativeScript::Mason::implementation
         auto owner = m_owner.get();
         if (!owner) return {};
         // An explicit accessible name wins, as it does for a TextBlock.
-        auto name = winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::GetName(owner);
+        auto name = winrt::xaml::Automation::AutomationProperties::GetName(owner);
         if (!name.empty()) return name;
         // Markup whitespace around the text isn't part of the name.
         std::wstring_view text = winrt::get_self<implementation::Text>(owner)->AccessibleText();
@@ -75,7 +73,7 @@ namespace winrt::NativeScript::Mason::implementation
         {
             if (item.isBox)
             {
-                if (auto peer = peers::FrameworkElementAutomationPeer::CreatePeerForElement(item.element.as<winrt::Microsoft::UI::Xaml::UIElement>())) children.Append(peer);
+                if (auto peer = peers::FrameworkElementAutomationPeer::CreatePeerForElement(item.element.as<winrt::xaml::UIElement>())) children.Append(peer);
                 continue;
             }
             winrt::NativeScript::Mason::InlineAutomationPeer peer{ nullptr };

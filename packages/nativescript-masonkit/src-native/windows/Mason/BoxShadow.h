@@ -9,16 +9,14 @@
 #include <vector>
 #include <d2d1_1.h>
 #include <d2d1effects.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include "BoxShape.h"
 #include "Decoration.h"
 #include "RoundedMask.h"
 
 namespace mason_shadow
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace mucomp = winrt::xaml_composition;
 
     struct Shadow
     {

@@ -8,7 +8,7 @@ namespace winrt::NativeScript::Mason::implementation
         Diagnostics() = default;
 
         static uint64_t FrameCount();
-        static void WatchLayout(winrt::Microsoft::UI::Xaml::FrameworkElement const& element);
+        static void WatchLayout(winrt::xaml::FrameworkElement const& element);
         static uint64_t LayoutPassCount();
     };
 }

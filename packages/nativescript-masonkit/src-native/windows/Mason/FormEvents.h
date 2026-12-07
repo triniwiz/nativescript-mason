@@ -5,21 +5,14 @@
 #include <string>
 #include <string_view>
 #include <windows.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
-#include <winrt/Microsoft.UI.Xaml.Input.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Interop.h>
-#include <winrt/Microsoft.UI.Content.h>
 #include <winrt/Windows.System.h>
 #include "Event.h"
 #include "Events.h"
 
 namespace mason_form
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
     using EventPtr = winrt::com_ptr<winrt::NativeScript::Mason::implementation::Event>;
 
     inline bool Down(int vk) { return (GetKeyState(vk) & 0x8000) != 0; }
@@ -78,8 +71,13 @@ namespace mason_form
         try
         {
             auto root = element.XamlRoot();
+#ifndef NS_XAML_UWP
             auto env = root ? root.ContentIslandEnvironment() : nullptr;
             HWND hwnd = env ? winrt::Microsoft::UI::GetWindowFromWindowId(env.AppWindowId()) : nullptr;
+#else
+            // UWP (Xbox): no HWND or cursor position; hover is driven by pointer events instead.
+            HWND hwnd = nullptr;
+#endif
             POINT p{};
             if (!hwnd || !GetCursorPos(&p) || !ScreenToClient(hwnd, &p)) return false;
             const float scale = static_cast<float>(root.RasterizationScale());
@@ -293,10 +291,12 @@ namespace mason_form
             {
                 pb.PasswordChanged([edited](auto&&, auto&&) { edited(L"insertText"); });
             }
+#ifndef NS_XAML_UWP
             else if (auto nb = hosted.try_as<muxc::NumberBox>())
             {
                 nb.ValueChanged([editedAndCommitted](auto&&, auto&&) { editedAndCommitted(L"insertReplacementText"); });
             }
+#endif
             else if (auto toggle = hosted.try_as<muxc::Primitives::ToggleButton>())
             {
                 auto toggled = [editedAndCommitted](auto&&, auto&&) { editedAndCommitted(L"insertReplacementText"); };

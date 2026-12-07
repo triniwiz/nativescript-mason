@@ -1,7 +1,5 @@
 #pragma once
 #include "RoundedColorBrush.g.h"
-#include <winrt/Microsoft.UI.Composition.h>
-
 namespace winrt::NativeScript::Mason::implementation
 {
     struct RoundedColorBrush : RoundedColorBrushT<RoundedColorBrush>
@@ -11,7 +9,7 @@ namespace winrt::NativeScript::Mason::implementation
         // Adopt an externally-built Composition brush as this XAML brush's paint. Called after the
         // brush is attached to a live element (so it is connected), then again whenever the element's
         // size/radius/color change so the rounded mask tracks layout.
-        void SetCompositionBrush(winrt::Microsoft::UI::Composition::CompositionBrush const& brush);
+        void SetCompositionBrush(winrt::xaml_composition::CompositionBrush const& brush);
     };
 }
 

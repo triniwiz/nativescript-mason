@@ -6,8 +6,8 @@
 
 namespace winrt::NativeScript::Mason::implementation
 {
-    namespace peers = winrt::Microsoft::UI::Xaml::Automation::Peers;
-    namespace automation = winrt::Microsoft::UI::Xaml::Automation;
+    namespace peers = winrt::xaml::Automation::Peers;
+    namespace automation = winrt::xaml::Automation;
 
     SummaryAutomationPeer::SummaryAutomationPeer(winrt::NativeScript::Mason::View const& owner)
         : SummaryAutomationPeerT<SummaryAutomationPeer>(owner), m_owner(owner)

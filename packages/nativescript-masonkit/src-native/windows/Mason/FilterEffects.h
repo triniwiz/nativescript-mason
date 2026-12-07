@@ -14,17 +14,13 @@
 #include <windows.graphics.effects.interop.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Effects.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include "Decoration.h"
 #include "CssMask.h"
 
 namespace mason_filter
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace mucomp = winrt::xaml_composition;
     namespace wf = winrt::Windows::Foundation;
     namespace wge = winrt::Windows::Graphics::Effects;
     namespace abi = ABI::Windows::Graphics::Effects;

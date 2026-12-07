@@ -9,18 +9,13 @@
 #include <limits>
 #include <unordered_map>
 #include <vector>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Input.h>
-#include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.System.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-
 namespace
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxi = winrt::Microsoft::UI::Xaml::Input;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxi = winrt::xaml::Input;
     using winrt::Windows::Foundation::IInspectable;
 
     struct Listener
@@ -229,7 +224,7 @@ namespace
     {
         if (t_routing == e) return;
         t_routing = e;
-        if (auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread())
+        if (auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread())
         {
             queue.TryEnqueue([] { t_routing = nullptr; });
         }
@@ -295,21 +290,21 @@ namespace
     {
         switch (pointer.PointerDeviceType())
         {
-        case winrt::Microsoft::UI::Input::PointerDeviceType::Touch: return L"touch";
-        case winrt::Microsoft::UI::Input::PointerDeviceType::Pen: return L"pen";
+        case winrt::xaml_pointer::PointerDeviceType::Touch: return L"touch";
+        case winrt::xaml_pointer::PointerDeviceType::Pen: return L"pen";
         default: return L"mouse";
         }
     }
 
-    int32_t ButtonsOf(winrt::Microsoft::UI::Input::PointerPointProperties const& p)
+    int32_t ButtonsOf(winrt::xaml_input::PointerPointProperties const& p)
     {
         return (p.IsLeftButtonPressed() ? 1 : 0) | (p.IsRightButtonPressed() ? 2 : 0) | (p.IsMiddleButtonPressed() ? 4 : 0) |
             (p.IsXButton1Pressed() ? 8 : 0) | (p.IsXButton2Pressed() ? 16 : 0);
     }
 
-    int32_t ButtonChanged(winrt::Microsoft::UI::Input::PointerUpdateKind kind)
+    int32_t ButtonChanged(winrt::xaml_input::PointerUpdateKind kind)
     {
-        using K = winrt::Microsoft::UI::Input::PointerUpdateKind;
+        using K = winrt::xaml_input::PointerUpdateKind;
         switch (kind)
         {
         case K::LeftButtonPressed: case K::LeftButtonReleased: return 0;
@@ -330,7 +325,7 @@ namespace
         auto props = point.Properties();
         s.buttons = ButtonsOf(props);
         s.button = ButtonChanged(props.PointerUpdateKind());
-        const bool touch = e.Pointer().PointerDeviceType() == winrt::Microsoft::UI::Input::PointerDeviceType::Touch;
+        const bool touch = e.Pointer().PointerDeviceType() == winrt::xaml_pointer::PointerDeviceType::Touch;
         if (touch)
         {
             s.buttons = e.Pointer().IsInContact() ? 1 : 0;
@@ -559,7 +554,7 @@ namespace
     {
         if (t_pointerRouting == e) return false;
         t_pointerRouting = e;
-        if (auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread())
+        if (auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread())
         {
             queue.TryEnqueue([] { t_pointerRouting = nullptr; });
         }
@@ -626,7 +621,7 @@ namespace
         if (it == pointers.end())
         {
             // Only a hovering mouse or pen starts a pointer by moving.
-            if (e.Pointer().IsInContact() || e.Pointer().PointerDeviceType() == winrt::Microsoft::UI::Input::PointerDeviceType::Touch) return;
+            if (e.Pointer().IsInContact() || e.Pointer().PointerDeviceType() == winrt::xaml_pointer::PointerDeviceType::Touch) return;
             PointerState state;
             state.id = id;
             state.type = TypeOf(e.Pointer());
@@ -693,7 +688,7 @@ namespace
     void OnPointerCaptureLost(IInspectable const& sender, muxi::PointerRoutedEventArgs const& e)
     {
         auto pointer = e.Pointer();
-        const bool down = pointer.PointerDeviceType() == winrt::Microsoft::UI::Input::PointerDeviceType::Mouse
+        const bool down = pointer.PointerDeviceType() == winrt::xaml_pointer::PointerDeviceType::Mouse
             ? ButtonsOf(e.GetCurrentPoint(nullptr).Properties()) != 0
             : pointer.IsInContact();
         if (down) OnPointerCanceled(sender, e);

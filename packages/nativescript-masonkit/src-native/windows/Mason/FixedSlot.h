@@ -5,7 +5,7 @@ namespace winrt::NativeScript::Mason::implementation
 {
     struct FixedSlot : FixedSlotT<FixedSlot>
     {
-        FixedSlot(winrt::Microsoft::UI::Xaml::UIElement const& target, winrt::NativeScript::Mason::Node const& node)
+        FixedSlot(winrt::xaml::UIElement const& target, winrt::NativeScript::Mason::Node const& node)
             : m_target(target), m_node(node)
         {
         }
@@ -21,7 +21,7 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const&) { return { 0.0f, 0.0f }; }
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& finalSize) { return finalSize; }
 
-        winrt::Microsoft::UI::Xaml::UIElement m_target{ nullptr };
+        winrt::xaml::UIElement m_target{ nullptr };
         winrt::NativeScript::Mason::Node m_node{ nullptr };
     };
 }

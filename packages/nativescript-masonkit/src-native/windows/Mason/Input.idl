@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 import "Event.idl";
 
@@ -9,7 +10,7 @@ namespace NativeScript.Mason
     //   8 Range 9 Tel  10 Url  11 Color  12 File  13 Submit  14 Search  15 Time
     //   16 DatetimeLocal  17 Month  18 Week  19 Reset  20 Hidden
     [default_interface]
-    runtimeclass Input : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass Input : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         Input();
         Node Node{ get; };

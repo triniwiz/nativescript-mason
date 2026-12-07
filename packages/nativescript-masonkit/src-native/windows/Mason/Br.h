@@ -13,7 +13,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         void SyncStyle(int32_t, int32_t, int32_t, int32_t)
         {
-            mason_leaf::StyleChanged(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node);
+            mason_leaf::StyleChanged(get_strong().as<winrt::xaml::UIElement>(), m_node);
         }
 
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& available);

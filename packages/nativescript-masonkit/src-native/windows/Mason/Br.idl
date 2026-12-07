@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 
 namespace NativeScript.Mason
@@ -5,7 +6,7 @@ namespace NativeScript.Mason
     // A line break: NativeScript.Mason.Br. A zero-size leaf backed by a Mason line-break node;
     // forces a break in inline (text) flow. Renders nothing.
     [default_interface]
-    runtimeclass Br : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass Br : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         Br();
         Node Node{ get; };

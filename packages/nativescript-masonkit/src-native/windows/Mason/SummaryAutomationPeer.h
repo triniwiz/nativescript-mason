@@ -1,9 +1,5 @@
 #pragma once
 #include "SummaryAutomationPeer.g.h"
-#include <winrt/Microsoft.UI.Xaml.Automation.h>
-#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
-#include <winrt/Microsoft.UI.Xaml.Automation.Provider.h>
-
 namespace winrt::NativeScript::Mason::implementation
 {
     struct SummaryAutomationPeer : SummaryAutomationPeerT<SummaryAutomationPeer>
@@ -11,11 +7,11 @@ namespace winrt::NativeScript::Mason::implementation
         SummaryAutomationPeer(winrt::NativeScript::Mason::View const& owner);
 
         winrt::hstring GetClassNameCore() const;
-        winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
+        winrt::xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
         winrt::hstring GetNameCore() const;
-        winrt::Windows::Foundation::IInspectable GetPatternCore(winrt::Microsoft::UI::Xaml::Automation::Peers::PatternInterface const& pattern) const;
+        winrt::Windows::Foundation::IInspectable GetPatternCore(winrt::xaml::Automation::Peers::PatternInterface const& pattern) const;
 
-        winrt::Microsoft::UI::Xaml::Automation::ExpandCollapseState ExpandCollapseState() const;
+        winrt::xaml::Automation::ExpandCollapseState ExpandCollapseState() const;
         void Expand();
         void Collapse();
         void Invoke();

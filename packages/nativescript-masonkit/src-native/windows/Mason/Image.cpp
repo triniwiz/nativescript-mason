@@ -4,14 +4,11 @@
 #include "LeafCommon.h"
 #include "Node.h"
 #include <winrt/NativeScript.Mason.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include "VisualApply.h"
 #include "SvgSource.h"
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Windows.Web.Http.h>
 #include <cmath>
 #include <cstring>
@@ -23,10 +20,10 @@ using namespace winrt::Windows::Foundation;
 namespace
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace imaging = winrt::Microsoft::UI::Xaml::Media::Imaging;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxm = winrt::xaml::Media;
+    namespace imaging = winrt::xaml::Media::Imaging;
 
     struct Fit
     {
@@ -365,7 +362,7 @@ namespace winrt::NativeScript::Mason::implementation
             }
             m_clipped = overflows || radii.Any();
         }
-        mason_visual::Apply(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, w, h, m_visual);
+        mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, w, h, m_visual);
         return finalSize;
     }
 }

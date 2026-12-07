@@ -9,11 +9,7 @@
 #include <winrt/NativeScript.Mason.h>
 // Slider (IRangeBase.Value) and CheckBox/RadioButton (IToggleButton.IsChecked) resolve their
 // accessors through the Controls.Primitives projection.
-#include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include "VisualApply.h"
-#include <winrt/Microsoft.UI.Xaml.Input.h>
-#include <winrt/Microsoft.UI.Content.h>
-#include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.Storage.Pickers.h>
 #include <winrt/Windows.UI.h>
@@ -39,9 +35,9 @@ using namespace winrt::Windows::Foundation;
 namespace
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxi = winrt::Microsoft::UI::Xaml::Input;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxi = winrt::xaml::Input;
 
     enum : int32_t
     {
@@ -56,7 +52,11 @@ namespace
 
     bool IsField(mux::FrameworkElement const& control)
     {
+        #ifdef NS_XAML_UWP
+        return control.try_as<muxc::TextBox>() || control.try_as<muxc::PasswordBox>();
+#else
         return control.try_as<muxc::TextBox>() || control.try_as<muxc::PasswordBox>() || control.try_as<muxc::NumberBox>();
+#endif
     }
 
     double ParseDouble(winrt::hstring const& s)
@@ -214,6 +214,7 @@ namespace
 
     HWND WindowOf(mux::UIElement const& element)
     {
+#ifndef NS_XAML_UWP
         try
         {
             if (auto root = element.XamlRoot())
@@ -228,6 +229,11 @@ namespace
         {
         }
         return GetActiveWindow();
+#else
+        // UWP (Xbox): no HWND for app content; callers treat null as "no owner window".
+        (void)element;
+        return nullptr;
+#endif
     }
 
     muxi::InputScope ScopeFor(int32_t type)
@@ -239,6 +245,9 @@ namespace
         case kTel: value = muxi::InputScopeNameValue::TelephoneNumber; break;
         case kUrl: value = muxi::InputScopeNameValue::Url; break;
         case kSearch: value = muxi::InputScopeNameValue::Search; break;
+#ifdef NS_XAML_UWP
+        case kNumber: value = muxi::InputScopeNameValue::Number; break;
+#endif
         default: return nullptr;
         }
         muxi::InputScope scope;
@@ -301,7 +310,9 @@ namespace winrt::NativeScript::Mason::implementation
         case kColor: control = BuildColor(); break;
         case kFile: control = BuildFile(); break;
         case kPassword: control = muxc::PasswordBox(); break;
+#ifndef NS_XAML_UWP
         case kNumber: control = muxc::NumberBox(); break;
+#endif
         case kRange: control = muxc::Slider(); break;
         case kCheckbox: control = muxc::CheckBox(); break;
         case kRadio: control = muxc::RadioButton(); break;
@@ -678,7 +689,9 @@ namespace winrt::NativeScript::Mason::implementation
             }
         }
         else if (auto pb = m_control.try_as<muxc::PasswordBox>()) { if (pb.Password() != value) pb.Password(value); }
+#ifndef NS_XAML_UWP
         else if (auto nb = m_control.try_as<muxc::NumberBox>()) { nb.Value(value.empty() ? std::nan("") : ParseDouble(value)); }
+#endif
         else if (auto sl = m_control.try_as<muxc::Slider>()) { sl.Value(RangeValue(value, sl.Minimum(), sl.Maximum())); }
         else if (auto btn = m_control.try_as<muxc::Button>())
         {
@@ -790,7 +803,9 @@ namespace winrt::NativeScript::Mason::implementation
         if (!m_control) return;
         if (auto tb = m_control.try_as<muxc::TextBox>()) { tb.PlaceholderText(value); }
         else if (auto pb = m_control.try_as<muxc::PasswordBox>()) { pb.PlaceholderText(value); }
+#ifndef NS_XAML_UWP
         else if (auto nb = m_control.try_as<muxc::NumberBox>()) { nb.PlaceholderText(value); }
+#endif
         else if (auto date = m_control.try_as<muxc::CalendarDatePicker>()) { if (!value.empty()) date.PlaceholderText(value); }
     }
 
@@ -812,7 +827,9 @@ namespace winrt::NativeScript::Mason::implementation
         if (!m_control) return m_value;
         if (auto tb = m_control.try_as<muxc::TextBox>()) return tb.Text();
         if (auto pb = m_control.try_as<muxc::PasswordBox>()) return pb.Password();
+#ifndef NS_XAML_UWP
         if (auto nb = m_control.try_as<muxc::NumberBox>()) { const double v = nb.Value(); return std::isnan(v) ? hstring{} : winrt::to_hstring(v); }
+#endif
         if (auto sl = m_control.try_as<muxc::Slider>()) return winrt::to_hstring(sl.Value());
         if (auto date = m_control.try_as<muxc::CalendarDatePicker>()) { auto v = date.Date(); return v ? FormatDate(v.Value()) : hstring{}; }
         if (auto time = m_control.try_as<muxc::TimePicker>()) { auto v = time.SelectedTime(); return v ? FormatTime(v.Value()) : hstring{}; }
@@ -873,7 +890,7 @@ namespace winrt::NativeScript::Mason::implementation
             m_control.Arrange(winrt::Windows::Foundation::Rect{ left, top, width, height });
             if (IsField(m_control)) m_textShadows.Sync(m_control);
         }
-        mason_visual::Apply(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
+        mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
         return finalSize;
     }
 }

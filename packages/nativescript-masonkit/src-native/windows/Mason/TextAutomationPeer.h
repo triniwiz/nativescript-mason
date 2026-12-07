@@ -1,7 +1,5 @@
 #pragma once
 #include "TextAutomationPeer.g.h"
-#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
-#include <winrt/Microsoft.UI.Xaml.Automation.Provider.h>
 #include <vector>
 
 namespace winrt::NativeScript::Mason::implementation
@@ -11,12 +9,12 @@ namespace winrt::NativeScript::Mason::implementation
         TextAutomationPeer(winrt::NativeScript::Mason::Text const& owner);
 
         winrt::hstring GetClassNameCore() const;
-        winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
+        winrt::xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
         winrt::hstring GetNameCore() const;
         bool IsControlElementCore() const;
         bool IsContentElementCore() const;
-        winrt::Windows::Foundation::IInspectable GetPatternCore(winrt::Microsoft::UI::Xaml::Automation::Peers::PatternInterface const& pattern) const;
-        winrt::Windows::Foundation::Collections::IVector<winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationPeer> GetChildrenCore() const;
+        winrt::Windows::Foundation::IInspectable GetPatternCore(winrt::xaml::Automation::Peers::PatternInterface const& pattern) const;
+        winrt::Windows::Foundation::Collections::IVector<winrt::xaml::Automation::Peers::AutomationPeer> GetChildrenCore() const;
 
         void Invoke();
 

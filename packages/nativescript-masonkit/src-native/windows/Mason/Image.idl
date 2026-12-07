@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 
 namespace NativeScript.Mason
@@ -5,7 +6,7 @@ namespace NativeScript.Mason
     // An image leaf: NativeScript.Mason.Image. A Panel hosting a Microsoft.UI.Xaml.Controls.Image,
     // backed by a Mason image (replaced-element) node. Source is a uri/path string.
     [default_interface]
-    runtimeclass Image : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass Image : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         Image();
         Node Node{ get; };

@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 
 namespace NativeScript.Mason
@@ -5,7 +6,7 @@ namespace NativeScript.Mason
     // A button leaf: NativeScript.Mason.Button. A Panel hosting a Microsoft.UI.Xaml.Controls.Button,
     // backed by a Mason button (inline-block, border-box) node. Content is the button label.
     [default_interface]
-    runtimeclass Button : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass Button : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         Button();
         Node Node{ get; };

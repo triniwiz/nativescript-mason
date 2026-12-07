@@ -12,6 +12,6 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& finalSize);
 
         // hosted element -> its slot
-        std::unordered_map<void*, winrt::weak_ref<winrt::Microsoft::UI::Xaml::UIElement>> m_slots;
+        std::unordered_map<void*, winrt::weak_ref<winrt::xaml::UIElement>> m_slots;
     };
 }

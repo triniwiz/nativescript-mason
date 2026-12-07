@@ -25,7 +25,7 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::NativeScript::Mason::View Details();
         // Toggles the details this summary heads, as a tap does, and raises "toggle".
         void Activate();
-        winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
+        winrt::xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
 
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& availableSize);
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& finalSize);

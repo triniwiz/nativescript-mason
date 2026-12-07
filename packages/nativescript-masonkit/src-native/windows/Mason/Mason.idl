@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Node.idl";
 import "Element.idl";
 import "Event.idl";
@@ -39,42 +40,42 @@ namespace NativeScript.Mason
 
         // The style buffer of a non-Mason child's leaf, and the commit after JS writes it (dirty
         // words as IMasonElement.SyncStyle).
-        Windows.Storage.Streams.IBuffer ForeignStyleValues(Microsoft.UI.Xaml.UIElement element);
-        void SyncForeignStyle(Microsoft.UI.Xaml.UIElement element, Int32 d0, Int32 d1, Int32 d2, Int32 d3);
+        Windows.Storage.Streams.IBuffer ForeignStyleValues(XAML_NAMESPACE.UIElement element);
+        void SyncForeignStyle(XAML_NAMESPACE.UIElement element, Int32 d0, Int32 d1, Int32 d2, Int32 d3);
 
         // Css.ReparentChild / Css.RemoveChild.
-        void ReparentChild(Microsoft.UI.Xaml.Controls.Panel parent, Microsoft.UI.Xaml.UIElement child, Int32 index);
-        void RemoveChild(Microsoft.UI.Xaml.Controls.Panel parent, Microsoft.UI.Xaml.UIElement child);
+        void ReparentChild(XAML_NAMESPACE.Controls.Panel parent, XAML_NAMESPACE.UIElement child, Int32 index);
+        void RemoveChild(XAML_NAMESPACE.Controls.Panel parent, XAML_NAMESPACE.UIElement child);
 
         // Percentage width/height (a 0-1 fraction, NaN to clear) of a non-Mason child, resolved
         // against its containing block.
-        void SetPercentWidth(Microsoft.UI.Xaml.UIElement element, Single fraction);
-        void SetPercentHeight(Microsoft.UI.Xaml.UIElement element, Single fraction);
+        void SetPercentWidth(XAML_NAMESPACE.UIElement element, Single fraction);
+        void SetPercentHeight(XAML_NAMESPACE.UIElement element, Single fraction);
 
         // Events Mason dispatches (click, input, change, focus, keydown, ...), bubbling through the element tree, inline elements a Text
         // draws included.
-        Int64 AddEventListener(Microsoft.UI.Xaml.UIElement element, String type, EventListener listener);
-        void RemoveEventListener(Microsoft.UI.Xaml.UIElement element, String type, Int64 id);
+        Int64 AddEventListener(XAML_NAMESPACE.UIElement element, String type, EventListener listener);
+        void RemoveEventListener(XAML_NAMESPACE.UIElement element, String type, Int64 id);
 
-        Object ElementFromPoint(Microsoft.UI.Xaml.UIElement element, Single x, Single y);
+        Object ElementFromPoint(XAML_NAMESPACE.UIElement element, Single x, Single y);
 
         // CSS pointer-events: 0 auto, 1 none (the element itself takes no input, its children still can).
-        void SetPointerEvents(Microsoft.UI.Xaml.UIElement element, Int32 value);
+        void SetPointerEvents(XAML_NAMESPACE.UIElement element, Int32 value);
         // Pointer capture; SetPointerCapture is false for a pointer that isn't down.
-        Boolean SetPointerCapture(Microsoft.UI.Xaml.UIElement element, Int32 pointerId);
-        void ReleasePointerCapture(Microsoft.UI.Xaml.UIElement element, Int32 pointerId);
-        Boolean HasPointerCapture(Microsoft.UI.Xaml.UIElement element, Int32 pointerId);
+        Boolean SetPointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
+        void ReleasePointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
+        Boolean HasPointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
 
         // Scroll offsets and sizes, in DIPs. Size reads run a pending layout pass first.
-        Double ScrollLeft(Microsoft.UI.Xaml.UIElement element);
-        Double ScrollTop(Microsoft.UI.Xaml.UIElement element);
-        Double ScrollWidth(Microsoft.UI.Xaml.UIElement element);
-        Double ScrollHeight(Microsoft.UI.Xaml.UIElement element);
-        Double ClientWidth(Microsoft.UI.Xaml.UIElement element);
-        Double ClientHeight(Microsoft.UI.Xaml.UIElement element);
+        Double ScrollLeft(XAML_NAMESPACE.UIElement element);
+        Double ScrollTop(XAML_NAMESPACE.UIElement element);
+        Double ScrollWidth(XAML_NAMESPACE.UIElement element);
+        Double ScrollHeight(XAML_NAMESPACE.UIElement element);
+        Double ClientWidth(XAML_NAMESPACE.UIElement element);
+        Double ClientHeight(XAML_NAMESPACE.UIElement element);
         // NaN keeps an axis.
-        void ScrollTo(Microsoft.UI.Xaml.UIElement element, Double left, Double top, Boolean smooth);
+        void ScrollTo(XAML_NAMESPACE.UIElement element, Double left, Double top, Boolean smooth);
         // block/inlineMode: 0 start, 1 center, 2 end, 3 nearest.
-        void ScrollIntoView(Microsoft.UI.Xaml.UIElement element, Int32 block, Int32 inlineMode, Boolean smooth);
+        void ScrollIntoView(XAML_NAMESPACE.UIElement element, Int32 block, Int32 inlineMode, Boolean smooth);
     }
 }

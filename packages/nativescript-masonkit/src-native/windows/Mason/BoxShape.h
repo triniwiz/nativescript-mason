@@ -7,11 +7,9 @@
 #include <d2d1_1.h>
 #include <windows.graphics.interop.h>
 #include <winrt/Windows.Graphics.h>
-#include <winrt/Microsoft.UI.Composition.h>
-
 namespace mason_shape
 {
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mucomp = winrt::xaml_composition;
 
     enum Corner : int { TopLeft = 0, TopRight = 1, BottomRight = 2, BottomLeft = 3 };
 

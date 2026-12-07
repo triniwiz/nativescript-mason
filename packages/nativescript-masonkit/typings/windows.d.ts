@@ -415,6 +415,7 @@ declare namespace NativeScript.Mason {
 
 // Platform build-time flag (defined by the @nativescript/windows webpack config, like __APPLE__).
 declare const __WINDOWS__: boolean;
+declare const __XBOX__: boolean;
 
 // @nativescript/windows runtime WinRT interop helpers (present when running on Windows).
 declare const NSWinRT: {

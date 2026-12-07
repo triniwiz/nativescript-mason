@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 
 namespace NativeScript.Mason
@@ -5,7 +6,7 @@ namespace NativeScript.Mason
     // <ul>/<ol>: a Mason container. `Ordered` distinguishes ol from ul (marker rendering is a
     // follow-up; layout is identical to a View of Li children). Not virtualized in v1.
     [default_interface]
-    runtimeclass List : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass List : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         List();
         List(Boolean ordered);
