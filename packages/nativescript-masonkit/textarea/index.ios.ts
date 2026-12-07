@@ -1,7 +1,7 @@
 import { CSSType } from '@nativescript/core';
 import { isEnabledProperty } from '@nativescript/core/ui/core/view';
 import { TextAreaBase, rowsProperty, colsProperty, maxLengthProperty } from './common';
-import { defaultValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
+import { defaultValueProperty, defineOwnValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
 import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
 import { setMeasuredFromNative } from '../common';
@@ -98,3 +98,5 @@ export class TextArea extends TextAreaBase {
     // nativeView.frame = frame;
   }
 }
+
+defineOwnValueProperty(TextArea);

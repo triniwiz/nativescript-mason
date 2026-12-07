@@ -5,7 +5,9 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 744;
+    inline constexpr uint32_t kStyleBufferSize = 832;
+
+    inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
     inline constexpr uint32_t kDisplay = 0;
     inline constexpr uint32_t kPosition = 1;
@@ -307,6 +309,30 @@ namespace mason_style_keys
     inline constexpr uint32_t kTextSpacingTrim = 740; // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
     inline constexpr uint32_t kTextSpacingTrimState = 741;
     inline constexpr uint32_t kVisibility = 742; // 0 visible, 1 hidden, 2 collapse
+
+    // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+    // fraction and this the length.
+    inline constexpr uint32_t kInsetLeftCalcLength = 744; // f32 (744-747)
+    inline constexpr uint32_t kInsetRightCalcLength = 748; // f32 (748-751)
+    inline constexpr uint32_t kInsetTopCalcLength = 752; // f32 (752-755)
+    inline constexpr uint32_t kInsetBottomCalcLength = 756; // f32 (756-759)
+    inline constexpr uint32_t kMarginLeftCalcLength = 760; // f32 (760-763)
+    inline constexpr uint32_t kMarginRightCalcLength = 764; // f32 (764-767)
+    inline constexpr uint32_t kMarginTopCalcLength = 768; // f32 (768-771)
+    inline constexpr uint32_t kMarginBottomCalcLength = 772; // f32 (772-775)
+    inline constexpr uint32_t kPaddingLeftCalcLength = 776; // f32 (776-779)
+    inline constexpr uint32_t kPaddingRightCalcLength = 780; // f32 (780-783)
+    inline constexpr uint32_t kPaddingTopCalcLength = 784; // f32 (784-787)
+    inline constexpr uint32_t kPaddingBottomCalcLength = 788; // f32 (788-791)
+    inline constexpr uint32_t kFlexBasisCalcLength = 792; // f32 (792-795)
+    inline constexpr uint32_t kWidthCalcLength = 796; // f32 (796-799)
+    inline constexpr uint32_t kHeightCalcLength = 800; // f32 (800-803)
+    inline constexpr uint32_t kMinWidthCalcLength = 804; // f32 (804-807)
+    inline constexpr uint32_t kMinHeightCalcLength = 808; // f32 (808-811)
+    inline constexpr uint32_t kMaxWidthCalcLength = 812; // f32 (812-815)
+    inline constexpr uint32_t kMaxHeightCalcLength = 816; // f32 (816-819)
+    inline constexpr uint32_t kGapRowCalcLength = 820; // f32 (820-823)
+    inline constexpr uint32_t kGapColumnCalcLength = 824; // f32 (824-827)
 }
 
 // Bit numbers of the 128-bit style dirty mask.

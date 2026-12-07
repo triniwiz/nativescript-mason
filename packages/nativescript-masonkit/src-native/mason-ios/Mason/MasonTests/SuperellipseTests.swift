@@ -335,18 +335,7 @@ final class SuperellipseTests: XCTestCase {
     XCTAssertEqual(interiorPixel.a, 0, "Rounded corner should remain clipped inside the arc")
   }
 
-  func test_cornerShape_keywordsAreTheCssSuperellipseParameter() {
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("round"), 1)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("squircle"), 2)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("bevel"), 0)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("scoop"), -1)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("notch"), -.infinity)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("square"), .infinity)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("superellipse(1.5)"), 1.5)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("superellipse(-2)"), -2)
-    XCTAssertEqual(CSSBorderRenderer.parseCornerShapeToken("superellipse(-infinity)"), -.infinity)
-    XCTAssertNil(CSSBorderRenderer.parseCornerShapeToken("superellipse"))
-    XCTAssertNil(CSSBorderRenderer.parseCornerShapeToken("wobbly"))
+  func test_cornerShape_serializesTheSuperellipseParameter() {
     XCTAssertEqual(CSSBorderRenderer.exponentToCornerShapeToken(-1), "scoop")
     XCTAssertEqual(CSSBorderRenderer.exponentToCornerShapeToken(-.infinity), "notch")
     XCTAssertEqual(CSSBorderRenderer.exponentToCornerShapeToken(3), "superellipse(3)")

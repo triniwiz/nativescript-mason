@@ -14,8 +14,8 @@ using namespace winrt::Windows::Foundation;
 namespace
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
 }
 
 namespace winrt::NativeScript::Mason::implementation
@@ -150,7 +150,7 @@ namespace winrt::NativeScript::Mason::implementation
         float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
         winrt::get_self<implementation::Node>(m_node)->ContentInsets(left, top, right, bottom);
         m_box.Arrange(winrt::Windows::Foundation::Rect{ left, top, (std::max)(0.0f, finalSize.Width - left - right), (std::max)(0.0f, finalSize.Height - top - bottom) });
-        mason_visual::Apply(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
+        mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
         return finalSize;
     }
 }

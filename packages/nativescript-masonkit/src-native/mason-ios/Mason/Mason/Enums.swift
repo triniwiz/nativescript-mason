@@ -378,6 +378,8 @@ public enum MasonDimension: Codable, Equatable {
   
   static func fromValueType(_ value: Float, _ type: Int) -> MasonDimension? {
     switch(type){
+    case Int(StyleKeys.CALC_TYPE):
+      return Percent(value)
     case 0:
       return Auto
     case 1:
@@ -634,6 +636,8 @@ public enum MasonLengthPercentage: Codable, Equatable {
   
   static func fromValueType(_ value: Float, _ type: Int) -> MasonLengthPercentage? {
     switch(type){
+    case Int(StyleKeys.CALC_TYPE):
+      return Percent(value)
     case 0:
       return Points(value)
     case 1:
@@ -759,6 +763,8 @@ public enum MasonLengthPercentageAuto: Codable, Equatable {
   
   static func fromValueType(_ value: Float, _ type: Int) -> MasonLengthPercentageAuto? {
     switch(type){
+    case Int(StyleKeys.CALC_TYPE):
+      return Percent(value)
     case 0:
       return Auto
     case 1:
@@ -2095,23 +2101,6 @@ public enum DecorationLine: Int, RawRepresentable {
   var isSpellingError: Bool { self == .SpellingError }
   var isGrammarError: Bool { self == .GrammarError }
 
-  /// Keywords in any order; nil when a token is not a line keyword.
-  static func parse(_ css: String) -> DecorationLine? {
-    var mask: Int8 = 0
-    var seen = false
-    for token in css.lowercased().split(whereSeparator: { $0.isWhitespace }) {
-      switch token {
-      case "none": seen = true
-      case "underline": mask |= underlineBit; seen = true
-      case "overline": mask |= overlineBit; seen = true
-      case "line-through": mask |= lineThroughBit; seen = true
-      case "spelling-error": return .SpellingError
-      case "grammar-error": return .GrammarError
-      default: return nil
-      }
-    }
-    return seen ? DecorationLine(rawValue: mask) : nil
-  }
 
   var cssValue: String {
     switch self {
@@ -2635,16 +2624,6 @@ public enum DecorationStyle: Int, RawRepresentable, CustomStringConvertible  {
     }
   }
   
-  static func parse(_ css: String) -> DecorationStyle? {
-    switch css.trimmingCharacters(in: .whitespaces).lowercased() {
-    case "solid": return .Solid
-    case "double": return .Double
-    case "dotted": return .Dotted
-    case "dashed": return .Dashed
-    case "wavy": return .Wavy
-    default: return nil
-    }
-  }
 
   var cssValue: String {
     switch self {
@@ -3327,24 +3306,4 @@ public struct FontVariantNumeric: OptionSet, CustomStringConvertible {
   }
 
   public var description: String { cssValue }
-
-  public static func parse(_ css: String) -> FontVariantNumeric {
-    let trimmed = css.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if trimmed.isEmpty || trimmed == "normal" { return .normal }
-    var result = FontVariantNumeric()
-    for token in trimmed.split(separator: " ") {
-      switch token {
-      case "lining-nums":        result.insert(.liningNums)
-      case "oldstyle-nums":      result.insert(.oldstyleNums)
-      case "proportional-nums":  result.insert(.proportionalNums)
-      case "tabular-nums":       result.insert(.tabularNums)
-      case "diagonal-fractions": result.insert(.diagonalFractions)
-      case "stacked-fractions":  result.insert(.stackedFractions)
-      case "ordinal":            result.insert(.ordinal)
-      case "slashed-zero":       result.insert(.slashedZero)
-      default: break
-      }
-    }
-    return result
-  }
 }

@@ -131,12 +131,77 @@ private func systemFontDesign(_ postScriptName: String) -> UIFontDescriptor.Syst
   return nil
 }
 
-/// The app's face for `family` when the family also has system faces, else nil.
+// UIFont.Weight from `NSCUIFontWeight` → CSS weight.
+private let cssWeights: [(CGFloat, Int)] = [
+  (UIFont.Weight.thin.rawValue, 100), (UIFont.Weight.ultraLight.rawValue, 200),
+  (UIFont.Weight.light.rawValue, 300), (UIFont.Weight.regular.rawValue, 400),
+  (UIFont.Weight.medium.rawValue, 500), (UIFont.Weight.semibold.rawValue, 600),
+  (UIFont.Weight.bold.rawValue, 700), (UIFont.Weight.heavy.rawValue, 800),
+  (UIFont.Weight.black.rawValue, 900)
+]
+
+/// The CSS weight nearest a CoreText weight trait.
+func cssWeight(trait: CGFloat) -> Int {
+  return cssWeights.min { abs($0.0 - trait) < abs($1.0 - trait) }!.1
+}
+
+/// The CSS weight of a face: its OS/2 `usWeightClass`, else its weight trait.
 ///
-/// An app-registered font can share its family name with a hidden system font (iOS ships a
-/// Bebas Neue in CoreUI), and matching by family alone picks the system face. As with an
-/// `@font-face` rule, the app's faces win: the nearest weight, in the requested style if any.
-private func appFace(family: String, weight: CGFloat, italic: Bool) -> CTFontDescriptor? {
+/// Static faces report their trait on their own scale (Inter ExtraBold 0.6, Black 0.8),
+/// so it can't rank them; a variable instance shares its file's OS/2 table, so it can't use that.
+private func cssWeight(of face: CTFontDescriptor) -> Int {
+  let traits = CTFontDescriptorCopyAttribute(face, kCTFontTraitsAttribute) as? [CFString: Any]
+  let trait = CGFloat((traits?[kCTFontWeightTrait] as? NSNumber)?.doubleValue ?? 0)
+  if CTFontDescriptorCopyAttribute(face, kCTFontVariationAttribute) == nil,
+     let table = CTFontCopyTable(CTFontCreateWithFontDescriptor(face, 12, nil), CTFontTableTag(kCTFontTableOS2), []) as Data?,
+     table.count >= 6 {
+    let weight = Int(table[4]) << 8 | Int(table[5])
+    if weight >= 1 && weight <= 1000 { return weight < 10 ? weight * 100 : weight }
+  }
+  return cssWeight(trait: trait)
+}
+
+/// CSS font matching order for `weight` when `desired` is asked for: lower sorts first.
+private func weightRank(_ weight: Int, desired: Int) -> (Int, Int) {
+  if desired >= 400 && desired <= 500 {
+    if weight >= desired && weight <= 500 { return (0, weight - desired) }
+    if weight < desired { return (1, desired - weight) }
+    return (2, weight - 500)
+  }
+  if desired < 400 {
+    return weight <= desired ? (0, desired - weight) : (1, weight - desired)
+  }
+  return weight >= desired ? (0, weight - desired) : (1, desired - weight)
+}
+
+private final class AppFaceEntry {
+  let face: CTFontDescriptor?
+  init(_ face: CTFontDescriptor?) { self.face = face }
+}
+
+private let appFaceCache: NSCache<NSString, AppFaceEntry> = {
+  let cache = NSCache<NSString, AppFaceEntry>()
+  cache.countLimit = 128
+  _ = NotificationCenter.default.addObserver(forName: NSNotification.Name(kCTFontManagerRegisteredFontsChangedNotification as String), object: nil, queue: nil) { [weak cache] _ in
+    cache?.removeAllObjects()
+  }
+  return cache
+}()
+
+/// The app's face for `family`, or nil when the family has no app faces.
+///
+/// As with several `@font-face` rules, the app's faces are matched the CSS way: style first,
+/// then weight. This also keeps a hidden system font sharing the family name (iOS ships a
+/// Bebas Neue in CoreUI) from winning.
+private func appFace(family: String, weight: Int, italic: Bool) -> CTFontDescriptor? {
+  let key = "\(family)|\(weight)|\(italic)" as NSString
+  if let cached = appFaceCache.object(forKey: key) { return cached.face }
+  let face = findAppFace(family: family, weight: weight, italic: italic)
+  appFaceCache.setObject(AppFaceEntry(face), forKey: key)
+  return face
+}
+
+private func findAppFace(family: String, weight: Int, italic: Bool) -> CTFontDescriptor? {
   let query = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
   let mandatory: Set<String> = [kCTFontFamilyNameAttribute as String]
   guard let faces = CTFontDescriptorCreateMatchingFontDescriptors(query, mandatory as CFSet) as? [CTFontDescriptor] else { return nil }
@@ -145,31 +210,21 @@ private func appFace(family: String, weight: CGFloat, italic: Bool) -> CTFontDes
     guard let url = CTFontDescriptorCopyAttribute(face, kCTFontURLAttribute) as? URL else { return true }
     return !url.path.contains("/System/Library/")
   }
-  guard !appFaces.isEmpty, appFaces.count < faces.count else { return nil }
-  func distance(_ face: CTFontDescriptor) -> CGFloat {
+  if appFaces.isEmpty { return nil }
+  let candidates = appFaces.map { face -> (face: CTFontDescriptor, weight: Int, italic: Bool) in
     let traits = CTFontDescriptorCopyAttribute(face, kCTFontTraitsAttribute) as? [CFString: Any]
-    let faceWeight = (traits?[kCTFontWeightTrait] as? NSNumber)?.doubleValue ?? 0
     let symbolic = CTFontSymbolicTraits(rawValue: (traits?[kCTFontSymbolicTrait] as? NSNumber)?.uint32Value ?? 0)
-    return abs(CGFloat(faceWeight) - weight) + (symbolic.contains(.traitItalic) == italic ? 0 : 10)
+    return (face, cssWeight(of: face), symbolic.contains(.traitItalic))
   }
-  return appFaces.min { distance($0) < distance($1) }
+  // The requested style if the family has it, else the other one (synthesized).
+  let styled = candidates.contains { $0.italic == italic } ? candidates.filter { $0.italic == italic } : candidates
+  return styled.min { weightRank($0.weight, desired: weight) < weightRank($1.weight, desired: weight) }?.face
 }
 
 private func makeCTFont(from cgFont: CGFont, fontSize: CGFloat, weight: UIFont.Weight, style: NSCFontStyle) -> CTFont {
-  // UIFont.Weight → CoreText weight value
-  let weightValue: CGFloat
-  switch weight {
-  case .thin: weightValue = -0.8
-  case .ultraLight: weightValue = -1.0
-  case .light: weightValue = -0.5
-  case .regular: weightValue = 0
-  case .medium: weightValue = 0.4
-  case .semibold: weightValue = 0.6
-  case .bold: weightValue = 0.8
-  case .heavy, .black: weightValue = 1.0
-  default: weightValue = 0
-  }
-  
+  // UIFont.Weight is already on CoreText's weight trait scale.
+  let weightValue = weight.rawValue
+
   var traits: [CFString: Any] = [
     kCTFontWeightTrait: weightValue
   ]
@@ -193,7 +248,7 @@ private func makeCTFont(from cgFont: CGFont, fontSize: CGFloat, weight: UIFont.W
     //noop
     break
   }
-  if weightValue >= 0.6 {
+  if weightValue >= UIFont.Weight.bold.rawValue {
     symbolicTraits.insert(.traitBold)
   }
   
@@ -226,7 +281,7 @@ private func makeCTFont(from cgFont: CGFont, fontSize: CGFloat, weight: UIFont.W
     // name only if the family can't be determined.
     let baseCT = CTFontCreateWithGraphicsFont(cgFont, fontSize, nil, nil)
     if let familyName = CTFontCopyFamilyName(baseCT) as String? {
-      if let face = appFace(family: familyName, weight: weightValue, italic: symbolicTraits.contains(.traitItalic)) {
+      if let face = appFace(family: familyName, weight: cssWeight(trait: weightValue), italic: symbolicTraits.contains(.traitItalic)) {
         return CTFontCreateWithFontDescriptor(face, fontSize, nil)
       }
       attributes[kCTFontFamilyNameAttribute] = familyName as CFString

@@ -60,37 +60,37 @@ namespace winrt::NativeScript::Mason::implementation
     nsm::Node Mason::CreateNode(bool anonymous)
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_node(m_ptr, anonymous));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_node(m_ptr, anonymous));
     }
 
     nsm::Node Mason::CreateTextNode(bool anonymous)
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_text_node(m_ptr, anonymous));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_text_node(m_ptr, anonymous));
     }
 
     nsm::Node Mason::CreateImageNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_image_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_image_node(m_ptr));
     }
 
     nsm::Node Mason::CreateButtonNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_button_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_button_node(m_ptr));
     }
 
     nsm::Node Mason::CreateLineBreakNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_line_break_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_line_break_node(m_ptr));
     }
 
     nsm::Node Mason::CreateListItemNode()
     {
         auto keepAlive = get_strong().as<winrt::Windows::Foundation::IInspectable>();
-        return winrt::make<implementation::Node>(keepAlive, m_ptr, mason_node_new_list_item_node(m_ptr));
+        return implementation::Node::Wrap(keepAlive, m_ptr, mason_node_new_list_item_node(m_ptr));
     }
 
     void Mason::PrintTree(nsm::Node const& node)
@@ -106,122 +106,122 @@ namespace winrt::NativeScript::Mason::implementation
         return node ? node.Style().Values() : nullptr;
     }
 
-    winrt::Windows::Storage::Streams::IBuffer Mason::ForeignStyleValues(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    winrt::Windows::Storage::Streams::IBuffer Mason::ForeignStyleValues(winrt::xaml::UIElement const& element)
     {
         if (!element) return nullptr;
         return mason_panel::ForeignLeaf(*this, element).Style().Values();
     }
 
-    void Mason::SyncForeignStyle(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t d0, int32_t d1, int32_t d2, int32_t d3)
+    void Mason::SyncForeignStyle(winrt::xaml::UIElement const& element, int32_t d0, int32_t d1, int32_t d2, int32_t d3)
     {
         if (!element) return;
         if (!mason_leaf::AnyDirty(mason_leaf::DirtyWords(d0, d1, d2, d3), mason_leaf::kLayoutKeys)) return;
         mason_leaf::StyleChanged(element, mason_panel::ForeignLeaf(*this, element));
     }
 
-    void Mason::ReparentChild(winrt::Microsoft::UI::Xaml::Controls::Panel const& parent, winrt::Microsoft::UI::Xaml::UIElement const& child, int32_t index)
+    void Mason::ReparentChild(winrt::xaml::Controls::Panel const& parent, winrt::xaml::UIElement const& child, int32_t index)
     {
         Css::ReparentChild(parent, child, index);
         mason_events::SubtreeChanged(parent);
     }
 
-    void Mason::RemoveChild(winrt::Microsoft::UI::Xaml::Controls::Panel const& parent, winrt::Microsoft::UI::Xaml::UIElement const& child)
+    void Mason::RemoveChild(winrt::xaml::Controls::Panel const& parent, winrt::xaml::UIElement const& child)
     {
         Css::RemoveChild(parent, child);
         mason_events::SubtreeChanged(parent);
     }
 
-    static void SetPercent(winrt::Microsoft::UI::Xaml::UIElement const& element, bool horizontal, float fraction)
+    static void SetPercent(winrt::xaml::UIElement const& element, bool horizontal, float fraction)
     {
-        auto fe = element.try_as<winrt::Microsoft::UI::Xaml::FrameworkElement>();
+        auto fe = element.try_as<winrt::xaml::FrameworkElement>();
         if (!fe) return;
         fe.SetValue(mason_panel::PercentProperty(horizontal), winrt::box_value(static_cast<double>(fraction)));
         // The parent syncs its children's boxes when it measures.
-        if (auto parent = fe.Parent().try_as<winrt::Microsoft::UI::Xaml::UIElement>()) parent.InvalidateMeasure();
+        if (auto parent = fe.Parent().try_as<winrt::xaml::UIElement>()) parent.InvalidateMeasure();
         mason_leaf::InvalidateLayoutRoot(element);
     }
 
-    void Mason::SetPercentWidth(winrt::Microsoft::UI::Xaml::UIElement const& element, float fraction)
+    void Mason::SetPercentWidth(winrt::xaml::UIElement const& element, float fraction)
     {
         SetPercent(element, true, fraction);
     }
 
-    void Mason::SetPercentHeight(winrt::Microsoft::UI::Xaml::UIElement const& element, float fraction)
+    void Mason::SetPercentHeight(winrt::xaml::UIElement const& element, float fraction)
     {
         SetPercent(element, false, fraction);
     }
 
-    int64_t Mason::AddEventListener(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& type, nsm::EventListener const& listener)
+    int64_t Mason::AddEventListener(winrt::xaml::UIElement const& element, hstring const& type, nsm::EventListener const& listener)
     {
         return mason_events::Add(element, type, listener);
     }
 
-    winrt::Windows::Foundation::IInspectable Mason::ElementFromPoint(winrt::Microsoft::UI::Xaml::UIElement const& element, float x, float y)
+    winrt::Windows::Foundation::IInspectable Mason::ElementFromPoint(winrt::xaml::UIElement const& element, float x, float y)
     {
         return mason_events::ElementAt(element, x, y);
     }
 
-    void Mason::RemoveEventListener(winrt::Microsoft::UI::Xaml::UIElement const& element, hstring const& type, int64_t id)
+    void Mason::RemoveEventListener(winrt::xaml::UIElement const& element, hstring const& type, int64_t id)
     {
         mason_events::Remove(element, type, id);
     }
 
-    void Mason::SetPointerEvents(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t value)
+    void Mason::SetPointerEvents(winrt::xaml::UIElement const& element, int32_t value)
     {
         mason_events::SetPointerEvents(element, value);
     }
 
-    bool Mason::SetPointerCapture(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t pointerId)
+    bool Mason::SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId)
     {
         return mason_events::SetPointerCapture(element, pointerId);
     }
 
-    void Mason::ReleasePointerCapture(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t pointerId)
+    void Mason::ReleasePointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId)
     {
         mason_events::ReleasePointerCapture(element, pointerId);
     }
 
-    bool Mason::HasPointerCapture(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t pointerId)
+    bool Mason::HasPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId)
     {
         return mason_events::HasPointerCapture(element, pointerId);
     }
 
-    double Mason::ScrollLeft(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    double Mason::ScrollLeft(winrt::xaml::UIElement const& element)
     {
         return mason_scroll::Offset(element, false);
     }
 
-    double Mason::ScrollTop(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    double Mason::ScrollTop(winrt::xaml::UIElement const& element)
     {
         return mason_scroll::Offset(element, true);
     }
 
-    double Mason::ScrollWidth(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    double Mason::ScrollWidth(winrt::xaml::UIElement const& element)
     {
         return mason_scroll::ScrollSize(element, false);
     }
 
-    double Mason::ScrollHeight(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    double Mason::ScrollHeight(winrt::xaml::UIElement const& element)
     {
         return mason_scroll::ScrollSize(element, true);
     }
 
-    double Mason::ClientWidth(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    double Mason::ClientWidth(winrt::xaml::UIElement const& element)
     {
         return mason_scroll::ClientSize(element, false);
     }
 
-    double Mason::ClientHeight(winrt::Microsoft::UI::Xaml::UIElement const& element)
+    double Mason::ClientHeight(winrt::xaml::UIElement const& element)
     {
         return mason_scroll::ClientSize(element, true);
     }
 
-    void Mason::ScrollTo(winrt::Microsoft::UI::Xaml::UIElement const& element, double left, double top, bool smooth)
+    void Mason::ScrollTo(winrt::xaml::UIElement const& element, double left, double top, bool smooth)
     {
         mason_scroll::ScrollTo(element, left, top, smooth);
     }
 
-    void Mason::ScrollIntoView(winrt::Microsoft::UI::Xaml::UIElement const& element, int32_t block, int32_t inlineMode, bool smooth)
+    void Mason::ScrollIntoView(winrt::xaml::UIElement const& element, int32_t block, int32_t inlineMode, bool smooth)
     {
         mason_scroll::ScrollIntoView(element, block, inlineMode, smooth);
     }

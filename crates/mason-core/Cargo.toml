@@ -10,6 +10,8 @@ log = "0.4.26"
 slotmap = "1.1.1"
 style_atoms = { workspace = true }
 cssparser = "0.36.0"
+cssparser-color = "0.4.0"
+smallvec = "1.15.1"
 parking_lot = "0.12.5"
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"

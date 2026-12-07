@@ -1,6 +1,6 @@
 import { Color, CSSType, Utils } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base';
-import { acceptProperty, appearanceProperty, defaultValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
+import { acceptProperty, appearanceProperty, defaultValueProperty, defineOwnValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
 import { Tree } from '../tree';
 import { Style } from '../style';
 import { style_, isMasonView_, native_ } from '../symbols';
@@ -195,3 +195,5 @@ export class Input extends InputElementBase {
     return this._view as org.nativescript.mason.masonkit.Input;
   }
 }
+
+defineOwnValueProperty(Input);

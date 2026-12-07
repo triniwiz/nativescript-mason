@@ -51,7 +51,7 @@ function write(target: Bindable, model: unknown): void {
  * `type` changes.
  */
 export function withVueModel<T extends BindableClass>(Base: T): T {
-  return class extends Base {
+  const Sub = class extends Base {
     #model: unknown;
     #watchingType = false;
 
@@ -76,4 +76,9 @@ export function withVueModel<T extends BindableClass>(Base: T): T {
       write(this, this.#model);
     }
   };
+  const valueDesc = Object.getOwnPropertyDescriptor(Base.prototype, 'value');
+  if (valueDesc) {
+    Object.defineProperty(Sub.prototype, 'value', valueDesc);
+  }
+  return Sub;
 }

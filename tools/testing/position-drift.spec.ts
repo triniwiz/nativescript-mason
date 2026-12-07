@@ -105,14 +105,11 @@ describe('the Position enum', () => {
     expect(written).toEqual(CSS_NAMES.map((name, index) => [name, index]));
   });
 
-  it('accepts every CSS keyword in both HTML parsers', () => {
-    const kotlin = /"position" -> when \(value\) \{([\s\S]*?)\n      \}/.exec(read(`${pkg}/src-native/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit/HTMLParser.kt`));
-    if (!kotlin) throw new Error('no position case in HTMLParser.kt');
-    expect([...kotlin[1].matchAll(/"([a-z]+)" -> style\.position = Position\.([A-Za-z]+)/g)].map((m) => [m[1], m[2]])).toEqual(NAMES.map((name) => [name.toLowerCase(), name]));
-
-    const swift = /case "position":\s*\n\s*switch value \{([\s\S]*?)\n      \}/.exec(read(`${pkg}/src-native/mason-ios/Mason/Mason/HTMLParser.swift`));
-    if (!swift) throw new Error('no position case in HTMLParser.swift');
-    expect([...swift[1].matchAll(/case "([a-z]+)": style\.position = \.([A-Za-z]+)/g)].map((m) => [m[1], m[2]])).toEqual(NAMES.map((name) => [name.toLowerCase(), name]));
+  it('writes every CSS keyword from innerHTML style attributes', () => {
+    // mason-core applies inline style attributes for both HTML parsers.
+    const table = /const POSITION: \[\(&str, i8\); \d+\] = \[([\s\S]*?)\];/.exec(read('crates/mason-core/src/css/declarations.rs'));
+    if (!table) throw new Error('no POSITION table in declarations.rs');
+    expect([...table[1].matchAll(/\("([a-z]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])])).toEqual(CSS_NAMES.map((name, index) => [name, index]));
   });
 
   it('defaults to static, as on the web', () => {

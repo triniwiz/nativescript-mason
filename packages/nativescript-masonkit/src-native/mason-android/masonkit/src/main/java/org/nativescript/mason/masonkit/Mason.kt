@@ -23,6 +23,9 @@ import java.util.concurrent.ConcurrentHashMap
 private const val STYLE_SLOTS_PER_CHUNK = 64
 
 class Mason {
+  /** The folder `~/` in image urls names; null is the app's files/app folder. */
+  var appFolder: String? = null
+
   internal val gc by lazy {
     GC(this)
   }

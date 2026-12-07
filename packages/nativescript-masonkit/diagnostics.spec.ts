@@ -71,7 +71,7 @@ describe('CSS diagnostics', () => {
       ['minWidth', '0'],
       ['flexBasis', '25%'],
       ['rowGap', '0.5rem'],
-      ['width', 'calc(100% - 20px)'],
+      ['width', 'min(100%, 20px)'],
       ['maxWidth', '80ch'],
       ['paddingLeft', '2ex'],
       ['height', 'clamp(1rem, 5vw, 3rem)'],
@@ -80,7 +80,7 @@ describe('CSS diagnostics', () => {
       (t.style as any)[prop] = value;
     }
     expect(formatCssDiagnostics()).toMatchInlineSnapshot(`
-      "not-implemented length: calc(100% - 20px) — calc() mixes % with a length, or doesn't parse, so it can't be evaluated before layout
+      "not-implemented length: min(100%, 20px) — min() mixes % with a length, or doesn't parse, so it can't be evaluated before layout
       unsupported-unit length: 80ch — unknown unit "ch", treated as CSS px
       unsupported-unit length: 2ex — unknown unit "ex", treated as CSS px"
     `);

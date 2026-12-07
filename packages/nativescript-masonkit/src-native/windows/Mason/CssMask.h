@@ -25,24 +25,18 @@
 #include <vector>
 #include <d2d1_3.h>
 #include <d2d1svg.h>
+#include "SvgDraw.h"
 #include <d2d1effects.h>
 #include <shlwapi.h>
-#include <winrt/Windows.Data.Json.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include "RoundedMask.h"
 #include "Decoration.h"
 
 namespace mason_cssmask
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace mucomp = winrt::xaml_composition;
     namespace wf = winrt::Windows::Foundation;
-    namespace json = winrt::Windows::Data::Json;
 
     // px plus a percentage of whatever the value is resolved against.
     struct Len
@@ -56,7 +50,7 @@ namespace mason_cssmask
     struct Image
     {
         enum class Kind { None, Svg, Raster, Linear, Radial, Conic } kind{ Kind::None };
-        std::string svg;
+        std::shared_ptr<mason_svgdraw::Document> svg;
         std::vector<uint8_t> pixels;
         uint32_t pixelWidth{ 0 }, pixelHeight{ 0 };
         // Linear: CSS angle. Conic: start angle. Radial/conic centre and radial radii are fractions
@@ -72,7 +66,15 @@ namespace mason_cssmask
         float circleRadius{ -1.0f };
         // Per stop: a 0-1 fraction or a length in DIPs (NaN when absent), sent when a length needs the line's size.
         std::vector<float> stopPct, stopPx;
-        // The SVG uses currentColor, kept as kCurrentColor until it's drawn.
+        // Per stop: the colour hint after it, as a fraction or DIPs (NaN when none).
+        std::vector<float> hintPct, hintPx;
+        // DIPs added to the centre and radii.
+        float cxPx{ 0.0f }, cyPx{ 0.0f }, rxPx{ 0.0f }, ryPx{ 0.0f };
+        // Ellipse extent: 0 closest-side, 1 farthest-side, 2 closest-corner, 3 farthest-corner.
+        int ellipse{ -1 };
+        // Per stop: paints with the element's color (currentColor).
+        std::vector<uint8_t> stopCurrent;
+        // The SVG or a gradient stop uses currentColor.
         bool currentColor{ false };
         bool Drawable() const { return kind != Kind::None; }
     };
@@ -100,10 +102,10 @@ namespace mason_cssmask
         int box{ BorderBox };
         int shape{ 0 }; // 0 box only, 1 inset, 2 circle, 3 ellipse, 4 polygon, 5 path
         std::vector<Len> values;
-        std::vector<int> kinds; // circle/ellipse radii: 0 length, 1 closest-side, 2 farthest-side
+        std::vector<int> kinds; // circle/ellipse radii: 0 length, 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner
         bool evenOdd{ false };
         std::string path;
-        // path() as absolute commands from svg-path.windows.ts: 0 M, 1 L, 2 C, 3 Q, 4 Z.
+        // path() as absolute commands: 0 M, 1 L, 2 C, 3 Q, 4 Z.
         std::vector<float> commands;
     };
 
@@ -176,229 +178,7 @@ namespace mason_cssmask
         bool operator==(Boxes const& o) const { return std::memcmp(this, &o, sizeof(Boxes)) == 0; }
     };
 
-    // currentColor in an SVG, as a placeholder that's swapped for the element's colour at paint
-    // time (the SVG is parsed again for every paint anyway).
-    inline constexpr std::string_view kCurrentColor = "#c0c0c1";
-
-    inline std::string MarkCurrentColor(std::string svg, bool& used)
-    {
-        constexpr std::string_view keyword = "currentcolor";
-        std::string out;
-        out.reserve(svg.size());
-        for (size_t i = 0; i < svg.size();)
-        {
-            bool match = i + keyword.size() <= svg.size();
-            for (size_t k = 0; match && k < keyword.size(); ++k)
-            {
-                match = std::tolower(static_cast<unsigned char>(svg[i + k])) == keyword[k];
-            }
-            if (match)
-            {
-                out += kCurrentColor;
-                i += keyword.size();
-                used = true;
-            }
-            else
-            {
-                out.push_back(svg[i++]);
-            }
-        }
-        return out;
-    }
-
-    // Direct2D's SVG renderer doesn't pass paint set on the root <svg> (Bootstrap Icons'
-    // fill="currentColor") down to the shapes, so it moves to a <g> around them.
-    inline std::string HoistRootPaint(std::string svg)
-    {
-        const size_t open = svg.find("<svg");
-        if (open == std::string::npos) return svg;
-        const size_t end = svg.find('>', open);
-        const size_t close = svg.rfind("</svg>");
-        if (end == std::string::npos || close == std::string::npos || close < end || svg[end - 1] == '/') return svg;
-        std::string attrs;
-        for (std::string_view name : { "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "opacity" })
-        {
-            const std::string tag = svg.substr(open, end - open);
-            for (size_t at = tag.find(name); at != std::string::npos; at = tag.find(name, at + 1))
-            {
-                const bool startOk = at > 0 && std::isspace(static_cast<unsigned char>(tag[at - 1]));
-                size_t eq = at + name.size();
-                while (eq < tag.size() && tag[eq] == ' ') ++eq;
-                if (!startOk || eq >= tag.size() || tag[eq] != '=') continue;
-                size_t q = eq + 1;
-                while (q < tag.size() && tag[q] == ' ') ++q;
-                if (q >= tag.size() || (tag[q] != '"' && tag[q] != '\'')) break;
-                const size_t qe = tag.find(tag[q], q + 1);
-                if (qe == std::string::npos) break;
-                attrs += " " + std::string(name) + "=" + tag.substr(q, qe - q + 1);
-                break;
-            }
-        }
-        if (attrs.empty()) return svg;
-        svg.insert(close, "</g>");
-        svg.insert(end + 1, "<g" + attrs + ">");
-        return svg;
-    }
-
-    inline std::string WithCurrentColor(std::string const& svg, uint32_t argb)
-    {
-        char hex[8];
-        std::snprintf(hex, sizeof(hex), "#%02x%02x%02x", (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
-        std::string out = svg;
-        for (size_t at = out.find(kCurrentColor); at != std::string::npos; at = out.find(kCurrentColor, at + 7)) out.replace(at, kCurrentColor.size(), hex);
-        return out;
-    }
-
-    // ---- JSON spec -----------------------------------------------------------------------------
-
     using Loader = std::function<Image(std::wstring const& source)>;
-
-    inline float Num(json::JsonArray const& a, uint32_t i, float fallback = 0.0f)
-    {
-        if (!a || i >= a.Size()) return fallback;
-        auto v = a.GetAt(i);
-        return v.ValueType() == json::JsonValueType::Number ? static_cast<float>(v.GetNumber()) : fallback;
-    }
-
-    inline json::JsonArray Arr(json::JsonObject const& o, wchar_t const* key)
-    {
-        if (!o || !o.HasKey(key)) return nullptr;
-        auto v = o.GetNamedValue(key);
-        return v.ValueType() == json::JsonValueType::Array ? v.GetArray() : nullptr;
-    }
-
-    inline Len LenAt(json::JsonArray const& a, uint32_t i)
-    {
-        return Len{ Num(a, i), Num(a, i + 1) };
-    }
-
-    inline Image ParseImage(json::IJsonValue const& value, Loader const& load)
-    {
-        Image image;
-        if (!value || value.ValueType() != json::JsonValueType::Object) return image;
-        auto o = value.GetObject();
-        const auto type = o.GetNamedString(L"t", L"");
-        if (type == L"img")
-        {
-            if (load) image = load(std::wstring{ o.GetNamedString(L"src", L"") });
-            return image;
-        }
-        if (auto s = Arr(o, L"s"))
-        {
-            for (uint32_t i = 0; i + 1 < s.Size(); i += 2)
-            {
-                // A float can't hold a 32-bit colour, so it's read as the double JSON gives.
-                auto argb = s.GetAt(i + 1);
-                const double color = argb.ValueType() == json::JsonValueType::Number ? argb.GetNumber() : 0.0;
-                image.stops.emplace_back(Num(s, i), static_cast<uint32_t>(static_cast<int64_t>(color)));
-            }
-        }
-        if (image.stops.empty()) return image;
-        image.repeating = o.GetNamedNumber(L"rp", 0.0) != 0.0;
-        image.circle = static_cast<int>(o.GetNamedNumber(L"ci", -1.0));
-        image.circleRadius = static_cast<float>(o.GetNamedNumber(L"cr", -1.0));
-        auto numbers = [&](wchar_t const* key, std::vector<float>& out)
-        {
-            if (auto a = Arr(o, key))
-            {
-                for (uint32_t i = 0; i < a.Size(); ++i)
-                {
-                    auto v = a.GetAt(i);
-                    out.push_back(v.ValueType() == json::JsonValueType::Number ? static_cast<float>(v.GetNumber()) : std::numeric_limits<float>::quiet_NaN());
-                }
-            }
-        };
-        numbers(L"p", image.stopPct);
-        numbers(L"l", image.stopPx);
-        if (image.stopPct.size() != image.stops.size() || image.stopPx.size() != image.stops.size())
-        {
-            image.stopPct.clear();
-            image.stopPx.clear();
-        }
-        if (auto c = Arr(o, L"c")) { image.cx = Num(c, 0, 0.5f); image.cy = Num(c, 1, 0.5f); }
-        if (auto r = Arr(o, L"r")) { image.rx = Num(r, 0, 0.5f); image.ry = Num(r, 1, 0.5f); }
-        image.angle = static_cast<float>(o.GetNamedNumber(L"a", 180.0));
-        if (auto k = Arr(o, L"k")) { image.cornerX = Num(k, 0, 0.0f); image.cornerY = Num(k, 1, 0.0f); }
-        if (type == L"lin") image.kind = Image::Kind::Linear;
-        else if (type == L"rad") image.kind = Image::Kind::Radial;
-        else if (type == L"con") image.kind = Image::Kind::Conic;
-        return image;
-    }
-
-    // Stops arrive as [offset, argb] with exact argb integers, which JSON numbers hold.
-    inline Spec Parse(std::wstring_view text, Loader const& load)
-    {
-        Spec spec;
-        json::JsonObject root{ nullptr };
-        if (text.empty() || !json::JsonObject::TryParse(winrt::hstring{ text }, root)) return spec;
-        if (auto layers = Arr(root, L"l"))
-        {
-            for (auto const& v : layers)
-            {
-                if (v.ValueType() != json::JsonValueType::Object) continue;
-                auto o = v.GetObject();
-                Layer layer;
-                if (o.HasKey(L"i")) layer.image = ParseImage(o.GetNamedValue(L"i"), load);
-                if (auto sz = Arr(o, L"sz"))
-                {
-                    layer.sizeKind = static_cast<int>(Num(sz, 0));
-                    if (layer.sizeKind == 0)
-                    {
-                        if (Num(sz, 1) != 0.0f) layer.width = LenAt(sz, 2);
-                        if (Num(sz, 4) != 0.0f) layer.height = LenAt(sz, 5);
-                    }
-                }
-                if (auto p = Arr(o, L"p")) { layer.x = LenAt(p, 0); layer.y = LenAt(p, 2); }
-                if (auto r = Arr(o, L"r")) { layer.repeatX = static_cast<int>(Num(r, 0)); layer.repeatY = static_cast<int>(Num(r, 1)); }
-                layer.origin = static_cast<int>(o.GetNamedNumber(L"o", PaddingBox));
-                layer.clip = static_cast<int>(o.GetNamedNumber(L"c", BorderBox));
-                layer.mode = static_cast<int>(o.GetNamedNumber(L"m", 0));
-                layer.composite = static_cast<int>(o.GetNamedNumber(L"k", 0));
-                layer.blend = static_cast<int>(o.GetNamedNumber(L"b", 0));
-                layer.attachment = static_cast<int>(o.GetNamedNumber(L"a", 0));
-                if (layer.clip == TextClip) spec.hasTextClip = true;
-                spec.layers.push_back(std::move(layer));
-            }
-        }
-        if (root.HasKey(L"cp") && root.GetNamedValue(L"cp").ValueType() == json::JsonValueType::Object)
-        {
-            auto o = root.GetNamedObject(L"cp");
-            ClipShape clip;
-            clip.box = static_cast<int>(o.GetNamedNumber(L"b", BorderBox));
-            clip.shape = static_cast<int>(o.GetNamedNumber(L"s", 0));
-            if (auto v = Arr(o, L"v")) for (uint32_t i = 0; i + 1 < v.Size(); i += 2) clip.values.push_back(LenAt(v, i));
-            if (auto k = Arr(o, L"k")) for (uint32_t i = 0; i < k.Size(); ++i) clip.kinds.push_back(static_cast<int>(Num(k, i)));
-            clip.evenOdd = o.GetNamedBoolean(L"e", false);
-            clip.path = winrt::to_string(o.GetNamedString(L"d", L""));
-            if (auto pc = Arr(o, L"pc")) for (uint32_t i = 0; i < pc.Size(); ++i) clip.commands.push_back(Num(pc, i));
-            spec.clip = std::move(clip);
-        }
-        if (root.HasKey(L"mb") && root.GetNamedValue(L"mb").ValueType() == json::JsonValueType::Object)
-        {
-            auto o = root.GetNamedObject(L"mb");
-            NineSlice nine;
-            if (o.HasKey(L"i")) nine.image = ParseImage(o.GetNamedValue(L"i"), load);
-            auto sl = Arr(o, L"sl");
-            auto w = Arr(o, L"w");
-            auto out = Arr(o, L"o");
-            auto r = Arr(o, L"r");
-            for (int i = 0; i < 4; ++i)
-            {
-                nine.slice[i] = Num(sl, i * 2);
-                nine.slicePct[i] = Num(sl, i * 2 + 1) != 0.0f;
-                nine.widthKind[i] = static_cast<int>(Num(w, i * 3));
-                nine.width[i] = LenAt(w, i * 3 + 1);
-                nine.outsetKind[i] = static_cast<int>(Num(out, i * 2));
-                nine.outset[i] = Num(out, i * 2 + 1);
-            }
-            nine.fill = o.GetNamedBoolean(L"f", false);
-            nine.repeatX = static_cast<int>(Num(r, 0, Stretch));
-            nine.repeatY = static_cast<int>(Num(r, 1, Stretch));
-            nine.luminance = o.GetNamedBoolean(L"lum", false);
-            spec.border = std::move(nine);
-        }
-        return spec;
-    }
 
     // ---- Drawing -------------------------------------------------------------------------------
 
@@ -435,194 +215,13 @@ namespace mason_cssmask
         return doc;
     }
 
-    // The SVG's own size in CSS px: its width/height, else its viewBox. 0 when it has neither.
-    inline D2D1_SIZE_F SvgSize(ID2D1SvgDocument* doc)
-    {
-        winrt::com_ptr<ID2D1SvgElement> root;
-        doc->GetRoot(root.put());
-        if (!root) return {};
-        D2D1_SVG_LENGTH w{}, h{};
-        const bool hasW = root->IsAttributeSpecified(L"width") && SUCCEEDED(root->GetAttributeValue(L"width", &w)) && w.units == D2D1_SVG_LENGTH_UNITS_NUMBER;
-        const bool hasH = root->IsAttributeSpecified(L"height") && SUCCEEDED(root->GetAttributeValue(L"height", &h)) && h.units == D2D1_SVG_LENGTH_UNITS_NUMBER;
-        D2D1_SVG_VIEWBOX box{};
-        const bool hasBox = root->IsAttributeSpecified(L"viewBox") && SUCCEEDED(root->GetAttributeValue(L"viewBox", D2D1_SVG_ATTRIBUTE_POD_TYPE_VIEWBOX, &box, sizeof(box)));
-        D2D1_SIZE_F size{ hasW ? w.value : 0.0f, hasH ? h.value : 0.0f };
-        if (hasBox && box.width > 0.0f && box.height > 0.0f)
-        {
-            if (!hasW && !hasH) size = { box.width, box.height };
-            else if (!hasW) size.width = size.height * box.width / box.height;
-            else if (!hasH) size.height = size.width * box.height / box.width;
-        }
-        return size;
-    }
-
     inline winrt::com_ptr<ID2D1Image> Luminance(ID2D1DeviceContext* ctx, ID2D1Image* input);
-
-    // A drawn element of an SVG document and the mask segment it is in (ids from SvgRewrite.h).
-    struct SvgLeaf
-    {
-        winrt::com_ptr<ID2D1SvgElement> element;
-        int kind{ 0 }; // 0 outside masks, 1 masked element `index`, 2 mask content `index`
-        int index{ 0 };
-        bool shown{ true };
-    };
-
-    struct SvgMaskContent
-    {
-        winrt::com_ptr<ID2D1SvgElement> group;
-        bool luminance{ true };
-    };
-
-    inline std::wstring SvgTag(ID2D1SvgElement* element)
-    {
-        const UINT32 n = element->GetTagNameLength();
-        std::wstring s(n + 1, L'\0');
-        if (FAILED(element->GetTagName(s.data(), n + 1))) return {};
-        s.resize(n);
-        return s;
-    }
-
-    inline std::wstring SvgId(ID2D1SvgElement* element)
-    {
-        UINT32 n = 0;
-        if (!element->IsAttributeSpecified(L"id") || FAILED(element->GetAttributeValueLength(L"id", D2D1_SVG_ATTRIBUTE_STRING_TYPE_ID, &n))) return {};
-        std::wstring s(n + 1, L'\0');
-        if (FAILED(element->GetAttributeValue(L"id", D2D1_SVG_ATTRIBUTE_STRING_TYPE_ID, s.data(), n + 1))) return {};
-        s.resize(n);
-        return s;
-    }
-
-    // Leaves in document order; outside masks, `index` counts the masked elements before them.
-    inline void CollectSvgLeaves(ID2D1SvgElement* parent, int kind, int index, int& masks, std::vector<SvgLeaf>& leaves,
-        std::unordered_map<int, SvgMaskContent>& contents)
-    {
-        winrt::com_ptr<ID2D1SvgElement> child;
-        parent->GetFirstChild(child.put());
-        while (child)
-        {
-            const std::wstring tag = SvgTag(child.get());
-            const std::wstring id = SvgId(child.get());
-            if (id.rfind(L"__mason_mask_", 0) == 0)
-            {
-                const int k = static_cast<int>(std::wcstol(id.c_str() + 13, nullptr, 10));
-                CollectSvgLeaves(child.get(), 1, k, masks, leaves, contents);
-                masks = (std::max)(masks, k + 1);
-            }
-            else if (id.rfind(L"__mason_maskc_", 0) == 0 || id.rfind(L"__mason_maska_", 0) == 0)
-            {
-                const int k = static_cast<int>(std::wcstol(id.c_str() + 14, nullptr, 10));
-                contents[k] = { child, id[12] == L'c' };
-                CollectSvgLeaves(child.get(), 2, k, masks, leaves, contents);
-            }
-            else if (tag == L"path" || tag == L"rect" || tag == L"circle" || tag == L"ellipse" || tag == L"line" || tag == L"polyline"
-                || tag == L"polygon" || tag == L"image" || tag == L"use")
-            {
-                D2D1_SVG_DISPLAY display = D2D1_SVG_DISPLAY_INLINE;
-                if (child->IsAttributeSpecified(L"display")) child->GetAttributeValue(L"display", D2D1_SVG_ATTRIBUTE_POD_TYPE_DISPLAY, &display, sizeof(display));
-                leaves.push_back({ child, kind, kind == 0 ? masks : index, display != D2D1_SVG_DISPLAY_NONE });
-            }
-            else if (tag == L"g" || tag == L"svg" || tag == L"a" || tag == L"switch")
-            {
-                CollectSvgLeaves(child.get(), kind, index, masks, leaves, contents);
-            }
-            winrt::com_ptr<ID2D1SvgElement> next;
-            parent->GetNextChild(child.get(), next.put());
-            child = next;
-        }
-    }
-
-    inline void SetSvgDisplay(ID2D1SvgElement* element, bool shown)
-    {
-        const D2D1_SVG_DISPLAY display = shown ? D2D1_SVG_DISPLAY_INLINE : D2D1_SVG_DISPLAY_NONE;
-        element->SetAttributeValue(L"display", D2D1_SVG_ATTRIBUTE_POD_TYPE_DISPLAY, &display, sizeof(display));
-    }
-
-    // Draws the document in document order, each masked element and its mask's content drawn
-    // offscreen and composited (Direct2D's SVG renderer has no masks). The target must be a bitmap
-    // with nothing pushed, as DrawImage's tiles are.
-    inline void DrawSvgSegments(ID2D1DeviceContext* ctx, ID2D1DeviceContext5* ctx5, ID2D1SvgDocument* doc, ID2D1SvgElement* root)
-    {
-        std::vector<SvgLeaf> leaves;
-        std::unordered_map<int, SvgMaskContent> contents;
-        int masks = 0;
-        CollectSvgLeaves(root, 0, 0, masks, leaves, contents);
-        winrt::com_ptr<ID2D1Image> target;
-        ctx->GetTarget(target.put());
-        auto bitmap = target.try_as<ID2D1Bitmap>();
-        if (masks == 0 || !bitmap)
-        {
-            ctx5->DrawSvgDocument(doc);
-            return;
-        }
-        const D2D1_SIZE_U px = bitmap->GetPixelSize();
-        D2D1_MATRIX_3X2_F transform;
-        ctx->GetTransform(&transform);
-        auto show = [&](int kind, int index)
-        {
-            for (auto& leaf : leaves) SetSvgDisplay(leaf.element.get(), leaf.shown && leaf.kind == kind && leaf.index == index);
-        };
-        for (int k = 0; k <= masks; ++k)
-        {
-            show(0, k);
-            ctx5->DrawSvgDocument(doc);
-            if (k == masks) break;
-            auto it = contents.find(k);
-            auto drawn = TargetBitmap(ctx, px.width, px.height);
-            auto mask = TargetBitmap(ctx, px.width, px.height);
-            if (it == contents.end() || !drawn || !mask) continue;
-            show(1, k);
-            ctx->SetTarget(drawn.get());
-            ctx->Clear(D2D1::ColorF(0, 0, 0, 0));
-            ctx5->DrawSvgDocument(doc);
-            show(2, k);
-            SetSvgDisplay(it->second.group.get(), true);
-            ctx->SetTarget(mask.get());
-            ctx->Clear(D2D1::ColorF(0, 0, 0, 0));
-            ctx5->DrawSvgDocument(doc);
-            SetSvgDisplay(it->second.group.get(), false);
-            winrt::com_ptr<ID2D1Image> coverage = mask;
-            if (it->second.luminance) if (auto lum = Luminance(ctx, mask.get())) coverage = lum;
-            ctx->SetTransform(D2D1::Matrix3x2F::Identity());
-            ctx->SetTarget(drawn.get());
-            ctx->DrawImage(coverage.get(), D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_DESTINATION_IN);
-            ctx->SetTarget(target.get());
-            ctx->DrawImage(drawn.get(), D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
-            ctx->SetTransform(transform);
-        }
-        for (auto& leaf : leaves) SetSvgDisplay(leaf.element.get(), leaf.shown);
-    }
-
-    // Draws an SVG to fill `size` (its viewBox maps onto it as the SVG asks).
-    inline void DrawSvg(ID2D1DeviceContext* ctx, ID2D1SvgDocument* doc, D2D1_SIZE_F size)
-    {
-        winrt::com_ptr<ID2D1SvgElement> root;
-        doc->GetRoot(root.put());
-        if (!root) return;
-        // Without a viewBox the content wouldn't scale to the tile; give it one from its own size.
-        if (!root->IsAttributeSpecified(L"viewBox"))
-        {
-            const D2D1_SIZE_F own = SvgSize(doc);
-            if (own.width > 0.0f && own.height > 0.0f)
-            {
-                const D2D1_SVG_VIEWBOX box{ 0.0f, 0.0f, own.width, own.height };
-                root->SetAttributeValue(L"viewBox", D2D1_SVG_ATTRIBUTE_POD_TYPE_VIEWBOX, &box, sizeof(box));
-            }
-        }
-        const D2D1_SVG_LENGTH full{ 100.0f, D2D1_SVG_LENGTH_UNITS_PERCENTAGE };
-        root->SetAttributeValue(L"width", full);
-        root->SetAttributeValue(L"height", full);
-        doc->SetViewportSize(size);
-        if (auto ctx5 = Svg5(ctx)) DrawSvgSegments(ctx, ctx5.get(), doc, root.get());
-    }
 
     // An image's natural size in CSS px, 0 on an axis it lacks. Gradients have none.
     inline D2D1_SIZE_F NaturalSize(ID2D1DeviceContext* ctx, Image const& image)
     {
         if (image.kind == Image::Kind::Raster) return { static_cast<float>(image.pixelWidth), static_cast<float>(image.pixelHeight) };
-        if (image.kind == Image::Kind::Svg)
-        {
-            if (auto doc = SvgDocument(ctx, image.svg, { 1.0f, 1.0f })) return SvgSize(doc.get());
-        }
+        if (image.kind == Image::Kind::Svg && image.svg) return { image.svg->width, image.svg->height };
         return {};
     }
 
@@ -672,7 +271,31 @@ namespace mason_cssmask
         ramp.from = ramp.wrap ? positions.front() : (std::min)(positions.front(), 0.0f);
         ramp.to = ramp.wrap ? positions.back() : (std::max)(positions.back(), 1.0f);
         const float span = ramp.to - ramp.from;
-        for (size_t i = 0; i < positions.size(); ++i) ramp.stops.push_back({ (positions[i] - ramp.from) / span, ColorOf(image.stops[i].second) });
+        const bool hints = image.hintPct.size() == positions.size();
+        for (size_t i = 0; i < positions.size(); ++i)
+        {
+            ramp.stops.push_back({ (positions[i] - ramp.from) / span, ColorOf(image.stops[i].second) });
+            if (!hints || i + 1 >= positions.size()) continue;
+            float h = !std::isnan(image.hintPx[i]) ? (length > 0.0f ? image.hintPx[i] / length : std::numeric_limits<float>::quiet_NaN()) : image.hintPct[i];
+            const float a = positions[i], b = positions[i + 1];
+            if (std::isnan(h) || b - a <= 1e-6f) continue;
+            const float hint = ((std::clamp)(h, a, b) - a) / (b - a);
+            if (std::abs(hint - 0.5f) < 1e-3f) continue;
+            const auto from = ColorOf(image.stops[i].second), to = ColorOf(image.stops[i + 1].second);
+            if (hint <= 0.0f || hint >= 1.0f)
+            {
+                ramp.stops.push_back({ ((hint <= 0.0f ? a : b) - ramp.from) / span, hint <= 0.0f ? to : from });
+                continue;
+            }
+            const float exponent = std::log(0.5f) / std::log(hint);
+            const int samples = length > 0.0f ? (std::clamp)(static_cast<int>((b - a) * length / 2.0f), 2, 16) : 16;
+            for (int k = 1; k < samples; ++k)
+            {
+                const float t = static_cast<float>(k) / samples, w = std::pow(t, exponent);
+                ramp.stops.push_back({ (a + (b - a) * t - ramp.from) / span,
+                    D2D1::ColorF(from.r + (to.r - from.r) * w, from.g + (to.g - from.g) * w, from.b + (to.b - from.b) * w, from.a + (to.a - from.a) * w) });
+            }
+        }
         if (ramp.stops.size() == 1) ramp.stops.push_back({ 1.0f, ramp.stops[0].color });
         return ramp;
     }
@@ -732,9 +355,19 @@ namespace mason_cssmask
     }
 
     // Draws `image` to fill the rect (0, 0, w, h) in the current transform.
-    inline void DrawImage(ID2D1DeviceContext* ctx, Image const& image, float w, float h, uint32_t color = 0xFF000000, float unit = 1.0f)
+    inline void DrawImage(ID2D1DeviceContext* ctx, Image const& source, float w, float h, uint32_t color = 0xFF000000, float unit = 1.0f)
     {
         if (w <= 0.0f || h <= 0.0f) return;
+        Image withColor;
+        if (!source.stopCurrent.empty())
+        {
+            withColor = source;
+            for (size_t i = 0; i < withColor.stops.size() && i < withColor.stopCurrent.size(); ++i)
+            {
+                if (withColor.stopCurrent[i]) withColor.stops[i].second = color;
+            }
+        }
+        Image const& image = source.stopCurrent.empty() ? source : withColor;
         const auto rect = D2D1::RectF(0.0f, 0.0f, w, h);
         switch (image.kind)
         {
@@ -742,7 +375,7 @@ namespace mason_cssmask
         {
             D2D1_MATRIX_3X2_F transform;
             ctx->GetTransform(&transform);
-            if (auto doc = SvgDocument(ctx, image.currentColor ? WithCurrentColor(image.svg, color) : image.svg, { w, h })) DrawSvg(ctx, doc.get(), { w, h });
+            if (image.svg) mason_svgdraw::Draw(ctx, *image.svg, { w, h }, color);
             ctx->SetTransform(transform);
             break;
         }
@@ -780,11 +413,19 @@ namespace mason_cssmask
         }
         case Image::Kind::Radial:
         {
-            float rx = image.rx * w, ry = image.ry * h;
+            const float px = image.cx * w + image.cxPx * unit, py = image.cy * h + image.cyPx * unit;
+            const float sx = (std::min)(px, w - px), sy = (std::min)(py, h - py);
+            const float fx = (std::max)(px, w - px), fy = (std::max)(py, h - py);
+            float rx = (std::max)(image.rx * w + image.rxPx * unit, 0.001f), ry = (std::max)(image.ry * h + image.ryPx * unit, 0.001f);
+            if (image.ellipse >= 0)
+            {
+                const float k = image.ellipse >= 2 ? 1.41421356f : 1.0f;
+                const bool closest = image.ellipse == 0 || image.ellipse == 2;
+                rx = (std::max)((closest ? sx : fx) * k, 0.001f);
+                ry = (std::max)((closest ? sy : fy) * k, 0.001f);
+            }
             if (image.circle >= 0 || image.circleRadius >= 0.0f)
             {
-                const float sx = (std::min)(image.cx, 1.0f - image.cx) * w, sy = (std::min)(image.cy, 1.0f - image.cy) * h;
-                const float fx = (std::max)(image.cx, 1.0f - image.cx) * w, fy = (std::max)(image.cy, 1.0f - image.cy) * h;
                 float r = image.circleRadius * unit;
                 if (image.circleRadius < 0.0f)
                 {
@@ -820,7 +461,7 @@ namespace mason_cssmask
             auto stops = Collection(ctx, ramp.stops, ramp.wrap);
             winrt::com_ptr<ID2D1RadialGradientBrush> brush;
             if (stops && scale > 0.0f && SUCCEEDED(ctx->CreateRadialGradientBrush(
-                D2D1::RadialGradientBrushProperties({ image.cx * w, image.cy * h }, {}, rx * scale, ry * scale), stops.get(), brush.put())))
+                D2D1::RadialGradientBrushProperties({ px, py }, {}, rx * scale, ry * scale), stops.get(), brush.put())))
             {
                 ctx->FillRectangle(rect, brush.get());
             }
@@ -831,7 +472,7 @@ namespace mason_cssmask
             // Direct2D has no conic gradient: one solid wedge per degree, drawn aliased so they meet.
             winrt::com_ptr<ID2D1Factory> factory;
             ctx->GetFactory(factory.put());
-            const D2D1_POINT_2F c{ image.cx * w, image.cy * h };
+            const D2D1_POINT_2F c{ image.cx * w + image.cxPx * unit, image.cy * h + image.cyPx * unit };
             const float reach = std::hypot((std::max)(c.x, w - c.x), (std::max)(c.y, h - c.y)) + 2.0f;
             const auto aa = ctx->GetAntialiasMode();
             ctx->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
@@ -1068,6 +709,9 @@ namespace mason_cssmask
             {
                 if (k == 1) return (std::min)(closeA, closeB);
                 if (k == 2) return (std::max)(closeA, closeB);
+                // Corner keywords keep the box's aspect ratio (CSS Shapes 2).
+                if (k == 3) return (std::min)(closeA, closeB) * std::sqrt(2.0f);
+                if (k == 4) return (std::max)(closeA, closeB) * std::sqrt(2.0f);
                 return len.Of(reference);
             };
             float rx, ry;
@@ -1076,7 +720,11 @@ namespace mason_cssmask
                 const int k = kind(0);
                 const float closest = (std::min)({ sides[0], sides[1], sides[2], sides[3] });
                 const float farthest = (std::max)({ sides[0], sides[1], sides[2], sides[3] });
-                rx = ry = k == 1 ? closest : k == 2 ? farthest : v(2).Of(std::sqrt(w * w + h * h) / std::sqrt(2.0f));
+                float corners[4] = { std::hypot(sides[0], sides[2]), std::hypot(sides[1], sides[2]), std::hypot(sides[0], sides[3]), std::hypot(sides[1], sides[3]) };
+                rx = ry = k == 1 ? closest : k == 2 ? farthest
+                    : k == 3 ? (std::min)({ corners[0], corners[1], corners[2], corners[3] })
+                    : k == 4 ? (std::max)({ corners[0], corners[1], corners[2], corners[3] })
+                    : v(2).Of(std::sqrt(w * w + h * h) / std::sqrt(2.0f));
             }
             else
             {
@@ -1730,8 +1378,8 @@ namespace mason_cssmask
         if (!painted.surface)
         {
             painted.surface = device->graphics.CreateDrawingSurface({ w, h },
-                winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+                winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
         }
         else if (painted.surface.Size().Width != w || painted.surface.Size().Height != h)
         {
@@ -2155,7 +1803,7 @@ namespace mason_cssmask
     inline void RepaintTextClips(mux::UIElement const& element, bool ancestors)
     {
         if (g_textClips <= 0) return;
-        for (auto e = element; e; e = ancestors ? winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent(e).try_as<mux::UIElement>() : nullptr)
+        for (auto e = element; e; e = ancestors ? winrt::xaml::Media::VisualTreeHelper::GetParent(e).try_as<mux::UIElement>() : nullptr)
         {
             auto* entry = Find(e);
             if (entry && entry->background && entry->background->hasTextClip) RepaintBackground(e);
@@ -2205,9 +1853,9 @@ namespace mason_cssmask
         auto brush = PaintBackgroundFor(element, *entry, color, textColor, scale);
         if (brush && entry->watched == Unanchored && !entry->unhooks.empty())
         {
-            if (auto queue = element.DispatcherQueue())
+            if (auto queue = winrt::ns_xaml::DispatcherQueueOf(element))
             {
-                queue.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
+                queue.TryEnqueue(winrt::xaml_dispatching::DispatcherQueuePriority::Low,
                     [weak = winrt::make_weak(element)] { if (auto e = weak.get()) RepaintBackground(e); });
             }
         }

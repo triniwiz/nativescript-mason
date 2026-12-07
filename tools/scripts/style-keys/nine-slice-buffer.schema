@@ -1,0 +1,28 @@
+# 9-slice buffer layout (little-endian): header | 12 values | image | source.
+# Values: slice top right bottom left, then width, then outset. The image is a background
+# buffer with one layer; the source is the source image as CSS text, for telling images apart.
+# An empty buffer means nothing is drawn. Regenerate with `npm run gen:style-keys`.
+
+[header]
+FILL                   u8       # 1 when the slice keeps the middle
+REPEAT_X               u8       # REPEAT
+REPEAT_Y               u8       # REPEAT
+LUMINANCE              u8       # 1 for mask-border-mode: luminance
+IMAGE_BYTES            u32
+SOURCE_BYTES           u32
+
+[value]
+VALUE                  f32
+KIND                   u8       # KIND
+UNIT                   u8       # background buffer UNIT for LENGTH
+
+[enum KIND]
+NUMBER                          # slice: image units; width and outset: multiple of the border width
+LENGTH
+AUTO
+
+[enum REPEAT]
+STRETCH
+REPEAT
+ROUND
+SPACE

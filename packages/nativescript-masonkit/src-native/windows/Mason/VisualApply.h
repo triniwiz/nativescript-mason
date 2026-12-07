@@ -6,11 +6,6 @@
 #include <cstring>
 #include <unordered_map>
 #include <winrt/Windows.UI.Xaml.Interop.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/NativeScript.Mason.h>
@@ -31,10 +26,10 @@ namespace mason_events
 namespace mason_visual
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxm = winrt::xaml::Media;
+    namespace mucomp = winrt::xaml_composition;
 
     enum : uint32_t
     {

@@ -33,13 +33,13 @@ Plain XAML children of a Mason `View` are measured through a Mason measure callb
 
 ## Differences from iOS and Android
 
-- **Styling is parsed in TypeScript.** Masks, `clip-path`, `mask-border`, `border-image` and `url()` backgrounds are resolved in TS (`mask.windows.ts`) and handed to the native `Css` class as a spec. Rendering uses Direct2D and Composition.
+- **Rendering uses Direct2D and Composition.** Backgrounds, masks, `clip-path`, `mask-border` and `border-image` are parsed by the shared Rust core, as on every platform; TS hands the values to the native `Css` class as written.
 - **`innerHTML`** is parsed in TypeScript on Windows and builds the same element classes the templates use (`inner-html.windows.ts`). On iOS and Android a native HTML parser builds the tree.
 - **Text** is laid out and drawn with DirectWrite. Inline boxes (inline-blocks, buttons, images and inputs inside text) stay live XAML children, so they get real input and accessibility.
 - **Box shadows** are always drawn through Composition. `setBoxShadowRenderMode` and `setBoxShadowSoftwareRasterScale` exist but do nothing.
 - **Gradients.** `conic-gradient` and `repeating-*` gradients work in backgrounds, masks and border images; the stops are tiled in TS before they reach Direct2D.
 - **`clip-path`.** A tap outside the clip shape, including a `path()`, goes to whatever is underneath.
-- **SVG** (backgrounds, masks, border images and `Img`) is drawn by Direct2D's SVG renderer. `<style>` sheets, `<use>` of a `<symbol>` and a plain `href` are rewritten into what it draws first. Text becomes DirectWrite glyph outlines from installed fonts, markers become transformed copies of their content, and a pattern fill becomes tiled copies clipped to the shape. Masks are composited when the SVG is drawn. A pattern on a stroke uses the paint's fallback color, and a mask inside a masked element is not applied.
+- **SVG** (backgrounds, masks, border images and `Img`) is parsed by mason-core and drawn with Direct2D geometry, brushes and layers. Text becomes DirectWrite glyph outlines from installed fonts.
 - **`background-attachment`.** A background whose layers are all `fixed` (clipped to the border box), or all `scroll` on a scroll container, is painted once and moved by the compositor as the view scrolls. Other mixes of `fixed` or `scroll` layers are repainted after each scroll step.
 - **Checkboxes and radios** with `appearance: none` keep the WinUI control underneath (invisible, still focusable and tappable) so the CSS box is what you see.
 - **Accessibility.** Links and clickable inline elements are exposed to UI Automation as children of the text, and `<summary>` exposes the Expand/Collapse pattern.

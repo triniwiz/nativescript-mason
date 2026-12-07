@@ -1,0 +1,34 @@
+# Filter buffer layout (little-endian): header | functions, in source order.
+# Lengths use the background buffer's UNIT codes. Regenerate with `npm run gen:style-keys`.
+
+[header]
+COUNT                  u32
+
+[func]
+KIND                   u8       # KIND
+FLAGS                  u8       # FLAG bits
+UNIT_0                 u8       # blur and drop-shadow x: UNIT of VALUE_0
+UNIT_1                 u8       # drop-shadow y
+UNIT_2                 u8       # drop-shadow blur
+RESERVED_0             u8
+RESERVED_1             u8
+RESERVED_2             u8
+VALUE_0                f32      # amount (1 = 100%), degrees, or a length
+VALUE_1                f32
+VALUE_2                f32
+ARGB                   u32      # drop-shadow colour unless CURRENT_COLOR
+
+[enum KIND]
+BLUR
+BRIGHTNESS
+CONTRAST
+GRAYSCALE
+HUE_ROTATE
+INVERT
+OPACITY
+SATURATE
+SEPIA
+DROP_SHADOW
+
+[enum FLAG]
+CURRENT_COLOR @1

@@ -9,6 +9,8 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Region
 import android.view.MotionEvent
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -18,8 +20,8 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /*
- * CSS Masking 1 `clip-path` with the CSS Shapes 1 basic shapes. Parsing and geometry are
- * pure Kotlin (JVM-tested); lengths stay in CSS units until a [LengthContext] resolves them
+ * CSS Masking 1 `clip-path` with the CSS Shapes 1 basic shapes. mason-core parses the value
+ * into a clip-path buffer; lengths stay in CSS units until a [LengthContext] resolves them
  * to device px at draw time. Touches outside the shape are refused.
  */
 
@@ -96,18 +98,7 @@ internal data class RectBox(val l: Float, val t: Float, val r: Float, val b: Flo
 }
 
 /** `<geometry-box>`. The SVG boxes have no meaning for a Mason box: border box. */
-enum class GeometryBox { BORDER_BOX, PADDING_BOX, CONTENT_BOX, MARGIN_BOX;
-
-  companion object {
-    fun parse(value: String): GeometryBox? = when (value.trim().lowercase()) {
-      "border-box", "fill-box", "stroke-box", "view-box" -> BORDER_BOX
-      "padding-box" -> PADDING_BOX
-      "content-box" -> CONTENT_BOX
-      "margin-box" -> MARGIN_BOX
-      else -> null
-    }
-  }
-}
+enum class GeometryBox { BORDER_BOX, PADDING_BOX, CONTENT_BOX, MARGIN_BOX }
 
 /** A circle/ellipse radius: a length or a side/corner keyword. */
 internal sealed class ShapeRadius {
@@ -118,15 +109,12 @@ internal sealed class ShapeRadius {
   object FarthestCorner : ShapeRadius()
 }
 
-/** One axis of a `<position>`: an offset from the start edge, or from the end edge. */
-internal data class PositionAxis(val offset: CssLength, val fromEnd: Boolean = false) {
-  fun resolve(size: Float, ctx: LengthContext): Float {
-    val v = offset.toPx(size, ctx)
-    return if (fromEnd) size - v else v
-  }
+/** One axis of a `<position>`: `fraction * size + offset`. */
+internal data class PositionAxis(val fraction: Float, val offset: CssLength = CssLength.ZERO) {
+  fun resolve(size: Float, ctx: LengthContext): Float = fraction * size + offset.toPx(size, ctx)
 
   companion object {
-    val CENTER = PositionAxis(CssLength.FIFTY_PERCENT)
+    val CENTER = PositionAxis(0.5f)
   }
 }
 
@@ -164,253 +152,91 @@ internal sealed class BasicShape {
 /** A parsed `clip-path`: a shape in a reference box, or just the box's own (rounded) shape. */
 internal data class ClipPathValue(val shape: BasicShape?, val box: GeometryBox)
 
-// MARK: - Parsing
+// MARK: - Decoding
+
+private val CLIP_UNITS = arrayOf("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")
+
+private fun clipLength(unit: Int, value: Float): CssLength? = when {
+  unit == BackgroundBuffer.Unit.ABSENT -> null
+  value == 0f -> CssLength.ZERO
+  unit == BackgroundBuffer.Unit.PERCENT -> CssLength(value * 100f, "%")
+  else -> CssLength(value, CLIP_UNITS.getOrNull(unit))
+}
 
 /** The value as a clip, or null for `none`, `url()` (no SVG `<clipPath>` here) and invalid input. */
 internal fun parseClipPath(value: String): ClipPathValue? {
   val v = value.trim()
   if (v.isEmpty() || v.equals("none", ignoreCase = true)) return null
-  var shape: BasicShape? = null
-  var box: GeometryBox? = null
-  for (token in splitTopLevelWhitespace(v)) {
-    val lower = token.lowercase()
-    if (lower.startsWith("url(")) return null
-    val b = GeometryBox.parse(lower)
-    when {
-      b != null -> {
-        if (box != null) return null
-        box = b
-      }
-
-      token.endsWith(")") && token.indexOf('(') > 0 -> {
-        if (shape != null) return null
-        shape = parseBasicShape(token) ?: return null
-      }
-
-      else -> return null
-    }
-  }
-  if (shape == null && box == null) return null
-  return ClipPathValue(shape, box ?: GeometryBox.BORDER_BOX)
+  return decodeClipPath(ParseScratch.parse { Style.nativeParseClipPath(v, it) } ?: return null)
 }
 
-internal fun parseBasicShape(token: String): BasicShape? {
-  val open = token.indexOf('(')
-  val close = token.lastIndexOf(')')
-  if (open <= 0 || close < open) return null
-  val name = token.substring(0, open).trim().lowercase()
-  val body = token.substring(open + 1, close).trim()
-  return when (name) {
-    "inset" -> parseInset(body)
-    "rect" -> parseRectShape(body)
-    "xywh" -> parseXywh(body)
-    "circle" -> parseCircle(body)
-    "ellipse" -> parseEllipse(body)
-    "polygon" -> parsePolygon(body)
-    "path" -> parsePathShape(body)
+internal fun decodeClipPath(b: ByteBuffer): ClipPathValue {
+  val h = ClipPathBuffer.Header
+  fun u8(at: Int) = b.get(at).toInt() and 0xFF
+  fun len(unitAt: Int, valueAt: Int) = clipLength(u8(unitAt), b.getFloat(valueAt))
+  fun edges(): List<CssLength?> = listOf(
+    len(h.EDGE_0_UNIT, h.EDGE_0), len(h.EDGE_1_UNIT, h.EDGE_1), len(h.EDGE_2_UNIT, h.EDGE_2), len(h.EDGE_3_UNIT, h.EDGE_3)
+  )
+  fun radii(): List<CssLength>? {
+    if (u8(h.ROUND) == 0) return null
+    val units = intArrayOf(h.CORNER_0_UNIT, h.CORNER_1_UNIT, h.CORNER_2_UNIT, h.CORNER_3_UNIT, h.CORNER_4_UNIT, h.CORNER_5_UNIT, h.CORNER_6_UNIT, h.CORNER_7_UNIT)
+    val values = intArrayOf(h.CORNER_0, h.CORNER_1, h.CORNER_2, h.CORNER_3, h.CORNER_4, h.CORNER_5, h.CORNER_6, h.CORNER_7)
+    return List(8) { len(units[it], values[it]) ?: CssLength.ZERO }
+  }
+  fun radius(kindAt: Int, unitAt: Int, valueAt: Int): ShapeRadius = when (u8(kindAt)) {
+    ClipPathBuffer.Radius.FARTHEST_SIDE -> ShapeRadius.FarthestSide
+    ClipPathBuffer.Radius.CLOSEST_CORNER -> ShapeRadius.ClosestCorner
+    ClipPathBuffer.Radius.FARTHEST_CORNER -> ShapeRadius.FarthestCorner
+    ClipPathBuffer.Radius.LENGTH -> ShapeRadius.Length(len(unitAt, valueAt) ?: CssLength.ZERO)
+    else -> ShapeRadius.ClosestSide
+  }
+  fun center() = ShapePosition(
+    PositionAxis(b.getFloat(h.CENTER_X_FRACTION), len(h.CENTER_X_UNIT, h.CENTER_X_OFFSET) ?: CssLength.ZERO),
+    PositionAxis(b.getFloat(h.CENTER_Y_FRACTION), len(h.CENTER_Y_UNIT, h.CENTER_Y_OFFSET) ?: CssLength.ZERO),
+  )
+  val evenOdd = u8(h.EVEN_ODD) == 1
+  val pointsAt = h.STRIDE
+  val pointCount = b.getInt(h.POINT_COUNT)
+  val commandsAt = pointsAt + pointCount * ClipPathBuffer.Point.STRIDE
+  val shape = when (u8(h.SHAPE)) {
+    ClipPathBuffer.Shape.INSET -> edges().let { BasicShape.Inset(it[0]!!, it[1]!!, it[2]!!, it[3]!!, radii()) }
+    ClipPathBuffer.Shape.RECT -> edges().let { BasicShape.Rect(it[0], it[1], it[2], it[3], radii()) }
+    ClipPathBuffer.Shape.XYWH -> edges().let { BasicShape.Xywh(it[0]!!, it[1]!!, it[2]!!, it[3]!!, radii()) }
+    ClipPathBuffer.Shape.CIRCLE -> BasicShape.Circle(radius(h.RADIUS_X_KIND, h.RADIUS_X_UNIT, h.RADIUS_X), center())
+    ClipPathBuffer.Shape.ELLIPSE -> BasicShape.Ellipse(
+      radius(h.RADIUS_X_KIND, h.RADIUS_X_UNIT, h.RADIUS_X), radius(h.RADIUS_Y_KIND, h.RADIUS_Y_UNIT, h.RADIUS_Y), center()
+    )
+    ClipPathBuffer.Shape.POLYGON -> BasicShape.Polygon(evenOdd, List(pointCount) {
+      val p = pointsAt + it * ClipPathBuffer.Point.STRIDE
+      val pt = ClipPathBuffer.Point
+      (len(p + pt.X_UNIT, p + pt.X) ?: CssLength.ZERO) to (len(p + pt.Y_UNIT, p + pt.Y) ?: CssLength.ZERO)
+    })
+    ClipPathBuffer.Shape.PATH -> BasicShape.PathData(evenOdd, pathCommandsAt(b, commandsAt, b.getInt(h.COMMAND_COUNT)))
     else -> null
   }
+  val box = when (u8(h.BOX)) {
+    ClipPathBuffer.GeometryBox.PADDING_BOX -> GeometryBox.PADDING_BOX
+    ClipPathBuffer.GeometryBox.CONTENT_BOX -> GeometryBox.CONTENT_BOX
+    ClipPathBuffer.GeometryBox.MARGIN_BOX -> GeometryBox.MARGIN_BOX
+    else -> GeometryBox.BORDER_BOX
+  }
+  return ClipPathValue(shape, box)
 }
 
-/** Splits `... round <radius>`; the radii are null without `round`, empty when invalid. */
-private fun splitRound(body: String): Pair<List<String>, List<CssLength>?>? {
-  val tokens = splitTopLevelWhitespace(body)
-  val i = tokens.indexOfFirst { it.equals("round", ignoreCase = true) }
-  if (i < 0) return tokens to null
-  val radii = parseShapeRadii(tokens.subList(i + 1, tokens.size).joinToString(" ")) ?: return null
-  return tokens.subList(0, i) to radii
-}
-
-/** `<'border-radius'>` into TL x/y, TR x/y, BR x/y, BL x/y. */
-internal fun parseShapeRadii(value: String): List<CssLength>? {
-  val parts = value.split('/')
-  if (parts.size > 2) return null
-  fun side(part: String): List<CssLength>? {
-    val list = ArrayList<CssLength>(4)
-    forEachWhitespaceToken(part) { t -> list.add(parseCssLength(t)?.takeIf { it.value >= 0f } ?: CssLength(-1f, null)) }
-    if (list.isEmpty() || list.size > 4 || list.any { it.value < 0f }) return null
-    return when (list.size) {
-      1 -> listOf(list[0], list[0], list[0], list[0])
-      2 -> listOf(list[0], list[1], list[0], list[1])
-      3 -> listOf(list[0], list[1], list[2], list[1])
-      else -> list
+private fun pathCommandsAt(b: ByteBuffer, at: Int, count: Int): List<SvgPathCommand> {
+  val out = ArrayList<SvgPathCommand>()
+  var i = 0
+  fun f(k: Int) = b.getFloat(at + (i + k) * 4)
+  while (i < count) {
+    when (f(0).toInt()) {
+      ClipPathBuffer.PathOp.MOVE -> out.add(SvgPathCommand.MoveTo(f(1), f(2))).also { i += 3 }
+      ClipPathBuffer.PathOp.LINE -> out.add(SvgPathCommand.LineTo(f(1), f(2))).also { i += 3 }
+      ClipPathBuffer.PathOp.CUBIC -> out.add(SvgPathCommand.CubicTo(f(1), f(2), f(3), f(4), f(5), f(6))).also { i += 7 }
+      ClipPathBuffer.PathOp.QUAD -> out.add(SvgPathCommand.QuadTo(f(1), f(2), f(3), f(4))).also { i += 5 }
+      else -> out.add(SvgPathCommand.Close).also { i += 1 }
     }
   }
-  val h = side(parts[0]) ?: return null
-  val v = if (parts.size == 2) side(parts[1]) ?: return null else h
-  return listOf(h[0], v[0], h[1], v[1], h[2], v[2], h[3], v[3])
-}
-
-/** 1–4 values in CSS margin order, expanded to top, right, bottom, left. */
-private fun <T> expandTrbl(list: List<T>): List<T>? = when (list.size) {
-  1 -> listOf(list[0], list[0], list[0], list[0])
-  2 -> listOf(list[0], list[1], list[0], list[1])
-  3 -> listOf(list[0], list[1], list[2], list[1])
-  4 -> list
-  else -> null
-}
-
-private fun parseInset(body: String): BasicShape? {
-  val (tokens, radii) = splitRound(body) ?: return null
-  val lengths = tokens.map { parseCssLength(it) ?: return null }
-  val (t, r, b, l) = expandTrbl(lengths) ?: return null
-  return BasicShape.Inset(t, r, b, l, radii)
-}
-
-private fun parseRectShape(body: String): BasicShape? {
-  val (tokens, radii) = splitRound(body) ?: return null
-  if (tokens.size != 4) return null
-  val edges = tokens.map { if (it.equals("auto", ignoreCase = true)) null else parseCssLength(it) ?: return null }
-  return BasicShape.Rect(edges[0], edges[1], edges[2], edges[3], radii)
-}
-
-private fun parseXywh(body: String): BasicShape? {
-  val (tokens, radii) = splitRound(body) ?: return null
-  if (tokens.size != 4) return null
-  val v = tokens.map { parseCssLength(it) ?: return null }
-  if (v[2].value < 0f || v[3].value < 0f) return null
-  return BasicShape.Xywh(v[0], v[1], v[2], v[3], radii)
-}
-
-private fun parseRadius(token: String): ShapeRadius? = when (token.lowercase()) {
-  "closest-side" -> ShapeRadius.ClosestSide
-  "farthest-side" -> ShapeRadius.FarthestSide
-  "closest-corner" -> ShapeRadius.ClosestCorner
-  "farthest-corner" -> ShapeRadius.FarthestCorner
-  else -> parseCssLength(token)?.takeIf { it.value >= 0f }?.let { ShapeRadius.Length(it) }
-}
-
-/** Splits `<radii> [at <position>]`. */
-private fun splitAt(body: String): Pair<List<String>, ShapePosition>? {
-  val tokens = splitTopLevelWhitespace(body)
-  val i = tokens.indexOfFirst { it.equals("at", ignoreCase = true) }
-  if (i < 0) return tokens to ShapePosition.CENTER
-  val position = parseShapePosition(tokens.subList(i + 1, tokens.size)) ?: return null
-  return tokens.subList(0, i) to position
-}
-
-private fun parseCircle(body: String): BasicShape? {
-  val (tokens, position) = splitAt(body) ?: return null
-  val radius = when (tokens.size) {
-    0 -> ShapeRadius.ClosestSide
-    1 -> parseRadius(tokens[0]) ?: return null
-    else -> return null
-  }
-  return BasicShape.Circle(radius, position)
-}
-
-private fun parseEllipse(body: String): BasicShape? {
-  val (tokens, position) = splitAt(body) ?: return null
-  return when (tokens.size) {
-    0 -> BasicShape.Ellipse(ShapeRadius.ClosestSide, ShapeRadius.ClosestSide, position)
-    2 -> BasicShape.Ellipse(parseRadius(tokens[0]) ?: return null, parseRadius(tokens[1]) ?: return null, position)
-    else -> null
-  }
-}
-
-private fun parseFillRule(token: String): Boolean? = when (token.trim().lowercase()) {
-  "nonzero" -> false
-  "evenodd" -> true
-  else -> null
-}
-
-private fun parsePolygon(body: String): BasicShape? {
-  val items = splitTopLevelCommas(body).map { it.trim() }
-  if (items.isEmpty() || items.any { it.isEmpty() }) return null
-  var evenOdd = false
-  var start = 0
-  parseFillRule(items[0])?.let {
-    evenOdd = it
-    start = 1
-  }
-  val points = ArrayList<Pair<CssLength, CssLength>>()
-  for (i in start until items.size) {
-    val xy = splitTopLevelWhitespace(items[i])
-    if (xy.size != 2) return null
-    points.add((parseCssLength(xy[0]) ?: return null) to (parseCssLength(xy[1]) ?: return null))
-  }
-  if (points.isEmpty()) return null
-  return BasicShape.Polygon(evenOdd, points)
-}
-
-private fun unquote(value: String): String? {
-  val t = value.trim()
-  if (t.length < 2) return null
-  val q = t[0]
-  if ((q != '"' && q != '\'') || t.last() != q) return null
-  return t.substring(1, t.length - 1).replace("\\$q", "$q")
-}
-
-private fun parsePathShape(body: String): BasicShape? {
-  val items = splitMaskList(body).map { it.trim() }
-  val (evenOdd, data) = when (items.size) {
-    1 -> false to items[0]
-    2 -> (parseFillRule(items[0]) ?: return null) to items[1]
-    else -> return null
-  }
-  val d = unquote(data) ?: return null
-  return BasicShape.PathData(evenOdd, parseSvgPathData(d))
-}
-
-/** CSS `<position>` (1–4 values, keywords in either order, edge offsets) for basic shapes. */
-internal fun parseShapePosition(tokens: List<String>): ShapePosition? {
-  val t = tokens.map { it.lowercase() }
-  fun isH(s: String) = s == "left" || s == "right"
-  fun isV(s: String) = s == "top" || s == "bottom"
-  fun isKeyword(s: String) = isH(s) || isV(s) || s == "center"
-  fun keywordAxis(s: String) = when (s) {
-    "left", "top" -> PositionAxis(CssLength.ZERO)
-    "right", "bottom" -> PositionAxis(CssLength.HUNDRED_PERCENT)
-    else -> PositionAxis.CENTER
-  }
-  fun axis(s: String): PositionAxis? = if (isKeyword(s)) keywordAxis(s) else parseCssLength(s)?.let { PositionAxis(it) }
-
-  when (t.size) {
-    1 -> {
-      val s = t[0]
-      return when {
-        isV(s) -> ShapePosition(PositionAxis.CENTER, keywordAxis(s))
-        else -> ShapePosition(axis(s) ?: return null, PositionAxis.CENTER)
-      }
-    }
-
-    2 -> {
-      val (a, b) = t
-      // `top left` style: a vertical keyword first (or a horizontal one second) swaps them.
-      if (isV(a) || isH(b)) {
-        if (!isKeyword(a) || !isKeyword(b) || isV(b) || isH(a)) return null
-        return ShapePosition(keywordAxis(b), keywordAxis(a))
-      }
-      return ShapePosition(axis(a) ?: return null, axis(b) ?: return null)
-    }
-
-    3, 4 -> {
-      // keyword [offset] keyword [offset], `center` taking no offset.
-      var x: PositionAxis? = null
-      var y: PositionAxis? = null
-      var centers = 0
-      var i = 0
-      while (i < t.size) {
-        val k = t[i]
-        if (!isKeyword(k)) return null
-        val offset = t.getOrNull(i + 1)?.takeIf { !isKeyword(it) }?.let { parseCssLength(it) ?: return null }
-        if (offset != null && k == "center") return null
-        i += if (offset != null) 2 else 1
-        val a = if (offset == null) keywordAxis(k) else PositionAxis(offset, fromEnd = k == "right" || k == "bottom")
-        when {
-          isH(k) -> if (x == null) x = a else return null
-          isV(k) -> if (y == null) y = a else return null
-          else -> centers++
-        }
-      }
-      repeat(centers) {
-        if (x == null) x = PositionAxis.CENTER else if (y == null) y = PositionAxis.CENTER else return null
-      }
-      return ShapePosition(x ?: return null, y ?: return null)
-    }
-
-    else -> return null
-  }
+  return out
 }
 
 // MARK: - Resolution

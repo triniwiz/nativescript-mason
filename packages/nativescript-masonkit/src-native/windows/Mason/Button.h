@@ -15,7 +15,7 @@ namespace winrt::NativeScript::Mason::implementation
         void SyncStyle(int32_t d0, int32_t d1, int32_t d2, int32_t d3)
         {
             m_visual.styleDirty = true;
-            mason_leaf::StyleSynced(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, mason_leaf::DirtyWords(d0, d1, d2, d3));
+            mason_leaf::StyleSynced(get_strong().as<winrt::xaml::UIElement>(), m_node, mason_leaf::DirtyWords(d0, d1, d2, d3));
         }
 
         hstring Content() const { return m_content; }
@@ -27,7 +27,7 @@ namespace winrt::NativeScript::Mason::implementation
     private:
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
-        winrt::Microsoft::UI::Xaml::Controls::Button m_button{ nullptr };
+        winrt::xaml::Controls::Button m_button{ nullptr };
         hstring m_content;
     };
 }

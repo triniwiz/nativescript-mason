@@ -8,6 +8,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+/**
+ * A shaped run being reported by a `CSvgShapeFn`.
+ */
+typedef struct CSvgShapeResult CSvgShapeResult;
+
 typedef Mason CMason;
 
 typedef NodeRef CMasonNode;
@@ -25,6 +30,11 @@ typedef struct CMasonUaDefault {
   float margin_left;
   float margin_right;
 } CMasonUaDefault;
+
+typedef struct CMasonBuffer {
+  uint8_t *data;
+  uintptr_t size;
+} CMasonBuffer;
 
 typedef struct CMasonInlineTextSegment {
   float width;
@@ -61,11 +71,6 @@ typedef struct NodeArray {
   uintptr_t length;
 } NodeArray;
 
-typedef struct CMasonBuffer {
-  uint8_t *data;
-  uintptr_t size;
-} CMasonBuffer;
-
 typedef enum AvailableSpace_Tag {
   Definite,
   MinContent,
@@ -80,6 +85,20 @@ typedef struct AvailableSpace {
     };
   };
 } AvailableSpace;
+
+/**
+ * Shapes `text` for `<text>` layout and reports the run with `mason_svg_shape_result`. `families`
+ * is the font-family list joined by U+001F.
+ */
+typedef void (*CSvgShapeFn)(void *ctx,
+                            const char *text,
+                            const char *families,
+                            float size,
+                            int32_t weight,
+                            bool italic,
+                            float letter_spacing,
+                            float word_spacing,
+                            struct CSvgShapeResult *out);
 
 typedef struct CMasonMinMax {
   int32_t min_type;
@@ -126,6 +145,145 @@ bool mason_ua_default_for_tag(const char *tag, struct CMasonUaDefault *out);
  */
 uint8_t *mason_default_style_ptr(CMason *mason);
 
+/**
+ * Returns the new background buffer, or null when the value is invalid.
+ */
+struct CMasonBuffer *mason_style_set_background(CMason *mason,
+                                                CMasonNode *node,
+                                                uint8_t property,
+                                                const char *value);
+
+struct CMasonBuffer *mason_style_get_background_buffer(CMason *mason, CMasonNode *node);
+
+/**
+ * Free with `mason_util_destroy_string`.
+ */
+char *mason_style_get_background_css(CMason *mason, CMasonNode *node, uint8_t property);
+
+/**
+ * An `<image>` list (masks, border-image) as a buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_images(const char *value);
+
+/**
+ * The `mask-*` layer longhands in background buffer layout: image, size, position, repeat,
+ * origin, clip, mode, composite. Null entries are initial values.
+ */
+struct CMasonBuffer *mason_css_parse_mask(const char *const *longhands);
+
+/**
+ * The clip-path buffer, or null when nothing clips.
+ */
+struct CMasonBuffer *mason_css_parse_clip_path(const char *value);
+
+/**
+ * `border-image-*` (or with `mask`, `mask-border-*`) longhands: source, slice, width, outset,
+ * repeat, mode. Null entries are initial values; null when nothing is drawn.
+ */
+struct CMasonBuffer *mason_css_parse_nine_slice(const char *const *longhands, bool mask);
+
+/**
+ * The `border-image` (or with `mask`, `mask-border`) shorthand; null when nothing is drawn.
+ */
+struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, bool mask);
+
+/**
+ * A `filter` / `backdrop-filter` value as a filter buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_filter(const char *value);
+
+/**
+ * The filter as drawing steps (see `steps_to_bytes`); empty for `none`, null when invalid.
+ */
+struct CMasonBuffer *mason_css_filter_steps(const char *value,
+                                            float em,
+                                            float rem,
+                                            float viewport_width,
+                                            float viewport_height,
+                                            uint32_t current_argb);
+
+/**
+ * `box-shadow` (or with `text`, `text-shadow`) as a shadow buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
+
+/**
+ * Shadows resolved for drawing (see `resolved_to_bytes`); empty for `none`, null when invalid.
+ */
+struct CMasonBuffer *mason_css_shadow_steps(const char *value,
+                                            bool text,
+                                            float em,
+                                            float rem,
+                                            float viewport_width,
+                                            float viewport_height,
+                                            uint32_t current_argb);
+
+/**
+ * A `transform` value as a transform buffer, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_parse_transform(const char *value);
+
+/**
+ * The style buffer bytes from `TRANSFORM_COUNT` to the end of `TRANSFORM_MATRIX`, or null when invalid.
+ */
+struct CMasonBuffer *mason_css_transform_style_region(const char *value,
+                                                      float em,
+                                                      float rem,
+                                                      float viewport_width,
+                                                      float viewport_height);
+
+/**
+ * The 2D affine part `[a, b, c, d, e, f]` for a box of `width` x `height` into `out`; false
+ * when the value is invalid or `none`.
+ */
+bool mason_css_transform_affine(const char *value,
+                                float width,
+                                float height,
+                                float em,
+                                float rem,
+                                float viewport_width,
+                                float viewport_height,
+                                float *out);
+
+/**
+ * Parses a box shorthand (a `StyleWrite` property code) and writes it into the `len`-byte
+ * style buffer at `buffer`; false when the value is invalid, leaving the buffer as it was.
+ */
+bool mason_css_apply_style(uint8_t property,
+                           const char *value,
+                           float em,
+                           float rem,
+                           float viewport_width,
+                           float viewport_height,
+                           float scale,
+                           uint32_t current_argb,
+                           uint8_t *buffer,
+                           uintptr_t len);
+
+/**
+ * A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
+ */
+uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);
+
+/**
+ * A `style` attribute's declarations, parsed by mason-core: the ones stored in the style buffer
+ * are written into the `len`-byte `buffer`, and their state bits go to `out_state` (low, high).
+ * Returns the rest as `name US value RS ...` (ASCII 0x1F / 0x1E), freed with
+ * `mason_util_destroy_string`, or null when there is none.
+ */
+char *mason_css_apply_declarations(const char *block,
+                                   float em,
+                                   float rem,
+                                   float viewport_width,
+                                   float viewport_height,
+                                   float scale,
+                                   uint32_t current_argb,
+                                   uint8_t *buffer,
+                                   uintptr_t len,
+                                   uint64_t *out_state);
+
+void mason_background_buffer_release(struct CMasonBuffer *buffer);
+
 void mason_node_set_segments(CMason *mason,
                              CMasonNode *node,
                              struct CMasonSegment *segments,
@@ -136,6 +294,8 @@ void mason_node_clear_segments(CMason *mason, CMasonNode *node);
 bool mason_node_is_equal(CMasonNode *node_a, CMasonNode *node_b);
 
 void mason_node_array_destroy(struct NodeArray *array);
+
+uint64_t mason_node_id(const CMasonNode *node);
 
 void mason_node_destroy(CMasonNode *node);
 
@@ -571,6 +731,25 @@ char *mason_style_get_grid_row_end_css(CMason *mason, CMasonNode *node);
 char *mason_style_get_grid_template_rows_css(CMason *mason, CMasonNode *node);
 
 char *mason_style_get_grid_template_columns_css(CMason *mason, CMasonNode *node);
+
+/**
+ * Reports a shaped run: metrics, then the outline as css::path tags and coordinates.
+ */
+void mason_svg_shape_result(struct CSvgShapeResult *out,
+                            float advance,
+                            float ascent,
+                            float descent,
+                            float x_height,
+                            const float *commands,
+                            uintptr_t count);
+
+/**
+ * Parses an SVG document into an svg-buffer.schema buffer, shaping `<text>` through `shape`.
+ * Null when it isn't a usable SVG; release with `mason_svg_buffer_release`.
+ */
+struct CMasonBuffer *mason_svg_parse(const char *svg, CSvgShapeFn shape, void *ctx);
+
+void mason_svg_buffer_release(struct CMasonBuffer *buffer);
 
 struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int32_t track_type,
                                                                             float track_value);

@@ -31,15 +31,15 @@ namespace winrt::NativeScript::Mason::implementation
     Size List::MeasureOverride(Size const& availableSize)
     {
         if (!m_node) return Size{ 0, 0 };
-        return mason_panel::Measure(m_engine, m_node, get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), Children(), availableSize);
+        return mason_panel::Measure(m_engine, m_node, get_strong().as<winrt::xaml::UIElement>(), Children(), availableSize);
     }
 
     Size List::ArrangeOverride(Size const& finalSize)
     {
         if (!m_node) return finalSize;
-        auto result = mason_panel::Arrange(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, Children(), finalSize);
-        mason_visual::Apply(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
-        mason_cssmask::RepaintTextClips(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), false);
+        auto result = mason_panel::Arrange(get_strong().as<winrt::xaml::UIElement>(), m_node, Children(), finalSize);
+        mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
+        mason_cssmask::RepaintTextClips(get_strong().as<winrt::xaml::UIElement>(), false);
         return result;
     }
 }

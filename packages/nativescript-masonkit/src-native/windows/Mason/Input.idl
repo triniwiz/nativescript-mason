@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Element.idl";
 import "Event.idl";
 
@@ -9,7 +10,7 @@ namespace NativeScript.Mason
     //   8 Range 9 Tel  10 Url  11 Color  12 File  13 Submit  14 Search  15 Time
     //   16 DatetimeLocal  17 Month  18 Week  19 Reset  20 Hidden
     [default_interface]
-    runtimeclass Input : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass Input : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         Input();
         Node Node{ get; };
@@ -26,8 +27,8 @@ namespace NativeScript.Mason
         void SetFontFamily(String families);
         void SetPlaceholderColor(UInt32 argb);
         void ClearPlaceholderColor();
-        // CSS text-shadow on the field's text and placeholder, encoded as for Text.SetTextShadow.
-        void SetTextShadow(String shadows);
+        // CSS text-shadow on the field's text and placeholder, as for Text.SetTextShadow.
+        void SetTextShadow(String shadows, UInt32 currentColor, Single em, Single rem);
 
         // beforeinput, input, change, focus, blur and keydown, as in the DOM. The id removes it.
         Int64 AddEventListener(String type, EventListener listener);

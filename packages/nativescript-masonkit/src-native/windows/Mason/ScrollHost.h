@@ -8,9 +8,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/NativeScript.Mason.h>
 #include "Node.h"
 #include "Positioning.h"
@@ -18,8 +15,8 @@
 
 namespace mason_scroll
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
     namespace nsm = winrt::NativeScript::Mason;
 
     inline constexpr wchar_t kTag[] = L"mason-scroll";
@@ -250,7 +247,7 @@ namespace mason_scroll
                 state->ended = true;
             }
             if (state->queued) return;
-            auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+            auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
             if (!queue) return;
             state->queued = true;
             queue.TryEnqueue([state, weak = winrt::make_weak(sender.as<muxc::ScrollViewer>())]
@@ -382,7 +379,7 @@ namespace mason_scroll
             const winrt::Windows::Foundation::IReference<double> v{ it->second.second };
             if (!sv.ChangeView(h, v, nullptr, true)) requested.erase(it);
         };
-        auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+        auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
         if (!queue || !queue.TryEnqueue(apply)) apply();
     }
 

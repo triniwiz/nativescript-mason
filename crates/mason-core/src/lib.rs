@@ -34,6 +34,8 @@ pub use crate::style::Style;
 pub use node::NodeRef;
 pub use node::{DETAILS_ROLE_DETAILS, DETAILS_ROLE_NONE, DETAILS_ROLE_SUMMARY};
 
+pub mod css;
+pub mod svg;
 pub mod style;
 mod tree;
 mod tree_inline;
@@ -1089,6 +1091,18 @@ impl Mason {
         F: FnOnce(&Style),
     {
         self.0.with_style(node, func)
+    }
+
+    pub fn set_background(&mut self, node: Id, prop: css::background::BgProperty, value: &str) -> Option<Vec<u8>> {
+        self.0.set_background(node, prop, value)
+    }
+
+    pub fn background_buffer(&self, node: Id) -> Vec<u8> {
+        self.0.background_buffer(node)
+    }
+
+    pub fn background_css(&self, node: Id, prop: css::background::BgProperty) -> String {
+        self.0.background_css(node, prop)
     }
 
     pub fn with_style_mut<F>(&mut self, node: Id, func: F)

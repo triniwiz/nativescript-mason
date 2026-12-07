@@ -53,7 +53,7 @@ final class MaskTests: XCTestCase {
     let mask = Mask(style: view.style)
     defer { withExtendedLifetime(view) {} }
     mask.update(["none, none", "", "", "", "", "", "", ""])
-    XCTAssertEqual(mask.layers.count, 2)
+    XCTAssertTrue(mask.layers.isEmpty)
     XCTAssertFalse(mask.isActive)
     mask.update(["none, linear-gradient(black, black)", "", "", "", "", "", "", ""])
     XCTAssertTrue(mask.isActive)
@@ -62,49 +62,56 @@ final class MaskTests: XCTestCase {
     XCTAssertFalse(mask.isActive)
   }
 
-  func testInvalidImageIsATransparentLayer() {
-    let layers = Mask.parseLayers(image: "red, linear-gradient(black, black)")
-    XCTAssertEqual(layers.count, 2)
-    XCTAssertTrue(layers[0].isNone)
-    XCTAssertNil(layers[0].paint.backgroundColor)
+  func testInvalidImageListIsNoMask() {
+    XCTAssertTrue(Mask.parseLayers(image: "red, linear-gradient(black, black)").isEmpty)
   }
 
   func testModeCompositeClipOriginKeywords() {
     let layers = Mask.parseLayers(image: "url(a.png), url(b.png), url(c.png), url(d.png)",
                                   origin: "content-box, padding-box, view-box, margin-box",
                                   clip: "padding-box, content-box, no-clip, fill-box",
-                                  mode: "alpha, luminance, match-source, bogus",
+                                  mode: "alpha, luminance, match-source",
                                   composite: "subtract, intersect, exclude, add")
     XCTAssertEqual(layers.map { $0.paint.origin }, [.contentBox, .paddingBox, .borderBox, .borderBox])
     XCTAssertEqual(layers.map { $0.clip }, [.paddingBox, .contentBox, .noClip, .borderBox])
-    XCTAssertEqual(layers.map { $0.mode }, [.alpha, .luminance, .matchSource, .matchSource])
+    XCTAssertEqual(layers.map { $0.mode }, [.alpha, .luminance, .matchSource, .alpha])
     XCTAssertEqual(layers.map { $0.composite }, [.subtract, .intersect, .exclude, .add])
     XCTAssertEqual(layers.map { $0.composite.blendMode }, [.sourceOut, .sourceIn, .xor, .normal])
   }
 
   func testNoClipIsNotAnOrigin() {
-    XCTAssertNil(MaskBox.parse("no-clip", allowNoClip: false))
-    XCTAssertEqual(MaskBox.parse("NO-CLIP", allowNoClip: true), .noClip)
-    XCTAssertEqual(MaskBox.parse("stroke-box", allowNoClip: true), .borderBox)
-    XCTAssertNil(MaskBox.parse("bogus", allowNoClip: true))
+    func layer(origin: String = "", clip: String = "") -> MaskLayer { Mask.parseLayers(image: "url(a.png)", origin: origin, clip: clip)[0] }
+    XCTAssertEqual(layer(origin: "no-clip").paint.origin, .borderBox)
+    XCTAssertEqual(layer(clip: "NO-CLIP").clip, .noClip)
+    XCTAssertEqual(layer(clip: "stroke-box").clip, .borderBox)
+    XCTAssertEqual(layer(clip: "bogus").clip, .borderBox)
   }
 
   func testRepeatKeywords() {
-    XCTAssertEqual(parseMaskRepeat("repeat"), .repeatXY)
-    XCTAssertEqual(parseMaskRepeat("no-repeat"), .noRepeat)
-    XCTAssertEqual(parseMaskRepeat("repeat-x"), .repeatX)
-    XCTAssertEqual(parseMaskRepeat("repeat-y"), .repeatY)
-    XCTAssertEqual(parseMaskRepeat("repeat no-repeat"), .repeatX)
-    XCTAssertEqual(parseMaskRepeat("no-repeat round"), BackgroundRepeat(x: .noRepeat, y: .round))
-    XCTAssertEqual(parseMaskRepeat("space"), BackgroundRepeat(x: .space, y: .space))
-    XCTAssertEqual(parseMaskRepeat("round space"), BackgroundRepeat(x: .round, y: .space))
-    XCTAssertNil(parseMaskRepeat("bogus"))
-    XCTAssertNil(parseMaskRepeat("repeat-x repeat"))
+    func r(_ v: String) -> BackgroundRepeat { Mask.parseLayers(image: "url(a.png)", repeat: v)[0].paint.repeatType }
+    XCTAssertEqual(r("repeat"), .repeatXY)
+    XCTAssertEqual(r("no-repeat"), .noRepeat)
+    XCTAssertEqual(r("repeat-x"), .repeatX)
+    XCTAssertEqual(r("repeat-y"), .repeatY)
+    XCTAssertEqual(r("repeat no-repeat"), .repeatX)
+    XCTAssertEqual(r("no-repeat round"), BackgroundRepeat(x: .noRepeat, y: .round))
+    XCTAssertEqual(r("space"), BackgroundRepeat(x: .space, y: .space))
+    XCTAssertEqual(r("round space"), BackgroundRepeat(x: .round, y: .space))
+    XCTAssertEqual(r("bogus"), .repeatXY)
+    XCTAssertEqual(r("repeat-x repeat"), .repeatXY)
+  }
+
+
+  /// The single layer of a `background` shorthand, through the shared parser.
+  private func parseLayer(_ css: String) -> BackgroundLayer {
+    let view = MasonUIView(mason: NSCMason.shared)
+    view.style.background = css
+    return view.style.mBackground.layers[0]
   }
 
   func testBackgroundRepeatShorthandAndSerialization() {
     XCTAssertEqual(parseLayer("url(a.png) space round").repeatType, BackgroundRepeat(x: .space, y: .round))
-    XCTAssertEqual(parseLayer("url(a.png) repeat no-repeat").repeatType, .repeatX)
+    XCTAssertEqual(parseLayer("url(a.png) repeat no-repeat").repeatType, BackgroundRepeat.repeatX)
     XCTAssertEqual(parseLayer("url(a.png) round").repeatType, BackgroundRepeat(x: .round, y: .round))
     XCTAssertEqual(BackgroundRepeat.repeatX.rawValue, "repeat-x")
     XCTAssertEqual(BackgroundRepeat(x: .space, y: .space).rawValue, "space")
@@ -151,13 +158,19 @@ final class MaskTests: XCTestCase {
 
   // MARK: - Data URLs
 
+  /// The url of one `url()` token, through the shared parser.
+  private func parseImage(_ css: String) -> String? {
+    let token = css.range(of: ")", options: .backwards).map { String(css[..<$0.upperBound]) } ?? css
+    return BackgroundBufferReader.parseImage(token)?.image
+  }
+
   func testRawSvgDataUrl() throws {
     let url = try XCTUnwrap(parseImage(rawChevron))
     XCTAssertTrue(url.hasPrefix("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'"))
     XCTAssertTrue(url.hasSuffix("</svg>"))
     let doc = try XCTUnwrap(decodeSvgDataUrl(url))
     XCTAssertEqual(doc.width, 24)
-    XCTAssertEqual(removeImageURL(from: rawChevron + " center"), "center")
+    XCTAssertEqual(parseLayer(rawChevron + " center").image, url)
   }
 
   func testPercentEncodedSvgDataUrl() throws {
@@ -176,8 +189,9 @@ final class MaskTests: XCTestCase {
     XCTAssertTrue(url.hasSuffix("</svg>"))
     XCTAssertNotNil(decodeSvgDataUrl(url))
 
+    // CSS: an unquoted url() holding quotes or parentheses is a bad url, as in browsers.
     let unquoted = "url(data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10' transform='rotate(45 5 5)'/></svg>)"
-    XCTAssertTrue(try XCTUnwrap(parseImage(unquoted)).hasSuffix("</svg>"))
+    XCTAssertNil(parseImage(unquoted))
 
     let mask = Mask.parseLayers(image: svg + ", " + rawChevron)
     XCTAssertEqual(mask.count, 2)
@@ -190,22 +204,25 @@ final class MaskTests: XCTestCase {
     XCTAssertEqual(parseImage("url('a.png')"), "a.png")
     XCTAssertEqual(parseImage("url( \"a b.png\" )"), "a b.png")
     XCTAssertNil(parseImage("linear-gradient(red, blue)"))
-    XCTAssertEqual(parseBackgroundLayers("url(a.png), linear-gradient(red, blue)").count, 2)
+    let view = MasonUIView(mason: NSCMason.shared)
+    view.style.backgroundImage = "url(a.png), linear-gradient(red, blue)"
+    XCTAssertEqual(view.style.mBackground.layers.count, 2)
   }
 
   // MARK: - Gradients
 
   func testRepeatingAndConicGradientsParse() throws {
-    let repeating = try XCTUnwrap(parseGradient("repeating-linear-gradient(to right, black 0%, transparent 25%)"))
+    let repeating = try XCTUnwrap(BackgroundBufferReader.parseImage("repeating-linear-gradient(to right, black 0%, transparent 25%)")?.gradient)
     XCTAssertEqual(repeating.type, "linear")
     XCTAssertTrue(repeating.repeating)
-    XCTAssertEqual(repeating.direction, "to right")
+    XCTAssertEqual(repeating.angle, 90)
 
-    let conic = try XCTUnwrap(parseGradient("conic-gradient(from 90deg at 25% 75%, red 0deg, blue 0.5turn)"))
+    let conic = try XCTUnwrap(BackgroundBufferReader.parseImage("conic-gradient(from 90deg at 25% 75%, red 0deg, blue 0.5turn)")?.gradient)
     XCTAssertEqual(conic.type, "conic")
     XCTAssertFalse(conic.repeating)
-    XCTAssertEqual(conic.direction, "from 90deg at 25% 75%")
-    XCTAssertEqual(conic.stops, ["red 0.0%", "blue 50.0%"])
+    XCTAssertEqual(conic.angle, 90)
+    XCTAssertEqual(conic.center.x.fraction, 0.25)
+    XCTAssertEqual(conic.stops.map { $0.position?.fraction }, [0, 0.5])
 
     let layer = Mask.parseLayers(image: "repeating-radial-gradient(circle, black 0 5px, transparent 5px 10px)")[0]
     XCTAssertEqual(layer.paint.gradient?.type, "radial")

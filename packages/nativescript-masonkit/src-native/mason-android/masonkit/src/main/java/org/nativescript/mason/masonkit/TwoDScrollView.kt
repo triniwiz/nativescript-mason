@@ -161,8 +161,11 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
     }
   }
 
+  protected open val layoutChildrenInSuper: Boolean
+    get() = true
+
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-    super.onLayout(changed, l, t, r, b)
+    if (layoutChildrenInSuper) super.onLayout(changed, l, t, r, b)
     isLayoutDirty = false
     if (childToScrollTo != null && isViewDescendantOf(childToScrollTo!!, this)) {
       scrollToChild(childToScrollTo!!)

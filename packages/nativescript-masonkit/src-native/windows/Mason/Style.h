@@ -60,6 +60,9 @@ namespace winrt::NativeScript::Mason::implementation
         hstring GridTemplateRowsCss();
         hstring GridTemplateColumnsCss();
 
+        ::CMason* MasonPtr() const { return m_mason; }
+        ::CMasonNode* NodePtr() const { return m_node; }
+
     private:
         winrt::Windows::Foundation::IInspectable m_engine{ nullptr };
         ::CMason* m_mason{ nullptr };

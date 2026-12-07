@@ -78,7 +78,11 @@ void mason_gtk_text_set_inline_box(void *element, void *child, int32_t index);
 void mason_gtk_text_remove_inline_box(void *element, void *child);
 void mason_gtk_text_set_flag(void *element, int32_t which, bool value);
 bool mason_gtk_text_flag(void *element, int32_t which);
-void mason_gtk_text_set_shadow(void *element, const char *spec);
+void mason_gtk_text_set_shadow(void *element,
+                               const char *value,
+                               uint32_t current_color,
+                               float em,
+                               float rem);
 void mason_gtk_text_set_feature_settings(void *element, const char *value);
 
 void *mason_gtk_text_node_new(void);
@@ -107,13 +111,33 @@ void mason_gtk_css_clear_background(void *element);
 void mason_gtk_css_linear_gradient(void *element, double angle, int32_t corner_x, int32_t corner_y, const char *stops, const char *interpolation);
 void mason_gtk_css_radial_gradient(void *element, double center_x, double center_y, double radius_x, double radius_y, const char *stops, const char *interpolation);
 void mason_gtk_css_background_image(void *element, const char *source, int32_t fit, int32_t align_x, int32_t align_y);
-void mason_gtk_css_set_layers(void *element, const char *spec);
-void mason_gtk_css_set_box_shadow(void *element, const char *spec);
-void mason_gtk_css_set_filter(void *element, const char *spec, bool backdrop);
+bool mason_gtk_css_apply_style(void *w, bool foreign, uint32_t property, const char *value, float em, float rem);
+const char *mason_gtk_css_apply_declarations(void *w, const char *block, float em, float rem);
+
+double mason_gtk_css_set_background(void *element, uint32_t property, const char *value);
+void mason_gtk_css_set_app_folder(const char *path);
+void mason_gtk_css_set_box_shadow(void *element,
+                                  const char *value,
+                                  uint32_t current_color,
+                                  float em,
+                                  float rem);
+void mason_gtk_css_set_filter(void *element,
+                              const char *value,
+                              bool backdrop,
+                              uint32_t current_color,
+                              float em,
+                              float rem);
 void mason_gtk_css_set_mask(void *element, int32_t which, const char *spec);
 void mason_gtk_css_set_transforms(void *element, double scale_x, double scale_y, double angle, double translate_x, double translate_y, double origin_x, double origin_y);
 void mason_gtk_css_apply_transform(void *element, double m11, double m12, double m21, double m22, double dx, double dy);
 void mason_gtk_css_clear_transform(void *element);
+
+void mason_gtk_css_set_transform(void *element,
+                                 const char *value,
+                                 double width,
+                                 double height,
+                                 float em,
+                                 float rem);
 void mason_gtk_css_set_transform_origin(void *element, double x, double y);
 
 #endif

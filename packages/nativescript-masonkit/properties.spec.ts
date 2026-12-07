@@ -52,8 +52,6 @@ describe('an inherited keyword reaches the buffer even when it is the initial va
     ['text-spacing-trim', 'normal', 'TEXT_SPACING_TRIM_STATE'],
     ['hyphens', 'manual', 'HYPHENS_STATE'],
     ['white-space', 'normal', 'WHITE_SPACE_STATE'],
-    ['word-spacing', 'normal', 'WORD_SPACING_STATE'],
-    ['font-stretch', 'normal', 'FONT_STRETCH_STATE'],
   ];
 
   it.each(CASES)('%s: %s', (cssName, value, state) => {
@@ -61,6 +59,19 @@ describe('an inherited keyword reaches the buffer even when it is the initial va
     const { under, style } = masonHost();
     (style as any)[cssName] = value;
     expect(under.getUint8(styleKey(state))).toBe(1);
+  });
+
+  // mason-core parses these into the buffer natively.
+  it.each([
+    ['word-spacing', 'normal'],
+    ['font-stretch', 'normal'],
+  ])('%s: %s reaches mason-core', (cssName, value) => {
+    setScreenScale(1);
+    const { under, style } = masonHost();
+    const calls: unknown[][] = [];
+    (under.style as any).applyStyleWrite = (...args: unknown[]) => calls.push(args);
+    (style as any)[cssName] = value;
+    expect(calls.map(([name, , css]) => [name, css])).toEqual([[cssName, value]]);
   });
 
   it.each(CASES)('%s goes back to inheriting when the declaration goes away', (cssName, value, state) => {
@@ -519,5 +530,39 @@ describe('text-wrap', () => {
     const { under, style } = masonHost({ requestLayout: () => {} });
     (style as any)['text-wrap'] = 'nowrap';
     expect(under.getUint8(styleKey('TEXT_WRAP'))).toBe(1);
+  });
+});
+
+describe('font-weight relative keywords', () => {
+  it('accepts bolder and lighter through CSS stylesheets and style writes', () => {
+    const { under, style } = masonHost();
+    (style as any)['font-weight'] = 'bolder';
+    expect((style as any).fontWeight).toBe('bold');
+
+    (style as any)['font-weight'] = 'lighter';
+    expect((style as any).fontWeight).toBe('100');
+
+    under.style.fontWeight = 'bolder' as never;
+    expect(under.getInt32(styleKey('FONT_WEIGHT'))).toBe(700);
+
+    under.style.fontWeight = 'lighter' as never;
+    expect(under.getInt32(styleKey('FONT_WEIGHT'))).toBe(100);
+  });
+
+  it('steps bolder and lighter from a parent style weight per CSS Fonts 4', () => {
+    const parent = masonHost();
+    const child = masonHost();
+    (child.view as any).parent = parent.view;
+
+    (parent.style as any)['font-weight'] = '700';
+    (child.style as any)['font-weight'] = 'bolder';
+    expect((child.style as any).fontWeight).toBe('900');
+
+    (child.style as any)['font-weight'] = 'lighter';
+    expect((child.style as any).fontWeight).toBe('normal');
+
+    (parent.style as any)['font-weight'] = '200';
+    (child.style as any)['font-weight'] = 'bolder';
+    expect((child.style as any).fontWeight).toBe('400');
   });
 });

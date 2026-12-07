@@ -3,11 +3,7 @@
 #include "CssImageResult.h"
 #include "Css.g.cpp"
 #include "CssImageResult.g.cpp"
-
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Composition.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.UI.h>
@@ -35,17 +31,21 @@
 #include "Positioning.h"
 #include "ScrollHost.h"
 #include "Invalidation.h"
-#include "SvgPrepare.h"
 #include "SvgSource.h"
+#include "BackgroundDecode.h"
+#include "CssSteps.h"
+#include "PanelCore.h"
+#include "StyleKeys.h"
+#include "Style.h"
 
 using namespace winrt;
 
 namespace
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace imaging = winrt::Microsoft::UI::Xaml::Media::Imaging;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxm = winrt::xaml::Media;
+    namespace imaging = winrt::xaml::Media::Imaging;
     namespace nsm = winrt::NativeScript::Mason;
 
     // Re-lay-out after an off-pass child mutation under the single-root compute model. TWO things are
@@ -150,39 +150,6 @@ namespace
 
 namespace
 {
-    winrt::fire_and_forget LoadBitmap(winrt::Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap, winrt::hstring source)
-    {
-        using namespace winrt::Windows::Security::Cryptography;
-        using namespace winrt::Windows::Storage::Streams;
-        try
-        {
-            winrt::apartment_context ui;
-            const std::wstring_view v = source;
-            if (v.starts_with(L"data:"))
-            {
-                const size_t comma = v.find(L',');
-                if (comma == std::wstring_view::npos) co_return;
-                const std::wstring_view header = v.substr(5, comma - 5);
-                const winrt::hstring payload{ v.substr(comma + 1) };
-                const IBuffer bytes = header.ends_with(L";base64")
-                    ? CryptographicBuffer::DecodeFromBase64String(payload)
-                    : CryptographicBuffer::ConvertStringToBinary(winrt::Windows::Foundation::Uri::UnescapeComponent(payload), BinaryStringEncoding::Utf8);
-                InMemoryRandomAccessStream stream;
-                co_await stream.WriteAsync(bytes);
-                stream.Seek(0);
-                co_await ui;
-                co_await bitmap.SetSourceAsync(stream);
-                co_return;
-            }
-            auto file = co_await winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(source);
-            auto stream = co_await file.OpenReadAsync();
-            co_await ui;
-            co_await bitmap.SetSourceAsync(stream);
-        }
-        catch (...)
-        {
-        }
-    }
 }
 
 namespace
@@ -254,124 +221,21 @@ namespace
 
     bool IsAsciiSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 
-    // Value of attribute `name` inside one start tag, if present.
-    bool FindAttribute(std::string const& tag, std::string_view name, std::string& value)
-    {
-        size_t i = 0;
-        while ((i = tag.find(name, i)) != std::string::npos)
-        {
-            const bool startOk = i > 0 && IsAsciiSpace(tag[i - 1]);
-            size_t j = i + name.size();
-            while (j < tag.size() && IsAsciiSpace(tag[j])) ++j;
-            if (startOk && j < tag.size() && tag[j] == '=')
-            {
-                ++j;
-                while (j < tag.size() && IsAsciiSpace(tag[j])) ++j;
-                if (j < tag.size() && (tag[j] == '"' || tag[j] == '\''))
-                {
-                    const char q = tag[j];
-                    const size_t end = tag.find(q, j + 1);
-                    value = tag.substr(j + 1, end == std::string::npos ? std::string::npos : end - j - 1);
-                }
-                else
-                {
-                    size_t end = j;
-                    while (end < tag.size() && !IsAsciiSpace(tag[end]) && tag[end] != '>' && tag[end] != '/') ++end;
-                    value = tag.substr(j, end - j);
-                }
-                return true;
-            }
-            i += name.size();
-        }
-        return false;
-    }
+}
 
-    std::string PrepareSvg(std::string svg, uint32_t currentColor)
+namespace
+{
+    mason_background::Viewport ViewportOf(mux::UIElement const& element)
     {
-        // currentColor -> #rrggbb (case-insensitive, it is a CSS keyword).
-        char hex[8];
-        std::snprintf(hex, sizeof(hex), "#%02x%02x%02x", (currentColor >> 16) & 0xFF, (currentColor >> 8) & 0xFF, currentColor & 0xFF);
-        constexpr std::string_view keyword = "currentcolor";
-        for (size_t i = 0; i + keyword.size() <= svg.size();)
+        mason_background::Viewport viewport;
+        viewport.provider = [element]() -> std::pair<float, float>
         {
-            bool match = true;
-            for (size_t k = 0; k < keyword.size(); ++k)
-            {
-                if (std::tolower(static_cast<unsigned char>(svg[i + k])) != keyword[k]) { match = false; break; }
-            }
-            if (match)
-            {
-                svg.replace(i, keyword.size(), hex);
-                i += 7;
-            }
-            else
-            {
-                ++i;
-            }
-        }
-
-        // Root <svg> without width/height: size it from its viewBox (CSS px = SVG user units).
-        size_t open = svg.find("<svg");
-        while (open != std::string::npos && open + 4 < svg.size() && !IsAsciiSpace(svg[open + 4]) && svg[open + 4] != '>')
-        {
-            open = svg.find("<svg", open + 4);
-        }
-        if (open == std::string::npos) return svg;
-        size_t close = open;
-        char quote = 0;
-        for (; close < svg.size(); ++close)
-        {
-            const char c = svg[close];
-            if (quote) { if (c == quote) quote = 0; }
-            else if (c == '"' || c == '\'') quote = c;
-            else if (c == '>') break;
-        }
-        const std::string tag = svg.substr(open, close - open);
-        std::string value;
-        // With one of width/height given, D2D derives the other from the viewBox ratio.
-        if (FindAttribute(tag, "width", value) || FindAttribute(tag, "height", value)) return svg;
-        if (!FindAttribute(tag, "viewBox", value)) return svg;
-        for (auto& c : value) if (c == ',') c = ' ';
-        double nums[4] = {};
-        const char* p = value.c_str();
-        for (int k = 0; k < 4; ++k)
-        {
-            char* end = nullptr;
-            nums[k] = std::strtod(p, &end);
-            if (end == p) return svg;
-            p = end;
-        }
-        if (nums[2] <= 0 || nums[3] <= 0) return svg;
-        char attrs[64];
-        std::snprintf(attrs, sizeof(attrs), " width=\"%g\" height=\"%g\"", nums[2], nums[3]);
-        svg.insert(open + 4, attrs);
-        return svg;
-    }
-
-    // The element's resolved CSS `color` (ARGB): its own, else the nearest Mason ancestor's.
-    uint32_t ResolveCurrentColor(mux::UIElement const& element)
-    {
-        return mason_visual::CurrentColor(element);
-    }
-
-    winrt::fire_and_forget LoadSvg(imaging::SvgImageSource svg, std::string text)
-    {
-        using namespace winrt::Windows::Security::Cryptography;
-        using namespace winrt::Windows::Storage::Streams;
-        try
-        {
-            winrt::apartment_context ui;
-            const auto* begin = reinterpret_cast<const uint8_t*>(text.data());
-            const IBuffer bytes = CryptographicBuffer::CreateFromByteArray(winrt::array_view<uint8_t const>(begin, begin + text.size()));
-            InMemoryRandomAccessStream stream;
-            co_await stream.WriteAsync(bytes);
-            stream.Seek(0);
-            co_await ui;
-            co_await svg.SetSourceAsync(stream);
-        }
-        catch (...)
-        {
-        }
+            auto root = element.XamlRoot();
+            if (!root) return { 0.0f, 0.0f };
+            const auto size = root.Size();
+            return { static_cast<float>(size.Width), static_cast<float>(size.Height) };
+        };
+        return viewport;
     }
 }
 
@@ -379,42 +243,44 @@ namespace winrt::NativeScript::Mason::implementation
 {
     namespace
     {
-        namespace mucomp = winrt::Microsoft::UI::Composition;
-        namespace hosting = winrt::Microsoft::UI::Xaml::Hosting;
+        namespace mucomp = winrt::xaml_composition;
+        namespace hosting = winrt::xaml::Hosting;
 
     }
 
-    void Css::SetBoxShadow(mux::UIElement const& element, hstring const& shadows)
+    void Css::SetBoxShadow(mux::UIElement const& element, hstring const& shadows, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_shadow::Set(element, shadows);
+        mason_shadow::Set(element, mason_steps::Shadows(element, shadows, false, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
-    void Css::SetFilter(mux::UIElement const& element, hstring const& filter)
+    void Css::SetFilter(mux::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_filter::Set(element, false, filter);
+        mason_filter::Set(element, false, mason_steps::Filter(element, filter, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
-    void Css::SetBackdropFilter(mux::UIElement const& element, hstring const& filter)
+    void Css::SetBackdropFilter(mux::UIElement const& element, hstring const& filter, uint32_t currentColor, float em, float rem)
     {
         if (!element) return;
-        mason_filter::Set(element, true, filter);
+        mason_filter::Set(element, true, mason_steps::Filter(element, filter, currentColor, em, rem));
         element.InvalidateArrange();
     }
 
     void Css::ApplyShadow(mux::UIElement const& element, double ox, double oy, double blur, uint32_t argb, double)
     {
-        wchar_t spec[96]{};
-        swprintf_s(spec, L"0,%g,%g,%g,0,%u", ox, oy, blur, argb);
-        SetBoxShadow(element, spec);
+        if (!element) return;
+        mason_shadow::Set(element, mason_steps::PackShadow(false, static_cast<float>(ox), static_cast<float>(oy), static_cast<float>(blur), 0.0f, argb));
+        element.InvalidateArrange();
     }
 
     void Css::ClearShadow(mux::UIElement const& element)
     {
-        SetBoxShadow(element, L"");
+        if (!element) return;
+        mason_shadow::Set(element, {});
+        element.InvalidateArrange();
     }
 
     void Css::ApplyBackground(mux::UIElement const& element, uint32_t argb)
@@ -450,6 +316,9 @@ namespace winrt::NativeScript::Mason::implementation
         double m11, double m12, double m21, double m22, double offsetX, double offsetY)
     {
         if (!element) return;
+        const muxm::Matrix matrix{ m11, m12, m21, m22, offsetX, offsetY };
+        // Re-seating a new transform costs far more than updating the one in place.
+        if (mason_position::UpdateCssMatrix(element, matrix)) return;
         // CSS transforms rotate/scale about the element CENTER by default; WinUI RenderTransform is
         // anchored at the top-left unless RenderTransformOrigin is set. Anchor at (0.5,0.5) so the JS
         // layer can pass a pure rotate*scale matrix (+ px translate in the offset) and have it match CSS.
@@ -458,7 +327,7 @@ namespace winrt::NativeScript::Mason::implementation
             fe.RenderTransformOrigin(winrt::Windows::Foundation::Point{ 0.5f, 0.5f });
         }
         muxm::MatrixTransform mt;
-        mt.Matrix(muxm::Matrix{ m11, m12, m21, m22, offsetX, offsetY });
+        mt.Matrix(matrix);
         mason_position::SetCssTransform(element, mt);
     }
 
@@ -466,6 +335,18 @@ namespace winrt::NativeScript::Mason::implementation
     {
         if (!element) return;
         mason_position::SetCssTransform(element, nullptr);
+    }
+
+    void Css::SetTransform(mux::UIElement const& element, hstring const& value, double width, double height, float em, float rem)
+    {
+        if (!element) return;
+        const std::string css = winrt::to_string(value);
+        const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        float m[6]{};
+        if (!css.empty() && mason_css_transform_affine(css.c_str(), static_cast<float>(width), static_cast<float>(height), em, rem, vw, vh, m))
+            ApplyTransform(element, m[0], m[1], m[2], m[3], m[4], m[5]);
+        else
+            ClearTransform(element);
     }
 
     void Css::SetTransformOrigin(mux::UIElement const& element, double x, double y)
@@ -671,14 +552,40 @@ namespace winrt::NativeScript::Mason::implementation
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
+#ifdef NS_XAML_UWP
+    // UWP's system XAML has no RadialGradientBrush (it shipped in WinUI only). Composition has one:
+    // paint it through RoundedColorBrush, the XAML brush that hosts a Composition brush. Center and
+    // radii are relative to the element's bounds, as RadialGradientBrush's default mapping is.
+    static muxm::Brush UwpRadialGradient(float cx, float cy, float rx, float ry, winrt::hstring const& stops, winrt::hstring const& interpolation)
+    {
+        muxm::GradientStopCollection parsed;
+        AppendGradientStops(parsed, std::wstring_view(stops), std::wstring_view(interpolation));
+        auto compositor = winrt::xaml::Window::Current().Compositor();
+        auto radial = compositor.CreateRadialGradientBrush();
+        radial.EllipseCenter({ cx, cy });
+        radial.EllipseRadius({ rx, ry });
+        for (auto const& stop : parsed)
+        {
+            radial.ColorStops().Append(compositor.CreateColorGradientStop(static_cast<float>(stop.Offset()), stop.Color()));
+        }
+        winrt::NativeScript::Mason::RoundedColorBrush brush;
+        brush.SetCompositionBrush(radial);
+        return brush;
+    }
+#endif
+
     void Css::ApplyRadialGradient(mux::UIElement const& element, winrt::hstring const& stops, winrt::hstring const& interpolation)
     {
         auto panel = element ? element.try_as<muxc::Panel>() : nullptr;
         if (!panel) return;
 
+#ifdef NS_XAML_UWP
+        panel.Background(UwpRadialGradient(0.5f, 0.5f, 0.5f, 0.5f, stops, interpolation));
+#else
         muxm::RadialGradientBrush brush{};
         AppendGradientStops(brush.GradientStops(), std::wstring_view(stops), std::wstring_view(interpolation));
         panel.Background(brush);
+#endif
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
@@ -687,6 +594,10 @@ namespace winrt::NativeScript::Mason::implementation
     {
         auto panel = element ? element.try_as<muxc::Panel>() : nullptr;
         if (!panel) return;
+#ifdef NS_XAML_UWP
+        panel.Background(UwpRadialGradient(static_cast<float>(centerX), static_cast<float>(centerY),
+            static_cast<float>(radiusX), static_cast<float>(radiusY), stops, interpolation));
+#else
         muxm::RadialGradientBrush brush{};
         const winrt::Windows::Foundation::Point center{ static_cast<float>(centerX), static_cast<float>(centerY) };
         brush.Center(center);
@@ -695,49 +606,7 @@ namespace winrt::NativeScript::Mason::implementation
         brush.RadiusY(radiusY);
         AppendGradientStops(brush.GradientStops(), std::wstring_view(stops), std::wstring_view(interpolation));
         panel.Background(brush);
-        if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
-    }
-
-    void Css::ApplyBackgroundImage(mux::UIElement const& element, winrt::hstring const& source, int32_t fit, int32_t alignX, int32_t alignY)
-    {
-        auto panel = element ? element.try_as<muxc::Panel>() : nullptr;
-        if (!panel || source.empty()) return;
-        namespace imaging = winrt::Microsoft::UI::Xaml::Media::Imaging;
-        const std::wstring_view v = source;
-        muxm::ImageBrush brush;
-        if (IsSvgDataUri(v))
-        {
-            std::string svg = DecodeSvgDataUri(v);
-            if (svg.empty()) return;
-            imaging::SvgImageSource svgSource;
-            LoadSvg(svgSource, PrepareSvg(mason_svg::Resolve(std::move(svg)), ResolveCurrentColor(element)));
-            brush.ImageSource(svgSource);
-        }
-        else
-        {
-            imaging::BitmapImage bitmap;
-            const bool path = (v.size() > 2 && v[1] == L':') || (!v.empty() && (v[0] == L'/' || v[0] == L'\\'));
-            if (v.starts_with(L"data:") || path)
-            {
-                LoadBitmap(bitmap, source);
-            }
-            else
-            {
-                try
-                {
-                    bitmap.UriSource(winrt::Windows::Foundation::Uri{ source });
-                }
-                catch (...)
-                {
-                    return;
-                }
-            }
-            brush.ImageSource(bitmap);
-        }
-        brush.Stretch(fit == 1 ? muxm::Stretch::Fill : fit == 2 ? muxm::Stretch::Uniform : fit == 3 ? muxm::Stretch::UniformToFill : muxm::Stretch::None);
-        brush.AlignmentX(alignX == 0 ? muxm::AlignmentX::Left : alignX == 2 ? muxm::AlignmentX::Right : muxm::AlignmentX::Center);
-        brush.AlignmentY(alignY == 0 ? muxm::AlignmentY::Top : alignY == 2 ? muxm::AlignmentY::Bottom : muxm::AlignmentY::Center);
-        panel.Background(brush);
+#endif
         if (auto invalidated = element.try_as<mux::UIElement>()) invalidated.InvalidateArrange();
     }
 
@@ -852,6 +721,13 @@ namespace
         return true;
     }
 
+    void SetSvg(mason_cssmask::Image& image, std::string const& svg)
+    {
+        image.svg = mason_svgdraw::Parse(svg);
+        image.currentColor = image.svg && image.svg->usesCurrentColor;
+        image.kind = image.svg ? mason_cssmask::Image::Kind::Svg : mason_cssmask::Image::Kind::None;
+    }
+
     mason_cssmask::Image LoadMaskImage(std::wstring const& source)
     {
         using namespace winrt::Windows::Security::Cryptography;
@@ -863,8 +739,7 @@ namespace
             {
                 std::string svg = DecodeSvgDataUri(v);
                 if (svg.empty()) return image;
-                image.svg = mason_cssmask::HoistRootPaint(PrepareSvg(mason_cssmask::MarkCurrentColor(mason_svg::Resolve(std::move(svg)), image.currentColor), 0xFF000000u));
-                image.kind = mason_cssmask::Image::Kind::Svg;
+                SetSvg(image, svg);
                 return image;
             }
             const bool path = (v.size() > 2 && v[1] == L':') || (!v.empty() && (v[0] == L'/' || v[0] == L'\\'));
@@ -873,8 +748,7 @@ namespace
                 std::ifstream file(source, std::ios::binary);
                 std::string svg((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
                 if (svg.empty()) return image;
-                image.svg = mason_cssmask::HoistRootPaint(PrepareSvg(mason_cssmask::MarkCurrentColor(mason_svg::Resolve(std::move(svg)), image.currentColor), 0xFF000000u));
-                image.kind = mason_cssmask::Image::Kind::Svg;
+                SetSvg(image, svg);
                 return image;
             }
             auto factory = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
@@ -904,10 +778,63 @@ namespace
 
 namespace winrt::NativeScript::Mason::implementation
 {
+    // `{ m?: [8 mask-* longhands], cp?: clip-path, mb?: [6 mask-border longhands] }`, parsed by mason-core.
     void Css::SetMask(mux::UIElement const& element, hstring const& spec)
     {
         if (!element) return;
-        auto parsed = std::make_shared<mason_cssmask::Spec>(mason_cssmask::Parse(spec, LoadMaskImage));
+        auto parsed = std::make_shared<mason_cssmask::Spec>();
+        winrt::Windows::Data::Json::JsonObject root{ nullptr };
+        if (!spec.empty() && winrt::Windows::Data::Json::JsonObject::TryParse(spec, root))
+        {
+            const auto viewport = ViewportOf(element);
+            if (root.HasKey(L"m") && root.GetNamedValue(L"m").ValueType() == winrt::Windows::Data::Json::JsonValueType::Array)
+            {
+                auto list = root.GetNamedArray(L"m");
+                std::string values[8];
+                const char* pointers[8]{};
+                for (uint32_t i = 0; i < 8 && i < list.Size(); ++i)
+                {
+                    if (list.GetAt(i).ValueType() != winrt::Windows::Data::Json::JsonValueType::String) continue;
+                    values[i] = winrt::to_string(list.GetStringAt(i));
+                    // Unset longhands go as null, so only the strings that were set are read.
+                    if (!values[i].empty()) pointers[i] = values[i].c_str();
+                }
+                if (pointers[0])
+                {
+                    if (auto buffer = mason_css_parse_mask(pointers))
+                    {
+                        parsed->layers = mason_background::Decode(buffer->data, buffer->size, LoadMaskImage, viewport, true).spec.layers;
+                        mason_background_buffer_release(buffer);
+                    }
+                }
+            }
+            if (root.HasKey(L"mb") && root.GetNamedValue(L"mb").ValueType() == winrt::Windows::Data::Json::JsonValueType::Array)
+            {
+                auto list = root.GetNamedArray(L"mb");
+                std::string values[6];
+                const char* pointers[6]{};
+                for (uint32_t i = 0; i < 6 && i < list.Size(); ++i)
+                {
+                    if (list.GetAt(i).ValueType() != winrt::Windows::Data::Json::JsonValueType::String) continue;
+                    values[i] = winrt::to_string(list.GetStringAt(i));
+                    if (!values[i].empty()) pointers[i] = values[i].c_str();
+                }
+                if (auto buffer = pointers[0] ? mason_css_parse_nine_slice(pointers, true) : nullptr)
+                {
+                    parsed->border = mason_background::DecodeNineSlice(buffer->data, buffer->size, LoadMaskImage, viewport);
+                    mason_background_buffer_release(buffer);
+                }
+            }
+            if (root.HasKey(L"cp") && root.GetNamedValue(L"cp").ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+            {
+                const std::string css = winrt::to_string(root.GetNamedString(L"cp"));
+                if (auto buffer = mason_css_parse_clip_path(css.c_str()))
+                {
+                    parsed->clip = mason_background::DecodeClip(buffer->data, buffer->size, viewport);
+                    mason_background_buffer_release(buffer);
+                }
+            }
+        }
         if (mason_cssmask::SetMask(element, std::move(parsed)))
         {
             mason_filter::Touch(element);
@@ -915,22 +842,116 @@ namespace winrt::NativeScript::Mason::implementation
         }
     }
 
-    void Css::SetBackgroundLayers(mux::UIElement const& element, hstring const& spec)
+    double Css::SetBackground(mux::UIElement const& element, int32_t property, hstring const& value)
     {
-        if (!element) return;
+        auto masonElement = element ? element.try_as<winrt::NativeScript::Mason::IMasonElement>() : nullptr;
+        if (!masonElement) return -1.0;
+        auto style = masonElement.Style();
+        if (!style) return -1.0;
+        auto impl = winrt::get_self<implementation::Style>(style);
+        const std::string css = winrt::to_string(value);
+        auto buffer = mason_style_set_background(impl->MasonPtr(), impl->NodePtr(), static_cast<uint8_t>(property), css.c_str());
+        if (!buffer) return -1.0;
+        auto decoded = mason_background::Decode(buffer->data, buffer->size, LoadMaskImage, ViewportOf(element));
+        mason_background_buffer_release(buffer);
+
         const bool had = mason_cssmask::HasBackground(element);
-        auto parsed = std::make_shared<mason_cssmask::Spec>(mason_cssmask::Parse(spec, LoadMaskImage));
-        if (!had && !parsed->HasLayers()) return;
-        mason_cssmask::SetBackground(element, std::move(parsed));
-        mason_filter::Touch(element);
-        element.InvalidateArrange();
+        auto spec = std::make_shared<mason_cssmask::Spec>(std::move(decoded.spec));
+        if (had || spec->HasLayers())
+        {
+            mason_cssmask::SetBackground(element, std::move(spec));
+            mason_filter::Touch(element);
+            element.InvalidateArrange();
+        }
+        if (!decoded.colorSet) return 0.0;
+        if (decoded.currentColor) return 8589934592.0;
+        return 4294967296.0 + static_cast<double>(decoded.color);
     }
 
-    void Css::SetBorderImage(mux::UIElement const& element, hstring const& spec)
+    bool Css::ApplyStyle(mux::UIElement const& element, int32_t property, hstring const& value, float em, float rem)
+    {
+        if (!element) return false;
+        nsm::Style handle{ nullptr };
+        if (property & kStyleWriteForeign) handle = mason_panel::ForeignLeaf(nsm::Mason::Instance(), element).Style();
+        else if (auto masonElement = element.try_as<nsm::IMasonElement>()) handle = masonElement.Style();
+        if (!handle) return false;
+        auto style = winrt::get_self<implementation::Style>(handle);
+        uint8_t* data = mason_style_prepare_mut_ptr(style->MasonPtr(), style->NodePtr());
+        if (!data) return false;
+        // Short values convert on the stack; a value that doesn't fit allocates.
+        char stack[192];
+        std::string heap;
+        std::string_view css;
+        const int n = value.empty() ? 0 : WideCharToMultiByte(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), stack, sizeof(stack) - 1, nullptr, nullptr);
+        if (n > 0 || value.empty())
+        {
+            stack[n] = 0;
+            css = { stack, static_cast<size_t>(n) };
+        }
+        else
+        {
+            heap = winrt::to_string(value);
+            css = heap;
+        }
+        const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        // currentColor is the element's own color, as TS reads it.
+        uint32_t current = 0;
+        std::memcpy(&current, data + mason_style_keys::kFontColor, sizeof current);
+        if (!current) current = 0xff000000;
+        // Windows lengths are DIPs, so CSS px are not scaled.
+        return mason_css_apply_style(static_cast<uint8_t>(property & 0xff), css.data(), em, rem, vw, vh, 1.0f, current, data, mason_style_keys::kStyleBufferSize);
+    }
+
+    // mason-core writes what the style buffer holds. Returns the committed state as four
+    // comma-separated words, U+001D, then the rest as `name US value RS ...`; empty when
+    // `element` isn't a Mason element.
+    hstring Css::ApplyDeclarations(mux::UIElement const& element, hstring const& block, float em, float rem)
+    {
+        auto masonElement = element ? element.try_as<nsm::IMasonElement>() : nullptr;
+        if (!masonElement) return {};
+        auto handle = masonElement.Style();
+        if (!handle) return {};
+        auto style = winrt::get_self<implementation::Style>(handle);
+        uint8_t* data = mason_style_prepare_mut_ptr(style->MasonPtr(), style->NodePtr());
+        if (!data) return {};
+        const std::string css = winrt::to_string(block);
+        const auto [vw, vh] = mason_steps::ViewportFor(element, css);
+        uint32_t current = 0;
+        std::memcpy(&current, data + mason_style_keys::kFontColor, sizeof current);
+        if (!current) current = 0xff000000;
+        uint64_t state[2]{};
+        // Windows lengths are DIPs, so CSS px are not scaled.
+        char* rest = mason_css_apply_declarations(css.c_str(), em, rem, vw, vh, 1.0f, current, data, mason_style_keys::kStyleBufferSize, state);
+        std::string out = std::to_string(static_cast<uint32_t>(state[0])) + ',' + std::to_string(static_cast<uint32_t>(state[0] >> 32)) + ','
+            + std::to_string(static_cast<uint32_t>(state[1])) + ',' + std::to_string(static_cast<uint32_t>(state[1] >> 32)) + '\x1d';
+        if (rest)
+        {
+            out += rest;
+            mason_util_destroy_string(rest);
+        }
+        return winrt::to_hstring(out);
+    }
+
+    void Css::SetAppFolder(hstring const& path)
+    {
+        std::wstring folder{ path.c_str() };
+        while (!folder.empty() && (folder.back() == L'\\' || folder.back() == L'/')) folder.pop_back();
+        mason_background::AppFolder() = std::move(folder);
+    }
+
+    // The border-image shorthand as written; empty removes it.
+    void Css::SetBorderImage(mux::UIElement const& element, hstring const& value)
     {
         if (!element) return;
-        auto parsed = mason_cssmask::Parse(spec, LoadMaskImage);
-        mason_cssmask::SetBorderImage(element, parsed.border ? std::make_shared<mason_cssmask::NineSlice>(std::move(*parsed.border)) : nullptr);
+        std::shared_ptr<mason_cssmask::NineSlice> nine;
+        const std::string css = winrt::to_string(value);
+        if (auto buffer = css.empty() ? nullptr : mason_css_parse_nine_slice_shorthand(css.c_str(), false))
+        {
+            if (auto decoded = mason_background::DecodeNineSlice(buffer->data, buffer->size, LoadMaskImage, ViewportOf(element)))
+                nine = std::make_shared<mason_cssmask::NineSlice>(std::move(*decoded));
+            mason_background_buffer_release(buffer);
+        }
+        mason_cssmask::SetBorderImage(element, nine);
         mason_filter::Touch(element);
         element.InvalidateArrange();
     }
@@ -948,8 +969,7 @@ namespace mason_css
     {
         mason_cssmask::Image image;
         if (svg.empty()) return image;
-        image.svg = mason_cssmask::HoistRootPaint(PrepareSvg(mason_cssmask::MarkCurrentColor(mason_svg::Resolve(std::move(svg)), image.currentColor), 0xFF000000u));
-        image.kind = mason_cssmask::Image::Kind::Svg;
+        SetSvg(image, svg);
         return image;
     }
 }

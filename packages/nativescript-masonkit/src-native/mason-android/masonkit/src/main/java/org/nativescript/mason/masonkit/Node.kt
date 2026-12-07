@@ -1015,6 +1015,10 @@ open class Node internal constructor(
     }
   }
 
+  /** Parses a [StyleWrite.Property] value into a pseudo-class buffer; the caller marks it set. */
+  fun applyPseudoStyle(flags: Int, property: Int, value: String): Boolean =
+    style.writeStyle(preparePseudoBuffer(flags), property, value)
+
   fun preparePseudoBuffer(flags: Int): ByteBuffer {
     try {
       cache?.get(flags)?.let {

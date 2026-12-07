@@ -17,25 +17,20 @@
 #include <unordered_map>
 #include <vector>
 #include <winrt/Windows.Foundation.Numerics.h>
-#include <winrt/Microsoft.UI.Composition.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/NativeScript.Mason.h>
 #include "BufferUtil.h"
 #include "Node.h"
 #include "FixedLayer.h"
 #include "FixedSlot.h"
+#include "StyleKeys.h"
 
 namespace mason_position
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxh = winrt::Microsoft::UI::Xaml::Hosting;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxh = winrt::xaml::Hosting;
+    namespace muxm = winrt::xaml::Media;
+    namespace mucomp = winrt::xaml_composition;
     namespace nsm = winrt::NativeScript::Mason;
     namespace wf = winrt::Windows::Foundation;
 
@@ -50,6 +45,7 @@ namespace mason_position
         INSET_RIGHT_VALUE = 21,
         INSET_TOP_VALUE = 25,
         INSET_BOTTOM_VALUE = 29,
+        INSET_LEFT_CALC_LENGTH = mason_style_keys::kInsetLeftCalcLength, // f32 per side, left right top bottom
     };
 
     constexpr int8_t kFixed = 3;
@@ -87,6 +83,7 @@ namespace mason_position
             {
             case 1: return F32(valueOff);
             case 2: return F32(valueOff) * basis;
+            case mason_style_keys::kCalcType: return F32(valueOff) * basis + F32(INSET_LEFT_CALC_LENGTH + (typeOff - INSET_LEFT_TYPE) * 4);
             default: return std::nullopt;
             }
         }
@@ -148,6 +145,16 @@ namespace mason_position
         if (!parts.group) parts.group = muxm::TransformGroup();
         for (auto const& t : present) parts.group.Children().Append(t);
         element.RenderTransform(parts.group);
+    }
+
+    // Updates the CSS transform in place; false when there isn't one to update yet.
+    inline bool UpdateCssMatrix(mux::UIElement const& element, muxm::Matrix const& matrix)
+    {
+        auto& parts = PartsOf(element);
+        auto mt = parts.css ? parts.css.try_as<muxm::MatrixTransform>() : nullptr;
+        if (!mt) return false;
+        mt.Matrix(matrix);
+        return true;
     }
 
     inline void SetCssTransform(mux::UIElement const& element, muxm::MatrixTransform const& css)
@@ -535,7 +542,7 @@ namespace mason_position
         auto& deferred = Deferred();
         deferred.ops.push_back(std::move(op));
         if (deferred.scheduled) return;
-        auto dispatcher = anchor.DispatcherQueue();
+        auto dispatcher = winrt::ns_xaml::DispatcherQueueOf(anchor);
         if (!dispatcher) return;
         deferred.scheduled = dispatcher.TryEnqueue([]
         {

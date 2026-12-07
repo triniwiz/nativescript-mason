@@ -12,17 +12,20 @@
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 #include <dwrite_3.h>
-#include <winrt/Microsoft.Graphics.DirectX.h>
-#include <winrt/Microsoft.UI.Composition.h>
+#ifdef NS_XAML_UWP
+#include <windows.ui.composition.interop.h>
+namespace xaml_composition_interop = ABI::Windows::UI::Composition;
+#else
 #include <winrt/Microsoft.UI.Composition.Interop.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
+namespace xaml_composition_interop = winrt::xaml_composition;
+#endif
 #include "Decoration.h"
 #include "RoundedMask.h"
 #include "DWriteText.h"
 
 namespace mason_atlas
 {
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mucomp = winrt::xaml_composition;
 
     // Widest row of slots; a wider text gets a row of its own.
     constexpr int kPage = 2048;
@@ -107,8 +110,8 @@ namespace mason_atlas
         page->width = width;
         page->height = height;
         page->surface = device.graphics.CreateDrawingSurface2({ width, height },
-            winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+            winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
         Page* raw = page.get();
         a.pages.push_back(std::move(page));
         return raw;
@@ -152,7 +155,7 @@ namespace mason_atlas
     {
         if (a.hooked || a.pending.empty()) return;
         a.hooked = true;
-        a.rendering = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering([](auto&&, auto&&) { Flush(); });
+        a.rendering = winrt::xaml::Media::CompositionTarget::Rendering([](auto&&, auto&&) { Flush(); });
     }
 
     inline void Queue(Sprite* s)
@@ -268,8 +271,10 @@ namespace mason_atlas
             s->brush.Stretch(mucomp::CompositionStretch::None);
             s->brush.HorizontalAlignmentRatio(0.0f);
             s->brush.VerticalAlignmentRatio(0.0f);
-            // Slots land on whole device pixels, so nearest keeps the glyphs exactly as drawn.
-            s->brush.BitmapInterpolationMode(mucomp::CompositionBitmapInterpolationMode::NearestNeighbor);
+            // Linear: upright, slots land on whole device pixels and sample as drawn; under a
+            // rotate/skew transform nearest would stair-step the glyph edges. Slots are padded,
+            // so filtering never reaches a neighbour.
+            s->brush.BitmapInterpolationMode(mucomp::CompositionBitmapInterpolationMode::Linear);
             s->visual.Brush(s->brush);
         }
         if (s->shown != page)
@@ -379,13 +384,15 @@ namespace mason_atlas
                         if (FAILED(factory->CreatePathGeometry(wave.put())) || FAILED(wave->Open(sink.put()))) break;
                         const float half = (std::max)(t * 3.0f, 2.0f / scale);
                         const float amplitude = t * 1.5f;
-                        sink->BeginFigure(D2D1::Point2F(x0, y), D2D1_FIGURE_BEGIN_HOLLOW);
+                        // An underline's wave hangs below its position, clear of the glyphs.
+                        const float mid = flag == 1 ? y + amplitude : y;
+                        sink->BeginFigure(D2D1::Point2F(x0, mid), D2D1_FIGURE_BEGIN_HOLLOW);
                         bool up = true;
                         for (float x = x0; x < x1; x += half)
                         {
                             const float end = (std::min)(x + half, x1);
-                            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F((x + end) * 0.5f, up ? y - amplitude * 2.0f : y + amplitude * 2.0f),
-                                D2D1::Point2F(end, y)));
+                            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(D2D1::Point2F((x + end) * 0.5f, up ? mid - amplitude * 2.0f : mid + amplitude * 2.0f),
+                                D2D1::Point2F(end, mid)));
                             up = !up;
                         }
                         sink->EndFigure(D2D1_FIGURE_END_OPEN);
@@ -570,7 +577,7 @@ namespace mason_atlas
 
     inline HRESULT Draw(Atlas& a, Region const& region)
     {
-        auto interop = region.page->surface.as<mucomp::ICompositionDrawingSurfaceInterop>();
+        auto interop = region.page->surface.as<xaml_composition_interop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         const HRESULT begun = interop->BeginDraw(&region.rect, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
@@ -661,7 +668,7 @@ namespace mason_atlas
         auto& a = State();
         if (a.hooked)
         {
-            winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering(a.rendering);
+            winrt::xaml::Media::CompositionTarget::Rendering(a.rendering);
             a.hooked = false;
         }
         if (a.pending.empty()) return;

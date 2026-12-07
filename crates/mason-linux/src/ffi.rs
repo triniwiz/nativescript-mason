@@ -804,10 +804,25 @@ pub unsafe extern "C" fn mason_gtk_text_flag(el: W, which: i32) -> bool {
     }
 }
 
+/// `box-shadow` (or with `text`, `text-shadow`) as written, resolved for drawing.
+unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, current_color: u32, em: f32, rem: f32) -> Vec<css::Shadow> {
+    use mason_core::css::filter::LengthBasis;
+    use mason_core::css::shadow::{parse_shadows, resolve_shadows};
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    parse_shadows(&string(value), text)
+        .map(|s| resolve_shadows(&s, &basis, current_color))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s.argb >> 24 != 0)
+        .map(|s| css::Shadow { inset: s.inset, dx: s.x, dy: s.y, blur: s.blur, spread: s.spread, argb: s.argb })
+        .collect()
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, spec: *const c_char) {
+pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     if let Some(el) = element(el) {
-        el.css().text_shadows = css::parse_shadows(&string(spec));
+        el.css().text_shadows = resolved_shadows(&el, value, true, current_color, em, rem);
         crate::input::text_shadow_changed(&el);
         el.queue_draw();
     }
@@ -1069,23 +1084,126 @@ pub unsafe extern "C" fn mason_gtk_css_background_image(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_layers(el: W, spec: *const c_char) {
-    let Some(el) = element(el) else { return };
-    el.css().layers = css::parse_layers(&string(spec));
+pub unsafe extern "C" fn mason_gtk_css_set_app_folder(path: *const c_char) {
+    crate::background::set_app_folder(&string(path));
+}
+
+/// A `StyleWrite` property parsed into the element's style buffer, or with
+/// `foreign` a plain widget's; false when the value is invalid. `currentColor` is the element's color.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_apply_style(
+    w: W,
+    foreign: bool,
+    property: u32,
+    value: *const c_char,
+    em: f32,
+    rem: f32,
+) -> bool {
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::style_write::apply;
+    use mason_core::css::filter::LengthBasis;
+    let css = string(value);
+    let (buf, viewport) = if foreign {
+        let Some(w) = widget(w) else { return false };
+        (engine::style_mut(&foreign_leaf(&w)), (0.0, 0.0))
+    } else {
+        let Some(el) = element(w) else { return false };
+        // The viewport only for viewport units: the root lookup walks the tree.
+        let viewport = if css.contains('v') { el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32)) } else { (0.0, 0.0) };
+        (engine::style_mut(&el.node()), viewport)
+    };
+    // GTK lengths are logical pixels, so CSS px are not scaled.
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport }, scale: 1.0 };
+    // currentColor is the element's own color, as TS reads it.
+    let at = mason_core::style::StyleKeys::FONT_COLOR as usize;
+    let current = buf.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    apply(property as u8, &css, &basis, if current == 0 { 0xff00_0000 } else { current }, buf)
+}
+
+/// An inline style attribute written into the element's style buffer by mason-core. Returns the
+/// committed state as four comma-separated words, a group separator (U+001D), then the
+/// declarations it doesn't store as `name US value RS ...`. Valid until the next returned string.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_apply_declarations(w: W, block: *const c_char, em: f32, rem: f32) -> *const c_char {
+    use mason_core::css::box_values::BoxBasis;
+    use mason_core::css::declarations::{apply_block, join};
+    use mason_core::css::filter::LengthBasis;
+    let css = string(block);
+    // Empty when `w` isn't a Mason element: the caller applies the block itself.
+    let Some(el) = element(w) else { return ret(String::new()) };
+    let viewport = if css.contains('v') { el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32)) } else { (0.0, 0.0) };
+    let buf = engine::style_mut(&el.node());
+    let at = StyleKeys::FONT_COLOR as usize;
+    let current = buf.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    // GTK lengths are logical pixels, so CSS px are not scaled.
+    let basis = BoxBasis { lengths: LengthBasis { em, rem, viewport }, scale: 1.0 };
+    let applied = apply_block(&css, &basis, if current == 0 { 0xff00_0000 } else { current }, buf);
+    let s = applied.state;
+    ret(format!("{},{},{},{}\u{1d}{}", s as u32, (s >> 32) as u32, (s >> 64) as u32, (s >> 96) as u32, join(&applied.rest)))
+}
+
+/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {
+    use mason_core::css::background::BgProperty;
+    use mason_core::css::buffer_keys::{color_flag, header};
+    let Some(el) = element(el) else { return -1.0 };
+    let Some(id) = el.node_id() else { return -1.0 };
+    let Some(prop) = BgProperty::from_u8(property as u8) else { return -1.0 };
+    let engine = crate::engine::mason();
+    let Some(buffer) = engine.set_background(id, prop, &string(value)) else { return -1.0 };
+    let mut bg = None;
+    engine.with_style(id, |style| bg = style.background().cloned());
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    {
+        let mut c = el.css();
+        c.brush = None;
+        c.layers = crate::background::layers(&bg.unwrap_or_default(), viewport);
+    }
     css_changed(&el, false);
+    let u32_at = |at: usize| u32::from_le_bytes(buffer[at..at + 4].try_into().unwrap());
+    let flags = u32_at(header::COLOR_FLAGS);
+    let packed: i64 = if flags & color_flag::SET as u32 == 0 {
+        0
+    } else if flags & color_flag::CURRENT_COLOR as u32 != 0 {
+        2 << 32
+    } else {
+        (1 << 32) | u32_at(header::COLOR) as i64
+    };
+    packed as f64
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, spec: *const c_char) {
+pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     let Some(el) = element(el) else { return };
-    el.css().shadows = css::parse_shadows(&string(spec));
+    el.css().shadows = resolved_shadows(&el, value, false, current_color, em, rem);
     css_changed(&el, false);
 }
 
+/// The filter as written; lengths resolve against `em` and `rem`, drop-shadows default to `current_color`.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_filter(el: W, spec: *const c_char, backdrop: bool) {
+pub unsafe extern "C" fn mason_gtk_css_set_filter(
+    el: W,
+    value: *const c_char,
+    backdrop: bool,
+    current_color: u32,
+    em: f32,
+    rem: f32,
+) {
+    use mason_core::css::filter::{filter_steps, parse_filter, FilterStep, LengthBasis};
     let Some(el) = element(el) else { return };
-    let filters = css::parse_filters(&string(spec));
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    let filters: Vec<css::Filter> = parse_filter(&string(value))
+        .map(|fns| filter_steps(&fns, &basis, current_color))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| match s {
+            FilterStep::Matrix(m) => css::Filter::Matrix(m),
+            FilterStep::Blur(sigma) => css::Filter::Blur(sigma),
+            FilterStep::Shadow { dx, dy, sigma, argb } => css::Filter::DropShadow { dx, dy, sigma, argb },
+        })
+        .collect();
     if backdrop {
         crate::backdrop::register(&el, !filters.is_empty());
         el.css().backdrop = filters;
@@ -1095,14 +1213,14 @@ pub unsafe extern "C" fn mason_gtk_css_set_filter(el: W, spec: *const c_char, ba
     css_changed(&el, false);
 }
 
-/// mask-* / clip-path (0) or border-image (1) JSON.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_mask(el: W, which: i32, spec: *const c_char) {
     let Some(el) = element(el) else { return };
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
     if which == 0 {
-        el.css().mask = crate::mask::parse_mask(&string(spec));
+        el.css().mask = crate::mask::parse_mask(&string(spec), viewport);
     } else {
-        el.css().border_image = crate::mask::parse_border_image(&string(spec));
+        el.css().border_image = crate::mask::parse_border_image(&string(spec), viewport);
     }
     css_changed(&el, false);
 }
@@ -1141,6 +1259,20 @@ pub unsafe extern "C" fn mason_gtk_css_apply_transform(
 ) {
     let Some(el) = element(el) else { return };
     el.css().matrix = Some([m11, m12, m21, m22, dx, dy]);
+    css_changed(&el, true);
+}
+
+/// A CSS transform as written, for a `width` x `height` box; lengths resolve against `em` and `rem`.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char, width: f64, height: f64, em: f32, rem: f32) {
+    use mason_core::css::filter::LengthBasis;
+    use mason_core::css::transform::{affine, parse_transform};
+    let Some(el) = element(el) else { return };
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    el.css().matrix = parse_transform(&string(value))
+        .filter(|fns| !fns.is_empty())
+        .map(|fns| affine(&fns, &basis, (width as f32, height as f32)).map(f64::from));
     css_changed(&el, true);
 }
 

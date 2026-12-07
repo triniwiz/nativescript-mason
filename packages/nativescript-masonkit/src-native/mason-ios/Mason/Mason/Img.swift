@@ -244,10 +244,17 @@ public class MasonImageLayer: CALayer {
       }
 
       let style = view.style
-      let opXType = style.getUInt8(StyleKeys.OBJECT_POSITION_X_TYPE)
-      let opYType = style.getUInt8(StyleKeys.OBJECT_POSITION_Y_TYPE)
-      let opXPct = opXType != 0 ? CGFloat(style.getFloat(StyleKeys.OBJECT_POSITION_X_VALUE)) / 100.0 : 0.5
-      let opYPct = opYType != 0 ? CGFloat(style.getFloat(StyleKeys.OBJECT_POSITION_Y_VALUE)) / 100.0 : 0.5
+      // object-position per axis: a percentage of the free space or a length from the start (stored
+      // in device px); centred when unset.
+      let positioned = style.getUInt8(StyleKeys.OBJECT_POSITION_STATE) != 0
+      let pointScale = CGFloat(NSCMason.scale)
+      func place(_ typeKey: Int, _ valueKey: Int, _ free: CGFloat) -> CGFloat {
+        guard positioned else { return free * 0.5 }
+        let v = CGFloat(style.getFloat(valueKey))
+        return style.getUInt8(typeKey) == 1 ? free * v / 100 : v / pointScale
+      }
+      func placeX(_ free: CGFloat) -> CGFloat { place(StyleKeys.OBJECT_POSITION_X_TYPE, StyleKeys.OBJECT_POSITION_X_VALUE, free) }
+      func placeY(_ free: CGFloat) -> CGFloat { place(StyleKeys.OBJECT_POSITION_Y_TYPE, StyleKeys.OBJECT_POSITION_Y_VALUE, free) }
 
       let viewW = bounds.width
       let viewH = bounds.height
@@ -258,23 +265,23 @@ public class MasonImageLayer: CALayer {
         let scale = max(viewW / imgW, viewH / imgH)
         let w = imgW * scale
         let h = imgH * scale
-        frame = CGRect(x: (viewW - w) * opXPct, y: (viewH - h) * opYPct, width: w, height: h)
+        frame = CGRect(x: placeX(viewW - w), y: placeY(viewH - h), width: w, height: h)
 
       case .Contain:
         let scale = min(viewW / imgW, viewH / imgH)
         let w = imgW * scale
         let h = imgH * scale
-        frame = CGRect(x: (viewW - w) * opXPct, y: (viewH - h) * opYPct, width: w, height: h)
+        frame = CGRect(x: placeX(viewW - w), y: placeY(viewH - h), width: w, height: h)
 
       case .None:
-        frame = CGRect(x: (viewW - imgW) * opXPct, y: (viewH - imgH) * opYPct, width: imgW, height: imgH)
+        frame = CGRect(x: placeX(viewW - imgW), y: placeY(viewH - imgH), width: imgW, height: imgH)
 
       case .ScaleDown:
         let containScale = min(viewW / imgW, viewH / imgH)
         let scale = min(1.0, containScale)
         let w = imgW * scale
         let h = imgH * scale
-        frame = CGRect(x: (viewW - w) * opXPct, y: (viewH - h) * opYPct, width: w, height: h)
+        frame = CGRect(x: placeX(viewW - w), y: placeY(viewH - h), width: w, height: h)
 
       default:
         // Fill — stretch to bounds, object-position doesn't apply

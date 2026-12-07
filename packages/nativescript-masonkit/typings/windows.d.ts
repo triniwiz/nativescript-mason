@@ -226,10 +226,11 @@ declare namespace NativeScript.Mason {
     static ApplyBackground(element: any, argb: number): void;
     static ClearBackground(element: any): void;
     static ApplyRadialGradientAt(element: any, centerX: number, centerY: number, radiusX: number, radiusY: number, stops: string, interpolation: string): void;
-    static ApplyBackgroundImage(element: any, source: string, fit: number, alignX: number, alignY: number): void;
     static ApplyOpacity(element: any, opacity: number): void;
     static ApplyTransform(element: any, m11: number, m12: number, m21: number, m22: number, offsetX: number, offsetY: number): void;
     static ClearTransform(element: any): void;
+    /** A CSS transform as written, for a width x height box; lengths resolve against `em` and `rem` (DIPs). */
+    static SetTransform(element: any, value: string, width: number, height: number, em: number, rem: number): void;
     static ApplyCornerRadius(element: any, offsetX: number, offsetY: number, width: number, height: number, radiusX: number, radiusY: number): void;
     static ClearClip(element: any): void;
     static CreateShadow(width: number, height: number, blurRadius: number, spread: number, cornerRadius: number, offsetX: number, offsetY: number, argb: number): CssImageResult;
@@ -239,12 +240,18 @@ declare namespace NativeScript.Mason {
     static ReparentChild(parent: any, child: any, index: number): void;
     static RemoveChild(parent: any, child: any): void;
     static ApplyShadow(element: any, offsetX: number, offsetY: number, blurRadius: number, argb: number, cornerRadius: number): void;
-    static SetBoxShadow(element: any, shadows: string): void;
-    static SetFilter(element: any, filter: string): void;
-    static SetBackdropFilter(element: any, filter: string): void;
+    /** box-shadow as written; lengths resolve against `em` and `rem` (DIPs), colours default to `currentColor`. */
+    static SetBoxShadow(element: any, shadows: string, currentColor: number, em: number, rem: number): void;
+    /** The filter as written; lengths resolve against `em` and `rem` (DIPs), drop-shadows default to `currentColor`. */
+    static SetFilter(element: any, filter: string, currentColor: number, em: number, rem: number): void;
+    static SetBackdropFilter(element: any, filter: string, currentColor: number, em: number, rem: number): void;
     static SetMask(element: any, spec: string): void;
     static SetBorderImage(element: any, spec: string): void;
-    static SetBackgroundLayers(element: any, spec: string): void;
+    /** -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none. */
+    static SetBackground(element: any, property: number, value: string): number;
+    static ApplyStyle(element: any, property: number, value: string, em: number, rem: number): boolean;
+    static ApplyDeclarations(element: any, block: string, em: number, rem: number): string;
+    static SetAppFolder(path: string): void;
     static SetTransformOrigin(element: any, x: number, y: number): void;
     static SetTransforms(element: any, scaleX: number, scaleY: number, angle: number, translateX: number, translateY: number, originX: number, originY: number): void;
     static ClearShadow(element: any): void;
@@ -272,6 +279,8 @@ declare namespace NativeScript.Mason {
     // A button: laid out as a button node, focusable, and exposed with the button role.
     static CreateButton(): Text;
     readonly IsButton: boolean;
+    /** Keyboard/gamepad focus stop (on UWP, its focus proxy). */
+    TabStop: boolean;
     // Dims a held button; off when it styles :active itself.
     DimsWhenPressed: boolean;
     // A button activated by Enter, Space or UI Automation's Invoke (a RoutedEventHandler).
@@ -302,7 +311,7 @@ declare namespace NativeScript.Mason {
     IsLink: boolean;
     IsListItem: boolean;
     SetFontFeatureSettings(value: string): void;
-    SetTextShadow(shadows: string): void;
+    SetTextShadow(shadows: string, currentColor: number, em: number, rem: number): void;
   }
 
   // Frame and layout-pass counters for benchmarks; JS-assigned EventHandler<Object> handlers never fire.
@@ -406,6 +415,7 @@ declare namespace NativeScript.Mason {
 
 // Platform build-time flag (defined by the @nativescript/windows webpack config, like __APPLE__).
 declare const __WINDOWS__: boolean;
+declare const __XBOX__: boolean;
 
 // @nativescript/windows runtime WinRT interop helpers (present when running on Windows).
 declare const NSWinRT: {

@@ -9,28 +9,6 @@ class GradientStopsTest {
   private fun resolved(vararg positions: Float?) = resolveStopPositions(positions.toList())
 
   @Test
-  fun twoPositionsBecomeTwoStopsOfOneColour() {
-    assertEquals(
-      listOf("blue", "red 10%", "red 30%", "green"),
-      expandColorStops(listOf("blue", "red 10% 30%", "green"))
-    )
-  }
-
-  @Test
-  fun colourFunctionsWithSpacesStayWhole() {
-    assertEquals(
-      listOf("rgb(0, 0, 255) 0%", "rgb(0, 0, 255) 50%"),
-      expandColorStops(listOf("rgb(0, 0, 255) 0% 50%"))
-    )
-  }
-
-  @Test
-  fun singlePositionStopsAndHintsAreUntouched() {
-    val stops = listOf("red 10%", "40%", "rgba(0, 0, 0, 0.5)")
-    assertEquals(stops, expandColorStops(stops))
-  }
-
-  @Test
   fun unpositionedStopsSpreadEvenly() {
     assertArrayEquals(floatArrayOf(0f, 0.5f, 1f), resolved(null, null, null), 1e-6f)
   }

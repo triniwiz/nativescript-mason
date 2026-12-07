@@ -1,0 +1,24 @@
+# Shadow buffer layout (little-endian): header | shadows, first on top.
+# Lengths use the background buffer's UNIT codes. Regenerate with `npm run gen:style-keys`.
+
+[header]
+COUNT                  u32
+
+[shadow]
+FLAGS                  u8       # FLAG bits
+X_UNIT                 u8
+Y_UNIT                 u8
+BLUR_UNIT              u8
+SPREAD_UNIT            u8
+RESERVED_0             u8
+RESERVED_1             u8
+RESERVED_2             u8
+X                      f32
+Y                      f32
+BLUR                   f32      # a radius: twice the Gaussian's deviation
+SPREAD                 f32
+ARGB                   u32      # unless CURRENT_COLOR
+
+[enum FLAG]
+INSET @1
+CURRENT_COLOR @2

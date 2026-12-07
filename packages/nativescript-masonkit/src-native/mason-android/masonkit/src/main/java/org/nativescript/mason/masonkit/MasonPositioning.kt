@@ -128,12 +128,18 @@ internal object MasonPositioning {
     return null
   }
 
-  private fun resolvedInset(v: LengthPercentageAuto, dimension: Int): Int? {
+  // `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset adds its length to the percentage.
+  private fun resolvedInset(style: Style, side: Int, v: LengthPercentageAuto, dimension: Int): Int? {
     return when (v) {
       is LengthPercentageAuto.Auto -> null
       is LengthPercentageAuto.Zero -> 0
       is LengthPercentageAuto.Points -> v.points.toInt()
-      is LengthPercentageAuto.Percent -> (dimension * v.percentage).toInt()
+      is LengthPercentageAuto.Percent -> {
+        val calc = if (style.values.get(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE) {
+          style.values.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)
+        } else 0f
+        (dimension * v.percentage + calc).toInt()
+      }
     }
   }
 
@@ -198,8 +204,8 @@ internal object MasonPositioning {
     val cbWidth = node.stickyCbRight - node.stickyCbLeft
 
     var dy = 0
-    val top = resolvedInset(inset.top, cbHeight)
-    val bottom = resolvedInset(inset.bottom, cbHeight)
+    val top = resolvedInset(node.style, 2, inset.top, cbHeight)
+    val bottom = resolvedInset(node.style, 3, inset.bottom, cbHeight)
     if (top != null) {
       val minY = viewportTop + top
       if (naturalY < minY) dy = minY - naturalY
@@ -212,8 +218,8 @@ internal object MasonPositioning {
     dy = dy.coerceIn(minOf(minDy, maxDy), maxOf(minDy, maxDy))
 
     var dx = 0
-    val left = resolvedInset(inset.left, cbWidth)
-    val right = resolvedInset(inset.right, cbWidth)
+    val left = resolvedInset(node.style, 0, inset.left, cbWidth)
+    val right = resolvedInset(node.style, 1, inset.right, cbWidth)
     if (left != null) {
       val minX = viewportLeft + left
       if (naturalX < minX) dx = minX - naturalX

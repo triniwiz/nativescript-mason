@@ -15,6 +15,16 @@
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
     <AppContainerApplication>false</AppContainerApplication>
     <Desktop>true</Desktop>
+    <!-- XAML stack: WinUI (Windows App SDK, for Windows) or UWP (system Windows.UI.Xaml, for Xbox).
+         Same sources (see XamlNamespace.h); the UWP build goes to its own Int/Out dirs. -->
+    <NsXamlFlavor Condition="'$(NsXamlFlavor)'==''">WinUI</NsXamlFlavor>
+    <!-- The component has no resources to index. -->
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NsXamlFlavor)'=='UWP'">
+    <IntDir>$(MSBuildProjectDirectory)\obj\uwp\$(Platform)\$(Configuration)\</IntDir>
+    <OutDir>$(MSBuildProjectDirectory)\bin\uwp\$(Platform)\$(Configuration)\</OutDir>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\obj\uwp\</BaseIntermediateOutputPath>
   </PropertyGroup>
 
   <ItemGroup Label="ProjectConfigurations">
@@ -45,7 +55,7 @@
     <!-- WinUI 3: the engine classes (Mason/Node/Style/Layout) are framework-agnostic, but the
          NativeScript.Mason.View custom Panel needs the Windows App SDK. The NativeScript Windows
          app already hosts WinUI, so this dependency is present at runtime. -->
-    <UseWinUI>true</UseWinUI>
+    <UseWinUI Condition="'$(NsXamlFlavor)'!='UWP'">true</UseWinUI>
     <UseLegacyMallocAlign>false</UseLegacyMallocAlign>
     <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
     <UseDebugLibraries Condition="'$(Configuration)'!='Debug'">false</UseDebugLibraries>
@@ -83,7 +93,12 @@
            (module.g.cpp, *.g.h) resolve our project-root pch.h, and so include/mason_native.h
            resolves. -->
       <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(NsXamlFlavor)'=='UWP'">NS_XAML_UWP;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <Midl>
+      <PreprocessorDefinitions Condition="'$(NsXamlFlavor)'=='UWP'">NS_XAML_UWP;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </Midl>
     <Link>
       <SubSystem>Console</SubSystem>
       <AdditionalLibraryDirectories>$(MasonRustLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
@@ -95,6 +110,7 @@
 
   <ItemGroup>
     <ClInclude Include="pch.h" />
+    <ClInclude Include="XamlNamespace.h" />
     <ClInclude Include="include\mason_native.h" />
     <ClInclude Include="Layout.h" />
     <ClInclude Include="Style.h" />
@@ -127,8 +143,8 @@
     <ClInclude Include="Positioning.h" />
     <ClInclude Include="RoundedMask.h" />
     <ClInclude Include="CssMask.h" />
-    <ClInclude Include="SvgPrepare.h" />
-    <ClInclude Include="SvgRewrite.h" />
+    <ClInclude Include="SvgBuffer.h" />
+    <ClInclude Include="SvgDraw.h" />
     <ClInclude Include="SvgSource.h" />
     <ClInclude Include="DWriteText.h" />
     <ClInclude Include="RootScale.h" />
@@ -208,12 +224,31 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.CppWinRT" Version="2.0.240111.5" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" Condition="'$(NsXamlFlavor)'!='UWP'" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
     <!-- Fonts (CSS Font Loading API). Keep in step with @nativescript/font-manager, whose
-         plugin.props gives the app the same NuGet package. -->
-    <PackageReference Include="NativeScript.FontManager" Version="1.0.22" />
+         plugin.props gives the app the same NuGet package. WinUI only: see below for UWP. -->
+    <PackageReference Include="NativeScript.FontManager" Version="1.0.22" Condition="'$(NsXamlFlavor)'!='UWP'" />
   </ItemGroup>
+
+  <!-- UWP (Xbox): the app gets NativeScript.FontManager from @nativescript/font-manager's
+       platforms/xbox/x64, not from the desktop NuGet package. Mason only needs its winmd, for the
+       C++/WinRT projection (Text.cpp), referenced as the NuGet package's build/native targets do.
+       Looked up in the package's node_modules, then the repo's; -p:NsFontManagerWinmd=... overrides. -->
+  <PropertyGroup Condition="'$(NsXamlFlavor)'=='UWP'">
+    <_NsFontManagerXbox>node_modules\@nativescript\font-manager\platforms\xbox\x64\NativeScript.FontManager.winmd</_NsFontManagerXbox>
+    <NsFontManagerWinmd Condition="'$(NsFontManagerWinmd)'=='' and Exists('$(MSBuildProjectDirectory)\..\..\..\$(_NsFontManagerXbox)')">$(MSBuildProjectDirectory)\..\..\..\$(_NsFontManagerXbox)</NsFontManagerWinmd>
+    <NsFontManagerWinmd Condition="'$(NsFontManagerWinmd)'==''">$(MasonRepoRoot)$(_NsFontManagerXbox)</NsFontManagerWinmd>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NsXamlFlavor)'=='UWP'">
+    <Reference Include="$(NsFontManagerWinmd)">
+      <IsWinMDFile>true</IsWinMDFile>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="NsCheckFontManagerWinmd" BeforeTargets="PrepareForBuild" Condition="'$(NsXamlFlavor)'=='UWP' and !Exists('$(NsFontManagerWinmd)')">
+    <Error Text="NativeScript.FontManager.winmd not found at $(NsFontManagerWinmd). Install @nativescript/font-manager (1.0.25 or later ships platforms/xbox) with npm, or pass -p:NsFontManagerWinmd=&lt;path&gt;." />
+  </Target>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

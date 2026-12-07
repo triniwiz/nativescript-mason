@@ -13,6 +13,8 @@ import android.graphics.drawable.Drawable
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -23,21 +25,10 @@ import kotlin.math.roundToInt
  * The 9-slice painter shared by `border-image` (CSS Backgrounds 3 §6) and `mask-border`
  * (CSS Masking 1 §7): the source is cut into corners, edges and a middle by the slice
  * offsets and drawn onto the border image area (the border box grown by the outset).
- * Parsing and geometry are pure Kotlin so the JVM tests can pin them.
+ * mason-core parses the value; the geometry is pure Kotlin.
  */
 
-enum class BorderImageRepeat { STRETCH, REPEAT, ROUND, SPACE;
-
-  companion object {
-    fun parse(token: String): BorderImageRepeat? = when (token.trim().lowercase()) {
-      "stretch" -> STRETCH
-      "repeat" -> REPEAT
-      "round" -> ROUND
-      "space" -> SPACE
-      else -> null
-    }
-  }
-}
+enum class BorderImageRepeat { STRETCH, REPEAT, ROUND, SPACE }
 
 /**
  * A parsed `border-image` / `mask-border`. Sides are top, right, bottom, left.
@@ -57,197 +48,46 @@ internal data class BorderImageSpec(
   val luminance: Boolean = false,
 )
 
-private fun <T> expandSides(list: List<T>): List<T>? = when (list.size) {
-  1 -> listOf(list[0], list[0], list[0], list[0])
-  2 -> listOf(list[0], list[1], list[0], list[1])
-  3 -> listOf(list[0], list[1], list[2], list[1])
-  4 -> list
-  else -> null
-}
+private val NINE_UNITS = arrayOf("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")
 
-private fun isNumberOrPercent(token: String): Boolean {
-  val m = scanNumberUnit(token) ?: return false
-  return m.unit == null || m.unit == "%"
-}
-
-/** `<number [0,∞]> | <percentage [0,∞]>`{1,4} && fill? */
-internal fun parseBorderImageSlice(value: String): Pair<List<CssLength>, Boolean>? {
-  var fill = false
-  val values = ArrayList<CssLength>(4)
-  val tokens = splitTopLevelWhitespace(value.trim().lowercase())
-  tokens.forEachIndexed { i, t ->
-    if (t == "fill") {
-      // `fill` goes before or after the numbers, not between them, and only once.
-      if (fill || (i != 0 && i != tokens.lastIndex)) return null
-      fill = true
-    } else {
-      if (!isNumberOrPercent(t)) return null
-      val v = parseCssLength(t) ?: return null
-      if (v.value < 0f) return null
-      values.add(v)
+/** A 9-slice buffer from mason-core as a spec. */
+internal fun decodeNineSlice(b: ByteBuffer): BorderImageSpec {
+  val h = NineSliceBuffer.Header
+  val v = NineSliceBuffer.Value
+  fun u8(at: Int) = b.get(at).toInt() and 0xFF
+  fun side(i: Int): CssLength? {
+    val at = h.STRIDE + i * v.STRIDE
+    val value = b.getFloat(at + v.VALUE)
+    return when (u8(at + v.KIND)) {
+      NineSliceBuffer.Kind.AUTO -> null
+      NineSliceBuffer.Kind.NUMBER -> CssLength(value, null)
+      else -> when (val unit = u8(at + v.UNIT)) {
+        BackgroundBuffer.Unit.PERCENT -> CssLength(value * 100f, "%")
+        else -> CssLength(value, NINE_UNITS.getOrNull(unit))
+      }
     }
   }
-  return (expandSides(values) ?: return null) to fill
-}
-
-/** `[ <length-percentage> | <number> | auto ]{1,4}`; null entries are `auto`. */
-internal fun parseBorderImageWidth(value: String): List<CssLength?>? {
-  val values = ArrayList<CssLength?>(4)
-  for (t in splitTopLevelWhitespace(value.trim().lowercase())) {
-    if (t == "auto") {
-      values.add(null)
-      continue
-    }
-    val v = parseCssLength(t) ?: return null
-    if (v.value < 0f) return null
-    values.add(v)
-  }
-  return expandSides(values)
-}
-
-/** `[ <length> | <number> ]{1,4}`. */
-internal fun parseBorderImageOutset(value: String): List<CssLength>? {
-  val values = ArrayList<CssLength>(4)
-  for (t in splitTopLevelWhitespace(value.trim().lowercase())) {
-    val v = parseCssLength(t, allowPercent = false) ?: return null
-    if (v.value < 0f) return null
-    values.add(v)
-  }
-  return expandSides(values)
-}
-
-/** One or two keywords: horizontal, then vertical (defaulting to the horizontal one). */
-internal fun parseBorderImageRepeat(value: String): Pair<BorderImageRepeat, BorderImageRepeat>? {
-  val tokens = splitTopLevelWhitespace(value.trim())
-  return when (tokens.size) {
-    1 -> BorderImageRepeat.parse(tokens[0])?.let { it to it }
-    2 -> (BorderImageRepeat.parse(tokens[0]) ?: return null) to (BorderImageRepeat.parse(tokens[1]) ?: return null)
-    else -> null
-  }
-}
-
-/** Whether [token] is an image Mason can slice: `url()` or a gradient. */
-internal fun isBorderImageSource(token: String): Boolean {
-  val lower = token.trim().lowercase()
-  return (lower.startsWith("url(") && extractCssUrl(token) != null) ||
-    (lower.contains("gradient(") && parseMaskGradient(token) != null)
-}
-
-/** Initial longhands, in [splitBorderImageShorthand] order. */
-private val BORDER_IMAGE_INITIAL = arrayOf("none", "100%", "1", "0", "stretch", "")
-private val MASK_BORDER_INITIAL = arrayOf("none", "0", "auto", "0", "stretch", "alpha")
-
-/** Whitespace tokens at the top level, with `/` as a token of its own; quotes and parentheses kept. */
-private fun tokenizeBorderImage(value: String): List<String> {
-  val out = ArrayList<String>()
-  val sb = StringBuilder()
-  var depth = 0
-  var quote = 0.toChar()
-  fun flush() {
-    if (sb.isNotEmpty()) {
-      out.add(sb.toString())
-      sb.setLength(0)
-    }
-  }
-  var i = 0
-  while (i < value.length) {
-    val c = value[i]
-    if (quote != 0.toChar()) {
-      sb.append(c)
-      if (c == '\\' && i + 1 < value.length) {
-        sb.append(value[++i])
-      } else if (c == quote) quote = 0.toChar()
-    } else when {
-      c == '"' || c == '\'' -> {
-        quote = c
-        sb.append(c)
-      }
-
-      c == '(' -> {
-        depth++
-        sb.append(c)
-      }
-
-      c == ')' -> {
-        depth = max(0, depth - 1)
-        sb.append(c)
-      }
-
-      depth == 0 && c.isWhitespace() -> flush()
-      depth == 0 && c == '/' -> {
-        flush()
-        out.add("/")
-      }
-
-      else -> sb.append(c)
-    }
-    i++
-  }
-  flush()
-  return out
+  val repeats = BorderImageRepeat.entries
+  val imageBytes = b.getInt(h.IMAGE_BYTES)
+  val sourceAt = h.STRIDE + 12 * v.STRIDE + imageBytes
+  return BorderImageSpec(
+    source = b.utf8(sourceAt, b.getInt(h.SOURCE_BYTES)),
+    slice = List(4) { side(it) ?: CssLength.ZERO },
+    fill = u8(h.FILL) != 0,
+    width = List(4) { side(4 + it) },
+    outset = List(4) { side(8 + it) ?: CssLength.ZERO },
+    repeatX = repeats[u8(h.REPEAT_X)],
+    repeatY = repeats[u8(h.REPEAT_Y)],
+    luminance = u8(h.LUMINANCE) != 0,
+  )
 }
 
 /**
- * Splits `border-image` (or, with [mask], `mask-border`) into its longhands:
- * source, slice, width, outset, repeat, mode (empty for border-image). Null when invalid.
- * `<source> || <slice> [ / <width>? [ / <outset> ]? ]? || <repeat> [|| <mode>]`
+ * `mask-border` (with [mask]) or `border-image` split into its longhands: source, slice,
+ * width, outset, repeat, mode (empty for border-image). Null when it draws nothing.
  */
-internal fun splitBorderImageShorthand(value: String, mask: Boolean = false): Array<String>? {
-  val tokens = tokenizeBorderImage(value.trim())
-  val out = (if (mask) MASK_BORDER_INITIAL else BORDER_IMAGE_INITIAL).copyOf()
-  if (tokens.isEmpty()) return null
-  var hasSource = false
-  var hasSlice = false
-  var hasRepeat = false
-  var hasMode = false
-  var i = 0
-  fun run(max: Int, accepts: (String) -> Boolean): String {
-    val start = i
-    while (i < tokens.size && i - start < max && accepts(tokens[i])) i++
-    return tokens.subList(start, i).joinToString(" ")
-  }
-  while (i < tokens.size) {
-    val t = tokens[i]
-    val lower = t.lowercase()
-    when {
-      !hasSource && (lower == "none" || isBorderImageSource(t)) -> {
-        out[0] = t
-        hasSource = true
-        i++
-      }
-
-      !hasSlice && (isNumberOrPercent(lower) || lower == "fill") -> {
-        out[1] = run(5) { isNumberOrPercent(it) || it.equals("fill", ignoreCase = true) }
-        hasSlice = true
-        if (tokens.getOrNull(i) == "/") {
-          i++
-          val width = run(4) { it.equals("auto", ignoreCase = true) || parseCssLength(it) != null }
-          if (width.isNotEmpty()) out[2] = width
-          if (tokens.getOrNull(i) == "/") {
-            i++
-            val outset = run(4) { parseCssLength(it, allowPercent = false) != null }
-            if (outset.isEmpty()) return null
-            out[3] = outset
-          } else if (width.isEmpty()) return null
-        }
-      }
-
-      !hasRepeat && BorderImageRepeat.parse(lower) != null -> {
-        out[4] = run(2) { BorderImageRepeat.parse(it) != null }
-        hasRepeat = true
-      }
-
-      mask && !hasMode && (lower == "alpha" || lower == "luminance") -> {
-        out[5] = lower
-        hasMode = true
-        i++
-      }
-
-      else -> return null
-    }
-  }
-  return out
-}
+internal fun splitBorderImageShorthand(value: String, mask: Boolean = false): Array<String>? =
+  Style.nativeSplitNineSlice(value, mask)?.split('\u0000')?.toTypedArray()
 
 /**
  * The longhands as a spec, or null when there is nothing to draw: `none`, an unsupported
@@ -258,28 +98,18 @@ internal fun parseBorderImageLonghands(
   source: String, slice: String = "", width: String = "", outset: String = "", repeat: String = "",
   mode: String = "", mask: Boolean = false,
 ): BorderImageSpec? {
-  val initial = if (mask) MASK_BORDER_INITIAL else BORDER_IMAGE_INITIAL
-  fun pick(v: String, i: Int) = v.trim().ifEmpty { initial[i] }
-  val src = pick(source, 0)
-  if (src.equals("none", ignoreCase = true) || !isBorderImageSource(src)) return null
-  val (sliceValues, fill) = parseBorderImageSlice(pick(slice, 1)) ?: return null
-  val widths = parseBorderImageWidth(pick(width, 2)) ?: return null
-  val outsets = parseBorderImageOutset(pick(outset, 3)) ?: return null
-  val (rx, ry) = parseBorderImageRepeat(pick(repeat, 4)) ?: return null
-  val luminance = when (pick(mode, 5).lowercase()) {
-    "luminance" -> true
-    "alpha", "" -> false
-    else -> return null
-  }
-  return BorderImageSpec(src, sliceValues, fill, widths, outsets, rx, ry, luminance && mask)
+  if (source.isEmpty()) return null
+  fun set(v: String) = v.ifEmpty { null }
+  return decodeNineSlice(
+    ParseScratch.parse { Style.nativeParseNineSlice(source, set(slice), set(width), set(outset), set(repeat), set(mode), mask, it) } ?: return null
+  )
 }
 
 /** The whole `border-image` shorthand, or null when it draws nothing. */
 internal fun parseBorderImage(value: String): BorderImageSpec? {
   val v = value.trim()
   if (v.isEmpty() || v.equals("none", ignoreCase = true)) return null
-  val l = splitBorderImageShorthand(v) ?: return null
-  return parseBorderImageLonghands(l[0], l[1], l[2], l[3], l[4])
+  return decodeNineSlice(ParseScratch.parse { Style.nativeParseNineSliceShorthand(v, false, it) } ?: return null)
 }
 
 // MARK: - Geometry
@@ -563,9 +393,9 @@ private const val MAX_SOURCE_RASTER_PX = 2048
  * rasterizes vector sources at the scale they're drawn and caches the result.
  */
 internal class NineSliceSource(token: String) {
-  private val url: String? = if (token.trim().lowercase().startsWith("url(")) extractCssUrl(token) else null
-  private val gradientLayer: BackgroundLayer? =
-    if (url == null) parseMaskGradient(token)?.let { BackgroundLayer(gradient = it) } else null
+  private val parsed = parseImageSource(token)
+  private val url: String? = parsed?.image
+  private val gradientLayer: BackgroundLayer? = parsed?.takeIf { it.gradient != null }
   private var svg: SvgDocument? = null
   private var raster: Bitmap? = null
   private var requested = false
@@ -688,13 +518,13 @@ internal class NineSliceSource(token: String) {
     }
     if (pw <= 0 || ph <= 0) return null
     val doc = svg
-    val color = if (doc?.usesCurrentColor == true) currentColor else 0
+    val color = if (doc?.usesCurrentColor == true || gradientLayer?.gradient?.usesCurrentColor == true) currentColor else 0
     rendered?.let { if (it.width == pw && it.height == ph && renderedColor == color) return it }
     val out = when {
       doc != null -> renderSvgDocument(doc, pw, ph, color)
       gradientLayer != null -> Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888).also {
         val rect = RectF(0f, 0f, pw.toFloat(), ph.toFloat())
-        drawGradient(gradientLayer, Canvas(it), rect, rect)
+        drawGradient(gradientLayer, Canvas(it), rect, rect, color)
       }
 
       else -> null

@@ -1460,19 +1460,14 @@ class NodeHelper(val mason: Mason) {
       textNode(view).style.textDecorationColor = value
     }
 
+    fun applyStyle(view: android.view.View, property: Int, value: String): Boolean =
+      textNode(view).style.applyStyle(property, value)
+
     fun setBorderColor(
       view: android.view.View,
       value: String
     ) {
-      val node = mason.nodeForView(view)
-      val colors = splitTopLevelWhitespace(value.trim()).map { parseColor(it) ?: return }
-      node.style.borderColor = when (colors.size) {
-        1 -> Rect.uniform(colors[0])
-        2 -> Rect(colors[0], colors[1], colors[0], colors[1])
-        3 -> Rect(colors[0], colors[1], colors[2], colors[1])
-        4 -> Rect(colors[0], colors[1], colors[2], colors[3])
-        else -> return
-      }
+      mason.nodeForView(view).style.applyStyle(StyleWrite.Property.BORDER_COLOR, value)
     }
 
     fun setListStyleType(

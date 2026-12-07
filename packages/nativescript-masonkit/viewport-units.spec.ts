@@ -3,7 +3,7 @@ import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
 import { setCssUnitContext } from './units';
-import { beginStyleWrite, cssLengthToDip, endStyleWrite, isSideList, refreshViewportUnits, resolveGridTrackUnits } from './style';
+import { beginStyleWrite, cssLengthToDip, endStyleWrite, refreshViewportUnits, resolveGridTrackUnits } from './style';
 import './properties';
 
 describe('dynamic/small/large viewport units (dvh, svh, lvh, dvw, svw, lvw, dvmin/max, svmin/max, lvmin/max)', () => {
@@ -26,11 +26,6 @@ describe('dynamic/small/large viewport units (dvh, svh, lvh, dvw, svw, lvw, dvmi
   it('expands dynamic/small/large viewport units in grid track lists', () => {
     expect(resolveGridTrackUnits('100dvh 50dvw')).toBe('800px 200px');
     expect(resolveGridTrackUnits('minmax(10svh, 25lvw)')).toBe('minmax(80px, 100px)');
-  });
-
-  it('accepts dynamic/small/large viewport units in shorthand side lists', () => {
-    expect(isSideList('5dvh 2dvw')).toBe(true);
-    expect(isSideList('10svh 4lvw 5dvmin 2lvmax')).toBe(true);
   });
 
   it('resolves dynamic/small/large viewport units through gap, inset, and size CSS properties', () => {

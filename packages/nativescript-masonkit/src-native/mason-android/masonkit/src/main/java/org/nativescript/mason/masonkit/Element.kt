@@ -1389,4 +1389,5 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
 }
 
 // Dimension types 1 (points) and 2 (percent) are definite; 0 is auto, the rest are keywords.
-private fun isDefiniteSizeType(type: Byte): Boolean = type == 1.toByte() || type == 2.toByte()
+private fun isDefiniteSizeType(type: Byte): Boolean =
+  type == 1.toByte() || type == 2.toByte() || type == StyleKeys.CALC_TYPE

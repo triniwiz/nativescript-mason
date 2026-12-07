@@ -1339,8 +1339,8 @@ public class TextEngine: NSObject {
     // A background image/gradient needs a real box; a plain color is painted per
     // run when flattened, like an inline box's background on the web (and Android).
     let hasBackgroundImage: Bool = {
-      let bgString = container.node.style.background.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !bgString.isEmpty { return true }
+      // Parsed layers: the shorthand's text is never empty, it serializes the initial values.
+      if !container.node.style.mBackground.layers.isEmpty { return true }
 #if canImport(UIKit)
       let viewBackground = container.node.view?.backgroundColor
 #else
@@ -1458,6 +1458,12 @@ public class TextEngine: NSObject {
   
   
   // MARK: - Drawing
+  /// The CSS weight of the face a run drew with; a semibold face has no bold trait.
+  internal func faceWeight(_ font: CTFont) -> Int {
+    let trait = (CTFontCopyTraits(font) as? [CFString: Any])?[kCTFontWeightTrait] as? NSNumber
+    return cssWeight(trait: CGFloat(trait?.doubleValue ?? 0))
+  }
+
   internal  func fakeBoldStroke(for weight: CGFloat, fontSize: CGFloat) -> CGFloat {
     switch weight {
     case ..<500: return 0
@@ -1622,7 +1628,7 @@ public class TextEngine: NSObject {
             ?? (CTFontCopyTraits(font) as? [CFString: Any])?[kCTFontWeightTrait as CFString] as? CGFloat ?? 0
           // Fake-bold only when a bold weight is requested but no real bold face
           // exists. `weight` is the CSS weight (100–900), so threshold is 600.
-          if !isBold && weight >= 600 {
+          if !isBold && weight >= 600 && faceWeight(font) < 600 {
             drawRunWithFakeBold(run, in: context, at: baselineOrigin)
           } else {
             CTRunDraw(run, context, CFRange(location: 0, length: 0))
@@ -2227,7 +2233,7 @@ public class TextEngine: NSObject {
               ?? (CTFontCopyTraits(font) as? [CFString: Any])?[kCTFontWeightTrait as CFString] as? CGFloat ?? 0
             // Fake-bold only when a bold weight is requested but no real bold face
             // exists. `weight` is the CSS weight (100–900), so threshold is 600.
-            if !isBold && weight >= 600 {
+            if !isBold && weight >= 600 && faceWeight(font) < 600 {
               drawRunWithFakeBold(run, in: context, at: CGPoint(x: layoutBounds.origin.x + lineOrigin.x, y: lineOrigin.y + textBaseY))
             } else {
               CTRunDraw(run, context, CFRange(location: 0, length: 0))

@@ -40,7 +40,9 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 744
+  public static let STYLE_BUFFER_SIZE = 832
+
+  public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -342,6 +344,30 @@ public struct StyleKeys {
   public static let TEXT_SPACING_TRIM = 740 // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
   public static let TEXT_SPACING_TRIM_STATE = 741
   public static let VISIBILITY = 742 // 0 visible, 1 hidden, 2 collapse
+
+  // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+  // fraction and this the length.
+  public static let INSET_LEFT_CALC_LENGTH = 744 // f32 (744-747)
+  public static let INSET_RIGHT_CALC_LENGTH = 748 // f32 (748-751)
+  public static let INSET_TOP_CALC_LENGTH = 752 // f32 (752-755)
+  public static let INSET_BOTTOM_CALC_LENGTH = 756 // f32 (756-759)
+  public static let MARGIN_LEFT_CALC_LENGTH = 760 // f32 (760-763)
+  public static let MARGIN_RIGHT_CALC_LENGTH = 764 // f32 (764-767)
+  public static let MARGIN_TOP_CALC_LENGTH = 768 // f32 (768-771)
+  public static let MARGIN_BOTTOM_CALC_LENGTH = 772 // f32 (772-775)
+  public static let PADDING_LEFT_CALC_LENGTH = 776 // f32 (776-779)
+  public static let PADDING_RIGHT_CALC_LENGTH = 780 // f32 (780-783)
+  public static let PADDING_TOP_CALC_LENGTH = 784 // f32 (784-787)
+  public static let PADDING_BOTTOM_CALC_LENGTH = 788 // f32 (788-791)
+  public static let FLEX_BASIS_CALC_LENGTH = 792 // f32 (792-795)
+  public static let WIDTH_CALC_LENGTH = 796 // f32 (796-799)
+  public static let HEIGHT_CALC_LENGTH = 800 // f32 (800-803)
+  public static let MIN_WIDTH_CALC_LENGTH = 804 // f32 (804-807)
+  public static let MIN_HEIGHT_CALC_LENGTH = 808 // f32 (808-811)
+  public static let MAX_WIDTH_CALC_LENGTH = 812 // f32 (812-815)
+  public static let MAX_HEIGHT_CALC_LENGTH = 816 // f32 (816-819)
+  public static let GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
+  public static let GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -591,7 +617,6 @@ struct FontMetrics {
 @objcMembers
 public class MasonStyle: NSObject {
   fileprivate static let visibilityCollapse: UInt8 = 2
-  private static let transformFnRegex: NSRegularExpression? = try? NSRegularExpression(pattern: "(\\w+)\\(([^)]*)\\)", options: [])
 
   public internal(set) var font: NSCFontFace!
   private var _cachedResolvedFont: NSCFontFace? = nil
@@ -1037,163 +1062,25 @@ public class MasonStyle: NSObject {
 
   // Transform (buffer-backed)
 
-  private struct TransformOp {
-    let type: UInt8
-    let a: Float
-    let b: Float
-    var percent: UInt8 = 0
-  }
-
+  /// mason-core parses the value and lays out the buffer's transform region: up to six 2D ops
+  /// (percent translations stay ops for the box), else a matrix. An invalid value clears it.
   private func writeTransformToBuffer(_ input: String) {
-    var ops = parseTransformOps(input)
     prepareMut()
-
-    if ops.isEmpty {
+    // viewportSize walks the scenes' windows, so only viewport units read it.
+    let units = CssUnitScan(input)
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
+    let start = StyleKeys.TRANSFORM_COUNT
+    let written = BackgroundBufferReader.read(
+      mason_css_transform_style_region(input, units.em ? resolvedFontSize : 0, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height))
+    ) { raw -> Bool in
+      // One copy: each setUInt8 would fetch mutableBytes again.
+      if let src = raw.baseAddress { memcpy(values.mutableBytes.advanced(by: start), src, raw.count) }
+      return true
+    } ?? false
+    if !written {
       setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
       setUInt8(StyleKeys.TRANSFORM_FLAGS, 0)
-      return
     }
-
-    // Sentinel check: matrix/matrix3d already written by parser
-    if ops.count == 1 && ops[0].type == 255 { return }
-
-    // Percentages need the box size, so a long list keeps only its first inline ops.
-    if ops.count > StyleKeys.MAX_INLINE_TRANSFORM_OPS && !ops.contains(where: { $0.percent != 0 }) {
-      flattenOpsToMatrix(ops)
-      return
-    }
-    ops = Array(ops.prefix(StyleKeys.MAX_INLINE_TRANSFORM_OPS))
-
-    // Write inline ops
-    let hasPercent = ops.contains { $0.percent != 0 }
-    setUInt8(StyleKeys.TRANSFORM_COUNT, UInt8(ops.count))
-    setUInt8(StyleKeys.TRANSFORM_FLAGS, hasPercent ? StyleKeys.TRANSFORM_FLAG_HAS_PERCENT : 0)
-    for i in 0..<ops.count {
-      let base = StyleKeys.TRANSFORM_OP_0 + i * StyleKeys.TRANSFORM_OP_SIZE
-      setUInt8(base, ops[i].type)
-      setUInt8(base + 1, ops[i].percent)
-      setUInt8(base + 2, 0)
-      setUInt8(base + 3, 0)
-      setFloat(base + 4, ops[i].a)
-      setFloat(base + 8, ops[i].b)
-    }
-    // Zero remaining slots
-    for i in ops.count..<StyleKeys.MAX_INLINE_TRANSFORM_OPS {
-      let base = StyleKeys.TRANSFORM_OP_0 + i * StyleKeys.TRANSFORM_OP_SIZE
-      setUInt8(base, 0)
-      setUInt8(base + 1, 0)
-      setUInt8(base + 2, 0)
-      setUInt8(base + 3, 0)
-      setFloat(base + 4, 0)
-      setFloat(base + 8, 0)
-    }
-  }
-
-  private func parseTransformOps(_ input: String) -> [TransformOp] {
-    if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
-    var ops: [TransformOp] = []
-    let fnRegex = MasonStyle.transformFnRegex
-    let ns = input as NSString
-    guard let matches = fnRegex?.matches(in: input, options: [], range: NSRange(location: 0, length: ns.length)) else { return [] }
-    for m in matches {
-      guard m.numberOfRanges >= 3 else { continue }
-      let name = ns.substring(with: m.range(at: 1)).lowercased()
-      let rawArgs = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
-      let args = rawArgs.replacingOccurrences(of: ",", with: " ").split(separator: " ").map { String($0) }
-      switch name {
-      case "translate", "translate3d":
-        let x = parseTransformLength(args, 0), y = parseTransformLength(args, 1)
-        ops.append(TransformOp(type: TransformOpType.translate.rawValue, a: x.value, b: y.value,
-                               percent: (x.percent ? StyleKeys.TRANSFORM_OP_A_PERCENT : 0) | (y.percent ? StyleKeys.TRANSFORM_OP_B_PERCENT : 0)))
-      case "translatex":
-        let x = parseTransformLength(args, 0)
-        ops.append(TransformOp(type: TransformOpType.translateX.rawValue, a: x.value, b: 0, percent: x.percent ? StyleKeys.TRANSFORM_OP_A_PERCENT : 0))
-      case "translatey":
-        let y = parseTransformLength(args, 0)
-        ops.append(TransformOp(type: TransformOpType.translateY.rawValue, a: 0, b: y.value, percent: y.percent ? StyleKeys.TRANSFORM_OP_B_PERCENT : 0))
-      case "scale":
-        let sx = parseTransformNumber(args, 0, 1.0)
-        let sy = parseTransformNumber(args, 1, Double(sx))
-        ops.append(TransformOp(type: TransformOpType.scale.rawValue, a: sx, b: sy))
-      case "scalex":
-        ops.append(TransformOp(type: TransformOpType.scaleX.rawValue, a: parseTransformNumber(args, 0, 1.0), b: 1))
-      case "scaley":
-        ops.append(TransformOp(type: TransformOpType.scaleY.rawValue, a: 1, b: parseTransformNumber(args, 0, 1.0)))
-      case "rotate":
-        ops.append(TransformOp(type: TransformOpType.rotate.rawValue, a: parseTransformAngleDeg(args.first ?? "0"), b: 0))
-      case "skewx":
-        ops.append(TransformOp(type: TransformOpType.skewX.rawValue, a: parseTransformAngleDeg(args.first ?? "0"), b: 0))
-      case "skewy":
-        ops.append(TransformOp(type: TransformOpType.skewY.rawValue, a: parseTransformAngleDeg(args.first ?? "0"), b: 0))
-      case "matrix":
-        let nums = args.compactMap { Float($0.replacingOccurrences(of: "px", with: "")) }
-        if nums.count >= 6 {
-          writeMatrixToBuffer(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])
-          return [TransformOp(type: 255, a: 0, b: 0)] // sentinel
-        }
-      case "matrix3d":
-        let nums = args.compactMap { Float($0.replacingOccurrences(of: "px", with: "")) }
-        if nums.count >= 16 {
-          writeMatrix3dToBuffer(nums)
-          return [TransformOp(type: 255, a: 0, b: 0)] // sentinel
-        }
-      default: break
-      }
-    }
-    return ops
-  }
-
-  private func writeMatrixToBuffer(_ a: Float, _ b: Float, _ c: Float, _ d: Float, _ tx: Float, _ ty: Float) {
-    prepareMut()
-    setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
-    setUInt8(StyleKeys.TRANSFORM_FLAGS, StyleKeys.TRANSFORM_FLAG_HAS_MATRIX)
-    let base = StyleKeys.TRANSFORM_MATRIX
-    // Column 0: [a, b, 0, 0]
-    setFloat(base, a); setFloat(base + 4, b); setFloat(base + 8, 0); setFloat(base + 12, 0)
-    // Column 1: [c, d, 0, 0]
-    setFloat(base + 16, c); setFloat(base + 20, d); setFloat(base + 24, 0); setFloat(base + 28, 0)
-    // Column 2: [0, 0, 1, 0]
-    setFloat(base + 32, 0); setFloat(base + 36, 0); setFloat(base + 40, 1); setFloat(base + 44, 0)
-    // Column 3: [tx, ty, 0, 1]
-    setFloat(base + 48, tx); setFloat(base + 52, ty); setFloat(base + 56, 0); setFloat(base + 60, 1)
-  }
-
-  private func writeMatrix3dToBuffer(_ nums: [Float]) {
-    prepareMut()
-    setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
-    setUInt8(StyleKeys.TRANSFORM_FLAGS, StyleKeys.TRANSFORM_FLAG_HAS_MATRIX | StyleKeys.TRANSFORM_FLAG_IS_3D)
-    let base = StyleKeys.TRANSFORM_MATRIX
-    for i in 0..<16 { setFloat(base + i * 4, nums[i]) }
-  }
-
-  private func flattenOpsToMatrix(_ ops: [TransformOp]) {
-    var a: Float = 1; var b: Float = 0; var c: Float = 0; var d: Float = 1; var tx: Float = 0; var ty: Float = 0
-    for op in ops {
-      switch TransformOpType(rawValue: op.type) ?? .none {
-      case .translate: tx += a * op.a + c * op.b; ty += b * op.a + d * op.b
-      case .translateX: tx += a * op.a; ty += b * op.a
-      case .translateY: tx += c * op.b; ty += d * op.b
-      case .scale: a *= op.a; b *= op.a; c *= op.b; d *= op.b
-      case .scaleX: a *= op.a; b *= op.a
-      case .scaleY: c *= op.b; d *= op.b
-      case .rotate:
-        let rad = op.a * .pi / 180.0
-        let cosV = cos(rad); let sinV = sin(rad)
-        let na = a * cosV + c * sinV; let nb = b * cosV + d * sinV
-        let nc = a * (-sinV) + c * cosV; let nd = b * (-sinV) + d * cosV
-        a = na; b = nb; c = nc; d = nd
-      case .skewX:
-        let t = tan(op.a * .pi / 180.0)
-        let nc = a * t + c; let nd = b * t + d
-        c = nc; d = nd
-      case .skewY:
-        let t = tan(op.a * .pi / 180.0)
-        let na = a + c * t; let nb = b + d * t
-        a = na; b = nb
-      case .none: break
-      }
-    }
-    writeMatrixToBuffer(a, b, c, d, tx, ty)
   }
 
   internal func applyTransformFromBuffer() {
@@ -1321,27 +1208,8 @@ public class MasonStyle: NSObject {
   }
 
   /// A translate length in CSS px, or a percentage of the border box (`percent`).
-  private func parseTransformLength(_ args: [String], _ index: Int) -> (value: Float, percent: Bool) {
-    guard index < args.count else { return (0, false) }
-    let s = args[index].trimmingCharacters(in: .whitespaces)
-    if s.hasSuffix("px") { return (Float(s.dropLast(2)) ?? 0, false) }
-    if s.hasSuffix("%") { return (Float(s.dropLast(1)) ?? 0, true) }
-    return (Float(s) ?? 0, false)
-  }
 
-  private func parseTransformAngleDeg(_ s: String) -> Float {
-    let v = s.trimmingCharacters(in: .whitespaces)
-    if v.hasSuffix("deg") { return Float(v.dropLast(3)) ?? 0 }
-    if v.hasSuffix("rad") { return (Float(v.dropLast(3)) ?? 0) * 180.0 / .pi }
-    return Float(v) ?? 0
-  }
 
-  private func parseTransformNumber(_ args: [String], _ index: Int, _ defaultValue: Double) -> Float {
-    guard index < args.count else { return Float(defaultValue) }
-    let s = args[index].trimmingCharacters(in: .whitespaces)
-    let cleaned = s.replacingOccurrences(of: "px", with: "").replacingOccurrences(of: "%", with: "")
-    return Float(cleaned) ?? Float(defaultValue)
-  }
   
   
   internal func getUInt8(_ index: Int) -> UInt8 {
@@ -1613,8 +1481,8 @@ public class MasonStyle: NSObject {
   }
   
   public func setColor(css color: String) {
-    guard let color = UIColor(css: color) else {return}
-    self.color = color.toUInt32()
+    guard let argb = cssColorARGB(color) else { return }
+    self.color = argb
   }
   
   
@@ -1638,7 +1506,7 @@ public class MasonStyle: NSObject {
         return
       }
       
-      mFilter.parse(css: filter)
+      mFilter.parse(css: filter, currentColor: UIColor.colorFromARGB(resolvedColor))
       
       if(!mFilter.filters.isEmpty){
         if let view = node.view {
@@ -1674,7 +1542,7 @@ public class MasonStyle: NSObject {
       if let current = mFilterStorage, !current.filters.isEmpty { current.reset() }
       return
     }
-    mFilter.parse(css: css)
+    mFilter.parse(css: css, currentColor: UIColor.colorFromARGB(resolvedColor))
     guard !mFilter.filters.isEmpty else { return }
 
     if let view = view {
@@ -1683,132 +1551,61 @@ public class MasonStyle: NSObject {
   }
 
   internal var mBackground: Background!
-  public var background: String  {
-    set {
-      mBackground.parseBackground(newValue)
-    }
-    get {
-      return mBackground.css
-    }
-  }
-  
-  
-  public var backgroundImage: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-image", value: newValue)
-    }
-    get {
-      if(mBackground.layers.isEmpty){
-        return ""
-      }
-      let img = mBackground.layers.map { layer in
-        layer.image ?? ""
-      }.joined(separator: ",")
-      
-      if(!img.isEmpty){
-        return img + ";"
-      }
-      
-      return ""
-    }
-  }
-  
-  public var backgroundRepeat: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-repeat", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { layer in
-        layer.repeatType.rawValue
-      }.joined(separator: ",")
-    }
+
+  public var background: String {
+    set { mBackground.set(BackgroundBuffer.Property.SHORTHAND, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.SHORTHAND) }
   }
 
+  public var backgroundImage: String {
+    set { mBackground.set(BackgroundBuffer.Property.IMAGE, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.IMAGE) }
+  }
+
+  public var backgroundRepeat: String {
+    set { mBackground.set(BackgroundBuffer.Property.REPEAT, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.REPEAT) }
+  }
 
   public var backgroundPosition: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-position", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.position?.cssValue ?? "0% 0%" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.POSITION, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.POSITION) }
   }
-
 
   public var backgroundSize: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-size", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.size?.cssValue ?? "auto" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.SIZE, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.SIZE) }
   }
 
-
-
   public var backgroundClip: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-clip", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.clip.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.CLIP, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.CLIP) }
   }
 
   public var backgroundPositionX: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-position-x", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.position?.x.cssValue(horizontal: true) ?? "0%" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.POSITION_X, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.POSITION_X) }
   }
 
   public var backgroundPositionY: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-position-y", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.position?.y.cssValue(horizontal: false) ?? "0%" }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.POSITION_Y, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.POSITION_Y) }
   }
 
   public var backgroundOrigin: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-origin", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.origin.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.ORIGIN, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.ORIGIN) }
   }
 
   public var backgroundAttachment: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-attachment", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.attachment.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.ATTACHMENT, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.ATTACHMENT) }
   }
 
   public var backgroundBlendMode: String {
-    set {
-      mBackground.applyBackgroundProperty(name: "background-blend-mode", value: newValue)
-    }
-    get {
-      if mBackground.layers.isEmpty { return "" }
-      return mBackground.layers.map { $0.blendMode.rawValue }.joined(separator: ", ")
-    }
+    set { mBackground.set(BackgroundBuffer.Property.BLEND_MODE, newValue) }
+    get { mBackground.css(BackgroundBuffer.Property.BLEND_MODE) }
   }
-
 
   public var backgroundColor: UInt32 {
     get {
@@ -1969,7 +1766,7 @@ public class MasonStyle: NSObject {
 
   public var fontVariantNumericString: String {
     get { fontVariantNumeric.cssValue }
-    set { fontVariantNumeric = FontVariantNumeric.parse(newValue) }
+    set { applyStyle(StyleWrite.Property.FONT_VARIANT_NUMERIC, newValue) }
   }
 
   public var decorationColor: UInt32 {
@@ -1994,8 +1791,8 @@ public class MasonStyle: NSObject {
   }
   
   public func setDecorationColor(css color: String) {
-    guard let color = parseColor(color) else {return}
-    decorationColor = color.toUInt32()
+    guard let argb = cssColorARGB(color) else { return }
+    decorationColor = argb
   }
   
   
@@ -2053,14 +1850,14 @@ public class MasonStyle: NSObject {
   public var textDecorationLine: String {
     get { decorationLine.cssValue }
     set {
-      if let line = DecorationLine.parse(newValue) { decorationLine = line }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_LINE, newValue)
     }
   }
 
   public var textDecorationStyle: String {
     get { decorationStyle.cssValue }
     set {
-      if let style = DecorationStyle.parse(newValue) { decorationStyle = style }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_STYLE, newValue)
     }
   }
 
@@ -2070,74 +1867,18 @@ public class MasonStyle: NSObject {
       return c == Constants.UNSET_COLOR ? "currentcolor" : c.rgbaToHexCSS()
     }
     set {
-      if newValue.trimmingCharacters(in: .whitespaces).lowercased() == "currentcolor" {
-        decorationColor = Constants.UNSET_COLOR
-      } else {
-        setDecorationColor(css: newValue)
-      }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_COLOR, newValue)
     }
   }
 
   /// `text-decoration` shorthand: line keywords, a style, a color and a
   /// thickness in any order. Omitted longhands reset, as on the web.
   public func setTextDecoration(_ css: String) {
-    var mask: Int8 = 0
-    var single: DecorationLine? = nil
-    var lineStyle = DecorationStyle.Solid
-    var color = Constants.UNSET_COLOR
-    var thickness: Float = 0
-    for raw in splitTopLevelWhitespace(css.trimmingCharacters(in: .whitespaces)) {
-      let token = raw.lowercased()
-      switch token {
-      case "", "none": break
-      case "underline": mask |= DecorationLine.underlineBit
-      case "overline": mask |= DecorationLine.overlineBit
-      case "line-through": mask |= DecorationLine.lineThroughBit
-      case "spelling-error": single = .SpellingError
-      case "grammar-error": single = .GrammarError
-      case "auto", "from-font": thickness = 0
-      case "currentcolor": color = Constants.UNSET_COLOR
-      default:
-        if let parsedStyle = DecorationStyle.parse(token) {
-          lineStyle = parsedStyle
-        } else if let parsedColor = parseColor(raw) {
-          color = parsedColor.toUInt32()
-        } else if let parsedLength = parseLength(self, token) {
-          thickness = parsedLength
-        } else {
-          return
-        }
-      }
-    }
-    decorationLine = single ?? DecorationLine(rawValue: mask) ?? .None
-    decorationStyle = lineStyle
-    decorationColor = color
-    decorationThickness = thickness
+    applyStyle(StyleWrite.Property.TEXT_DECORATION, css)
   }
 
   public func setBorderColor(_ css: String) {
-    var colors: [UIColor] = []
-    for token in splitTopLevelWhitespace(css) {
-      guard let color = UIColor(css: token) else { return }
-      colors.append(color)
-    }
-    let sides: [UIColor]
-    switch colors.count {
-    case 1: sides = [colors[0], colors[0], colors[0], colors[0]]
-    case 2: sides = [colors[0], colors[1], colors[0], colors[1]]
-    case 3: sides = [colors[0], colors[1], colors[2], colors[1]]
-    case 4: sides = colors
-    default: return
-    }
-    mBorderTop.color = sides[0]
-    mBorderRight.color = sides[1]
-    mBorderBottom.color = sides[2]
-    mBorderLeft.color = sides[3]
-    setOrAppendState(.borderColor)
-    // setNeedsDisplay() alone doesn't refresh MasonUIView's cached hasBorder
-    // flag; longhand border-width/border-style declarations never trigger
-    // that refresh otherwise, so call it directly here.
-    (node.view as? MasonUIView)?.invalidateDrawFlags()
+    applyStyle(StyleWrite.Property.BORDER_COLOR, css)
   }
 
   public func applyListStyleType(_ css: String) {
@@ -3402,13 +3143,122 @@ public class MasonStyle: NSObject {
   }()
   
   
+  /// Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
+  /// False when the value is invalid; the buffer is then unchanged.
+  @discardableResult
+  internal func applyStyle(_ property: UInt8, _ value: String) -> Bool {
+    prepareMut()
+    let buffer = values
+    guard writeStyle(buffer.mutableBytes.assumingMemoryBound(to: UInt8.self), buffer.length, property, value) else {
+      return false
+    }
+    switch property {
+    case StyleWrite.Property.PADDING: setOrAppendState(.padding)
+    case StyleWrite.Property.MARGIN: setOrAppendState(.margin)
+    case StyleWrite.Property.INSET: setOrAppendState(.inset)
+    case StyleWrite.Property.BORDER...StyleWrite.Property.BORDER_BOTTOM:
+      mBorderRender.invalidateCache()
+      setOrAppendState(MasonStyle.borderStates)
+    case StyleWrite.Property.BORDER_RADIUS:
+      CSSBorderRenderer.syncBorderRadiusFromBuffer(self)
+      setOrAppendState(.borderRadius)
+    case StyleWrite.Property.BORDER_COLOR:
+      mBorderRender.invalidateCache()
+      setOrAppendState(.borderColor)
+    case StyleWrite.Property.BORDER_STYLE:
+      mBorderRender.invalidateCache()
+      setOrAppendState(.borderStyle)
+    case StyleWrite.Property.BORDER_WIDTH:
+      mBorderRender.invalidateCache()
+      setOrAppendState(.border)
+    case StyleWrite.Property.TEXT_DECORATION:
+      for state in MasonStyle.decorationStates { decorationChanged(state) }
+      return true
+    case StyleWrite.Property.TEXT_DECORATION_LINE: decorationChanged(.decorationLine); return true
+    case StyleWrite.Property.TEXT_DECORATION_STYLE: decorationChanged(.decorationStyle); return true
+    case StyleWrite.Property.TEXT_DECORATION_COLOR: decorationChanged(.decorationColor); return true
+    case StyleWrite.Property.TEXT_DECORATION_THICKNESS: decorationChanged(.decorationThinkness); return true
+    case StyleWrite.Property.TRANSFORM_ORIGIN:
+      if inBatch { setOrAppendState(.transformOrigin) } else if transformDependsOnOrigin { applyTransformFromBuffer() }
+      return true
+    case StyleWrite.Property.OBJECT_POSITION: setOrAppendState(.objectPosition); return true
+    case StyleWrite.Property.TEXT_INDENT: decorationChanged(.textIndent); return true
+    case StyleWrite.Property.WORD_SPACING: decorationChanged(.wordSpacing); return true
+    case StyleWrite.Property.FONT_STRETCH: decorationChanged(.fontStretch); return true
+    case StyleWrite.Property.FONT_VARIANT_NUMERIC: decorationChanged(.fontVariantNumeric); return true
+    default:
+      // corner-shape writes only the exponents.
+      var radius = mBorderRender.radius
+      radius.topLeft.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT))
+      radius.topRight.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_TOP_RIGHT_EXPONENT))
+      radius.bottomRight.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT))
+      radius.bottomLeft.exponent = CGFloat(getFloat(StyleKeys.BORDER_RADIUS_BOTTOM_LEFT_EXPONENT))
+      mBorderRender.radius = radius
+      mBorderRender.invalidateCache()
+      setOrAppendState(.borderRadius)
+    }
+    // Radius-dependent drawing (background clip, overflow mask) must refresh at an unchanged size.
+    if property >= StyleWrite.Property.BORDER { (node.view as? MasonUIView)?.invalidateDrawFlags() }
+    return true
+  }
+
+  @objc public func applyCss(_ property: Int, _ value: String) -> Bool {
+    return applyStyle(UInt8(truncatingIfNeeded: property), value)
+  }
+
+  /// Parses `value` in mason-core into `bytes`: this style's buffer or one of its pseudo-class buffers.
+  internal func writeStyle(_ bytes: UnsafeMutablePointer<UInt8>, _ length: Int, _ property: UInt8, _ value: String) -> Bool {
+    // Only the units a value names need their basis: viewportSize walks the windows.
+    let units = CssUnitScan(value)
+    let em = units.em ? resolvedFontSize : 0
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
+    let current = units.currentColor ? resolvedColor : 0
+    return mason_css_apply_style(property, value, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
+                                 NSCMason.scale, current, bytes, UInt(length))
+  }
+
+  /// A `style` attribute's declarations: mason-core writes the ones stored in this style's buffer
+  /// and the state is committed here; the rest come back for the caller's setters.
+  internal func applyDeclarations(_ block: String) -> [(String, String)] {
+    prepareMut()
+    let units = CssUnitScan(block)
+    let em = units.em ? resolvedFontSize : 0
+    let viewport = units.viewport ? NSCMason.viewportSize : .zero
+    let current = units.currentColor ? resolvedColor : 0
+    let buffer = values
+    var halves: [UInt64] = [0, 0]
+    let rest = mason_css_apply_declarations(block, em, NSCMason.rootFontSize, Float(viewport.width), Float(viewport.height),
+                                            NSCMason.scale, current, buffer.mutableBytes.assumingMemoryBound(to: UInt8.self),
+                                            UInt(buffer.length), &halves)
+    let state = StateKeys(low: halves[0], high: halves[1])
+    if state != .none {
+      if state.contains(.borderRadius) { CSSBorderRenderer.syncBorderRadiusFromBuffer(self) }
+      let border = MasonStyle.borderStates.union(.borderRadius)
+      if (state.low & border.low) != 0 || (state.high & border.high) != 0 {
+        mBorderRender.invalidateCache()
+        (node.view as? MasonUIView)?.invalidateDrawFlags()
+      }
+      setOrAppendState(state)
+    }
+    guard let rest else { return [] }
+    defer { mason_util_destroy_string(rest) }
+    return String(cString: rest).split(separator: "\u{1E}").compactMap { declaration in
+      let parts = declaration.split(separator: "\u{1F}", maxSplits: 1, omittingEmptySubsequences: false)
+      return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
+    }
+  }
+
+  private static let borderStates = StateKeys.border.union(.borderStyle).union(.borderColor)
+  private static let decorationStates: [StateKeys] = [.decorationLine, .decorationStyle, .decorationColor, .decorationThinkness]
+
+  /// Text style changes reach the text engine directly outside a batch, as the setters do.
+  private func decorationChanged(_ state: StateKeys) {
+    if inBatch { setOrAppendState(state) } else { notifyTextStyleChanged(state) }
+  }
+
   public var borderRadius: String = "" {
     didSet {
-      CSSBorderRenderer.parseBorderRadius(self, borderRadius)
-      // Ensure draw flags are refreshed so border-radius-dependent
-      // rendering (background clip, overflow mask) picks up the change
-      // even when the view's size hasn't changed.
-      (node.view as? MasonUIView)?.invalidateDrawFlags()
+      applyStyle(StyleWrite.Property.BORDER_RADIUS, borderRadius)
     }
   }
   
@@ -3418,7 +3268,7 @@ public class MasonStyle: NSObject {
     }
     set {
       _cornerShape = newValue
-      CSSBorderRenderer.parseCornerShape(self, newValue)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE, newValue)
     }
   }
   private var _cornerShape: String = ""
@@ -3428,16 +3278,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.topLeft.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT, exp)
-      mBorderRender.radius.topLeft.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_LEFT, newValue)
     }
   }
 
@@ -3446,16 +3287,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.topRight.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_TOP_RIGHT_EXPONENT, exp)
-      mBorderRender.radius.topRight.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_RIGHT, newValue)
     }
   }
 
@@ -3464,16 +3296,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.bottomRight.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT, exp)
-      mBorderRender.radius.bottomRight.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_RIGHT, newValue)
     }
   }
 
@@ -3482,16 +3305,7 @@ public class MasonStyle: NSObject {
       return CSSBorderRenderer.exponentToCornerShapeToken(Float(mBorderRender.radius.bottomLeft.exponent))
     }
     set {
-      guard let exp = CSSBorderRenderer.parseCornerShapeToken(newValue) else { return }
-      prepareMut()
-      setFloat(StyleKeys.BORDER_RADIUS_BOTTOM_LEFT_EXPONENT, exp)
-      mBorderRender.radius.bottomLeft.exponent = CGFloat(exp)
-      mBorderRender.invalidateCache()
-      if !inBatch {
-        isDirty |= StateKeys.border.low
-        isDirtyHigh |= StateKeys.border.high
-        updateNativeStyle()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_LEFT, newValue)
     }
   }
 
@@ -3500,7 +3314,7 @@ public class MasonStyle: NSObject {
       return mBorderRender.css
     }
     set {
-      mBorderRender.parseBorderShorthand(newValue)
+      if applyStyle(StyleWrite.Property.BORDER, newValue) { mBorderRender.css = newValue }
     }
   }
 
@@ -3509,7 +3323,7 @@ public class MasonStyle: NSObject {
       return padding.cssValue
     }
     set {
-      CSSBorderRenderer.parsePaddingShorthand(self, newValue)
+      applyStyle(StyleWrite.Property.PADDING, newValue)
     }
   }
 
@@ -3518,7 +3332,7 @@ public class MasonStyle: NSObject {
       return margin.cssValue
     }
     set {
-      CSSBorderRenderer.parseMarginShorthand(self, newValue)
+      applyStyle(StyleWrite.Property.MARGIN, newValue)
     }
   }
 
@@ -3527,31 +3341,31 @@ public class MasonStyle: NSObject {
       return inset.cssValue
     }
     set {
-      CSSBorderRenderer.parseInsetShorthand(self, newValue)
+      applyStyle(StyleWrite.Property.INSET, newValue)
     }
   }
 
   public var borderLeft: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.left, borderLeft)
+      applyStyle(StyleWrite.Property.BORDER_LEFT, borderLeft)
     }
   }
 
   public var borderTop: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.top, borderTop)
+      applyStyle(StyleWrite.Property.BORDER_TOP, borderTop)
     }
   }
 
   public var borderRight: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.right, borderRight)
+      applyStyle(StyleWrite.Property.BORDER_RIGHT, borderRight)
     }
   }
 
   public var borderBottom: String = "" {
     didSet {
-      mBorderRender.parseBorderSideShorthand(.bottom, borderBottom)
+      applyStyle(StyleWrite.Property.BORDER_BOTTOM, borderBottom)
     }
   }
 
@@ -4495,7 +4309,7 @@ public class MasonStyle: NSObject {
         return
       }
 
-      mBackdropFilter.parse(css: backdropFilter)
+      mBackdropFilter.parse(css: backdropFilter, currentColor: UIColor.colorFromARGB(resolvedColor))
 
       if !mBackdropFilter.filters.isEmpty {
         if let view = node.view {
@@ -5760,4 +5574,26 @@ public final class MasonSlotData: NSMutableData {
   public override var bytes: UnsafeRawPointer { UnsafeRawPointer(ptr) }
 
   public override var mutableBytes: UnsafeMutableRawPointer { ptr }
+}
+
+/// Which length bases a CSS value needs, from one byte scan: Foundation's String search bridges
+/// to NSString and costs microseconds per call.
+struct CssUnitScan {
+  var em = false
+  var viewport = false
+  var currentColor = false
+
+  init(_ css: String) {
+    var previous: UInt8 = 0
+    for c in css.utf8 {
+      let lower = c | 0x20
+      switch (previous, lower) {
+      case (UInt8(ascii: "e"), UInt8(ascii: "m")): em = true
+      case (UInt8(ascii: "v"), UInt8(ascii: "w")), (UInt8(ascii: "v"), UInt8(ascii: "h")), (UInt8(ascii: "v"), UInt8(ascii: "m")): viewport = true
+      case (UInt8(ascii: "c"), UInt8(ascii: "u")): currentColor = true
+      default: break
+      }
+      previous = lower
+    }
+  }
 }

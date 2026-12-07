@@ -5,6 +5,7 @@ use crate::node::{
 use crate::pass_lock::{PassGuard, RawRwLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::style::arena::{StyleArena, StyleHandle, STYLE_BUFFER_SIZE};
 use crate::style::style_guard::StyleGuard;
+use crate::style::utils::resolve_calc;
 use crate::style::{DisplayMode, Style};
 use crate::writing_mode::LayoutFrame;
 use parking_lot::lock_api::{MappedRwLockReadGuard, MappedRwLockWriteGuard};
@@ -821,28 +822,28 @@ impl Tree {
 
                 let mut w = style_size
                     .width
-                    .maybe_resolve(parent_w, |_, _| 0.0)
+                    .maybe_resolve(parent_w, resolve_calc)
                     .unwrap_or(parent_w);
                 let mut h = style_size
                     .height
-                    .maybe_resolve(parent_h, |_, _| 0.0)
+                    .maybe_resolve(parent_h, resolve_calc)
                     .unwrap_or(parent_h);
 
-                if let Some(min_w) = style_min.width.maybe_resolve(parent_w, |_, _| 0.0) {
+                if let Some(min_w) = style_min.width.maybe_resolve(parent_w, resolve_calc) {
                     w = w.max(min_w);
                 }
                 if let Some(max_w) = style_max
                     .width
-                    .maybe_resolve(parent_w, |_, _| f32::INFINITY)
+                    .maybe_resolve(parent_w, resolve_calc)
                 {
                     w = w.min(max_w);
                 }
-                if let Some(min_h) = style_min.height.maybe_resolve(parent_h, |_, _| 0.0) {
+                if let Some(min_h) = style_min.height.maybe_resolve(parent_h, resolve_calc) {
                     h = h.max(min_h);
                 }
                 if let Some(max_h) = style_max
                     .height
-                    .maybe_resolve(parent_h, |_, _| f32::INFINITY)
+                    .maybe_resolve(parent_h, resolve_calc)
                 {
                     h = h.min(max_h);
                 }
@@ -850,8 +851,8 @@ impl Tree {
                 // Floats sit in the content box. A border-box or auto width still
                 // includes the padding and border.
                 let inset = |a: taffy::LengthPercentage, b: taffy::LengthPercentage| {
-                    a.resolve_or_zero(Some(parent_w), |_, _| 0.0)
-                        + b.resolve_or_zero(Some(parent_w), |_, _| 0.0)
+                    a.resolve_or_zero(Some(parent_w), resolve_calc)
+                        + b.resolve_or_zero(Some(parent_w), resolve_calc)
                 };
                 let pb_x = inset(padding.left, padding.right) + inset(border.left, border.right);
                 let pb_y = inset(padding.top, padding.bottom) + inset(border.top, border.bottom);
@@ -893,8 +894,8 @@ impl Tree {
                     .unwrap_or(f32::INFINITY);
 
                 // base resolved size from explicit width/height
-                let mut resolved_width = style_size.width.maybe_resolve(parent_w, |_, _| 0.0);
-                let mut resolved_height = style_size.height.maybe_resolve(parent_h, |_, _| 0.0);
+                let mut resolved_width = style_size.width.maybe_resolve(parent_w, resolve_calc);
+                let mut resolved_height = style_size.height.maybe_resolve(parent_h, resolve_calc);
 
                 // Read min/max sizes under a single lock instead of two separate acquisitions
                 let (style_min, style_max) = {
@@ -903,19 +904,19 @@ impl Tree {
                     (node.style().get_min_size(), node.style().get_max_size())
                 };
 
-                if let Some(min_w) = style_min.width.maybe_resolve(parent_w, |_, _| 0.0) {
+                if let Some(min_w) = style_min.width.maybe_resolve(parent_w, resolve_calc) {
                     if let Some(w) = resolved_width {
                         resolved_width = Some(w.max(min_w));
                     }
                 }
-                if let Some(min_h) = style_min.height.maybe_resolve(parent_h, |_, _| 0.0) {
+                if let Some(min_h) = style_min.height.maybe_resolve(parent_h, resolve_calc) {
                     if let Some(h) = resolved_height {
                         resolved_height = Some(h.max(min_h));
                     }
                 }
                 if let Some(max_w) = style_max
                     .width
-                    .maybe_resolve(parent_w, |_, _| f32::INFINITY)
+                    .maybe_resolve(parent_w, resolve_calc)
                 {
                     if let Some(w) = resolved_width {
                         resolved_width = Some(w.min(max_w));
@@ -923,7 +924,7 @@ impl Tree {
                 }
                 if let Some(max_h) = style_max
                     .height
-                    .maybe_resolve(parent_h, |_, _| f32::INFINITY)
+                    .maybe_resolve(parent_h, resolve_calc)
                 {
                     if let Some(h) = resolved_height {
                         resolved_height = Some(h.min(max_h));
@@ -952,21 +953,21 @@ impl Tree {
 
                 // clamp measurement result as well (measure callbacks are free to
                 // return anything).
-                if let Some(min_w) = style_min.width.maybe_resolve(parent_w, |_, _| 0.0) {
+                if let Some(min_w) = style_min.width.maybe_resolve(parent_w, resolve_calc) {
                     measured.width = measured.width.max(min_w);
                 }
-                if let Some(min_h) = style_min.height.maybe_resolve(parent_h, |_, _| 0.0) {
+                if let Some(min_h) = style_min.height.maybe_resolve(parent_h, resolve_calc) {
                     measured.height = measured.height.max(min_h);
                 }
                 if let Some(max_w) = style_max
                     .width
-                    .maybe_resolve(parent_w, |_, _| f32::INFINITY)
+                    .maybe_resolve(parent_w, resolve_calc)
                 {
                     measured.width = measured.width.min(max_w);
                 }
                 if let Some(max_h) = style_max
                     .height
-                    .maybe_resolve(parent_h, |_, _| f32::INFINITY)
+                    .maybe_resolve(parent_h, resolve_calc)
                 {
                     measured.height = measured.height.min(max_h);
                 }
@@ -998,7 +999,7 @@ impl Tree {
                             let m = node
                                 .style()
                                 .get_margin_em(inner.margin_em_basis(fr.node))
-                                .resolve_or_zero(Some(container_w), |_v, _b| 0.0);
+                                .resolve_or_zero(Some(container_w), resolve_calc);
                             let m = frame.rect(m);
                             margin_list.push((fr.node, (m.left, m.right, m.top, m.bottom)));
                         }
@@ -1533,28 +1534,28 @@ impl Tree {
         // Calculate available dimensions for children (our content box)
         let padding_top = padding
             .top
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let padding_bottom = padding
             .bottom
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let border_top = border
             .top
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let border_bottom = border
             .bottom
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let padding_left = padding
             .left
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let padding_right = padding
             .right
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let border_left = border
             .left
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let border_right = border
             .right
-            .resolve_or_zero(Some(layout.size.width), |_v, _b| 0.0);
+            .resolve_or_zero(Some(layout.size.width), resolve_calc);
         let content_box_height =
             layout.size.height - padding_top - padding_bottom - border_top - border_bottom;
         let content_box_width =
@@ -2505,8 +2506,8 @@ impl LayoutPartialTree for Tree {
         self.style_guard(node_id)
     }
 
-    fn resolve_calc_value(&self, _val: taffy::CalcHandle, _basis: f32) -> f32 {
-        0.0
+    fn resolve_calc_value(&self, val: taffy::CalcHandle, basis: f32) -> f32 {
+        resolve_calc(val, basis)
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
@@ -2706,12 +2707,12 @@ pub(crate) fn with_viewport_line_length(
 pub(crate) fn containing_block_height(tree: &TreeInner, id: Id) -> Option<f32> {
     let parent = tree.parents.get(id).copied().flatten()?;
     let style = tree.nodes.get(parent)?.style();
-    let height = style.get_size().height.maybe_resolve(None, |_, _| 0.0)?;
+    let height = style.get_size().height.maybe_resolve(None, resolve_calc)?;
     if style.get_box_sizing() == taffy::BoxSizing::ContentBox {
         return Some(height);
     }
-    let edges = style.get_padding().resolve_or_zero(None, |_, _| 0.0)
-        + style.border().resolve_or_zero(None, |_, _| 0.0);
+    let edges = style.get_padding().resolve_or_zero(None, resolve_calc)
+        + style.border().resolve_or_zero(None, resolve_calc);
     Some((height - edges.top - edges.bottom).max(0.0))
 }
 
@@ -3089,7 +3090,7 @@ impl LayoutBlockContainer for Tree {
                         if is_text_container {
                             if let Some(resolved_height) = size
                                 .height
-                                .maybe_resolve(inputs.parent_size.height, |_, _| 0.0)
+                                .maybe_resolve(inputs.parent_size.height, resolve_calc)
                             {
                                 if computed_layout.size.height < resolved_height {
                                     computed_layout.size.height = resolved_height;
@@ -3190,7 +3191,7 @@ impl LayoutBlockContainer for Tree {
                         let mut computed_layout = compute_leaf_layout(
                             inputs,
                             &style,
-                            |_val, _basis| 0.0,
+                            resolve_calc,
                             |known_dimensions, available_space| {
                                 // ContentSize mode wants content size with style size ignored,
                                 // so flex-basis/flex-shrink can size below it.
@@ -3205,7 +3206,7 @@ impl LayoutBlockContainer for Tree {
                                         .then(|| {
                                             style_size
                                                 .width
-                                                .maybe_resolve(inputs.parent_size.width, |_, _| 0.0)
+                                                .maybe_resolve(inputs.parent_size.width, resolve_calc)
                                         })
                                         .flatten()
                                 });
@@ -3215,9 +3216,7 @@ impl LayoutBlockContainer for Tree {
                                         .then(|| {
                                             style_size
                                                 .height
-                                                .maybe_resolve(inputs.parent_size.height, |_, _| {
-                                                    0.0
-                                                })
+                                                .maybe_resolve(inputs.parent_size.height, resolve_calc)
                                         })
                                         .flatten()
                                 });
@@ -3228,14 +3227,14 @@ impl LayoutBlockContainer for Tree {
                                 if use_style_fallback {
                                     if let Some(pw) = inputs.parent_size.width {
                                         if let Some(min_w) =
-                                            style_min.width.maybe_resolve(pw, |_, _| 0.0)
+                                            style_min.width.maybe_resolve(pw, resolve_calc)
                                         {
                                             if let Some(w) = resolved_width {
                                                 resolved_width = Some(w.max(min_w));
                                             }
                                         }
                                         if let Some(max_w) =
-                                            style_max.width.maybe_resolve(pw, |_, _| f32::INFINITY)
+                                            style_max.width.maybe_resolve(pw, resolve_calc)
                                         {
                                             if let Some(w) = resolved_width {
                                                 resolved_width = Some(w.min(max_w));
@@ -3244,14 +3243,14 @@ impl LayoutBlockContainer for Tree {
                                     }
                                     if let Some(ph) = inputs.parent_size.height {
                                         if let Some(min_h) =
-                                            style_min.height.maybe_resolve(ph, |_, _| 0.0)
+                                            style_min.height.maybe_resolve(ph, resolve_calc)
                                         {
                                             if let Some(h) = resolved_height {
                                                 resolved_height = Some(h.max(min_h));
                                             }
                                         }
                                         if let Some(max_h) =
-                                            style_max.height.maybe_resolve(ph, |_, _| f32::INFINITY)
+                                            style_max.height.maybe_resolve(ph, resolve_calc)
                                         {
                                             if let Some(h) = resolved_height {
                                                 resolved_height = Some(h.min(max_h));
@@ -3366,24 +3365,24 @@ impl LayoutBlockContainer for Tree {
                                 if use_style_fallback {
                                     if let Some(pw) = inputs.parent_size.width {
                                         if let Some(min_w) =
-                                            style_min.width.maybe_resolve(pw, |_, _| 0.0)
+                                            style_min.width.maybe_resolve(pw, resolve_calc)
                                         {
                                             result.width = result.width.max(min_w);
                                         }
                                         if let Some(max_w) =
-                                            style_max.width.maybe_resolve(pw, |_, _| f32::INFINITY)
+                                            style_max.width.maybe_resolve(pw, resolve_calc)
                                         {
                                             result.width = result.width.min(max_w);
                                         }
                                     }
                                     if let Some(ph) = inputs.parent_size.height {
                                         if let Some(min_h) =
-                                            style_min.height.maybe_resolve(ph, |_, _| 0.0)
+                                            style_min.height.maybe_resolve(ph, resolve_calc)
                                         {
                                             result.height = result.height.max(min_h);
                                         }
                                         if let Some(max_h) =
-                                            style_max.height.maybe_resolve(ph, |_, _| f32::INFINITY)
+                                            style_max.height.maybe_resolve(ph, resolve_calc)
                                         {
                                             result.height = result.height.min(max_h);
                                         }
@@ -3435,7 +3434,9 @@ impl LayoutBlockContainer for Tree {
                         return compute_hidden_layout(tree, node_id);
                     }
 
-                    let mut computed_layout = if is_text_container {
+                    let mut computed_layout = if is_text_container
+                        && !(has_children && matches!(display, Display::Flex | Display::Grid))
+                    {
                         // Text containers still use inline measurement for native text sizing
                         tree.compute_inline_layout(node_id, inputs, block_ctx)
                     } else {
@@ -3593,7 +3594,7 @@ impl LayoutBlockContainer for Tree {
                     if is_text_container {
                         if let Some(resolved_height) = size
                             .height
-                            .maybe_resolve(inputs.parent_size.height, |_, _| 0.0)
+                            .maybe_resolve(inputs.parent_size.height, resolve_calc)
                         {
                             if computed_layout.size.height < resolved_height {
                                 computed_layout.size.height = resolved_height;
@@ -3701,10 +3702,10 @@ pub(crate) fn fit_orthogonal_inline_size(
         let edges = if style.get_box_sizing() == taffy::BoxSizing::ContentBox {
             let pb = style
                 .get_padding()
-                .resolve_or_zero(inputs.parent_size.width, |_, _| 0.0)
+                .resolve_or_zero(inputs.parent_size.width, resolve_calc)
                 + style
                     .border()
-                    .resolve_or_zero(inputs.parent_size.width, |_, _| 0.0);
+                    .resolve_or_zero(inputs.parent_size.width, resolve_calc);
             if vertical {
                 pb.top + pb.bottom
             } else {
@@ -3713,8 +3714,8 @@ pub(crate) fn fit_orthogonal_inline_size(
         } else {
             0.0
         };
-        let min = pick(style.get_min_size()).maybe_resolve(basis, |_, _| 0.0);
-        let max = pick(style.get_max_size()).maybe_resolve(basis, |_, _| 0.0);
+        let min = pick(style.get_min_size()).maybe_resolve(basis, resolve_calc);
+        let max = pick(style.get_max_size()).maybe_resolve(basis, resolve_calc);
         Some((min.map(|v| v + edges), max.map(|v| v + edges)))
     }) else {
         return inputs;
@@ -4200,5 +4201,49 @@ pub fn print_tree(tree: &impl PrintTree, root: NodeId) {
             let has_sibling = index < num_children - 1;
             print_node(tree, child, has_sibling, new_string.clone());
         }
+    }
+}
+
+static BACKGROUND_VERSION: AtomicU32 = AtomicU32::new(1);
+
+impl Tree {
+    /// The new background buffer, or `None` when the value is invalid.
+    pub fn set_background(
+        &mut self,
+        node: Id,
+        prop: crate::css::background::BgProperty,
+        css: &str,
+    ) -> Option<Vec<u8>> {
+        let mut tree = self.0.write();
+        let style = tree.nodes.get_mut(node)?.style_mut();
+        let bg = style.background_mut();
+        let color = bg.set(prop, css).ok()?;
+        let version = BACKGROUND_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(crate::css::buffer::encode_background(bg, version, color))
+    }
+
+    pub fn background_buffer(&self, node: Id) -> Vec<u8> {
+        let tree = self.0.read();
+        let bg = tree.nodes.get(node).and_then(|n| n.style().background().cloned()).unwrap_or_default();
+        crate::css::buffer::encode_background(&bg, 0, None)
+    }
+
+    pub fn background_css(&self, node: Id, prop: crate::css::background::BgProperty) -> String {
+        use crate::style::utils::{get_style_data_i32, get_style_data_u8};
+        use crate::style::StyleKeys;
+        let tree = self.0.read();
+        let Some(n) = tree.nodes.get(node) else { return String::new() };
+        let style = n.style();
+        let data = style.data();
+        let color = if get_style_data_u8(data, StyleKeys::BACKGROUND_COLOR_STATE) != 0 {
+            get_style_data_i32(data, StyleKeys::BACKGROUND_COLOR) as u32
+        } else {
+            0
+        };
+        style
+            .background()
+            .cloned()
+            .unwrap_or_default()
+            .to_css(prop, crate::css::color::CssColor::Argb(color))
     }
 }

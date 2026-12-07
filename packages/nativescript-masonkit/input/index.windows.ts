@@ -1,7 +1,7 @@
 import { Color, CSSType, fontInternalProperty } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base/editable-text-base-common';
 import { ViewBase, windowsFontSource } from '../common';
-import { acceptProperty, appearanceProperty, defaultValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
+import { acceptProperty, appearanceProperty, defaultValueProperty, defineOwnValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
 import { masonDelegate, masonEngine } from '../panel-helpers';
 import { toCamelCase } from '../css-shorthands';
 import { style_, isMasonView_, native_ } from '../symbols';
@@ -173,6 +173,34 @@ export class Input extends InputElementBase {
   [typeProperty.setNative](value: InputType) {
     this.applyUaStyle(value);
     if (this._view) this._view.Type = typeToInt(value);
+    // a new type can host a new control: it takes the tabIndex too
+    if (this._tabStop === false) this.applyTabStop();
+  }
+
+  private _tabStop: boolean | undefined;
+
+  /**
+   * As on the web: a negative tabIndex keeps the input out of keyboard/gamepad focus (XAML
+   * TabStop on the control the panel hosts). On Xbox, a focused text box opens the on-screen
+   * keyboard when A is pressed, so games that read the pad themselves turn it off.
+   */
+  get tabIndex(): number {
+    return this._tabStop === false ? -1 : 0;
+  }
+  set tabIndex(value: number) {
+    this._tabStop = !(Number(value) < 0);
+    this.applyTabStop();
+  }
+
+  private applyTabStop() {
+    const children = (this._view as any)?.Children;
+    if (!children || this._tabStop === undefined) return;
+    for (let i = 0; i < children.Size; i++) {
+      const child = children.GetAt(i);
+      try {
+        child.TabStop = this._tabStop; // Controls only; other elements have no tab stop
+      } catch {}
+    }
   }
 
   [appearanceProperty.setNative](value: InputAppearance) {
@@ -293,3 +321,5 @@ export class Input extends InputElementBase {
     this.valueAsNumber = value ? value.getTime() : NaN;
   }
 }
+
+defineOwnValueProperty(Input);

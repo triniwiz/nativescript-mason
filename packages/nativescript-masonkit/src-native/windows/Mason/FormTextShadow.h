@@ -15,10 +15,6 @@
 #include <string>
 #include <vector>
 #include <winrt/Windows.Foundation.Numerics.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include "Decoration.h"
 #include "DWriteText.h"
 #include "FilterEffects.h"
@@ -58,7 +54,7 @@ namespace mason_form
 
         // After the control is arranged: finds its text parts once the template is applied, and
         // matches the copies to their size and place.
-        void Sync(winrt::Microsoft::UI::Xaml::FrameworkElement const& control)
+        void Sync(winrt::xaml::FrameworkElement const& control)
         {
             if (!control) return;
             if (m_control.get() != control) Reset();
@@ -107,8 +103,8 @@ namespace mason_form
 
         struct Part
         {
-            winrt::weak_ref<winrt::Microsoft::UI::Xaml::FrameworkElement> element;
-            winrt::Microsoft::UI::Composition::SpriteVisual sprite{ nullptr };
+            winrt::weak_ref<winrt::xaml::FrameworkElement> element;
+            winrt::xaml_composition::SpriteVisual sprite{ nullptr };
             Drawn drawn;
             int64_t visibilityToken{ 0 };
         };
@@ -123,9 +119,9 @@ namespace mason_form
             return key;
         }
 
-        static winrt::Microsoft::UI::Xaml::FrameworkElement Named(winrt::Microsoft::UI::Xaml::DependencyObject const& root, std::wstring_view name, int depth = 0)
+        static winrt::xaml::FrameworkElement Named(winrt::xaml::DependencyObject const& root, std::wstring_view name, int depth = 0)
         {
-            namespace mux = winrt::Microsoft::UI::Xaml;
+            namespace mux = winrt::xaml;
             if (!root || depth > 12) return nullptr;
             const int count = mux::Media::VisualTreeHelper::GetChildrenCount(root);
             for (int i = 0; i < count; ++i)
@@ -137,15 +133,15 @@ namespace mason_form
             return nullptr;
         }
 
-        static bool Shown(winrt::Microsoft::UI::Xaml::FrameworkElement const& element)
+        static bool Shown(winrt::xaml::FrameworkElement const& element)
         {
-            return element.Visibility() == winrt::Microsoft::UI::Xaml::Visibility::Visible;
+            return element.Visibility() == winrt::xaml::Visibility::Visible;
         }
 
         // The editor and its siblings in the same template (a NumberBox holds a TextBox).
-        bool FindParts(winrt::Microsoft::UI::Xaml::FrameworkElement const& control)
+        bool FindParts(winrt::xaml::FrameworkElement const& control)
         {
-            namespace mux = winrt::Microsoft::UI::Xaml;
+            namespace mux = winrt::xaml;
             auto content = Named(control, L"ContentElement");
             if (!content) return false;
             auto grid = mux::Media::VisualTreeHelper::GetParent(content);
@@ -171,7 +167,7 @@ namespace mason_form
 
         void Unwatch()
         {
-            namespace mux = winrt::Microsoft::UI::Xaml;
+            namespace mux = winrt::xaml;
             for (auto& part : m_parts)
             {
                 if (!part.visibilityToken) continue;
@@ -192,10 +188,10 @@ namespace mason_form
         }
 
         // The shadows of whatever `source` draws, last shadow first so the first paints on top.
-        winrt::Microsoft::UI::Composition::CompositionBrush Brush(winrt::Microsoft::UI::Composition::Compositor const& comp,
-            winrt::Microsoft::UI::Composition::CompositionBrush const& source) const
+        winrt::xaml_composition::CompositionBrush Brush(winrt::xaml_composition::Compositor const& comp,
+            winrt::xaml_composition::CompositionBrush const& source) const
         {
-            namespace mucomp = winrt::Microsoft::UI::Composition;
+            namespace mucomp = winrt::xaml_composition;
             namespace wge = winrt::Windows::Graphics::Effects;
             wge::IGraphicsEffectSource input = mucomp::CompositionEffectSourceParameter(L"source");
             std::vector<wge::IGraphicsEffectSource> layers;
@@ -218,9 +214,9 @@ namespace mason_form
             return brush;
         }
 
-        void SyncPart(winrt::Microsoft::UI::Composition::Compositor const& comp, winrt::Microsoft::UI::Xaml::UIElement const& border, Part& part)
+        void SyncPart(winrt::xaml_composition::Compositor const& comp, winrt::xaml::UIElement const& border, Part& part)
         {
-            namespace mux = winrt::Microsoft::UI::Xaml;
+            namespace mux = winrt::xaml;
             auto element = part.element.get();
             if (!element) return;
             const auto size = element.ActualSize();
@@ -256,7 +252,7 @@ namespace mason_form
                 surface.SourceOffset({ -pad, -pad });
                 surface.SourceSize(extent);
                 auto surfaceBrush = comp.CreateSurfaceBrush(surface);
-                surfaceBrush.Stretch(winrt::Microsoft::UI::Composition::CompositionStretch::None);
+                surfaceBrush.Stretch(winrt::xaml_composition::CompositionStretch::None);
                 auto brush = Brush(comp, surfaceBrush);
                 if (!brush) return;
                 if (!part.sprite)
@@ -274,9 +270,9 @@ namespace mason_form
 
         std::vector<mason_dwrite::Shadow> m_shadows;
         std::wstring m_key;
-        winrt::weak_ref<winrt::Microsoft::UI::Xaml::FrameworkElement> m_control;
-        winrt::weak_ref<winrt::Microsoft::UI::Xaml::UIElement> m_border;
-        winrt::Microsoft::UI::Composition::ContainerVisual m_root{ nullptr };
+        winrt::weak_ref<winrt::xaml::FrameworkElement> m_control;
+        winrt::weak_ref<winrt::xaml::UIElement> m_border;
+        winrt::xaml_composition::ContainerVisual m_root{ nullptr };
         bool m_rootShown{ false };
         std::array<Part, 2> m_parts;
     };

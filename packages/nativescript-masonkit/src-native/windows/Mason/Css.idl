@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "CssImageResult.idl";
 
 namespace NativeScript.Mason
@@ -10,23 +11,25 @@ namespace NativeScript.Mason
     runtimeclass Css
     {
         // Background fill on the element's Panel (rounded by ApplyCornerRadius).
-        static void ApplyBackground(Microsoft.UI.Xaml.UIElement element, UInt32 argb);
-        static void ClearBackground(Microsoft.UI.Xaml.UIElement element);
+        static void ApplyBackground(XAML_NAMESPACE.UIElement element, UInt32 argb);
+        static void ClearBackground(XAML_NAMESPACE.UIElement element);
 
-        static void ApplyOpacity(Microsoft.UI.Xaml.UIElement element, Double opacity);
+        static void ApplyOpacity(XAML_NAMESPACE.UIElement element, Double opacity);
 
         // RenderTransform from a 2D affine matrix (CSS transform).
-        static void ApplyTransform(Microsoft.UI.Xaml.UIElement element, Double m11, Double m12, Double m21, Double m22, Double offsetX, Double offsetY);
-        static void ClearTransform(Microsoft.UI.Xaml.UIElement element);
-        static void SetTransformOrigin(Microsoft.UI.Xaml.UIElement element, Double x, Double y);
+        static void ApplyTransform(XAML_NAMESPACE.UIElement element, Double m11, Double m12, Double m21, Double m22, Double offsetX, Double offsetY);
+        static void ClearTransform(XAML_NAMESPACE.UIElement element);
+        // A CSS transform as written, for a width x height box; lengths resolve against em and rem.
+        static void SetTransform(XAML_NAMESPACE.UIElement element, String value, Double width, Double height, Single em, Single rem);
+        static void SetTransformOrigin(XAML_NAMESPACE.UIElement element, Double x, Double y);
         // Core's View.scale/rotate/translate on a Mason element (degrees, DIPs; the origin in
         // fractions of the box), composed with the CSS transform and positioning offset. Core's own
         // TransformGroup never renders on a Mason element.
-        static void SetTransforms(Microsoft.UI.Xaml.UIElement element, Double scaleX, Double scaleY, Double angle, Double translateX, Double translateY, Double originX, Double originY);
+        static void SetTransforms(XAML_NAMESPACE.UIElement element, Double scaleX, Double scaleY, Double angle, Double translateX, Double translateY, Double originX, Double originY);
 
         // Rounded-rectangle clip (border-radius) via a Composition geometric clip.
-        static void ApplyCornerRadius(Microsoft.UI.Xaml.UIElement element, Double offsetX, Double offsetY, Double width, Double height, Double radiusX, Double radiusY);
-        static void ClearClip(Microsoft.UI.Xaml.UIElement element);
+        static void ApplyCornerRadius(XAML_NAMESPACE.UIElement element, Double offsetX, Double offsetY, Double width, Double height, Double radiusX, Double radiusY);
+        static void ClearClip(XAML_NAMESPACE.UIElement element);
 
         // Rasterized box-shadow → an Image the TS layer places behind the element (offset by the
         // returned Overhang). Pixel sizes are in device pixels.
@@ -41,10 +44,9 @@ namespace NativeScript.Mason
         // from the NS-Windows JS runtime. angleDegrees follows CSS (0 = to top, 90 = to right);
         // non-zero cornerX/cornerY (-1 left/top, 1 right/bottom) are a `to <corner>` keyword instead.
         // `interpolation` is the text after the gradient's `in` ("oklch longer hue"), or empty.
-        static void ApplyLinearGradient(Microsoft.UI.Xaml.UIElement element, Double angleDegrees, Int32 cornerX, Int32 cornerY, String stops, String interpolation);
-        static void ApplyRadialGradient(Microsoft.UI.Xaml.UIElement element, String stops, String interpolation);
-        static void ApplyRadialGradientAt(Microsoft.UI.Xaml.UIElement element, Double centerX, Double centerY, Double radiusX, Double radiusY, String stops, String interpolation);
-        static void ApplyBackgroundImage(Microsoft.UI.Xaml.UIElement element, String source, Int32 fit, Int32 alignX, Int32 alignY);
+        static void ApplyLinearGradient(XAML_NAMESPACE.UIElement element, Double angleDegrees, Int32 cornerX, Int32 cornerY, String stops, String interpolation);
+        static void ApplyRadialGradient(XAML_NAMESPACE.UIElement element, String stops, String interpolation);
+        static void ApplyRadialGradientAt(XAML_NAMESPACE.UIElement element, Double centerX, Double centerY, Double radiusX, Double radiusY, String stops, String interpolation);
 
         // Robustly (re)parent a native child: detach it from its current logical parent panel (if
         // different) before inserting into `parent` at `index` (or appending when index is out of
@@ -52,27 +54,34 @@ namespace NativeScript.Mason
         // projection identity/expandos — so this avoids the XAML "Element is already the child of
         // another element" fault (surfaced as a LayoutCycleException) during framework reconciliation
         // when text nodes / elements move between parents.
-        static void ReparentChild(Microsoft.UI.Xaml.Controls.Panel parent, Microsoft.UI.Xaml.UIElement child, Int32 index);
+        static void ReparentChild(XAML_NAMESPACE.Controls.Panel parent, XAML_NAMESPACE.UIElement child, Int32 index);
 
         // Remove a native child from `parent` using COM identity (JS '===' is unreliable across the
         // WinRT projection and silently misses the element) and invalidate the panel so it reflows.
-        static void RemoveChild(Microsoft.UI.Xaml.Controls.Panel parent, Microsoft.UI.Xaml.UIElement child);
+        static void RemoveChild(XAML_NAMESPACE.Controls.Panel parent, XAML_NAMESPACE.UIElement child);
 
         // CSS box-shadow → a Composition DropShadow masked to the element's rounded-rect shape, drawn
         // behind the element's content. Re-applies itself on SizeChanged so it tracks layout/resize.
         // cornerRadius matches the element's border-radius. argb is 0xAARRGGBB.
-        static void ApplyShadow(Microsoft.UI.Xaml.UIElement element, Double offsetX, Double offsetY, Double blurRadius, UInt32 argb, Double cornerRadius);
-        static void SetBoxShadow(Microsoft.UI.Xaml.UIElement element, String shadows);
-        static void SetFilter(Microsoft.UI.Xaml.UIElement element, String filter);
-        static void SetBackdropFilter(Microsoft.UI.Xaml.UIElement element, String filter);
+        static void ApplyShadow(XAML_NAMESPACE.UIElement element, Double offsetX, Double offsetY, Double blurRadius, UInt32 argb, Double cornerRadius);
+        // box-shadow as written; lengths resolve against em and rem (DIPs), colours default to currentColor.
+        static void SetBoxShadow(XAML_NAMESPACE.UIElement element, String shadows, UInt32 currentColor, Single em, Single rem);
+        // The filter as written; lengths resolve against em and rem (DIPs), drop-shadows default to currentColor.
+        static void SetFilter(XAML_NAMESPACE.UIElement element, String filter, UInt32 currentColor, Single em, Single rem);
+        static void SetBackdropFilter(XAML_NAMESPACE.UIElement element, String filter, UInt32 currentColor, Single em, Single rem);
 
-        // CSS masking, as the JSON mask.windows.ts builds: mask-* layers, clip-path and
-        // mask-border in SetMask, border-image in SetBorderImage. An empty spec removes it.
-        static void SetMask(Microsoft.UI.Xaml.UIElement element, String spec);
-        static void SetBorderImage(Microsoft.UI.Xaml.UIElement element, String spec);
-        // url() background layers (the mask layer spec), painted over background-color, which a
-        // Panel's single Background brush can't otherwise show under an image.
-        static void SetBackgroundLayers(Microsoft.UI.Xaml.UIElement element, String spec);
-        static void ClearShadow(Microsoft.UI.Xaml.UIElement element);
+        // CSS masking, parsed by mason-core: SetMask takes the JSON mask.windows.ts builds from
+        // the mask-*, clip-path and mask-border longhands as written; SetBorderImage takes the
+        // border-image shorthand. An empty value removes it.
+        static void SetMask(XAML_NAMESPACE.UIElement element, String spec);
+        static void SetBorderImage(XAML_NAMESPACE.UIElement element, String value);
+        // -1 when invalid, else the shorthand colour: 2^32 + argb, 2^33 for currentColor, 0 for none.
+        static Double SetBackground(XAML_NAMESPACE.UIElement element, Int32 property, String value);
+        // A StyleWrite property code (0x100 set for a plain element's leaf style) parsed by mason-core
+        // into the element's style; false when invalid. currentColor is the element's color.
+        static Boolean ApplyStyle(XAML_NAMESPACE.UIElement element, Int32 property, String value, Single em, Single rem);
+        static String ApplyDeclarations(XAML_NAMESPACE.UIElement element, String block, Single em, Single rem);
+        static void SetAppFolder(String path);
+        static void ClearShadow(XAML_NAMESPACE.UIElement element);
     }
 }

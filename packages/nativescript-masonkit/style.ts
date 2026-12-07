@@ -5,16 +5,41 @@ import { isMasonView_, style_ } from './symbols';
 import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
-import { expandColorStops, resolveStopPositions } from './gradient-stops';
-import { encodeBoxShadows, parseBoxShadows } from './box-shadow';
-import { encodeCssFilter, parseCssFilter } from './css-filter';
 import { resolveCssColors } from './css-colors';
-import { evaluateCssMath, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
-import { encodeWindowsBackground, encodeWindowsBackgroundLayers, encodeWindowsBorderImage, encodeWindowsColorClip, encodeWindowsGradientBackground, hasCustomBackgroundBoxes, needsWindowsBackgroundLayers, type WindowsBackgroundBoxes, type WindowsBackgroundLonghands, encodeWindowsMask, WINDOWS_MASK_PROPERTIES, type WindowsMaskContext } from './mask';
-import { splitBackground } from './css-shorthands';
+import { evaluateCssMath, evaluateCssMathMixed, hasCssMathFunction, isCssMathFunction, substituteCssMath } from './css-math';
+import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
+import { BackgroundProperty } from './background-property';
+import { StyleWriteProperty } from './style-write-property';
+import { appFolder } from './app-folder';
 import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
-import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, _parseGridAutoRowsColumns, _setGridAutoRows, _setGridAutoColumns, _parseGridLine, JustifyItems, GridTemplates, _parseGridTemplates, _setGridTemplateColumns, _setGridTemplateRows, _getGridTemplateRows, _getGridTemplateColumns, Float, Clear } from './utils';
+import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
+
+const BACKGROUND_PROPERTIES: Record<string, BackgroundProperty> = {
+  background: BackgroundProperty.Shorthand,
+  'background-image': BackgroundProperty.Image,
+  'background-position': BackgroundProperty.Position,
+  'background-position-x': BackgroundProperty.PositionX,
+  'background-position-y': BackgroundProperty.PositionY,
+  'background-size': BackgroundProperty.Size,
+  'background-repeat': BackgroundProperty.Repeat,
+  'background-attachment': BackgroundProperty.Attachment,
+  'background-origin': BackgroundProperty.Origin,
+  'background-clip': BackgroundProperty.Clip,
+  'background-blend-mode': BackgroundProperty.BlendMode,
+};
+const COLOR_SET = 2 ** 32;
+const COLOR_CURRENT = 2 ** 33;
+let appFolderSent: string | null = null;
+
+/** Windows and Linux resolve `~/` image URLs natively against the app folder. */
+function syncAppFolder() {
+  const folder = appFolder();
+  if (folder !== appFolderSent) {
+    NativeScript.Mason.Css.SetAppFolder(folder);
+    appFolderSent = folder;
+  }
+}
 
 // The Windows shell lays out in XAML DIPs, so its style buffer holds DIPs. Core's Windows density
 // is 1 until the window has a XamlRoot, so converting stored early styles unscaled and later ones scaled.
@@ -25,7 +50,9 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 744,
+  STYLE_BUFFER_SIZE = 832,
+
+  CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
   DISPLAY = 0,
   POSITION = 1,
@@ -327,6 +354,30 @@ enum StyleKeys {
   TEXT_SPACING_TRIM = 740, // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
   TEXT_SPACING_TRIM_STATE = 741,
   VISIBILITY = 742, // 0 visible, 1 hidden, 2 collapse
+
+  // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+  // fraction and this the length.
+  INSET_LEFT_CALC_LENGTH = 744, // f32 (744-747)
+  INSET_RIGHT_CALC_LENGTH = 748, // f32 (748-751)
+  INSET_TOP_CALC_LENGTH = 752, // f32 (752-755)
+  INSET_BOTTOM_CALC_LENGTH = 756, // f32 (756-759)
+  MARGIN_LEFT_CALC_LENGTH = 760, // f32 (760-763)
+  MARGIN_RIGHT_CALC_LENGTH = 764, // f32 (764-767)
+  MARGIN_TOP_CALC_LENGTH = 768, // f32 (768-771)
+  MARGIN_BOTTOM_CALC_LENGTH = 772, // f32 (772-775)
+  PADDING_LEFT_CALC_LENGTH = 776, // f32 (776-779)
+  PADDING_RIGHT_CALC_LENGTH = 780, // f32 (780-783)
+  PADDING_TOP_CALC_LENGTH = 784, // f32 (784-787)
+  PADDING_BOTTOM_CALC_LENGTH = 788, // f32 (788-791)
+  FLEX_BASIS_CALC_LENGTH = 792, // f32 (792-795)
+  WIDTH_CALC_LENGTH = 796, // f32 (796-799)
+  HEIGHT_CALC_LENGTH = 800, // f32 (800-803)
+  MIN_WIDTH_CALC_LENGTH = 804, // f32 (804-807)
+  MIN_HEIGHT_CALC_LENGTH = 808, // f32 (808-811)
+  MAX_WIDTH_CALC_LENGTH = 812, // f32 (812-815)
+  MAX_HEIGHT_CALC_LENGTH = 816, // f32 (816-819)
+  GAP_ROW_CALC_LENGTH = 820, // f32 (820-823)
+  GAP_COLUMN_CALC_LENGTH = 824, // f32 (824-827)
   // </style-keys:offsets>
 }
 
@@ -375,8 +426,10 @@ function windowsSetGrid(nativeView: any, field: string, value: string) {
 
 // The buffer holds device pixels; `px` on the way out means a CSS pixel, the
 // same as on the way in, so a get/set round-trip is lossless.
-function parseDimension(type: number, value: number): DimensionLength {
+function parseDimension(type: number, value: number, view?: DataView, calcKey?: number): DimensionLength {
   switch (type) {
+    case StyleKeys.CALC_TYPE:
+      return calcCss(value, view, calcKey) as DimensionLength;
     case 0:
       return 'auto';
     case 1:
@@ -400,8 +453,15 @@ function parseDimension(type: number, value: number): DimensionLength {
   }
 }
 
-function parseLengthPercentageAuto(type: number, value: number): LengthAuto {
-  return parseDimension(type, value) as LengthAuto;
+function parseLengthPercentageAuto(type: number, value: number, view?: DataView, calcKey?: number): LengthAuto {
+  return parseDimension(type, value, view, calcKey) as LengthAuto;
+}
+
+/** A calc() slot read back as CSS: `calc(50% - 8px)`. */
+function calcCss(percent: number, view: DataView | undefined, calcKey: number | undefined): string {
+  const length = view && calcKey !== undefined ? layout.toDeviceIndependentPixels(getFloat32(view, calcKey)) : 0;
+  const round = (n: number) => Math.round(n * 10000) / 10000;
+  return `calc(${round(percent * 100)}% ${length < 0 ? '-' : '+'} ${round(Math.abs(length))}px)`;
 }
 
 // CSS `px` is a CSS pixel, which is the same size as a dip — so it scales with
@@ -526,16 +586,22 @@ export function resolveGridTrackUnits(value: string, emBasis?: number): string {
   return out;
 }
 
+/** A slot's type and value, and for a calc() type the length that goes in its `*_CALC_LENGTH`. */
+type EncodedLength = { type: number; value: number; length?: number };
+
 /**
  * A math function in a `<length-percentage>` as the buffer's type/value pair,
- * or undefined when `t` isn't one or doesn't resolve.
+ * or undefined when `t` isn't one or doesn't resolve. With `calcType`, a sum of
+ * `%` and a length keeps both, for layout to resolve.
  */
-function mathLengthPercentage(t: string, emBasis: number | undefined, lengthType: number, percentType: number): { type: number; value: number } | undefined {
+function mathLengthPercentage(t: string, emBasis: number | undefined, lengthType: number, percentType: number, calcType?: number): EncodedLength | undefined {
   if (!isCssMathFunction(t)) {
     return undefined;
   }
-  const math = evaluateLengthMath(t, emBasis);
+  const math = calcType === undefined ? evaluateLengthMath(t, emBasis) : evaluateCssMathMixed(t, (n, unit) => unitToCssPx(n, unit, emBasis));
   switch (math?.kind) {
+    case 'mixed':
+      return { type: calcType!, value: finite(math.percent) / 100, length: layout.toDevicePixels(finite(math.px)) };
     case 'length':
       return { type: lengthType, value: layout.toDevicePixels(finite(math.px)) };
     case 'number':
@@ -700,7 +766,8 @@ function sizingKeywordOf(value: { unit?: unknown }): string | undefined {
   return isSizingKeyword(value?.unit) ? (value.unit as string) : undefined;
 }
 
-function dimensionFromString(value: string, emBasis?: number): { type: number; value: number } {
+// `calc` lets a calc() mixing % with a length through (type 10), for the slots that store one.
+function dimensionFromString(value: string, emBasis?: number, calc = false): EncodedLength {
   const plain = plainLength(value);
   if (plain) {
     return plain.percent ? { type: 2, value: plain.value } : { type: 1, value: layout.toDevicePixels(plain.value) };
@@ -721,7 +788,7 @@ function dimensionFromString(value: string, emBasis?: number): { type: number; v
     case 'content':
       return { type: 9, value: 0 };
   }
-  const math = mathLengthPercentage(t, emBasis, 1, 2);
+  const math = mathLengthPercentage(t, emBasis, 1, 2, calc ? StyleKeys.CALC_TYPE : undefined);
   if (math) {
     return math;
   }
@@ -743,7 +810,7 @@ function dimensionFromString(value: string, emBasis?: number): { type: number; v
 }
 
 // Shared parser for LengthPercentageAuto props (min/max width/height, margin, inset)
-function lengthPercentageAutoFromString(value: string, emBasis?: number): { type: number; value: number } {
+function lengthPercentageAutoFromString(value: string, emBasis?: number, calc = false): EncodedLength {
   const plain = plainLength(value);
   if (plain) {
     return plain.percent ? { type: 2, value: plain.value } : { type: 1, value: layout.toDevicePixels(plain.value) };
@@ -752,7 +819,7 @@ function lengthPercentageAutoFromString(value: string, emBasis?: number): { type
   if (t === '' || t === 'auto') {
     return { type: 0, value: 0 };
   }
-  const math = mathLengthPercentage(t, emBasis, 1, 2);
+  const math = mathLengthPercentage(t, emBasis, 1, 2, calc ? StyleKeys.CALC_TYPE : undefined);
   if (math) {
     return math;
   }
@@ -764,13 +831,13 @@ function lengthPercentageAutoFromString(value: string, emBasis?: number): { type
 }
 
 // Same as lengthPercentageAutoFromString but for padding (no "auto", type 0/1 swapped)
-function lengthPercentageFromString(value: string, emBasis?: number): { type: number; value: number } {
+function lengthPercentageFromString(value: string, emBasis?: number, calc = false): EncodedLength {
   const plain = plainLength(value);
   if (plain) {
     return plain.percent ? { type: 1, value: plain.value } : { type: 0, value: layout.toDevicePixels(plain.value) };
   }
   const t = value.trim();
-  const math = mathLengthPercentage(t, emBasis, 0, 1);
+  const math = mathLengthPercentage(t, emBasis, 0, 1, calc ? StyleKeys.CALC_TYPE : undefined);
   if (math) {
     return math;
   }
@@ -781,8 +848,10 @@ function lengthPercentageFromString(value: string, emBasis?: number): { type: nu
   return { type: 0, value: tokenToDevicePx(t, n, emBasis) };
 }
 
-function parseLengthPercentage(type: number, value: number): Length {
+function parseLengthPercentage(type: number, value: number, view?: DataView, calcKey?: number): Length {
   switch (type) {
+    case StyleKeys.CALC_TYPE:
+      return calcCss(value, view, calcKey) as Length;
     case 0:
       return { value: layout.toDeviceIndependentPixels(value), unit: 'px' };
     case 1:
@@ -991,211 +1060,35 @@ const setFloat32 = (view: DataView, offset: number, value: number) => {
 // Core's Windows currentApp() is the package folder; the app's files are in its app\ folder.
 export function windowsAppFile(url: string): string {
   if (!url.startsWith('~/')) return url;
-  const app = knownFolders.currentApp().path;
-  if (__LINUX__) return app + '/' + url.slice(2);
-  // Core's currentApp() is the package's app\ folder; older cores gave the package root.
-  const root = /[\\/]app[\\/]?$/i.test(app) ? app.replace(/[\\/]$/, '') : app + '\\app';
-  return root + '\\' + url.slice(2).replace(/\//g, '\\');
-}
-
-// Split a comma-separated list at top level only (commas inside parentheses, e.g. rgba(0,0,0,.5),
-// are kept with their token).
-function splitTopLevelCommas(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    else if (ch === ')') depth = Math.max(0, depth - 1);
-    if (ch === ',' && depth === 0) {
-      out.push(cur);
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur.trim().length) out.push(cur);
-  return out;
-}
-
-// Map a CSS gradient direction token to a CSS angle in degrees (0deg = to top, 90deg = to right).
-function parseGradientAngle(token: string): number {
-  const t = token.trim().toLowerCase();
-  const deg = /^(-?[\d.]+)deg$/.exec(t);
-  if (deg) return parseFloat(deg[1]);
-  if (/^(-?[\d.]+)turn$/.exec(t)) return parseFloat(t) * 360;
-  if (/^(-?[\d.]+)rad$/.exec(t)) return (parseFloat(t) * 180) / Math.PI;
-  if (t === 'to top') return 0;
-  if (t === 'to right') return 90;
-  if (t === 'to bottom') return 180;
-  if (t === 'to left') return 270;
-  if (t === 'to top right' || t === 'to right top') return 45;
-  if (t === 'to bottom right' || t === 'to right bottom') return 135;
-  if (t === 'to bottom left' || t === 'to left bottom') return 225;
-  if (t === 'to top left' || t === 'to left top') return 315;
-  return 180; // CSS default is 'to bottom'
-}
-
-function parseGradientCorner(token: string): [number, number] | undefined {
-  const words = token.trim().toLowerCase().split(/\s+/);
-  if (words.length !== 3 || words[0] !== 'to') return undefined;
-  let x = 0;
-  let y = 0;
-  for (const word of words.slice(1)) {
-    if (word === 'left' || word === 'right') x = word === 'left' ? -1 : 1;
-    else if (word === 'top' || word === 'bottom') y = word === 'top' ? -1 : 1;
-  }
-  return x && y ? [x, y] : undefined;
-}
-
-const LINEAR_GRADIENT = /linear-gradient/i;
-const ANY_GRADIENT = /-gradient\(/i;
-const LINEAR_GRADIENT_ARGS = /linear-gradient\s*\(([\s\S]*)\)\s*$/i;
-
-const INTERPOLATION_METHOD = /(?:^|\s)in\s+([a-z][a-z0-9-]*(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?)(?=\s|$)/i;
-
-// Parse `linear-gradient(<dir>? <in colorspace>?, <color> <stop>?, ...)` into a CSS angle, per-stop argb + offsets and the interpolation.
-export function parseLinearGradientCss(value: string): { angle: number; corner?: [number, number]; offsets: number[]; colors: number[]; interpolation: string; positions: Array<number | null>; lengths?: Array<number | null> } | null {
-  const m = LINEAR_GRADIENT_ARGS.exec(value.trim());
-  if (!m) return null;
-  const parts = splitTopLevelCommas(m[1])
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length < 2) return null;
-  let angle = 180;
-  let corner: [number, number] | undefined;
-  let start = 0;
-  let head = parts[0];
-  let interpolation = '';
-  const method = INTERPOLATION_METHOD.exec(head);
-  if (method) {
-    interpolation = method[1].toLowerCase().replace(/\s+/g, ' ');
-    head = (head.slice(0, method.index) + head.slice(method.index + method[0].length)).trim();
-    start = 1;
-  }
-  if (/^(to\s|-?[\d.]+(deg|rad|turn))/i.test(head)) {
-    angle = parseGradientAngle(head);
-    corner = parseGradientCorner(head);
-    start = 1;
-  }
-  const { colors, positions, lengths } = parseGradientStops(parts.slice(start));
-  if (colors.length < 1) return null;
-  return { angle, ...(corner && { corner }), offsets: resolveStopPositions(positions), colors, interpolation, positions, ...(lengths && { lengths }) };
-}
-
-// A length stop needs the gradient line's length, which only the painter knows.
-function parseGradientStops(stops: string[]): { colors: number[]; positions: Array<number | null>; lengths?: Array<number | null> } {
-  const colors: number[] = [];
-  const positions: Array<number | null> = [];
-  const lengths: Array<number | null> = [];
-  let anyLength = false;
-  for (const stop of expandColorStops(stops)) {
-    const pos = /\s+(-?[\d.]+)(%|[a-z]+)?\s*$/i.exec(stop);
-    const colorStr = pos ? stop.slice(0, pos.index).trim() : stop;
-    const argb = normalizeColorValue(colorStr);
-    if (argb == null) continue;
-    colors.push(argb >>> 0);
-    const percent = pos?.[2] === '%';
-    const length = pos && !percent ? cssLengthToDip(pos[1] + (pos[2] ?? 'px')) : undefined;
-    positions.push(percent ? parseFloat(pos[1]) / 100 : null);
-    lengths.push(length ?? null);
-    if (length != null) anyLength = true;
-  }
-  return { colors, positions, ...(anyLength && { lengths }) };
-}
-
-const RADIAL_GRADIENT_ARGS = /radial-gradient\s*\(([\s\S]*)\)\s*$/i;
-
-function positionFraction(token: string | undefined, axis: 'x' | 'y'): number | null {
-  if (token == null) return null;
-  const t = token.trim().toLowerCase();
-  if (t === 'center') return 0.5;
-  if (t === (axis === 'x' ? 'left' : 'top')) return 0;
-  if (t === (axis === 'x' ? 'right' : 'bottom')) return 1;
-  if (t.endsWith('%')) {
-    const n = parseFloat(t);
-    return Number.isFinite(n) ? n / 100 : null;
-  }
-  return null;
-}
-
-export function parseBoxPosition(value: string, fallback = 0.5): { x: number; y: number } {
-  const parts = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  let x: number | null = null;
-  let y: number | null = null;
-  for (const part of parts) {
-    if ((part === 'top' || part === 'bottom') && y == null) y = positionFraction(part, 'y');
-    else if ((part === 'left' || part === 'right') && x == null) x = positionFraction(part, 'x');
-    else if (x == null) x = positionFraction(part, 'x');
-    else if (y == null) y = positionFraction(part, 'y');
-  }
-  if (x != null || y != null) return { x: x ?? 0.5, y: y ?? 0.5 };
-  return { x: fallback, y: fallback };
-}
-
-export function parseRadialGradientCss(value: string): { cx: number; cy: number; rx: number; ry: number; offsets: number[]; colors: number[]; interpolation: string; positions: Array<number | null>; lengths?: Array<number | null>; circle?: number; circleRadius?: number } | null {
-  const m = RADIAL_GRADIENT_ARGS.exec(value.trim());
-  if (!m) return null;
-  const parts = splitTopLevelCommas(m[1])
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length < 2) return null;
-  let start = 0;
-  let cx = 0.5;
-  let cy = 0.5;
-  let size = 'farthest-corner';
-  let interpolation = '';
-  let head = parts[0];
-  const method = INTERPOLATION_METHOD.exec(head);
-  if (method) {
-    interpolation = method[1].toLowerCase().replace(/\s+/g, ' ');
-    head = (head.slice(0, method.index) + head.slice(method.index + method[0].length)).trim();
-    start = 1;
-  }
-  if (/\b(circle|ellipse|closest-side|farthest-side|closest-corner|farthest-corner|at)\b/i.test(head)) {
-    start = 1;
-    const at = /\bat\s+(.+)$/i.exec(head);
-    if (at) {
-      const p = parseBoxPosition(at[1]);
-      cx = p.x;
-      cy = p.y;
-    }
-    const sizeKeyword = /(closest-side|farthest-side|closest-corner|farthest-corner)/i.exec(head);
-    if (sizeKeyword) size = sizeKeyword[1].toLowerCase();
-  }
-  const shape = head.replace(/\bat\s+.+$/i, '');
-  const circleLength = /\bcircle\b/i.test(shape) || /^\s*-?[\d.]+[a-z]*\s*$/i.test(shape) ? /(-?[\d.]+(?:px|r?em|pt|[dsl]?(?:vw|vh|vmin|vmax))?)(?=\s|$)/i.exec(shape) : null;
-  const circleRadius = circleLength ? cssLengthToDip(/[a-z]$/i.test(circleLength[1]) ? circleLength[1] : circleLength[1] + 'px') : undefined;
-  const circle = /\bcircle\b/i.test(shape) || circleRadius != null ? ['closest-side', 'farthest-side', 'closest-corner', 'farthest-corner'].indexOf(size) : undefined;
-  const sideX = size.startsWith('closest') ? Math.min(cx, 1 - cx) : Math.max(cx, 1 - cx);
-  const sideY = size.startsWith('closest') ? Math.min(cy, 1 - cy) : Math.max(cy, 1 - cy);
-  const corner = size.endsWith('corner') ? Math.SQRT2 : 1;
-  const { colors, positions, lengths } = parseGradientStops(parts.slice(start));
-  if (colors.length < 1) return null;
-  return { cx, cy, rx: Math.max(sideX * corner, 0.001), ry: Math.max(sideY * corner, 0.001), offsets: resolveStopPositions(positions), colors, interpolation, positions, ...(lengths && { lengths }), ...(circle != null && { circle }), ...(circleRadius != null && { circleRadius }) };
-}
-
-export function backgroundFit(size: string | null | undefined): number {
-  const t = (size ?? '').trim().toLowerCase();
-  if (t === 'cover') return 3;
-  if (t === 'contain') return 2;
-  if (t === '100%' || t === '100% 100%') return 1;
-  return 0;
-}
-
-const SIDE_TOKEN = /^(auto|[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?(px|dip|dppx|rem|em|pt|[dsl]?(?:vw|vh|vmin|vmax)|%)?|[a-z-]+\(.*\))$/i;
-
-/** 1-4 lengths, percentages or `auto`. Anything else makes the whole declaration invalid, which CSS ignores. */
-export function isSideList(value: string): boolean {
-  const parts = splitTopLevelSpaces(String(value ?? '').trim());
-  return parts.length >= 1 && parts.length <= 4 && parts.every((part) => SIDE_TOKEN.test(part));
+  if (__LINUX__) return appFolder() + '/' + url.slice(2);
+  return appFolder() + '\\' + url.slice(2).replace(/\//g, '\\');
 }
 
 // Split a `margin`/`padding`/`inset` shorthand into its four sides in CSS order.
 // The raw token strings are handed to the longhand setters rather than parsed
 // here, so there stays exactly one place that knows how to read a length.
+/** `value` split at white space outside parentheses, so `calc(50% - 8px)` stays one part. */
+function splitTopLevel(value: string): string[] {
+  if (!value.includes('(')) return value.trim().split(/\s+/).filter(Boolean);
+  const parts: string[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i <= value.length; i++) {
+    const ch = value[i];
+    if (ch === undefined || (depth === 0 && /\s/.test(ch))) {
+      if (start !== -1) parts.push(value.slice(start, i));
+      start = -1;
+      continue;
+    }
+    if (start === -1) start = i;
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+  }
+  return parts;
+}
+
 function expandSidesShorthand(value: string): [string, string, string, string] | null {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const parts = splitTopLevel(value);
   if (parts.length < 2) return null;
   switch (parts.length) {
     case 2:
@@ -1207,8 +1100,52 @@ function expandSidesShorthand(value: string): [string, string, string, string] |
   }
 }
 
-/** One Windows border-radius corner in the buffer's encoding: type 0 = dip, 1 = percent as a 0-1 fraction. */
-export type WindowsRadius = { type: 0 | 1; value: number };
+/** One border-radius corner in the buffer's encoding: type 0 = device px, 1 = percent as a 0-1 fraction. */
+export type RadiusToken = { type: 0 | 1; value: number };
+
+/** Set in an ApplyStyle property code for a plain (non-Mason) view's leaf style. */
+const STYLE_WRITE_FOREIGN = 0x100;
+
+/** Shorthands mason-core parses straight into the style buffer on Windows and Linux. */
+const STYLE_WRITES: Record<string, StyleWriteProperty> = {
+  padding: StyleWriteProperty.Padding,
+  margin: StyleWriteProperty.Margin,
+  inset: StyleWriteProperty.Inset,
+  border: StyleWriteProperty.Border,
+  'border-left': StyleWriteProperty.BorderLeft,
+  'border-right': StyleWriteProperty.BorderRight,
+  'border-top': StyleWriteProperty.BorderTop,
+  'border-bottom': StyleWriteProperty.BorderBottom,
+  'border-radius': StyleWriteProperty.BorderRadius,
+  'corner-shape': StyleWriteProperty.CornerShape,
+  'corner-shape-top-left': StyleWriteProperty.CornerShapeTopLeft,
+  'corner-shape-top-right': StyleWriteProperty.CornerShapeTopRight,
+  'corner-shape-bottom-right': StyleWriteProperty.CornerShapeBottomRight,
+  'corner-shape-bottom-left': StyleWriteProperty.CornerShapeBottomLeft,
+  'text-decoration': StyleWriteProperty.TextDecoration,
+  'text-decoration-line': StyleWriteProperty.TextDecorationLine,
+  'text-decoration-style': StyleWriteProperty.TextDecorationStyle,
+  'text-decoration-color': StyleWriteProperty.TextDecorationColor,
+  'text-decoration-thickness': StyleWriteProperty.TextDecorationThickness,
+  'border-color': StyleWriteProperty.BorderColor,
+  'border-style': StyleWriteProperty.BorderStyle,
+  'border-width': StyleWriteProperty.BorderWidth,
+  'transform-origin': StyleWriteProperty.TransformOrigin,
+  'object-position': StyleWriteProperty.ObjectPosition,
+  'text-indent': StyleWriteProperty.TextIndent,
+  'word-spacing': StyleWriteProperty.WordSpacing,
+  'font-stretch': StyleWriteProperty.FontStretch,
+  'font-variant-numeric': StyleWriteProperty.FontVariantNumeric,
+};
+
+const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
+  [StyleWriteProperty.TransformOrigin]: StateKeys.TRANSFORM_ORIGIN,
+  [StyleWriteProperty.ObjectPosition]: StateKeys.OBJECT_POSITION,
+  [StyleWriteProperty.TextIndent]: StateKeys.TEXT_INDENT,
+  [StyleWriteProperty.WordSpacing]: StateKeys.WORD_SPACING,
+  [StyleWriteProperty.FontStretch]: StateKeys.FONT_STRETCH,
+  [StyleWriteProperty.FontVariantNumeric]: StateKeys.FONT_VARIANT_NUMERIC,
+};
 
 /** Corners in CSS shorthand order. */
 const RADIUS_KEYS = [
@@ -1220,11 +1157,11 @@ const RADIUS_KEYS = [
 
 const FAST_RADIUS_TOKEN = /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(px|dip|dppx|%)?$/;
 
-const radiusTokens = new Map<string, WindowsRadius[] | null>();
+const radiusTokens = new Map<string, RadiusToken[] | null>();
 let radiusTokensScale = NaN;
 
 /** Parsed tokens of one radius text, shared between every element that uses it: callers only read them. */
-function fastRadiusTokens(part: string, scale: number): WindowsRadius[] | null {
+function fastRadiusTokens(part: string, scale: number): RadiusToken[] | null {
   if (scale !== radiusTokensScale || radiusTokens.size >= 512) {
     radiusTokens.clear();
     radiusTokensScale = scale;
@@ -1237,8 +1174,8 @@ function fastRadiusTokens(part: string, scale: number): WindowsRadius[] | null {
   return tokens;
 }
 
-function parseRadiusTokens(part: string, scale: number): WindowsRadius[] | null {
-  const out: WindowsRadius[] = [];
+function parseRadiusTokens(part: string, scale: number): RadiusToken[] | null {
+  const out: RadiusToken[] = [];
   for (const token of part.split(/\s+/)) {
     if (!token) continue;
     const m = FAST_RADIUS_TOKEN.exec(token);
@@ -1273,75 +1210,6 @@ function deviceScale(): number {
   return deviceScaleCache || (deviceScaleCache = Screen.mainScreen.scale);
 }
 
-function parseWindowsRadius(token: string, emBasis?: number): WindowsRadius {
-  const t = token.trim();
-  if (t.endsWith('%')) {
-    return { type: 1, value: Math.max(0, finite(parseFloat(t)) / 100) };
-  }
-  const n = Number(t);
-  if (t !== '' && Number.isFinite(n)) {
-    return { type: 0, value: Math.max(0, n) };
-  }
-  return { type: 0, value: Math.max(0, cssLengthToDip(t, emBasis) ?? 0) };
-}
-
-// Parse a CSS `border-radius` shorthand into per-corner radii. Handles 1-4 space-separated
-// values (CSS order: top-left, top-right, bottom-right, bottom-left) and ignores the optional
-// `/ <vertical>` part (we treat radii as circular).
-export function parseBorderRadiusShorthand(value: string, emBasis?: number): { tl: WindowsRadius; tr: WindowsRadius; br: WindowsRadius; bl: WindowsRadius } {
-  const horizontal = String(value ?? '')
-    .split('/')[0]
-    .trim();
-  const vals = horizontal.length ? horizontal.split(/\s+/).map((v) => parseWindowsRadius(v, emBasis)) : [parseWindowsRadius('0')];
-  switch (vals.length) {
-    case 1:
-      return { tl: vals[0], tr: vals[0], br: vals[0], bl: vals[0] };
-    case 2:
-      return { tl: vals[0], tr: vals[1], br: vals[0], bl: vals[1] };
-    case 3:
-      return { tl: vals[0], tr: vals[1], br: vals[2], bl: vals[1] };
-    default:
-      return { tl: vals[0], tr: vals[1], br: vals[2], bl: vals[3] };
-  }
-}
-
-const CORNER_SHAPE_KEYWORDS: Record<string, number> = { round: 1, squircle: 2, bevel: 0, scoop: -1, notch: -Infinity, square: Infinity };
-const SUPERELLIPSE = /^superellipse\(\s*(-?infinity|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*\)$/;
-
-/** corner-shape as each corner's superellipse parameter K (TL TR BR BL), or null if a token is invalid. An empty value resets to round. */
-export function parseCornerShape(value: string): [number, number, number, number] | null {
-  const tokens = splitTopLevelSpaces(
-    String(value ?? '')
-      .trim()
-      .toLowerCase(),
-  );
-  if (!tokens.length || (tokens.length === 1 && /^(initial|unset|revert|none)$/.test(tokens[0]))) return [1, 1, 1, 1];
-  if (tokens.length > 4) return null;
-  const e: number[] = [];
-  for (const token of tokens) {
-    if (token in CORNER_SHAPE_KEYWORDS) {
-      e.push(CORNER_SHAPE_KEYWORDS[token]);
-      continue;
-    }
-    const m = SUPERELLIPSE.exec(token);
-    if (!m) return null;
-    e.push(m[1] === 'infinity' ? Infinity : m[1] === '-infinity' ? -Infinity : Number(m[1]));
-  }
-  switch (e.length) {
-    case 1:
-      return [e[0], e[0], e[0], e[0]];
-    case 2:
-      return [e[0], e[1], e[0], e[1]];
-    case 3:
-      return [e[0], e[1], e[2], e[1]];
-    default:
-      return [e[0], e[1], e[2], e[3]];
-  }
-}
-
-const CORNER_SHAPE_KEYS = [StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT, StyleKeys.BORDER_RADIUS_TOP_RIGHT_EXPONENT, StyleKeys.BORDER_RADIUS_BOTTOM_RIGHT_EXPONENT, StyleKeys.BORDER_RADIUS_BOTTOM_LEFT_EXPONENT];
-const CORNER_SHAPE_LONGHANDS: Record<string, number> = { 'corner-shape-top-left': 0, 'corner-shape-top-right': 1, 'corner-shape-bottom-right': 2, 'corner-shape-bottom-left': 3 };
-
 // Split on top-level whitespace, keeping parenthesised groups (e.g. `rgba(0,0,0,.5)`) intact.
 function splitTopLevelSpaces(value: string): string[] {
   const out: string[] = [];
@@ -1364,71 +1232,11 @@ function splitTopLevelSpaces(value: string): string[] {
   return out;
 }
 
-// Parse a `border` / `border-<side>` shorthand (`<width> <style> <color>`, any order) into px width,
-// border-style enum and argb color; each is null when absent.
-function parseBorderShorthand(value: string, emBasis?: number): { width: number | null; style: number | null; color: number | null } {
-  let width: number | null = null;
-  let style: number | null = null;
-  let color: number | null = null;
-  for (const tok of splitTopLevelSpaces(String(value ?? '').trim())) {
-    const s = borderStyleToEnum(tok);
-    if (s !== -1) {
-      style = s;
-      continue;
-    }
-    const lower = tok.toLowerCase();
-    if (lower === 'thin') {
-      width = 1;
-      continue;
-    }
-    if (lower === 'medium') {
-      width = 3;
-      continue;
-    }
-    if (lower === 'thick') {
-      width = 5;
-      continue;
-    }
-    const len = /^-?\d*\.?\d+(px|dip|dp|rem|em|pt)?$/i.exec(tok);
-    if (len) {
-      width = /^(r?em|pt)$/i.test(len[1] ?? '') ? (cssLengthToDip(tok, emBasis) ?? 0) : parseFloat(tok);
-      continue;
-    }
-    const c = normalizeColorValue(tok);
-    if (c != null) color = c;
-  }
-  return { width, style, color };
-}
-
 /** `currentcolor`, the decoration color's unset value (Constants.UNSET_COLOR on Android). */
 export const DECORATION_COLOR_UNSET = 0xdeadbeef;
 
 const DECORATION_LINE_BITS: Record<string, number> = { underline: 1, overline: 2, 'line-through': 4 };
-const DECORATION_LINE_SOLO: Record<string, number> = { 'spelling-error': 8, 'grammar-error': 16 };
 const DECORATION_STYLES = ['solid', 'double', 'dotted', 'dashed', 'wavy'];
-
-/** `text-decoration-line` in the buffer's bit set; null when nothing valid was found. */
-export function parseTextDecorationLine(value: string): number | null {
-  let mask = 0;
-  let seen = false;
-  for (const token of String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)) {
-    if (token === '') continue;
-    if (token === 'none') {
-      seen = true;
-    } else if (token in DECORATION_LINE_BITS) {
-      mask |= DECORATION_LINE_BITS[token];
-      seen = true;
-    } else if (token in DECORATION_LINE_SOLO) {
-      return DECORATION_LINE_SOLO[token];
-    } else {
-      return null;
-    }
-  }
-  return seen ? mask : null;
-}
 
 export function textDecorationLineToCss(mask: number): string {
   if (mask === 8) return 'spelling-error';
@@ -1437,61 +1245,8 @@ export function textDecorationLineToCss(mask: number): string {
   return names.length ? names.join(' ') : 'none';
 }
 
-export function parseTextDecorationStyle(value: string): number | null {
-  const index = DECORATION_STYLES.indexOf(
-    String(value ?? '')
-      .trim()
-      .toLowerCase(),
-  );
-  return index === -1 ? null : index;
-}
-
 export function textDecorationStyleToCss(value: number): string {
   return DECORATION_STYLES[value] ?? 'solid';
-}
-
-export function parseTextDecorationColor(value: string): number | null {
-  if (
-    String(value ?? '')
-      .trim()
-      .toLowerCase() === 'currentcolor'
-  )
-    return DECORATION_COLOR_UNSET;
-  const argb = normalizeColorValue(value);
-  return argb == null ? null : argb >>> 0;
-}
-
-/**
- * The `text-decoration` shorthand, tokens in any order, the way Style.kt's setTextDecoration reads
- * it: omitted longhands reset, and an unknown token rejects the whole declaration (null).
- * `thickness` is in the units `resolveLength` returns; 0 means auto.
- */
-export function parseTextDecoration(value: string, resolveLength: (token: string) => number | undefined): { line: number; style: number; color: number; thickness: number } | null {
-  let mask = 0;
-  let solo: number | null = null;
-  let style = 0;
-  let color = DECORATION_COLOR_UNSET;
-  let thickness = 0;
-  for (const raw of splitTopLevelSpaces(String(value ?? '').trim())) {
-    const token = raw.toLowerCase();
-    if (token === 'none') continue;
-    if (token in DECORATION_LINE_BITS) {
-      mask |= DECORATION_LINE_BITS[token];
-    } else if (token in DECORATION_LINE_SOLO) {
-      solo = DECORATION_LINE_SOLO[token];
-    } else if (token === 'auto' || token === 'from-font') {
-      thickness = 0;
-    } else {
-      const parsedStyle = parseTextDecorationStyle(token);
-      const parsedColor = parsedStyle == null ? parseTextDecorationColor(raw) : null;
-      const parsedLength = parsedStyle == null && parsedColor == null ? resolveLength(token) : undefined;
-      if (parsedStyle != null) style = parsedStyle;
-      else if (parsedColor != null) color = parsedColor;
-      else if (parsedLength != null) thickness = parsedLength;
-      else return null;
-    }
-  }
-  return { line: solo ?? mask, style, color, thickness };
 }
 
 // Parse a 1-4 token `border-color` shorthand into per-side argb (CSS order top/right/bottom/left).
@@ -1625,61 +1380,6 @@ function borderStyleFromEnum(value: number): string {
   return BORDER_STYLE_VALUES[value] ?? 'none';
 }
 
-// hoisted so it's not rebuilt on every parseObjectPosition call
-const OBJECT_POSITION_KEYWORDS: Record<string, { type: number; val: number }> = {
-  left: { type: 1, val: 0 },
-  center: { type: 1, val: 50 },
-  right: { type: 1, val: 100 },
-  top: { type: 1, val: 0 },
-  bottom: { type: 1, val: 100 },
-};
-
-function parseObjectPosition(value: string): { xType: number; xVal: number; yType: number; yVal: number } | null {
-  const parts = value.trim().split(/\s+/);
-  if (parts.length === 0) return null;
-
-  function parseComponent(s: string): { type: number; val: number } | null {
-    const kw = OBJECT_POSITION_KEYWORDS[s];
-    if (kw) return kw;
-    if (s.endsWith('%')) return { type: 1, val: parseFloat(s) };
-    return { type: 0, val: parseFloat(s) };
-  }
-
-  if (parts.length === 1) {
-    const c = parseComponent(parts[0]);
-    if (!c) return null;
-    return { xType: c.type, xVal: c.val, yType: 1, yVal: 50 };
-  }
-
-  const x = parseComponent(parts[0]);
-  const y = parseComponent(parts[1]);
-  if (!x || !y) return null;
-  return { xType: x.type, xVal: x.val, yType: y.type, yVal: y.val };
-}
-
-const ORIGIN_X_KEYWORDS: Record<string, number> = { left: 0, center: 50, right: 100 };
-const ORIGIN_Y_KEYWORDS: Record<string, number> = { top: 0, center: 50, bottom: 100 };
-
-/** `transform-origin` as two (type, value) pairs: type 0 is device px, 1 is percent. A z offset is ignored. */
-export function parseTransformOrigin(value: string, emBasis?: number): { xType: number; x: number; yType: number; y: number } | null {
-  const parts = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (parts.length === 0 || parts.length > 3) return null;
-  const length = (token: string): { type: number; value: number } | null => {
-    const n = parseFloat(token);
-    if (!Number.isFinite(n)) return null;
-    return token.endsWith('%') ? { type: 1, value: n } : { type: 0, value: tokenToDevicePx(token, n, emBasis) };
-  };
-  let [first, second = 'center'] = parts;
-  // Keywords may come in either order (`top left`); lengths are always x then y.
-  if (ORIGIN_Y_KEYWORDS[first] !== undefined && first !== 'center' && (ORIGIN_X_KEYWORDS[second] !== undefined || parts.length === 1)) {
-    [first, second] = [second, first];
-  }
-  const x = ORIGIN_X_KEYWORDS[first] !== undefined ? { type: 1, value: ORIGIN_X_KEYWORDS[first] } : length(first);
-  const y = ORIGIN_Y_KEYWORDS[second] !== undefined ? { type: 1, value: ORIGIN_Y_KEYWORDS[second] } : length(second);
-  if (!x || !y) return null;
-  return { xType: x.type, x: x.value, yType: y.type, y: y.value };
-}
-
 const FONT_STRETCH_KEYWORDS: Record<string, number> = {
   'ultra-condensed': 5000,
   'extra-condensed': 6250,
@@ -1691,18 +1391,6 @@ const FONT_STRETCH_KEYWORDS: Record<string, number> = {
   'extra-expanded': 15000,
   'ultra-expanded': 20000,
 };
-
-function fontStretchToValue(value: string): number {
-  const trimmed = value.trim();
-  const kw = FONT_STRETCH_KEYWORDS[trimmed];
-  if (kw !== undefined) return kw;
-  if (trimmed.endsWith('%')) {
-    const pct = parseFloat(trimmed);
-    if (isNaN(pct) || pct < 0) return -1;
-    return Math.round(pct * 100);
-  }
-  return -1;
-}
 
 // built once instead of scanning FONT_STRETCH_KEYWORDS on every getter read
 const FONT_STRETCH_REVERSE = new Map<number, string>(Object.entries(FONT_STRETCH_KEYWORDS).map(([kw, val]) => [val, kw]));
@@ -1830,6 +1518,9 @@ function cssInitialIfReset(value: string, initial: string): string {
  * as `rgba(...)`, or null. Core's `Color` resolves `color-mix()` through
  * @csstools' parser; any other function is handed over as an identity mix.
  */
+/** Relative color syntax, which mason-core does not read yet. */
+const RELATIVE_COLOR = /\(\s*from\s/i;
+
 export function cssColorToRgba(color: string): string | null {
   const color_ = new Color(/^color-mix\(/i.test(color) ? color : `color-mix(in srgb, ${color} 100%, transparent)`);
   if (color_.argb === -1) {
@@ -2125,18 +1816,124 @@ export class Style {
     }
   }
 
-  // Every string-valued property goes through here on its way to the platform,
-  // whose parsers don't read modern colour syntax; see css-colors.ts.
+  // Every string-valued property goes through here on its way to mason-core, which reads every
+  // color syntax except relative colors (`oklch(from ...)`) and evaluates no calc().
   private coerceCssStringValue(value: any): string {
     if (typeof value === 'string') {
-      // Nor do they evaluate calc()/min()/max()/clamp(); see css-math.ts.
       const resolved = hasCssMathFunction(value) ? resolveCssMathIn(value, this.emBasisFor(value)) : value;
-      return resolveCssColors(resolved, cssColorToRgba);
+      return RELATIVE_COLOR.test(resolved) ? resolveCssColors(resolved, cssColorToRgba) : resolved;
     }
     if (value == null) {
       return '';
     }
     return String(value);
+  }
+
+  /** Windows and Linux: mason-core parses a box shorthand straight into the style buffer. */
+  private applyWindowsStyle(name: string, property: StyleWriteProperty, css: string) {
+    if (!this.nativeView) return;
+    // mason-core reads every CSS color but no calc(); currentColor is read natively.
+    const value = css.indexOf('(') !== -1 && hasCssMathFunction(css) ? resolveCssMathIn(css, this.emBasisFor(css)) : css;
+    this.prepareMut();
+    const code = !!this.view_ && !this.view_[isMasonView_] ? property | STYLE_WRITE_FOREIGN : property;
+    if (!NativeScript.Mason.Css.ApplyStyle(this.nativeView, code, value, this.emBasisFor(value) ?? 0, cssUnits.rootFontSize)) return;
+    switch (property) {
+      case StyleWriteProperty.Padding:
+      case StyleWriteProperty.Margin:
+      case StyleWriteProperty.Inset:
+        this.stampPhysical(name as LogicalGroupName, 0b1111);
+        this.commitState(property === StyleWriteProperty.Padding ? StateKeys.PADDING : property === StyleWriteProperty.Margin ? StateKeys.MARGIN : StateKeys.INSET);
+        break;
+      case StyleWriteProperty.Border:
+      case StyleWriteProperty.BorderLeft:
+      case StyleWriteProperty.BorderRight:
+      case StyleWriteProperty.BorderTop:
+      case StyleWriteProperty.BorderBottom:
+        this.commitState(StateKeys.BORDER);
+        this.commitState(StateKeys.BORDER_STYLE);
+        this.commitState(StateKeys.BORDER_COLOR);
+        break;
+      case StyleWriteProperty.BorderColor:
+        this.commitState(StateKeys.BORDER_COLOR);
+        break;
+      case StyleWriteProperty.BorderStyle:
+        this.commitState(StateKeys.BORDER_STYLE);
+        break;
+      case StyleWriteProperty.BorderWidth:
+        this.commitState(StateKeys.BORDER);
+        break;
+      case StyleWriteProperty.TextDecoration:
+        this.commitState(StateKeys.DECORATION_LINE);
+        this.commitState(StateKeys.DECORATION_STYLE);
+        this.commitState(StateKeys.DECORATION_COLOR);
+        this.commitState(StateKeys.DECORATION_THICKNESS);
+        break;
+      case StyleWriteProperty.TextDecorationLine:
+        this.commitState(StateKeys.DECORATION_LINE);
+        break;
+      case StyleWriteProperty.TextDecorationStyle:
+        this.commitState(StateKeys.DECORATION_STYLE);
+        break;
+      case StyleWriteProperty.TextDecorationColor:
+        this.commitState(StateKeys.DECORATION_COLOR);
+        break;
+      case StyleWriteProperty.TextDecorationThickness:
+        this.commitState(StateKeys.DECORATION_THICKNESS);
+        break;
+      case StyleWriteProperty.TransformOrigin:
+        this.commitState(StateKeys.TRANSFORM_ORIGIN);
+        // Windows and Linux apply the origin with the transform; it isn't read from the buffer.
+        (this.view as any)?._applyWindowsTransform?.();
+        break;
+      case StyleWriteProperty.ObjectPosition:
+      case StyleWriteProperty.TextIndent:
+      case StyleWriteProperty.WordSpacing:
+      case StyleWriteProperty.FontStretch:
+      case StyleWriteProperty.FontVariantNumeric:
+        this.commitState(STYLE_WRITE_STATES[property]);
+        break;
+      default:
+        this.commitState(StateKeys.BORDER_RADIUS);
+    }
+  }
+
+  /**
+   * An inline style attribute on Windows and Linux: mason-core writes every declaration the style
+   * buffer holds. Returns the others as [name, value] pairs, or null when nothing was applied.
+   */
+  applyInlineDeclarations(block: string): [string, string][] | null {
+    if (!this.nativeView || this._pseudo) return null;
+    this.prepareMut();
+    const out: string = NativeScript.Mason.Css.ApplyDeclarations(this.nativeView, block, this.emBasisFor(block) ?? 0, cssUnits.rootFontSize);
+    const at = out.indexOf('\u001d');
+    if (at < 0) return null;
+    const words = out.slice(0, at).split(',');
+    const state = { w0: Number(words[0]) | 0, w1: Number(words[1]) | 0, w2: Number(words[2]) | 0, w3: Number(words[3]) | 0 };
+    if (state.w0 | state.w1 | state.w2 | state.w3) this.setOrAppendState(state as unknown as StateKeys);
+    const rest = out.slice(at + 1);
+    return rest
+      ? rest.split('\u001e').map((declaration) => {
+          const split = declaration.indexOf('\u001f');
+          return [declaration.slice(0, split), declaration.slice(split + 1)] as [string, string];
+        })
+      : [];
+  }
+
+  /** A value mason-core parses into the style buffer on every platform, including pseudo-class buffers. */
+  private applyStyleWrite(name: string, property: StyleWriteProperty, value: string | number) {
+    const css = typeof value === 'number' ? `${value}px` : this.coerceCssStringValue(value);
+    if (__WINDOWS__ || __LINUX__) {
+      this.applyWindowsStyle(name, property, css);
+      return;
+    }
+    if (!this.nativeView) return;
+    if (this._pseudo) {
+      if (this.nativeNode.applyPseudoStyle(this._pseudo, property, css)) this.markPseudoSet(STYLE_WRITE_STATES[property]);
+    } else if (__ANDROID__) {
+      nodeHelper().applyStyle(this.nativeView, property, css);
+    } else if (__APPLE__) {
+      this.appleStyle.applyCss(property, css);
+    }
   }
 
   private setPseudoCssStringValue(name: string, value: string, applyAndroid: () => void, applyApple: () => void) {
@@ -2168,138 +1965,9 @@ export class Style {
   }
 
   private _windowsCss = new Map<string, string>();
-  private _windowsBackground?: string;
-  private _windowsBackgroundSize?: string;
-  private _windowsBackgroundPosition?: string;
-  private _windowsImageBackground = false;
-  private _windowsBackgroundShorthand = false;
-
-  private applyWindowsBackground(shorthand: boolean) {
-    const v = (this._windowsBackground ?? '').trim();
-    const layer = splitTopLevelCommas(v)[0]?.trim() ?? '';
-    const stopsOf = (g: { offsets: number[]; colors: number[] }) => g.offsets.map((o, i) => o + ':' + (g.colors[i] >>> 0)).join(',');
-    try {
-      const longhands = this.windowsBackgroundLonghands(shorthand, v);
-      if (longhands && (needsWindowsBackgroundLayers(longhands) || (ANY_GRADIENT.test(v) && this.windowsScrolls()))) {
-        const spec = encodeWindowsBackgroundLayers(longhands, this.windowsMaskContext());
-        if (spec) {
-          this._windowsImageBackground = true;
-          NativeScript.Mason.Css.SetBackgroundLayers(this.nativeView, spec);
-          if (longhands.color) this.backgroundColor = longhands.color as never;
-          return;
-        }
-      }
-      const url = /url\(\s*(['"]?)(.*?)\1\s*\)/i.exec(layer);
-      if (!url && this._windowsImageBackground) {
-        this._windowsImageBackground = false;
-        NativeScript.Mason.Css.SetBackgroundLayers(this.nativeView, '');
-      }
-      const boxes = this.windowsBackgroundBoxes(shorthand ? layer : '');
-      const setLayers = (spec: string) => {
-        if (!spec) return false;
-        this._windowsImageBackground = true;
-        NativeScript.Mason.Css.SetBackgroundLayers(this.nativeView, spec);
-        return true;
-      };
-      // Only the layer painter places a background in a box other than the CSS defaults.
-      if (ANY_GRADIENT.test(layer) && (hasCustomBackgroundBoxes(boxes) || /^(repeating-|conic-gradient)/i.test(layer) || this.windowsColorUnder() || /\d(px|r?em|pt|[dsl]?(?:vw|vh|vmin|vmax))\b|\bcircle\b/i.test(layer))) {
-        const ctx = this.windowsMaskContext();
-        setLayers(encodeWindowsGradientBackground(layer, this._windowsBackgroundSize ?? '', this._windowsBackgroundPosition ?? '', this._windowsCss.get('background-repeat') ?? '', ctx, boxes));
-        return;
-      }
-      if (/^radial-gradient/i.test(layer)) {
-        const g = parseRadialGradientCss(layer);
-        if (g) NativeScript.Mason.Css.ApplyRadialGradientAt(this.nativeView, g.cx, g.cy, g.rx, g.ry, stopsOf(g), g.interpolation);
-        return;
-      }
-      if (/^linear-gradient/i.test(layer)) {
-        const g = parseLinearGradientCss(layer);
-        if (g && g.colors.length) NativeScript.Mason.Css.ApplyLinearGradient(this.nativeView, g.angle, g.corner?.[0] ?? 0, g.corner?.[1] ?? 0, stopsOf(g), g.interpolation);
-        return;
-      }
-      if (url) {
-        const rest = layer.slice(url.index + url[0].length).trim();
-        const keywords = /\b(no-repeat|repeat-x|repeat-y|repeat|space|round|scroll|fixed|local|border-box|padding-box|content-box|text)\b/gi;
-        const [positionPart, sizePart] = rest.split('/').map((p) => p.replace(keywords, '').trim());
-        const size = shorthand && sizePart ? sizePart.split(/\s+/).slice(0, 2).join(' ') : (this._windowsBackgroundSize ?? '');
-        const position = shorthand && positionPart ? positionPart : (this._windowsBackgroundPosition ?? '');
-        const repeatKeywords = shorthand ? (rest.match(/\b(no-repeat|repeat-x|repeat-y|repeat|space|round)\b/gi) ?? []).join(' ') : '';
-        const repeat = repeatKeywords || (this._windowsCss.get('background-repeat') ?? '');
-        // Painted natively over background-color (CssMask.h), which an ImageBrush would replace.
-        if (setLayers(encodeWindowsBackground(url[2], size, position, repeat, this.windowsMaskContext(), boxes))) return;
-        const source = windowsAppFile(url[2]);
-        const box = parseBoxPosition(position || '0% 0%', 0);
-        const align = (f: number) => (f <= 0.25 ? 0 : f >= 0.75 ? 2 : 1);
-        NativeScript.Mason.Css.ApplyBackgroundImage(this.nativeView, source, backgroundFit(size), align(box.x), align(box.y));
-        return;
-      }
-      if (!ANY_GRADIENT.test(layer)) {
-        NativeScript.Mason.Css.ClearBackground(this.nativeView);
-        const color = v.replace(/\b(border-box|padding-box|content-box|text)\b/gi, '').trim();
-        if (shorthand && color.length && color.toLowerCase() !== 'none') this.backgroundColor = color as never;
-        if (boxes.clip && hasCustomBackgroundBoxes({ clip: boxes.clip })) setLayers(encodeWindowsColorClip(boxes.clip, this.windowsMaskContext()));
-      }
-    } catch (_) {}
-  }
-
-  private windowsScrolls(): boolean {
-    if (!this.style_view) return false;
-    const x = getInt8(this.style_view, StyleKeys.OVERFLOW_X);
-    const y = getInt8(this.style_view, StyleKeys.OVERFLOW_Y);
-    return x === 2 || x === 4 || y === 2 || y === 4;
-  }
-
-  private windowsColorUnder(): boolean {
-    return !!this.style_view && getUint32(this.style_view, StyleKeys.BACKGROUND_COLOR) >>> 24 > 0;
-  }
-
-  private windowsReapplyGradient() {
-    if (ANY_GRADIENT.test(this._windowsBackground ?? '')) this.applyWindowsBackground(this._windowsBackgroundShorthand);
-  }
-
-  private windowsBackgroundLonghands(shorthand: boolean, value: string): (WindowsBackgroundLonghands & { color?: string }) | null {
-    const css = this._windowsCss;
-    const blend = css.get('background-blend-mode');
-    if (!shorthand) {
-      return { image: value, size: this._windowsBackgroundSize, position: this._windowsBackgroundPosition, repeat: css.get('background-repeat'), origin: css.get('background-origin'), clip: css.get('background-clip'), attachment: css.get('background-attachment'), blend };
-    }
-    let parts: unknown[];
-    try {
-      parts = splitBackground(value);
-    } catch (_) {
-      return null;
-    }
-    const text = (part: unknown) => (typeof part === 'string' ? part : undefined);
-    const [color, image, repeat, position, size, clip, origin, attachment] = parts.map(text);
-    if (!image) return null;
-    return { image, size, position, repeat, origin, clip, attachment, blend, color };
-  }
-
-  // background-origin and background-clip: the shorthand's box keywords (origin, then clip), else the longhands.
-  // `text` is a clip only; url() and gradient arguments are skipped so a file name can't match it.
-  private windowsBackgroundBoxes(shorthandLayer: string): WindowsBackgroundBoxes {
-    const bare = shorthandLayer.replace(/[\w-]+\((?:[^()]|\([^()]*\))*\)/g, ' ');
-    const keywords: string[] = bare.match(/\b(border-box|padding-box|content-box|text)\b/gi) ?? [];
-    if (keywords.length) {
-      const boxes = keywords.filter((k) => k.toLowerCase() !== 'text');
-      const text = boxes.length < keywords.length;
-      return { origin: boxes[0], clip: text ? 'text' : (boxes[1] ?? boxes[0]) };
-    }
-    return { origin: this._windowsCss.get('background-origin'), clip: this._windowsCss.get('background-clip') };
-  }
 
   private _windowsMaskSpec = '';
   private _windowsMaskOverrides?: Map<string, string>;
-
-  private windowsMaskContext(): WindowsMaskContext {
-    return {
-      length: (token) => cssLengthToDip(token, this.emBasisFor(token)),
-      color: (color) => normalizeColorValue(color),
-      linear: parseLinearGradientCss,
-      radial: parseRadialGradientCss,
-      source: windowsAppFile,
-    };
-  }
 
   // The mask longhands arrive one setter at a time (a shorthand sets eight, a keyframe two), so
   // they're sent to Css.SetMask together once the current task is done.
@@ -2315,12 +1983,10 @@ export class Style {
       // A pseudo-class state's values aren't in _windowsCss; they win over it while applied.
       const css = new Map(this._windowsCss);
       for (const [key, v] of overrides ?? []) css.set(key, v);
-      let spec = '';
-      try {
-        spec = encodeWindowsMask(css, this.windowsMaskContext());
-      } catch (_) {}
+      const spec = encodeWindowsMask(css);
       if (spec === this._windowsMaskSpec) return;
       this._windowsMaskSpec = spec;
+      syncAppFolder();
       NativeScript.Mason.Css.SetMask(view, spec);
     });
   }
@@ -2333,46 +1999,26 @@ export class Style {
     if (name === 'border-image') {
       const view: any = this.nativeView;
       if (!view) return;
-      let spec = '';
-      try {
-        spec = encodeWindowsBorderImage(typeof value === 'string' ? value : '', this.windowsMaskContext());
-      } catch (_) {}
-      NativeScript.Mason.Css.SetBorderImage(view, spec);
+      syncAppFolder();
+      NativeScript.Mason.Css.SetBorderImage(view, typeof value === 'string' ? value.trim() : '');
       return;
     }
-    // A gradient is a Panel brush from Css that VisualApply leaves over BACKGROUND_COLOR; clearing
-    // it lets VisualApply repaint the color.
-    if (name === 'background' || name === 'background-image') {
-      this._windowsBackground = typeof value === 'string' ? value : String(value ?? '');
-      this._windowsBackgroundShorthand = name === 'background';
-      this.applyWindowsBackground(name === 'background');
+    const property = BACKGROUND_PROPERTIES[name];
+    if (property !== undefined) {
+      syncAppFolder();
+      const result = NativeScript.Mason.Css.SetBackground(this.nativeView, property, typeof value === 'string' ? value : String(value ?? ''));
+      if (result >= COLOR_CURRENT) this.backgroundColor = (this.color as unknown as number) >>> 0;
+      else if (result >= COLOR_SET) this.backgroundColor = (result - COLOR_SET) >>> 0;
       return;
     }
-    if (name === 'background-clip' || name === 'background-origin') {
-      this.applyWindowsBackground(false);
-      return;
-    }
-    if (name === 'background-repeat' || name === 'background-attachment' || name === 'background-blend-mode') {
-      if (/url\(|gradient/i.test(this._windowsBackground ?? '')) this.applyWindowsBackground(false);
-      return;
-    }
-    if (name === 'background-size' || name === 'background-position') {
-      if (name === 'background-size') this._windowsBackgroundSize = String(value ?? '');
-      else this._windowsBackgroundPosition = String(value ?? '');
-      if (/url\(|gradient/i.test(this._windowsBackground ?? '')) this.applyWindowsBackground(false);
-      return;
-    }
-
     if (name === 'filter' || name === 'backdrop-filter') {
       const view: any = this.nativeView;
       if (!view) return;
+      const css = typeof value === 'string' ? value.trim() : '';
       const current = (this.color as unknown as number) >>> 0 || 0xff000000;
-      const spec = encodeCssFilter(
-        parseCssFilter(typeof value === 'string' ? value : '', (token) => cssLengthToDip(token, this.emBasisFor(token))),
-        (color) => (color && color.toLowerCase() !== 'currentcolor' ? (normalizeColorValue(color) ?? current) : current),
-      );
-      if (name === 'filter') NativeScript.Mason.Css.SetFilter(view, spec);
-      else NativeScript.Mason.Css.SetBackdropFilter(view, spec);
+      const em = this.emBasis();
+      if (name === 'filter') NativeScript.Mason.Css.SetFilter(view, css, current, em, cssUnits.rootFontSize);
+      else NativeScript.Mason.Css.SetBackdropFilter(view, css, current, em, cssUnits.rootFontSize);
       return;
     }
 
@@ -2386,70 +2032,18 @@ export class Style {
       const view: any = this.nativeView;
       if (view && typeof view.SetTextShadow === 'function') {
         const current = (this.color as unknown as number) >>> 0 || 0xff000000;
-        const shadows = parseBoxShadows(typeof value === 'string' ? value : '', (token) => cssLengthToDip(token, this.emBasisFor(token)));
-        view.SetTextShadow(encodeBoxShadows(shadows, (color) => (color && color.toLowerCase() !== 'currentcolor' ? (normalizeColorValue(color) ?? current) : current)));
+        view.SetTextShadow(typeof value === 'string' ? value.trim() : '', current, this.emBasis(), cssUnits.rootFontSize);
       }
       return;
     }
 
-    if (name === 'padding' || name === 'margin' || name === 'inset') {
-      if (!isSideList(value)) return;
-      if (name === 'padding') this.padding = value as never;
-      else if (name === 'margin') this.margin = value as never;
-      else this.inset = value as never;
+    const box = STYLE_WRITES[name];
+    if (box !== undefined) {
+      this.applyWindowsStyle(name, box, typeof value === 'string' ? value : '');
       return;
     }
 
     if (!this.style_view) {
-      return;
-    }
-    if (name === 'text-decoration' || name.startsWith('text-decoration-')) {
-      this.writeWindowsTextDecoration(name, value);
-      return;
-    }
-    if (name === 'border-radius') {
-      const r = parseBorderRadiusShorthand(value, this.emBasisFor(value));
-      this.prepareMut();
-      for (const [corner, keys] of RADIUS_KEYS) {
-        const { type, value: v } = r[corner];
-        setFloat32(this.style_view, keys.xValue, v);
-        setFloat32(this.style_view, keys.yValue, v);
-        setUint8(this.style_view, keys.xType, type);
-        setUint8(this.style_view, keys.yType, type);
-      }
-      this.commitState(StateKeys.BORDER_RADIUS);
-      return;
-    }
-    if (name === 'corner-shape' || name in CORNER_SHAPE_LONGHANDS) {
-      const text = typeof value === 'string' ? value : '';
-      const e = parseCornerShape(text);
-      if (!e || (name !== 'corner-shape' && splitTopLevelSpaces(text.trim()).length > 1)) return;
-      this.prepareMut();
-      if (name === 'corner-shape') for (let i = 0; i < 4; i++) setFloat32(this.style_view, CORNER_SHAPE_KEYS[i], e[i]);
-      else setFloat32(this.style_view, CORNER_SHAPE_KEYS[CORNER_SHAPE_LONGHANDS[name]], e[0]);
-      this.commitState(StateKeys.BORDER_RADIUS);
-      return;
-    }
-
-    if (name === 'border' || name === 'border-top' || name === 'border-right' || name === 'border-bottom' || name === 'border-left') {
-      const p = parseBorderShorthand(value, this.emBasisFor(value));
-      let style = p.style;
-      if (style == null && (p.width != null || p.color != null)) style = 4; // solid
-      const sides: ('left' | 'right' | 'top' | 'bottom')[] = name === 'border' ? ['left', 'right', 'top', 'bottom'] : name === 'border-left' ? ['left'] : name === 'border-right' ? ['right'] : name === 'border-top' ? ['top'] : ['bottom'];
-      for (const s of sides) this.writeBorderSide(s, p.width, style, p.color);
-      this.commitState(StateKeys.BORDER);
-      this.commitState(StateKeys.BORDER_STYLE);
-      this.commitState(StateKeys.BORDER_COLOR);
-      return;
-    }
-
-    if (name === 'border-color') {
-      const c = parseSidesColorShorthand(value);
-      this.writeBorderSide('top', null, null, c.t);
-      this.writeBorderSide('right', null, null, c.r);
-      this.writeBorderSide('bottom', null, null, c.b);
-      this.writeBorderSide('left', null, null, c.l);
-      this.commitState(StateKeys.BORDER_COLOR);
       return;
     }
   }
@@ -2470,57 +2064,13 @@ export class Style {
     if (color != null) setUint32(this.style_view, C, color >>> 0);
   }
 
-  private writeWindowsTextDecoration(name: string, value: string) {
-    let line: number | null = null;
-    let style: number | null = null;
-    let color: number | null = null;
-    let thickness: number | null = null;
-    switch (name) {
-      case 'text-decoration': {
-        const d = parseTextDecoration(value, (token) => cssLengthToDip(token, this.emBasisFor(token)));
-        if (!d) return;
-        ({ line, style, color, thickness } = d);
-        break;
-      }
-      case 'text-decoration-line':
-        line = parseTextDecorationLine(value);
-        break;
-      case 'text-decoration-style':
-        style = parseTextDecorationStyle(value);
-        break;
-      case 'text-decoration-color':
-        color = parseTextDecorationColor(value);
-        break;
-      case 'text-decoration-thickness':
-        thickness = cssLengthToDip(value, this.emBasisFor(value)) ?? null;
-        break;
-    }
-    if (line == null && style == null && color == null && thickness == null) return;
-    this.prepareMut();
-    if (line != null) {
-      setUint8(this.style_view, StyleKeys.DECORATION_LINE, line);
-      setUint8(this.style_view, StyleKeys.DECORATION_LINE_STATE, 1);
-      this.commitState(StateKeys.DECORATION_LINE);
-    }
-    if (style != null) {
-      setUint8(this.style_view, StyleKeys.DECORATION_STYLE, style);
-      setUint8(this.style_view, StyleKeys.DECORATION_STYLE_STATE, 1);
-      this.commitState(StateKeys.DECORATION_STYLE);
-    }
-    if (color != null) {
-      setUint32(this.style_view, StyleKeys.DECORATION_COLOR, color);
-      setUint8(this.style_view, StyleKeys.DECORATION_COLOR_STATE, 1);
-      this.commitState(StateKeys.DECORATION_COLOR);
-    }
-    if (thickness != null) {
-      setFloat32(this.style_view, StyleKeys.DECORATION_THICKNESS, thickness);
-      setUint8(this.style_view, StyleKeys.DECORATION_THICKNESS_STATE, 1);
-      this.commitState(StateKeys.DECORATION_THICKNESS);
-    }
-  }
-
   setBorderColor(value: string) {
-    if (!(__WINDOWS__ || __LINUX__ || __ANDROID__ || __APPLE__) || !this.style_view) return;
+    if (__WINDOWS__ || __LINUX__) {
+      this.applyWindowsStyle('border-color', StyleWriteProperty.BorderColor, String(value ?? ''));
+      return;
+    }
+    // Android and iOS write the buffer from JS here, which skips a bridge call.
+    if (!(__ANDROID__ || __APPLE__) || !this.style_view) return;
     const c = parseSidesColorShorthand(String(value ?? ''));
     this.writeBorderSide('top', null, null, c.t);
     this.writeBorderSide('right', null, null, c.r);
@@ -2980,13 +2530,14 @@ export class Style {
     return getInt32(this.style_view, StyleKeys.FONT_WEIGHT);
   }
 
-  set fontWeight(value: '100' | '200' | '300' | 'normal' | '400' | '500' | '600' | 'bold' | '700' | '800' | '900' | number) {
+  set fontWeight(value: '100' | '200' | '300' | 'normal' | '400' | '500' | '600' | 'bold' | '700' | '800' | '900' | 'bolder' | 'lighter' | number) {
     if (!this.style_view) {
       return;
     }
     let weight = -1;
     switch (value) {
       case '100':
+      case 'lighter':
         weight = 100;
         break;
       case '200':
@@ -3007,6 +2558,7 @@ export class Style {
         break;
       case '700':
       case 'bold':
+      case 'bolder':
         weight = 700;
         break;
       case '800':
@@ -3096,7 +2648,6 @@ export class Style {
     setInt8(this.style_view, StyleKeys.BACKGROUND_COLOR_STATE, 1);
     setInt8(this.style_view, StyleKeys.BACKGROUND_COLOR_TYPE, 0);
     this.commitState(StateKeys.BACKGROUND_COLOR);
-    if ((__WINDOWS__ || __LINUX__) && !this._windowsImageBackground && normalized >>> 24 > 0) this.windowsReapplyGradient();
   }
 
   get textWrap() {
@@ -3350,15 +2901,16 @@ export class Style {
   get minWidth() {
     const type = getInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH);
   }
   set minWidth(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3399,16 +2951,17 @@ export class Style {
   get minHeight() {
     const type = getInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH);
   }
 
   set minHeight(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3447,15 +3000,16 @@ export class Style {
   get width() {
     const type = getInt8(this.style_view, StyleKeys.WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.WIDTH_VALUE);
-    return parseDimension(type, value);
+    return parseDimension(type, value, this.style_view, StyleKeys.WIDTH_CALC_LENGTH);
   }
   set width(value: DimensionLength) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = dimensionFromString(value, this.emBasisFor(value));
+        const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.WIDTH_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.WIDTH_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3504,15 +3058,16 @@ export class Style {
   get height() {
     const type = getInt8(this.style_view, StyleKeys.HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.HEIGHT_VALUE);
-    return parseDimension(type, value);
+    return parseDimension(type, value, this.style_view, StyleKeys.HEIGHT_CALC_LENGTH);
   }
   set height(value: DimensionLength) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = dimensionFromString(value, this.emBasisFor(value));
+        const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.HEIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.HEIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3561,15 +3116,16 @@ export class Style {
   get maxWidth() {
     const type = getInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH);
   }
   set maxWidth(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3608,15 +3164,16 @@ export class Style {
   get maxHeight() {
     const type = getInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH);
   }
   set maxHeight(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3843,12 +3400,14 @@ export class Style {
 
     var type;
     var insetValue;
+    let calcLength: number | undefined;
 
     switch (typeof value) {
       case 'string': {
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         type = dim.type;
         insetValue = dim.value;
+        calcLength = dim.length;
         break;
       }
       case 'number':
@@ -3883,6 +3442,11 @@ export class Style {
 
       this.u8View.set(f32Buffer, StyleKeys.INSET_LEFT_VALUE);
 
+      if (calcLength !== undefined) {
+        f32View.fill(calcLength);
+        this.u8View.set(f32Buffer, StyleKeys.INSET_LEFT_CALC_LENGTH);
+      }
+
       this.stampPhysical('inset', 0b1111);
 
       this.commitState(StateKeys.INSET);
@@ -3892,16 +3456,17 @@ export class Style {
   get left(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_LEFT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_LEFT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_LEFT_CALC_LENGTH);
   }
 
   set left(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_LEFT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_LEFT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3936,16 +3501,17 @@ export class Style {
   get right(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_RIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_RIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_RIGHT_CALC_LENGTH);
   }
 
   set right(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_RIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_RIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -3980,16 +3546,17 @@ export class Style {
   get top(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_TOP_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_TOP_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_TOP_CALC_LENGTH);
   }
 
   set top(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_TOP_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_TOP_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4024,16 +3591,17 @@ export class Style {
   get bottom(): LengthAuto {
     const type = getInt8(this.style_view, StyleKeys.INSET_BOTTOM_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.INSET_BOTTOM_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.INSET_BOTTOM_CALC_LENGTH);
   }
 
   set bottom(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_BOTTOM_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_BOTTOM_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4084,12 +3652,14 @@ export class Style {
 
     var type;
     var marginValue;
+    let calcLength: number | undefined;
 
     switch (typeof value) {
       case 'string': {
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         type = dim.type;
         marginValue = dim.value;
+        calcLength = dim.length;
         break;
       }
       case 'number':
@@ -4124,6 +3694,11 @@ export class Style {
 
       this.u8View.set(f32Buffer, StyleKeys.MARGIN_LEFT_VALUE);
 
+      if (calcLength !== undefined) {
+        f32View.fill(calcLength);
+        this.u8View.set(f32Buffer, StyleKeys.MARGIN_LEFT_CALC_LENGTH);
+      }
+
       this.stampPhysical('margin', 0b1111);
 
       this.commitState(StateKeys.MARGIN);
@@ -4133,16 +3708,17 @@ export class Style {
   get marginLeft() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_LEFT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_LEFT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_LEFT_CALC_LENGTH);
   }
 
   set marginLeft(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_LEFT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_LEFT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4177,16 +3753,17 @@ export class Style {
   get marginRight() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_RIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_RIGHT_CALC_LENGTH);
   }
 
   set marginRight(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4221,16 +3798,17 @@ export class Style {
   get marginTop() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_TOP_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_TOP_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_TOP_CALC_LENGTH);
   }
 
   set marginTop(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_TOP_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_TOP_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4265,15 +3843,16 @@ export class Style {
   get marginBottom() {
     const type = getInt8(this.style_view, StyleKeys.MARGIN_BOTTOM_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_VALUE);
-    return parseLengthPercentageAuto(type, value);
+    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MARGIN_BOTTOM_CALC_LENGTH);
   }
   set marginBottom(value: LengthAuto) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4333,16 +3912,17 @@ export class Style {
   get paddingLeft() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_LEFT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_LEFT_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_LEFT_CALC_LENGTH);
   }
 
   set paddingLeft(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_LEFT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_LEFT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4377,15 +3957,16 @@ export class Style {
   get paddingRight() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_RIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_RIGHT_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_RIGHT_CALC_LENGTH);
   }
   set paddingRight(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_RIGHT_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_RIGHT_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4420,16 +4001,17 @@ export class Style {
   get paddingTop() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_TOP_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_TOP_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_TOP_CALC_LENGTH);
   }
 
   set paddingTop(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_TOP_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_TOP_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4464,15 +4046,16 @@ export class Style {
   get paddingBottom() {
     const type = getInt8(this.style_view, StyleKeys.PADDING_BOTTOM_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.PADDING_BOTTOM_CALC_LENGTH);
   }
   set paddingBottom(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4613,16 +4196,17 @@ export class Style {
   get rowGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_ROW_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH);
   }
 
   set rowGap(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4657,16 +4241,17 @@ export class Style {
   get columnGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE);
-    return parseLengthPercentage(type, value);
+    return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH);
   }
 
   set columnGap(value: Length) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value));
+        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -4717,16 +4302,17 @@ export class Style {
   get flexBasis(): DimensionLength {
     const type = getInt8(this.style_view, StyleKeys.FLEX_BASIS_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.FLEX_BASIS_VALUE);
-    return parseDimension(type, value);
+    return parseDimension(type, value, this.style_view, StyleKeys.FLEX_BASIS_CALC_LENGTH);
   }
 
   set flexBasis(value: DimensionLength) {
     switch (typeof value) {
       case 'string': {
         this.prepareMut();
-        const dim = dimensionFromString(value, this.emBasisFor(value));
+        const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.FLEX_BASIS_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.FLEX_BASIS_VALUE, dim.value);
+        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.FLEX_BASIS_CALC_LENGTH, dim.length);
         break;
       }
       case 'number':
@@ -5602,7 +5188,6 @@ export class Style {
       }
     }
     this.commitState(StateKeys.OVERFLOW);
-    if (__WINDOWS__ || __LINUX__) this.windowsReapplyGradient();
   }
   get overflowX() {
     switch (getInt8(this.style_view, StyleKeys.OVERFLOW_X)) {
@@ -5621,7 +5206,6 @@ export class Style {
       this.prepareMut();
       setInt8(this.style_view, StyleKeys.OVERFLOW_X, v);
       this.commitState(StateKeys.OVERFLOW_X);
-      if (__WINDOWS__ || __LINUX__) this.windowsReapplyGradient();
     }
   }
 
@@ -5646,7 +5230,6 @@ export class Style {
       this.prepareMut();
       setInt8(this.style_view, StyleKeys.OVERFLOW_Y, v);
       this.commitState(StateKeys.OVERFLOW_Y);
-      if (__WINDOWS__ || __LINUX__) this.windowsReapplyGradient();
     }
   }
 
@@ -7141,29 +6724,18 @@ export class Style {
   }
 
   get objectPosition(): string {
-    if (!this.style_view) return '50% 50%';
-    const state = getUint8(this.style_view, StyleKeys.OBJECT_POSITION_STATE);
-    if (!state) return '50% 50%';
-    const xType = getUint8(this.style_view, StyleKeys.OBJECT_POSITION_X_TYPE);
-    const yType = getUint8(this.style_view, StyleKeys.OBJECT_POSITION_Y_TYPE);
-    const xVal = getFloat32(this.style_view, StyleKeys.OBJECT_POSITION_X_VALUE);
-    const yVal = getFloat32(this.style_view, StyleKeys.OBJECT_POSITION_Y_VALUE);
-    const x = xType === 1 ? `${xVal}%` : `${xVal}px`;
-    const y = yType === 1 ? `${yVal}%` : `${yVal}px`;
-    return `${x} ${y}`;
+    if (!this.style_view || !getUint8(this.style_view, StyleKeys.OBJECT_POSITION_STATE)) return '50% 50%';
+    return `${this.positionSide(StyleKeys.OBJECT_POSITION_X_TYPE, StyleKeys.OBJECT_POSITION_X_VALUE)} ${this.positionSide(StyleKeys.OBJECT_POSITION_Y_TYPE, StyleKeys.OBJECT_POSITION_Y_VALUE)}`;
   }
 
   set objectPosition(value: string) {
-    if (!this.style_view) return;
-    const parsed = parseObjectPosition(value);
-    if (!parsed) return;
-    this.prepareMut();
-    setUint8(this.style_view, StyleKeys.OBJECT_POSITION_X_TYPE, parsed.xType);
-    setUint8(this.style_view, StyleKeys.OBJECT_POSITION_Y_TYPE, parsed.yType);
-    setFloat32(this.style_view, StyleKeys.OBJECT_POSITION_X_VALUE, parsed.xVal);
-    setFloat32(this.style_view, StyleKeys.OBJECT_POSITION_Y_VALUE, parsed.yVal);
-    setUint8(this.style_view, StyleKeys.OBJECT_POSITION_STATE, 1);
-    this.commitState(StateKeys.OBJECT_POSITION);
+    this.applyStyleWrite('object-position', StyleWriteProperty.ObjectPosition, value);
+  }
+
+  // A stored position axis: type 1 is a percentage, 0 device px.
+  private positionSide(typeKey: StyleKeys, valueKey: StyleKeys): string {
+    const value = getFloat32(this.style_view, valueKey);
+    return getUint8(this.style_view, typeKey) === 1 ? `${value}%` : `${layout.toDeviceIndependentPixels(value)}px`;
   }
 
   set 'object-position'(value: string) {
@@ -7316,13 +6888,7 @@ export class Style {
   }
 
   set fontStretch(value: string) {
-    if (!this.style_view) return;
-    const pct = fontStretchToValue(value);
-    if (pct === -1) return;
-    this.prepareMut();
-    setInt32(this.style_view, StyleKeys.FONT_STRETCH, pct);
-    setUint8(this.style_view, StyleKeys.FONT_STRETCH_STATE, 1);
-    this.commitState(StateKeys.FONT_STRETCH);
+    this.applyStyleWrite('font-stretch', StyleWriteProperty.FontStretch, value);
   }
 
   set 'font-stretch'(value: string) {
@@ -7369,33 +6935,11 @@ export class Style {
     const type = getUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE);
     if (type === 2) return 'normal';
     const value = getFloat32(this.style_view, StyleKeys.WORD_SPACING);
-    return type === 1 ? `${value}%` : `${value}px`;
+    return type === 1 ? `${value}%` : `${layout.toDeviceIndependentPixels(value)}px`;
   }
 
   set wordSpacing(value: string | number) {
-    if (!this.style_view) return;
-    this.prepareMut();
-    if (value === 'normal') {
-      setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 2);
-      setFloat32(this.style_view, StyleKeys.WORD_SPACING, 0);
-    } else if (typeof value === 'number') {
-      setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 0);
-      setFloat32(this.style_view, StyleKeys.WORD_SPACING, layout.toDevicePixels(value));
-    } else {
-      const trimmed = value.trim();
-      if (trimmed === 'normal') {
-        setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 2);
-        setFloat32(this.style_view, StyleKeys.WORD_SPACING, 0);
-      } else if (trimmed.endsWith('%')) {
-        setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 1);
-        setFloat32(this.style_view, StyleKeys.WORD_SPACING, parseFloat(trimmed));
-      } else {
-        setUint8(this.style_view, StyleKeys.WORD_SPACING_TYPE, 0);
-        setFloat32(this.style_view, StyleKeys.WORD_SPACING, layout.toDevicePixels(parseFloat(trimmed)));
-      }
-    }
-    setUint8(this.style_view, StyleKeys.WORD_SPACING_STATE, 1);
-    this.commitState(StateKeys.WORD_SPACING);
+    this.applyStyleWrite('word-spacing', StyleWriteProperty.WordSpacing, value);
   }
 
   set 'word-spacing'(value: string | number) {
@@ -7449,32 +6993,7 @@ export class Style {
   }
 
   set textIndent(value: string | number) {
-    if (!this.style_view) return;
-    let type = 0;
-    let indent: number;
-    if (typeof value === 'number') {
-      indent = layout.toDevicePixels(value);
-    } else {
-      // `each-line` and `hanging` are not supported; the length still applies.
-      const token = String(value ?? '')
-        .trim()
-        .split(/\s+/)
-        .find((t) => t !== 'each-line' && t !== 'hanging');
-      if (!token) return;
-      const n = parseFloat(token);
-      if (!Number.isFinite(n)) return;
-      if (token.endsWith('%')) {
-        type = 1;
-        indent = n;
-      } else {
-        indent = tokenToDevicePx(token, n, this.emBasisFor(token));
-      }
-    }
-    this.prepareMut();
-    setFloat32(this.style_view, StyleKeys.TEXT_INDENT, indent);
-    setUint8(this.style_view, StyleKeys.TEXT_INDENT_TYPE, type);
-    setUint8(this.style_view, StyleKeys.TEXT_INDENT_STATE, 1);
-    this.commitState(StateKeys.TEXT_INDENT);
+    this.applyStyleWrite('text-indent', StyleWriteProperty.TextIndent, value);
   }
 
   set 'text-indent'(value: string | number) {
@@ -7519,26 +7038,11 @@ export class Style {
 
   get transformOrigin(): string {
     if (!this.style_view || !getUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_STATE)) return '50% 50%';
-    const side = (typeKey: StyleKeys, valueKey: StyleKeys) => {
-      const value = getFloat32(this.style_view, valueKey);
-      return getUint8(this.style_view, typeKey) === 1 ? `${value}%` : `${layout.toDeviceIndependentPixels(value)}px`;
-    };
-    return `${side(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}`;
+    return `${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}`;
   }
 
   set transformOrigin(value: string) {
-    if (!this.style_view) return;
-    const parsed = parseTransformOrigin(String(value ?? ''), this.emBasisFor(value));
-    if (!parsed) return;
-    this.prepareMut();
-    setUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_X_TYPE, parsed.xType);
-    setUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, parsed.yType);
-    setFloat32(this.style_view, StyleKeys.TRANSFORM_ORIGIN_X_VALUE, parsed.x);
-    setFloat32(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE, parsed.y);
-    setUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_STATE, 1);
-    this.commitState(StateKeys.TRANSFORM_ORIGIN);
-    // Windows applies the origin with the transform, natively it isn't read from the buffer.
-    if (__WINDOWS__ || __LINUX__) (this.view as any)?._applyWindowsTransform?.();
+    this.applyStyleWrite('transform-origin', StyleWriteProperty.TransformOrigin, value);
   }
 
   /** transform-origin as fractions of a `width` x `height` box, or null when it isn't set. */

@@ -1,7 +1,7 @@
 import { Color, CSSType } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base';
 import { isEnabledProperty } from '@nativescript/core/ui/core/view';
-import { acceptProperty, appearanceProperty, defaultValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, syncCheckedPseudoClass } from './common';
+import { acceptProperty, appearanceProperty, defaultValueProperty, defineOwnValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, syncCheckedPseudoClass } from './common';
 import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
 import { setMeasuredFromNative } from '../common';
@@ -205,3 +205,5 @@ export class Input extends InputElementBase {
     nativeView.frame = frame;
   }
 }
+
+defineOwnValueProperty(Input);

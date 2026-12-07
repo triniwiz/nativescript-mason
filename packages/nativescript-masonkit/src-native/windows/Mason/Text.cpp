@@ -12,19 +12,12 @@
 #include <icu.h>
 #include <winrt/NativeScript.Mason.h>
 #include <winrt/Windows.UI.Text.h>
-#include <winrt/Microsoft.UI.Xaml.Documents.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Xaml.Input.h>
-#include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Windows.System.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include <winrt/NativeScript.FontManager.h>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <winrt/Windows.UI.ViewManagement.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
 #include <vector>
 #include <cwctype>
 #include "Invalidation.h"
@@ -44,11 +37,11 @@ using namespace winrt::Windows::Foundation;
 namespace
 {
     namespace nsm = winrt::NativeScript::Mason;
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxd = winrt::Microsoft::UI::Xaml::Documents;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
-    namespace muxi = winrt::Microsoft::UI::Xaml::Input;
+    namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxd = winrt::xaml::Documents;
+    namespace muxm = winrt::xaml::Media;
+    namespace muxi = winrt::xaml::Input;
 
     
     // Width for a Taffy measure request: the known width, else 0 for MinContent (-1), else the definite
@@ -163,6 +156,8 @@ namespace
 
     // Layouts a text asks for in a row when the floats beside it moved after it was measured.
     constexpr uint8_t kFloatRelayouts = 2;
+    // currentColor in text-decoration-color: the decoration follows the text color.
+    constexpr uint32_t kUnsetColor = 0xDEADBEEF;
 
     winrt::NativeScript::Mason::Node NodeOfBox(mux::UIElement const& box)
     {
@@ -636,7 +631,7 @@ namespace
         watching = true;
         try
         {
-            auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+            auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
             auto set = winrt::NativeScript::FontManager::FontFaceSet::Instance();
             if (!queue || !set) return;
             // A face added or removed, or one finishing its load; raised on the thread that did it.
@@ -707,7 +702,7 @@ namespace
             static auto* held = new Holder();
             auto& settings = held->settings;
             g_textScale = settings.TextScaleFactor();
-            auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+            auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
             if (!queue) return;
             // Raised off the UI thread.
             settings.TextScaleFactorChanged([queue](winrt::Windows::UI::ViewManagement::UISettings const& sender, auto&&)
@@ -754,8 +749,24 @@ namespace winrt::NativeScript::Mason::implementation
     Text::Text(ButtonTag) : m_isButton(true)
     {
         Init(nsm::Mason::Instance().CreateButtonNode());
+#ifdef NS_XAML_UWP
+        // UWP gives keyboard/gamepad focus only to a Control, which a Panel isn't: a transparent one
+        // over the button takes it (and draws the focus ring), arranged to the button's size.
+        m_focusProxy = muxc::ContentControl();
+        m_focusProxy.IsTabStop(true);
+        m_focusProxy.UseSystemFocusVisuals(true);
+        // Xbox's focus look: one white ring just outside the button (not UWP's black/white pair).
+        m_focusProxy.FocusVisualPrimaryBrush(muxm::SolidColorBrush(winrt::Windows::UI::Color{ 255, 255, 255, 255 }));
+        m_focusProxy.FocusVisualPrimaryThickness({ 2, 2, 2, 2 });
+        m_focusProxy.FocusVisualSecondaryThickness({ 0, 0, 0, 0 });
+        m_focusProxy.FocusVisualMargin({ -4, -4, -4, -4 });
+        m_focusProxy.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        m_focusProxy.VerticalContentAlignment(mux::VerticalAlignment::Stretch);
+        Children().Append(m_focusProxy);
+#else
         IsTabStop(true);
         UseSystemFocusVisuals(true);
+#endif
 
         // Handled events too: a gesture handler may claim the pointer.
         auto pressed = muxi::PointerEventHandler([this](auto&&, auto&&) { AnimatePress(true); });
@@ -774,7 +785,7 @@ namespace winrt::NativeScript::Mason::implementation
                 e.Handled(true);
                 RaiseInvoked();
             }
-            else if (e.Key() == winrt::Windows::System::VirtualKey::Space)
+            else if (e.Key() == winrt::Windows::System::VirtualKey::Space || e.Key() == winrt::Windows::System::VirtualKey::GamepadA)
             {
                 e.Handled(true);
                 AnimatePress(true);
@@ -782,12 +793,31 @@ namespace winrt::NativeScript::Mason::implementation
         });
         KeyUp([this](auto&&, muxi::KeyRoutedEventArgs const& e)
         {
-            if (e.Key() != winrt::Windows::System::VirtualKey::Space || !m_pressed) return;
+            const auto key = e.Key();
+            if ((key != winrt::Windows::System::VirtualKey::Space && key != winrt::Windows::System::VirtualKey::GamepadA) || !m_pressed) return;
             e.Handled(true);
             AnimatePress(false);
             RaiseInvoked();
         });
         LostFocus([this](auto&&, auto&&) { AnimatePress(false); });
+    }
+
+    bool Text::TabStop() const
+    {
+#ifdef NS_XAML_UWP
+        return m_focusProxy && m_focusProxy.IsTabStop();
+#else
+        return IsTabStop();
+#endif
+    }
+
+    void Text::TabStop(bool value)
+    {
+#ifdef NS_XAML_UWP
+        if (m_focusProxy) m_focusProxy.IsTabStop(value);
+#else
+        IsTabStop(value);
+#endif
     }
 
     void Text::RaiseInvoked()
@@ -1068,9 +1098,9 @@ namespace winrt::NativeScript::Mason::implementation
     {
         if (m_fontSizePercent <= 0) return m_fontSize;
         double base = 16.0;
-        auto self = const_cast<Text*>(this)->get_strong().as<winrt::Microsoft::UI::Xaml::DependencyObject>();
-        for (auto cur = winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent(self); cur;
-             cur = winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent(cur))
+        auto self = const_cast<Text*>(this)->get_strong().as<winrt::xaml::DependencyObject>();
+        for (auto cur = winrt::xaml::Media::VisualTreeHelper::GetParent(self); cur;
+             cur = winrt::xaml::Media::VisualTreeHelper::GetParent(cur))
         {
             auto element = cur.try_as<winrt::NativeScript::Mason::IMasonElement>();
             auto node = element ? element.Node() : nullptr;
@@ -1325,7 +1355,7 @@ namespace winrt::NativeScript::Mason::implementation
             }
             m_decoration = line < 8 ? line : 0;
             m_decorationStyle = u8(sk::kDecorationStyleState) ? u8(sk::kDecorationStyle) : 0;
-            m_hasDecorationColor = u8(sk::kDecorationColorState) != 0;
+            m_hasDecorationColor = u8(sk::kDecorationColorState) != 0 && u32(sk::kDecorationColor) != kUnsetColor;
             m_decorationColor = m_hasDecorationColor ? u32(sk::kDecorationColor) : 0;
             m_decorationThickness = u8(sk::kDecorationThicknessState) ? f32(sk::kDecorationThickness) : 0.0f;
             m_hasTransform = u8(sk::kTextTransformState) != 0;
@@ -1423,9 +1453,9 @@ namespace winrt::NativeScript::Mason::implementation
         return hstring{ out };
     }
 
-    void Text::SetTextShadow(hstring const& shadows)
+    void Text::SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem)
     {
-        auto parsed = mason_dwrite::ParseShadows(shadows);
+        auto parsed = mason_dwrite::ParseShadows(mason_steps::Shadows(*this, shadows, true, currentColor, em, rem));
         if (parsed == m_shadows) return;
         m_shadows = std::move(parsed);
         m_paragraphDirty = true;
@@ -1796,6 +1826,9 @@ namespace winrt::NativeScript::Mason::implementation
             for (auto const& child : Children())
             {
                 if (m_text && child == m_text) continue;
+#ifdef NS_XAML_UWP
+                if (m_focusProxy && child == m_focusProxy) continue;
+#endif
                 if (!child.try_as<nsm::IMasonElement>() && !mason_panel::ScrollContentOf(child))
                 {
                     if (auto fe = child.try_as<mux::FrameworkElement>()) mason_panel::SyncForeignBox(NodeOfBox(child), fe);
@@ -2161,7 +2194,7 @@ namespace winrt::NativeScript::Mason::implementation
         return out;
     }
 
-    winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationPeer Text::OnCreateAutomationPeer()
+    winrt::xaml::Automation::Peers::AutomationPeer Text::OnCreateAutomationPeer()
     {
         // A TextBlock child speaks for itself, but not as a button.
         if (!m_direct && !m_isButton) return base_type::OnCreateAutomationPeer();
@@ -2273,7 +2306,7 @@ namespace winrt::NativeScript::Mason::implementation
         const bool listed = MarkerOf(type, index, inside);
         if (InsideMarker() != m_insideMarker && !m_markerRebuildQueued)
         {
-            if (auto dispatcher = DispatcherQueue())
+            if (auto dispatcher = winrt::ns_xaml::DispatcherQueueOf(get_strong().as<mux::UIElement>()))
             {
                 m_markerRebuildQueued = dispatcher.TryEnqueue([weak = get_weak()]
                 {
@@ -2380,6 +2413,13 @@ namespace winrt::NativeScript::Mason::implementation
             }
         }
         ArrangeBoxes();
+#ifdef NS_XAML_UWP
+        if (m_focusProxy)
+        {
+            m_focusProxy.Measure(finalSize);
+            m_focusProxy.Arrange({ 0.0f, 0.0f, finalSize.Width, finalSize.Height });
+        }
+#endif
         mason_visual::Apply(get_strong().as<mux::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
         // background-clip: text paints inside the glyphs just drawn.
         if (m_glyphsChanged)
@@ -2581,6 +2621,9 @@ namespace winrt::NativeScript::Mason::implementation
         for (auto const& child : children)
         {
             if (m_text && child == m_text) continue;
+#ifdef NS_XAML_UWP
+            if (m_focusProxy && child == m_focusProxy) continue;
+#endif
             auto it = std::find(boxes.begin(), boxes.end(), child);
             const size_t index = static_cast<size_t>(it - boxes.begin());
             if (it == boxes.end() || index >= rects.size())

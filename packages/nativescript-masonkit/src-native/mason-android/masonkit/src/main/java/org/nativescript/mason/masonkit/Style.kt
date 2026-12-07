@@ -60,211 +60,11 @@ internal fun Int.argbToCssHex(): String {
   return "#%02X%02X%02X%02X".format(r, g, b, a)
 }
 
-/**
- * Parse CSS shorthand for padding (1-4 values) and apply to style.padding
- */
-fun parsePaddingShorthand(style: Style, value: String) {
-  val cleaned = value.trim().removeSuffix(";")
-  if (cleaned.isEmpty()) {
-    if (!style.inBatch) style.inBatch = true
-    style.setPaddingWithValueType(0f, LengthPercentage.Kind.Points.value)
-    if (style.inBatch) style.inBatch = false
-    return
-  }
-
-  // CSS spec: if any value in a shorthand fails to parse, the whole
-  // declaration is invalid — don't drop the bad token and reinterpret the
-  // rest under a different shorthand arity.
-  val rawTokens = SPLIT_REGEX.split(cleaned)
-  if (rawTokens.isEmpty() || rawTokens.size > 4) return
-  val parsedTokens = rawTokens.map { parseLengthPercentage(it) }
-  if (parsedTokens.any { it == null }) return
-  val tokens = parsedTokens.filterNotNull()
-
-  var topType: Byte
-  var topValue: Float
-  var rightType: Byte
-  var rightValue: Float
-  var bottomType: Byte
-  var bottomValue: Float
-  var leftType: Byte
-  var leftValue: Float
-
-  when (tokens.size) {
-    1 -> {
-      val padding = tokens[0]
-      topType = padding.type
-      topValue = padding.value
-
-      rightType = padding.type
-      rightValue = padding.value
-
-      bottomType = padding.type
-      bottomValue = padding.value
-
-      leftType = padding.type
-      leftValue = padding.value
-    }
-
-    2 -> {
-      val tb = tokens[0]
-      val rl = tokens[1]
-
-
-      topType = tb.type
-      topValue = tb.value
-
-      rightType = rl.type
-      rightValue = rl.value
-
-      bottomType = tb.type
-      bottomValue = tb.value
-
-      leftType = rl.type
-      leftValue = rl.value
-
-    }
-
-    3 -> {
-
-      val top = tokens[0]
-      val right = tokens[1]
-      val bottom = tokens[2]
-
-      topType = top.type
-      topValue = top.value
-
-      rightType = right.type
-      rightValue = right.value
-
-      bottomType = bottom.type
-      bottomValue = bottom.value
-
-      leftType = right.type
-      leftValue = right.value
-    }
-
-    else -> {
-      val top = tokens[0]
-      val right = tokens[1]
-      val bottom = tokens[2]
-      val left = tokens[3]
-
-
-      topType = top.type
-      topValue = top.value
-
-      rightType = right.type
-      rightValue = right.value
-
-      bottomType = bottom.type
-      bottomValue = bottom.value
-
-      leftType = left.type
-      leftValue = left.value
-
-    }
-  }
-
-
-
-  style.prepareMut()
-  style.values.put(StyleKeys.PADDING_LEFT_TYPE, leftType)
-  style.values.putFloat(StyleKeys.PADDING_LEFT_VALUE, leftValue)
-
-  style.values.put(StyleKeys.PADDING_RIGHT_TYPE, rightType)
-  style.values.putFloat(StyleKeys.PADDING_RIGHT_VALUE, rightValue)
-
-  style.values.put(StyleKeys.PADDING_TOP_TYPE, topType)
-  style.values.putFloat(StyleKeys.PADDING_TOP_VALUE, topValue)
-
-  style.values.put(StyleKeys.PADDING_BOTTOM_TYPE, bottomType)
-  style.values.putFloat(StyleKeys.PADDING_BOTTOM_VALUE, bottomValue)
-  style.setOrAppendState(StateKeys.PADDING)
-
-}
-
-/**
- * Parse CSS shorthand for margin (1-4 values) and apply to style.margin
- * margin accepts auto so use parseLengthPercentageAuto
- */
-fun parseMarginShorthand(style: Style, value: String) {
-  val cleaned = value.trim().removeSuffix(";")
-  if (cleaned.isEmpty()) {
-    if (!style.inBatch) style.inBatch = true
-    style.margin = Rect(
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero
-    )
-    if (style.inBatch) style.inBatch = false
-    return
-  }
-
-  // See the comment in parsePaddingShorthand above: an invalid token must
-  // invalidate the whole shorthand, not just get silently dropped (which
-  // reinterprets the remaining valid tokens under the wrong arity).
-  val rawParts = SPLIT_REGEX.split(cleaned)
-  if (rawParts.isEmpty() || rawParts.size > 4) return
-  val parsedParts = rawParts.map { parseLengthPercentageAuto(it) }
-  if (parsedParts.any { it == null }) return
-  val tokens = parsedParts.filterNotNull()
-
-  val rect = when (tokens.size) {
-    1 -> Rect.uniform(tokens[0])
-    2 -> Rect(tokens[0], tokens[1], tokens[0], tokens[1])
-    3 -> Rect(tokens[0], tokens[1], tokens[2], tokens[1])
-    else -> Rect(tokens[0], tokens[1], tokens[2], tokens[3])
-  }
-
-  if (!style.inBatch) style.inBatch = true
-  style.margin = rect
-  if (style.inBatch) style.inBatch = false
-}
-
-/**
- * Parse CSS shorthand for inset/position (1-4 values) and apply to style.inset
- */
-fun parseInsetShorthand(style: Style, value: String) {
-  val cleaned = value.trim().removeSuffix(";")
-  if (cleaned.isEmpty()) {
-    if (!style.inBatch) style.inBatch = true
-    style.inset = Rect(
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero,
-      LengthPercentageAuto.Zero
-    )
-    if (style.inBatch) style.inBatch = false
-    return
-  }
-
-  // See the comment in parsePaddingShorthand above: an invalid token must
-  // invalidate the whole shorthand, not just get silently dropped (which
-  // reinterprets the remaining valid tokens under the wrong arity).
-  val rawParts = SPLIT_REGEX.split(cleaned)
-  if (rawParts.isEmpty() || rawParts.size > 4) return
-  val parsedParts = rawParts.map { parseLengthPercentageAuto(it) }
-  if (parsedParts.any { it == null }) return
-  val tokens = parsedParts.filterNotNull()
-
-  val rect = when (tokens.size) {
-    1 -> Rect.uniform(tokens[0])
-    2 -> Rect(tokens[0], tokens[1], tokens[0], tokens[1])
-    3 -> Rect(tokens[0], tokens[1], tokens[2], tokens[1])
-    else -> Rect(tokens[0], tokens[1], tokens[2], tokens[3])
-  }
-
-  if (!style.inBatch) style.inBatch = true
-  style.inset = rect
-  if (style.inBatch) style.inBatch = false
-}
-
-
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 744
+  const val STYLE_BUFFER_SIZE = 832
+
+  const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -566,6 +366,30 @@ object StyleKeys {
   const val TEXT_SPACING_TRIM = 740 // 0 normal, 1 space-all, 2 space-first, 3 trim-start, 4 trim-both, 5 trim-all, 6 auto
   const val TEXT_SPACING_TRIM_STATE = 741
   const val VISIBILITY = 742 // 0 visible, 1 hidden, 2 collapse
+
+  // calc() mixing % with a length: the slot's type is CALC_TYPE, its VALUE the percent as a
+  // fraction and this the length.
+  const val INSET_LEFT_CALC_LENGTH = 744 // f32 (744-747)
+  const val INSET_RIGHT_CALC_LENGTH = 748 // f32 (748-751)
+  const val INSET_TOP_CALC_LENGTH = 752 // f32 (752-755)
+  const val INSET_BOTTOM_CALC_LENGTH = 756 // f32 (756-759)
+  const val MARGIN_LEFT_CALC_LENGTH = 760 // f32 (760-763)
+  const val MARGIN_RIGHT_CALC_LENGTH = 764 // f32 (764-767)
+  const val MARGIN_TOP_CALC_LENGTH = 768 // f32 (768-771)
+  const val MARGIN_BOTTOM_CALC_LENGTH = 772 // f32 (772-775)
+  const val PADDING_LEFT_CALC_LENGTH = 776 // f32 (776-779)
+  const val PADDING_RIGHT_CALC_LENGTH = 780 // f32 (780-783)
+  const val PADDING_TOP_CALC_LENGTH = 784 // f32 (784-787)
+  const val PADDING_BOTTOM_CALC_LENGTH = 788 // f32 (788-791)
+  const val FLEX_BASIS_CALC_LENGTH = 792 // f32 (792-795)
+  const val WIDTH_CALC_LENGTH = 796 // f32 (796-799)
+  const val HEIGHT_CALC_LENGTH = 800 // f32 (800-803)
+  const val MIN_WIDTH_CALC_LENGTH = 804 // f32 (804-807)
+  const val MIN_HEIGHT_CALC_LENGTH = 808 // f32 (808-811)
+  const val MAX_WIDTH_CALC_LENGTH = 812 // f32 (812-815)
+  const val MAX_HEIGHT_CALC_LENGTH = 816 // f32 (816-819)
+  const val GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
+  const val GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -849,7 +673,6 @@ internal object StyleState {
   const val SET: Byte = 1
 }
 
-private val STYLE_WHITESPACE_REGEX = Regex("""\s+""")
 
 class Style internal constructor(@Transient internal var node: Node) {
   internal var isValueInitialized: Boolean = false
@@ -897,6 +720,12 @@ class Style internal constructor(@Transient internal var node: Node) {
   // layout divs that never touch a font property. Deferring construction
   // until font is actually read or written avoids that for the common case.
   private var _font: FontFace? = null
+
+  // The app font file `_font` was built from (FontFace keeps its source private), when this
+  // style built it; a face assigned from outside is used as given.
+  private var fontSource: String? = null
+  private var fontSourceKnown = false
+
   var font: FontFace
     get() {
       var current = _font
@@ -912,6 +741,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       val old = _font
       if (old !== value) {
         _font = value
+        fontSourceKnown = false
         old?.removeOnReloadListener(reloadListener)
         value.addOnReloadListener(reloadListener)
         invalidateResolvedFontFace()
@@ -1521,7 +1351,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
       field = value
       val hadFilters = mFilter?.filters?.isNotEmpty() ?: false
-      mFilter = CSSFilters.parse(value)
+      mFilter = CSSFilters.parse(value, resolvedColor)
       if (mFilter?.filters?.isNotEmpty() == true || (value.isEmpty() && hadFilters)) {
         (node.view as? View)?.invalidate()
       }
@@ -1640,90 +1470,65 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
 
   internal var mBackground: Background? = null
-  internal var mBackgroundRaw: String = ""
-  var background: String
-    get() = mBackgroundRaw
-    set(value) {
-      if (value.isEmpty()) {
-        mBackground?.clear()
-      } else {
-        parseBackground(this, value)?.let {
-          mBackground?.longhands?.let { old -> it.longhands.putAll(old) }
-          it.reapplyLonghands()
-          mBackground = it
-          mBackgroundRaw = value
-          (node.view as? View)?.invalidate()
-        }
-      }
-
-    }
-
-  var backgroundImage: String
-    get() {
-      return mBackground?.layers?.joinToString(",", "", ";") { it.image.toString() } ?: ""
-    }
-    set(value) {
-      if (mBackground == null) {
-        mBackground = Background(this)
-      }
-      val layers = parseBackgroundLayers(value)
-      mBackground?.layers = layers.toMutableList()
-      mBackground?.reapplyLonghands()
-      isValueInitialized = true
-      (node.view as? android.view.View)?.invalidate()
-    }
-
-  var backgroundRepeat: String
-    get() {
-      if (mBackground?.layers.isNullOrEmpty()) return ""
-      return mBackground!!.layers.joinToString(",") { it.repeat.value }
-    }
-    set(value) {
-      if (mBackground == null) mBackground = Background(this)
-      mBackground!!.applyBackgroundRepeat(value)
-    }
-
-  private fun perLayerCss(map: (BackgroundLayer) -> String): String {
-    val layers = mBackground?.layers
-    if (layers.isNullOrEmpty()) return ""
-    return layers.joinToString(", ", transform = map)
-  }
 
   private fun ensureBackground(): Background {
     return mBackground ?: Background(this).also { mBackground = it }
   }
 
+  private fun setBackgroundProperty(property: Int, value: String) {
+    val b = ParseScratch.parse { nativeSetBackground(node.mason.nativePtr, node.nativePtr, property, value, it) } ?: return
+    val bg = ensureBackground()
+    bg.apply(BackgroundBufferReader.decode(b))
+    if (property == BackgroundBuffer.Property.SHORTHAND && value.isBlank()) bg.color = null
+    isValueInitialized = true
+  }
+
+  private fun backgroundCss(property: Int): String =
+    if (mBackground == null) "" else nativeGetBackgroundCss(node.mason.nativePtr, node.nativePtr, property) ?: ""
+
+  var background: String
+    get() = backgroundCss(BackgroundBuffer.Property.SHORTHAND)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.SHORTHAND, value)
+
+  var backgroundImage: String
+    get() = backgroundCss(BackgroundBuffer.Property.IMAGE)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.IMAGE, value)
+
+  var backgroundRepeat: String
+    get() = backgroundCss(BackgroundBuffer.Property.REPEAT)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.REPEAT, value)
+
   var backgroundPosition: String
-    get() = perLayerCss { it.position?.cssValue ?: "0% 0%" }
-    set(value) = ensureBackground().applyBackgroundPosition(value)
+    get() = backgroundCss(BackgroundBuffer.Property.POSITION)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.POSITION, value)
 
   var backgroundPositionX: String
-    get() = perLayerCss { it.position?.x?.cssValue(true) ?: "0%" }
-    set(value) = ensureBackground().applyBackgroundPositionX(value)
+    get() = backgroundCss(BackgroundBuffer.Property.POSITION_X)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.POSITION_X, value)
 
   var backgroundPositionY: String
-    get() = perLayerCss { it.position?.y?.cssValue(false) ?: "0%" }
-    set(value) = ensureBackground().applyBackgroundPositionY(value)
+    get() = backgroundCss(BackgroundBuffer.Property.POSITION_Y)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.POSITION_Y, value)
 
   var backgroundSize: String
-    get() = perLayerCss { it.size?.cssValue ?: "auto" }
-    set(value) = ensureBackground().applyBackgroundSize(value)
+    get() = backgroundCss(BackgroundBuffer.Property.SIZE)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.SIZE, value)
 
   var backgroundClip: String
-    get() = perLayerCss { it.clip.css }
-    set(value) = ensureBackground().applyBackgroundClip(value)
+    get() = backgroundCss(BackgroundBuffer.Property.CLIP)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.CLIP, value)
 
   var backgroundOrigin: String
-    get() = perLayerCss { it.origin.css }
-    set(value) = ensureBackground().applyBackgroundOrigin(value)
+    get() = backgroundCss(BackgroundBuffer.Property.ORIGIN)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.ORIGIN, value)
 
   var backgroundAttachment: String
-    get() = perLayerCss { it.attachment.css }
-    set(value) = ensureBackground().applyBackgroundAttachment(value)
+    get() = backgroundCss(BackgroundBuffer.Property.ATTACHMENT)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.ATTACHMENT, value)
 
   var backgroundBlendMode: String
-    get() = perLayerCss { it.blendMode.css }
-    set(value) = ensureBackground().applyBackgroundBlendMode(value)
+    get() = backgroundCss(BackgroundBuffer.Property.BLEND_MODE)
+    set(value) = setBackgroundProperty(BackgroundBuffer.Property.BLEND_MODE, value)
 
   fun setBackgroundColor(value: String) {
     parseColor(value)?.let {
@@ -1778,12 +1583,15 @@ class Style internal constructor(@Transient internal var node: Node) {
         // Create new font with updated family
         font.removeOnReloadListener(reloadListener)
         val ctx = (node.view as? android.view.View)?.context
-        font = FontFace(value, AppFonts.resolve(value, ctx)).apply {
+        val source = AppFonts.resolve(value, oldFont.weight.weight, oldFont.style is FontStyle.Italic, ctx)
+        font = FontFace(value, source).apply {
           weight = oldFont.weight
           style = oldFont.style
           display = oldFont.display
           addOnReloadListener(reloadListener)
         }
+        fontSource = source
+        fontSourceKnown = true
 
         values.put(StyleKeys.FONT_FAMILY_STATE, StyleState.SET)
         if (inBatch) {
@@ -1971,7 +1779,7 @@ class Style internal constructor(@Transient internal var node: Node) {
   var fontVariantNumericString: String
     get() = FontVariantNumeric.toCssString(fontVariantNumeric)
     set(value) {
-      fontVariantNumeric = FontVariantNumeric.parse(value)
+      applyStyle(StyleWrite.Property.FONT_VARIANT_NUMERIC, value)
     }
 
   var textWrap: TextWrap
@@ -2089,14 +1897,14 @@ class Style internal constructor(@Transient internal var node: Node) {
   var textDecorationLine: String
     get() = decorationLine.cssValue
     set(value) {
-      Styles.DecorationLine.parse(value)?.let { decorationLine = it }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_LINE, value)
     }
 
   /** `text-decoration-style` as CSS text. */
   var textDecorationStyle: String
     get() = decorationStyle.cssValue
     set(value) {
-      Styles.DecorationStyle.parse(value)?.let { decorationStyle = it }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_STYLE, value)
     }
 
   /** `text-decoration-color` as CSS text. */
@@ -2106,11 +1914,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       return if (c == Constants.UNSET_COLOR.toInt()) "currentcolor" else c.argbToCssHex()
     }
     set(value) {
-      if (value.trim().lowercase() == "currentcolor") {
-        decorationColor = Constants.UNSET_COLOR.toInt()
-      } else {
-        parseColor(value)?.let { decorationColor = it }
-      }
+      applyStyle(StyleWrite.Property.TEXT_DECORATION_COLOR, value)
     }
 
   /**
@@ -2118,39 +1922,7 @@ class Style internal constructor(@Transient internal var node: Node) {
    * in any order. Omitted longhands reset, as on the web.
    */
   fun setTextDecoration(css: String) {
-    var mask = 0
-    var single: Styles.DecorationLine? = null
-    var lineStyle = Styles.DecorationStyle.Solid
-    var color = Constants.UNSET_COLOR.toInt()
-    var thickness = 0f
-    for (raw in splitTopLevelWhitespace(css.trim())) {
-      val token = raw.lowercase()
-      when (token) {
-        "", "none" -> {}
-        "underline" -> mask = mask or Styles.DecorationLine.UNDERLINE
-        "overline" -> mask = mask or Styles.DecorationLine.OVERLINE
-        "line-through" -> mask = mask or Styles.DecorationLine.LINE_THROUGH
-        "spelling-error" -> single = Styles.DecorationLine.SpellingError
-        "grammar-error" -> single = Styles.DecorationLine.GrammarError
-        "auto", "from-font" -> thickness = 0f
-        "currentcolor" -> color = Constants.UNSET_COLOR.toInt()
-        else -> {
-          val parsedStyle = Styles.DecorationStyle.parse(token)
-          val parsedColor = if (parsedStyle == null) parseColor(raw) else null
-          val parsedLength = if (parsedStyle == null && parsedColor == null) parseLength(this, token) else null
-          when {
-            parsedStyle != null -> lineStyle = parsedStyle
-            parsedColor != null -> color = parsedColor
-            parsedLength != null -> thickness = parsedLength
-            else -> return
-          }
-        }
-      }
-    }
-    decorationLine = single ?: Styles.DecorationLine.from(mask)
-    decorationStyle = lineStyle
-    decorationColor = color
-    decorationThickness = thickness
+    applyStyle(StyleWrite.Property.TEXT_DECORATION, css)
   }
 
   var decorationColor: Int
@@ -2252,9 +2024,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       else "${cssNumber(value / node.mason.scale)}px"
     }
     set(value) {
-      val token = value.trim().lowercase().split(STYLE_WHITESPACE_REGEX).firstOrNull { it != "each-line" && it != "hanging" } ?: return
-      val length = parseOriginLength(token) ?: return
-      setTextIndent(length.first, length.second)
+      applyStyle(StyleWrite.Property.TEXT_INDENT, value)
     }
 
   /** line-clamp: at most this many lines, the last one ending in an ellipsis. 0 for none. */
@@ -2292,36 +2062,9 @@ class Style internal constructor(@Transient internal var node: Node) {
         side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)
     }
     set(value) {
-      val tokens = value.trim().lowercase().split(STYLE_WHITESPACE_REGEX).filter { it.isNotEmpty() }
-      if (tokens.isEmpty()) return
-      var first = tokens[0]
-      var second = tokens.getOrNull(1) ?: "center"
-      // A lone vertical keyword, or a pair written vertical-first, puts y first.
-      if (first == "top" || first == "bottom" || second == "left" || second == "right") {
-        val t = first; first = second; second = t
-      }
-      val x = originKeyword(first, "left", "right") ?: parseOriginLength(first) ?: return
-      val y = originKeyword(second, "top", "bottom") ?: parseOriginLength(second) ?: return
-      setTransformOrigin(x.first, x.second, y.first, y.second)
+      applyStyle(StyleWrite.Property.TRANSFORM_ORIGIN, value)
     }
 
-  private fun originKeyword(token: String, start: String, end: String): Pair<Float, Boolean>? = when (token) {
-    start -> 0f to true
-    "center" -> 50f to true
-    end -> 100f to true
-    else -> null
-  }
-
-  // A length in CSS px (`dppx` converted back from device px), or a percentage.
-  private fun parseOriginLength(token: String): Pair<Float, Boolean>? {
-    val m = scanNumberUnit(token.trim().lowercase()) ?: return null
-    if (!m.num.isFinite()) return null
-    return when (m.unit) {
-      "%" -> m.num to true
-      "dppx" -> m.num / node.mason.scale to false
-      else -> cssPxForUnit(m.num, m.unit, resolvedFontSize) to false
-    }
-  }
 
   private fun cssNumber(v: Float): String =
     if (v == v.toLong().toFloat()) v.toLong().toString() else v.toString()
@@ -3172,106 +2915,181 @@ class Style internal constructor(@Transient internal var node: Node) {
     get() = mBorderBottomOrNull ?: Border(this, Border.Side.Bottom).also { mBorderBottomOrNull = it }
 
 
+  /**
+   * Parses a box shorthand in mason-core, which writes it straight into this style's buffer.
+   * False when the value is invalid; the buffer is then unchanged.
+   */
+  internal fun applyStyle(property: Int, value: String): Boolean {
+    if (!writeStyle(writableValue, property, value)) return false
+    when (property) {
+      StyleWrite.Property.PADDING -> setOrAppendState(StateKeys.PADDING)
+      StyleWrite.Property.MARGIN -> setOrAppendState(StateKeys.MARGIN)
+      StyleWrite.Property.INSET -> setOrAppendState(StateKeys.INSET)
+      in StyleWrite.Property.BORDER..StyleWrite.Property.BORDER_BOTTOM -> {
+        setOrAppendState(BORDER_STATES)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_COLOR -> {
+        setOrAppendState(StateKeys.BORDER_COLOR)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_STYLE -> {
+        setOrAppendState(StateKeys.BORDER_STYLE)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.BORDER_WIDTH -> {
+        setOrAppendState(StateKeys.BORDER)
+        invalidateBorderRenderer()
+      }
+      StyleWrite.Property.TEXT_DECORATION -> DECORATION_STATES.forEach { decorationChanged(it) }
+      StyleWrite.Property.TEXT_DECORATION_LINE -> decorationChanged(StateKeys.DECORATION_LINE)
+      StyleWrite.Property.TEXT_DECORATION_STYLE -> decorationChanged(StateKeys.DECORATION_STYLE)
+      StyleWrite.Property.TEXT_DECORATION_COLOR -> decorationChanged(StateKeys.DECORATION_COLOR)
+      StyleWrite.Property.TEXT_DECORATION_THICKNESS -> decorationChanged(StateKeys.DECORATION_THICKNESS)
+      StyleWrite.Property.TRANSFORM_ORIGIN -> setOrAppendState(StateKeys.TRANSFORM_ORIGIN)
+      StyleWrite.Property.OBJECT_POSITION -> setOrAppendState(StateKeys.OBJECT_POSITION)
+      StyleWrite.Property.TEXT_INDENT -> setOrAppendState(StateKeys.TEXT_INDENT)
+      StyleWrite.Property.WORD_SPACING -> decorationChanged(StateKeys.WORD_SPACING)
+      StyleWrite.Property.FONT_STRETCH -> decorationChanged(StateKeys.FONT_STRETCH)
+      StyleWrite.Property.FONT_VARIANT_NUMERIC -> decorationChanged(StateKeys.FONT_VARIANT_NUMERIC)
+      else -> {
+        setOrAppendState(StateKeys.BORDER_RADIUS)
+        invalidateBorderRenderer()
+      }
+    }
+    return true
+  }
+
+  /** Parses [value] in mason-core into [buffer]: this style's or one of its pseudo-class buffers. */
+  internal fun writeStyle(buffer: ByteBuffer, property: Int, value: String): Boolean {
+    val mason = node.mason
+    // Only the units a value names need their basis, which can walk the tree.
+    val em = if (value.contains("em")) resolvedFontSize else 0f
+    val viewport = value.contains('v')
+    val current = if (value.contains("urrent", ignoreCase = true)) resolvedColor else 0
+    return nativeApplyStyle(
+      buffer, property, value, em, mason.rootFontSize,
+      if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
+      mason.scale, current
+    )
+  }
+
+  /**
+   * A `style` attribute's declarations: mason-core writes the ones stored in this style's buffer
+   * and the state is committed here; the rest come back for the caller's setters.
+   */
+  internal fun applyDeclarations(block: String): List<Pair<String, String>> {
+    val buffer = writableValue
+    val mason = node.mason
+    val em = if (block.contains("em")) resolvedFontSize else 0f
+    val viewport = block.contains('v')
+    val current = if (block.contains("urrent", ignoreCase = true)) resolvedColor else 0
+    val state = LongArray(2)
+    val rest = nativeApplyDeclarations(
+      buffer, block, em, mason.rootFontSize,
+      if (viewport) mason.viewportWidth else 0f, if (viewport) mason.viewportHeight else 0f,
+      mason.scale, current, state
+    )
+    if (state[0] != 0L || state[1] != 0L) {
+      setOrAppendState(StateKeys(state[0], state[1]))
+      invalidateBorderRenderer()
+    }
+    if (rest.isNullOrEmpty()) return emptyList()
+    return rest.split(RECORD_SEPARATOR).mapNotNull { declaration ->
+      val at = declaration.indexOf(UNIT_SEPARATOR)
+      if (at < 0) null else declaration.substring(0, at) to declaration.substring(at + 1)
+    }
+  }
+
+  /** Text style changes reach the text engine directly outside a batch, as the setters do. */
+  private fun decorationChanged(state: StateKeys) {
+    if (inBatch) setOrAppendState(state) else notifyTextStyleChanged(state)
+  }
+
   var border: String
     get() {
       return mBorder
     }
     set(value) {
-      parseBorderShorthand(this, value)
+      if (applyStyle(StyleWrite.Property.BORDER, value)) mBorder = value
     }
 
   var borderLeft: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Left, value)
+      applyStyle(StyleWrite.Property.BORDER_LEFT, value)
     }
 
   var borderTop: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Top, value)
+      applyStyle(StyleWrite.Property.BORDER_TOP, value)
     }
 
   var borderRight: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Right, value)
+      applyStyle(StyleWrite.Property.BORDER_RIGHT, value)
     }
 
   var borderBottom: String = ""
     set(value) {
       field = value
-      parseBorderSideShorthand(this, Border.Side.Bottom, value)
+      applyStyle(StyleWrite.Property.BORDER_BOTTOM, value)
     }
 
   var borderRadius: String = ""
     set(value) {
       field = value
-      parseBorderRadius(this, value)
+      applyStyle(StyleWrite.Property.BORDER_RADIUS, value)
     }
 
   var paddingCss: String
     get() = padding.cssValue
     set(value) {
-      parsePaddingShorthand(this, value)
+      applyStyle(StyleWrite.Property.PADDING, value)
     }
 
   var marginCss: String
     get() = margin.cssValue
     set(value) {
-      parseMarginShorthand(this, value)
+      applyStyle(StyleWrite.Property.MARGIN, value)
     }
 
   var insetCss: String
     get() = inset.cssValue
     set(value) {
-      parseInsetShorthand(this, value)
+      applyStyle(StyleWrite.Property.INSET, value)
     }
 
   var cornerShape: String = ""
     set(value) {
       field = value
-      parseCornerShape(this, value)
+      applyStyle(StyleWrite.Property.CORNER_SHAPE, value)
     }
 
   var cornerShapeTopLeft: String
     get() = exponentToCornerShapeToken(mBorderTop.corner1Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderTop.corner1Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_LEFT, value)
     }
 
   var cornerShapeTopRight: String
     get() = exponentToCornerShapeToken(mBorderTop.corner2Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderTop.corner2Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_TOP_RIGHT, value)
     }
 
   var cornerShapeBottomRight: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner2Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderBottom.corner2Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_RIGHT, value)
     }
 
   var cornerShapeBottomLeft: String
     get() = exponentToCornerShapeToken(mBorderBottom.corner1Exponent)
     set(value) {
-      parseCornerShapeToken(value)?.let {
-        mBorderBottom.corner1Exponent = it
-        setOrAppendState(StateKeys.BORDER_RADIUS)
-        invalidateBorderRenderer()
-      }
+      applyStyle(StyleWrite.Property.CORNER_SHAPE_BOTTOM_LEFT, value)
     }
 
   // ============================================================
@@ -3301,7 +3119,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       field = value
       mBackdropFilter = if (value.isNotEmpty() && value != "none") {
-        CSSFilters.parse(value)
+        CSSFilters.parse(value, resolvedColor)
       } else {
         null
       }
@@ -4888,7 +4706,12 @@ class Style internal constructor(@Transient internal var node: Node) {
 
       // If everything matches current font, return it
       val own = _font
-      if (own != null && own.fontFamily == baseFamily && own.weight == resolvedWeight && own.style == resolvedStyle) {
+      val italic = resolvedStyle is FontStyle.Italic
+      val context = (node.view as? View)?.context
+      if (own != null && own.fontFamily == baseFamily && own.weight == resolvedWeight && own.style == resolvedStyle &&
+        // Its file was picked for the weight and style it had then.
+        (!fontSourceKnown || AppFonts.resolve(baseFamily, resolvedWeight.weight, italic, context).let { it == null || it == fontSource })
+      ) {
         _cachedResolvedFontFace = font
         _resolvedFontFaceDirty = false
         ensureResolvedFontLoaded(font)
@@ -4916,7 +4739,7 @@ class Style internal constructor(@Transient internal var node: Node) {
           if (it.font != null) fontDirty = true
         }
       } else {
-        FontFace(baseFamily, AppFonts.resolve(baseFamily)).apply {
+        FontFace(baseFamily, AppFonts.resolve(baseFamily, resolvedWeight.weight, italic, null)).apply {
           weight = resolvedWeight
           style = resolvedStyle
         }
@@ -5696,7 +5519,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     ): FontFace {
       val key = fontFaceCacheKey(family, weight, style)
       sharedFontFaces[key]?.let { return it }
-      val face = FontFace(family, AppFonts.resolve(family, context)).apply {
+      val face = FontFace(family, AppFonts.resolve(family, weight.weight, style is FontStyle.Italic, context)).apply {
         this.weight = weight
         this.style = style
       }
@@ -5913,6 +5736,69 @@ class Style internal constructor(@Transient internal var node: Node) {
       chunk: Int,
     ): ByteBuffer?
 
+
+    @JvmStatic
+    external fun nativeSetBackground(mason: Long, node: Long, property: Int, value: String, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeGetBackgroundCss(mason: Long, node: Long, property: Int): String?
+
+    @JvmStatic
+    external fun nativeParseImages(value: String, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeParseMask(
+      image: String?, size: String?, position: String?, repeat: String?,
+      origin: String?, clip: String?, mode: String?, composite: String?, out: ByteBuffer,
+    ): Int
+
+    @JvmStatic
+    external fun nativeParseClipPath(value: String, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeParseNineSlice(
+      source: String?, slice: String?, width: String?, outset: String?, repeat: String?, mode: String?, mask: Boolean,
+      out: ByteBuffer,
+    ): Int
+
+    @JvmStatic
+    external fun nativeParseNineSliceShorthand(value: String, mask: Boolean, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeSplitNineSlice(value: String, mask: Boolean): String?
+
+    @JvmStatic
+    external fun nativeParseFilter(value: String, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeParseShadows(value: String, text: Boolean, out: ByteBuffer): Int
+
+    @JvmStatic
+    external fun nativeParseTransform(value: String, out: ByteBuffer): Int
+
+    /** `1 << 32 | argb`, `2 << 32` for `currentColor`, 0 when invalid. */
+    @JvmStatic
+    external fun nativeParseColor(value: String): Long
+
+    @JvmStatic
+    external fun nativeApplyStyle(
+      buffer: ByteBuffer, property: Int, value: String, em: Float, rem: Float,
+      viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeApplyDeclarations(
+      buffer: ByteBuffer, block: String, em: Float, rem: Float,
+      viewportWidth: Float, viewportHeight: Float, scale: Float, currentArgb: Int, state: LongArray
+    ): String?
+
+    private const val UNIT_SEPARATOR = '\u001f'
+    private const val RECORD_SEPARATOR = '\u001e'
+
+    private val BORDER_STATES = arrayOf(StateKeys.BORDER, StateKeys.BORDER_STYLE, StateKeys.BORDER_COLOR)
+    private val DECORATION_STATES = arrayOf(
+      StateKeys.DECORATION_LINE, StateKeys.DECORATION_STYLE, StateKeys.DECORATION_COLOR, StateKeys.DECORATION_THICKNESS
+    )
 
     @JvmStatic
     external fun nativeNonBufferData(

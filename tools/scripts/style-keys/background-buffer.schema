@@ -1,0 +1,171 @@
+# Background buffer layout (little-endian): header | layers | stops | url bytes.
+# Regenerate with `npm run gen:style-keys`. UNIT ABSENT means no value.
+
+[header]
+VERSION                u32      # bumped on every change
+LAYER_COUNT            u32
+STOP_COUNT             u32
+URL_BYTES              u32
+COLOR                  u32      # shorthand background-color, ARGB
+COLOR_FLAGS            u32      # COLOR_FLAG bits
+
+[layer]
+IMAGE_KIND             u8       # IMAGE_KIND
+REPEATING              u8
+INTERPOLATION          u8       # INTERPOLATION
+HUE                    u8       # HUE
+REPEAT_X               u8       # REPEAT
+REPEAT_Y               u8       # REPEAT
+ATTACHMENT             u8       # ATTACHMENT
+ORIGIN                 u8       # BG_BOX
+CLIP                   u8       # BG_BOX
+BLEND                  u8       # index into the CSS blend-mode list
+SIZE_KIND              u8       # SIZE
+SIZE_W_UNIT            u8       # UNIT
+SIZE_H_UNIT            u8       # UNIT
+POS_X_UNIT             u8       # UNIT of the offset
+POS_Y_UNIT             u8       # UNIT of the offset
+DIRECTION              u8       # DIRECTION
+SIZE_W                 f32
+SIZE_H                 f32
+POS_X_FRACTION         f32      # position: fraction * (area - image) + offset
+POS_X_OFFSET           f32
+POS_Y_FRACTION         f32
+POS_Y_OFFSET           f32
+ANGLE                  f32      # linear angle or conic start, CSS degrees
+CORNER_X               i8       # -1 left, 1 right (DIRECTION corner)
+CORNER_Y               i8       # -1 top, 1 bottom
+SHAPE                  u8       # SHAPE
+RADIAL_SIZE            u8       # RADIAL_SIZE
+CENTER_X_FRACTION      f32      # radial and conic centre
+CENTER_X_OFFSET        f32
+CENTER_Y_FRACTION      f32
+CENTER_Y_OFFSET        f32
+CENTER_X_UNIT          u8       # UNIT of the offset
+CENTER_Y_UNIT          u8
+RADIUS_X_UNIT          u8       # UNIT (RADIAL_SIZE lengths)
+RADIUS_Y_UNIT          u8
+RADIUS_X               f32
+RADIUS_Y               f32
+STOP_START             u32      # index of the first stop record
+STOP_COUNT             u32
+URL_OFFSET             u32      # byte offset into the url bytes
+URL_LENGTH             u32
+MASK_MODE              u8       # MASK_MODE (mask layers)
+COMPOSITE              u8       # COMPOSITE (mask layers)
+
+[stop]
+ARGB                   u32
+POSITION               f32      # fraction or length; conic angles are fractions of a turn
+POSITION_UNIT          u8       # UNIT
+FLAGS                  u8       # STOP_FLAG bits
+
+[enum IMAGE_KIND]
+NONE
+URL
+LINEAR
+RADIAL
+CONIC
+
+[enum INTERPOLATION]
+NONE                            # legacy sRGB blend
+SRGB
+SRGB_LINEAR
+OKLAB
+OKLCH
+LAB
+LCH
+XYZ_D65
+XYZ_D50
+HSL
+HWB
+DISPLAY_P3
+
+[enum HUE]
+SHORTER
+LONGER
+INCREASING
+DECREASING
+
+[enum REPEAT]
+REPEAT
+NO_REPEAT
+SPACE
+ROUND
+
+[enum ATTACHMENT]
+SCROLL
+FIXED
+LOCAL
+
+[enum BG_BOX]
+BORDER_BOX
+PADDING_BOX
+CONTENT_BOX
+TEXT
+NO_CLIP                         # mask-clip only
+
+[enum SIZE]
+AUTO
+COVER
+CONTAIN
+EXPLICIT
+
+[enum UNIT]
+PX                              # CSS pixel
+PERCENT                         # stored as a fraction
+EM
+REM
+VW
+VH
+VMIN
+VMAX
+DPPX                            # device pixel
+ABSENT @255
+
+[enum DIRECTION]
+ANGLE
+CORNER
+
+[enum SHAPE]
+ELLIPSE
+CIRCLE
+
+[enum RADIAL_SIZE]
+CLOSEST_SIDE
+CLOSEST_CORNER
+FARTHEST_SIDE
+FARTHEST_CORNER
+LENGTHS
+
+[enum STOP_FLAG]
+HINT @1
+CURRENT_COLOR @2
+
+[enum COLOR_FLAG]
+SET @1                          # the shorthand set background-color
+CURRENT_COLOR @2
+
+[enum MASK_MODE]
+MATCH_SOURCE
+ALPHA
+LUMINANCE
+
+[enum COMPOSITE]
+ADD
+SUBTRACT
+INTERSECT
+EXCLUDE
+
+[enum PROPERTY]
+SHORTHAND
+IMAGE
+POSITION
+POSITION_X
+POSITION_Y
+SIZE
+REPEAT
+ATTACHMENT
+ORIGIN
+CLIP
+BLEND_MODE

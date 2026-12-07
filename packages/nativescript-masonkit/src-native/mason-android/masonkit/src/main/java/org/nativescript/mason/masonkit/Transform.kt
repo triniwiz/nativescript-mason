@@ -1,5 +1,7 @@
 package org.nativescript.mason.masonkit
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -19,74 +21,41 @@ internal sealed class TransformFn {
   data class Perspective(val length: CssLength?) : TransformFn()
 }
 
-private val TRANSFORM_FN = Regex("""([a-zA-Z0-9]+)\(([^()]*)\)""")
+private val TRANSFORM_UNITS = arrayOf<String?>("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")
+
+private fun transformLength(unit: Int, value: Float): CssLength? = when {
+  unit == BackgroundBuffer.Unit.ABSENT -> null
+  value == 0f -> CssLength.ZERO
+  unit == BackgroundBuffer.Unit.PERCENT -> CssLength(value * 100f, "%")
+  else -> CssLength(value, TRANSFORM_UNITS.getOrNull(unit))
+}
 
 /** The functions of a `transform` value, or null when any of it is invalid. `none` is empty. */
 internal fun parseTransformList(value: String): List<TransformFn>? {
-  val v = value.trim()
-  if (v.isEmpty() || v.equals("none", ignoreCase = true)) return emptyList()
-  val out = mutableListOf<TransformFn>()
-  var last = 0
-  for (m in TRANSFORM_FN.findAll(v)) {
-    if (v.substring(last, m.range.first).isNotBlank()) return null
-    last = m.range.last + 1
-    val args = m.groupValues[2].split(',').flatMap { it.trim().split(Regex("""\s+""")) }.filter { it.isNotEmpty() }
-    out.add(parseTransformFn(m.groupValues[1].lowercase(), args) ?: return null)
-  }
-  if (v.substring(last).isNotBlank() || out.isEmpty()) return null
-  return out
-}
-
-private fun number(token: String?): Float? = token?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }
-
-/** `scale()` also takes percentages. */
-private fun scaleNumber(token: String?): Float? {
-  val t = token?.trim() ?: return null
-  return if (t.endsWith("%")) number(t.dropLast(1))?.div(100f) else number(t)
-}
-
-private fun length(token: String?): CssLength? {
-  val t = token ?: return null
-  // A bare 0 is a length; other bare numbers read as px, as elsewhere in Mason.
-  return parseCssLength(t)
-}
-
-/** An `<angle>`; a bare number is degrees, as Mason has always read it. */
-private fun angle(token: String?): Float? {
-  val t = token?.trim()?.lowercase() ?: return null
-  number(t)?.let { return it }
-  return parseCssAngleToRadians(t)?.let { Math.toDegrees(it).toFloat() }?.takeIf { it.isFinite() }
-}
-
-private fun parseTransformFn(name: String, a: List<String>): TransformFn? {
-  return when (name) {
-  "translate" -> if (a.size in 1..2) TransformFn.Translate(length(a[0]) ?: return null, if (a.size == 2) length(a[1]) ?: return null else CssLength.ZERO) else null
-  "translatex" -> if (a.size == 1) TransformFn.Translate(length(a[0]) ?: return null, CssLength.ZERO) else null
-  "translatey" -> if (a.size == 1) TransformFn.Translate(CssLength.ZERO, length(a[0]) ?: return null) else null
-  "translatez" -> if (a.size == 1) TransformFn.Translate(CssLength.ZERO, CssLength.ZERO, length(a[0])?.takeIf { !it.isPercent } ?: return null) else null
-  "translate3d" -> if (a.size == 3) TransformFn.Translate(length(a[0]) ?: return null, length(a[1]) ?: return null, length(a[2])?.takeIf { !it.isPercent } ?: return null) else null
-  "scale" -> if (a.size in 1..2) {
-    val x = scaleNumber(a[0]) ?: return null
-    TransformFn.Scale(x, if (a.size == 2) scaleNumber(a[1]) ?: return null else x)
-  } else null
-  "scalex" -> if (a.size == 1) TransformFn.Scale(scaleNumber(a[0]) ?: return null, 1f) else null
-  "scaley" -> if (a.size == 1) TransformFn.Scale(1f, scaleNumber(a[0]) ?: return null) else null
-  "scalez" -> if (a.size == 1) TransformFn.Scale(1f, 1f, scaleNumber(a[0]) ?: return null) else null
-  "scale3d" -> if (a.size == 3) TransformFn.Scale(scaleNumber(a[0]) ?: return null, scaleNumber(a[1]) ?: return null, scaleNumber(a[2]) ?: return null) else null
-  "rotate", "rotatez" -> if (a.size == 1) TransformFn.Rotate(0f, 0f, 1f, angle(a[0]) ?: return null) else null
-  "rotatex" -> if (a.size == 1) TransformFn.Rotate(1f, 0f, 0f, angle(a[0]) ?: return null) else null
-  "rotatey" -> if (a.size == 1) TransformFn.Rotate(0f, 1f, 0f, angle(a[0]) ?: return null) else null
-  "rotate3d" -> if (a.size == 4) TransformFn.Rotate(number(a[0]) ?: return null, number(a[1]) ?: return null, number(a[2]) ?: return null, angle(a[3]) ?: return null) else null
-  "skew" -> if (a.size in 1..2) TransformFn.Skew(angle(a[0]) ?: return null, if (a.size == 2) angle(a[1]) ?: return null else 0f) else null
-  "skewx" -> if (a.size == 1) TransformFn.Skew(angle(a[0]) ?: return null, 0f) else null
-  "skewy" -> if (a.size == 1) TransformFn.Skew(0f, angle(a[0]) ?: return null) else null
-  "matrix" -> if (a.size == 6) {
-    val n = a.map { number(it) ?: return null }
-    TransformFn.Matrix(floatArrayOf(n[0], n[1], 0f, 0f, n[2], n[3], 0f, 0f, 0f, 0f, 1f, 0f, n[4], n[5], 0f, 1f))
-  } else null
-  "matrix3d" -> if (a.size == 16) TransformFn.Matrix(FloatArray(16) { number(a[it]) ?: return null }) else null
-  "perspective" -> if (a.size == 1) TransformFn.Perspective(if (a[0].equals("none", true)) null else length(a[0]) ?: return null) else null
-  else -> null
+  if (value.isBlank()) return emptyList()
+  val b = ParseScratch.parse { Style.nativeParseTransform(value, it) } ?: return null
+  val f = TransformBuffer.Func
+  val count = b.getInt(TransformBuffer.Header.COUNT)
+  val matricesAt = TransformBuffer.Header.STRIDE + count * f.STRIDE
+  return List(count) { i ->
+    val r = TransformBuffer.Header.STRIDE + i * f.STRIDE
+    fun u8(at: Int) = b.get(r + at).toInt() and 0xFF
+    fun v(at: Int) = b.getFloat(r + at)
+    when (u8(f.KIND)) {
+      TransformBuffer.Kind.TRANSLATE -> TransformFn.Translate(
+        transformLength(u8(f.UNIT_0), v(f.VALUE_0)) ?: CssLength.ZERO,
+        transformLength(u8(f.UNIT_1), v(f.VALUE_1)) ?: CssLength.ZERO,
+        transformLength(u8(f.UNIT_2), v(f.VALUE_2)) ?: CssLength.ZERO,
+      )
+      TransformBuffer.Kind.SCALE -> TransformFn.Scale(v(f.VALUE_0), v(f.VALUE_1), v(f.VALUE_2))
+      TransformBuffer.Kind.ROTATE -> TransformFn.Rotate(v(f.VALUE_0), v(f.VALUE_1), v(f.VALUE_2), v(f.VALUE_3))
+      TransformBuffer.Kind.SKEW -> TransformFn.Skew(v(f.VALUE_0), v(f.VALUE_1))
+      TransformBuffer.Kind.MATRIX -> {
+        val at = matricesAt + b.getInt(r + f.MATRIX) * 64
+        TransformFn.Matrix(FloatArray(16) { k -> b.getFloat(at + k * 4) })
+      }
+      else -> TransformFn.Perspective(transformLength(u8(f.UNIT_0), v(f.VALUE_0)))
+    }
   }
 }
 

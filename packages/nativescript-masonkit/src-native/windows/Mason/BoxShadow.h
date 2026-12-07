@@ -1,4 +1,6 @@
 #pragma once
+
+#include "CssSteps.h"
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
@@ -7,16 +9,14 @@
 #include <vector>
 #include <d2d1_1.h>
 #include <d2d1effects.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Composition.h>
 #include "BoxShape.h"
 #include "Decoration.h"
 #include "RoundedMask.h"
 
 namespace mason_shadow
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mux = winrt::xaml;
+    namespace mucomp = winrt::xaml_composition;
 
     struct Shadow
     {
@@ -66,24 +66,22 @@ namespace mason_shadow
         return entry ? entry->version : 0;
     }
 
+    // `spec` is packed floats from mason_steps::Shadows (or PackShadow).
     inline void Set(mux::UIElement const& element, std::wstring_view spec)
     {
         static uint64_t next = 1;
         std::vector<Shadow> shadows;
-        size_t pos = 0;
-        while (pos < spec.size())
+        const auto v = mason_steps::StepFloats(spec);
+        for (size_t i = 0; i + 6 <= v.size(); i += 6)
         {
-            size_t end = spec.find(L';', pos);
-            if (end == std::wstring_view::npos) end = spec.size();
-            const std::wstring part(spec.substr(pos, end - pos));
             Shadow s;
-            double argb = 0.0;
-            if (swscanf_s(part.c_str(), L"%f,%f,%f,%f,%f,%lf", &s.inset, &s.x, &s.y, &s.blur, &s.spread, &argb) == 6)
-            {
-                s.argb = static_cast<uint32_t>(argb);
-                if ((s.argb >> 24) != 0) shadows.push_back(s);
-            }
-            pos = end + 1;
+            s.inset = v[i];
+            s.x = v[i + 1];
+            s.y = v[i + 2];
+            s.blur = v[i + 3];
+            s.spread = v[i + 4];
+            s.argb = mason_steps::Bits(v[i + 5]);
+            if ((s.argb >> 24) != 0) shadows.push_back(s);
         }
         auto& registry = Registry();
         if (shadows.empty())

@@ -7,16 +7,11 @@
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Composition.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-
 namespace mason_deco
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
-    namespace mucomp = winrt::Microsoft::UI::Composition;
-    namespace hosting = winrt::Microsoft::UI::Xaml::Hosting;
+    namespace mux = winrt::xaml;
+    namespace mucomp = winrt::xaml_composition;
+    namespace hosting = winrt::xaml::Hosting;
 
     // The thread's compositor. Asking an element for its visual instead makes XAML give that element
     // a hand-off visual of its own. Never released: XAML objects must outlive the thread's XAML.
@@ -24,7 +19,11 @@ namespace mason_deco
     {
         struct Holder { mucomp::Compositor compositor{ nullptr }; };
         thread_local auto* holder = new Holder{};
-        if (!holder->compositor) holder->compositor = winrt::Microsoft::UI::Xaml::Media::CompositionTarget::GetCompositorForCurrentThread();
+#ifdef NS_XAML_UWP
+        if (!holder->compositor) holder->compositor = winrt::xaml::Window::Current().Compositor();
+#else
+        if (!holder->compositor) holder->compositor = winrt::xaml::Media::CompositionTarget::GetCompositorForCurrentThread();
+#endif
         return holder->compositor;
     }
 

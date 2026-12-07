@@ -306,8 +306,8 @@ export class Text extends Element {
     mason_gtk_text_remove_inline_box(this, child);
   }
 
-  SetTextShadow(shadows: string) {
-    mason_gtk_text_set_shadow(this, shadows ?? '');
+  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
+    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
   }
 
   SetFontFeatureSettings(value: string) {
@@ -369,8 +369,8 @@ class EditableElement extends Element {
     mason_gtk_input_set_value(this, value ?? '');
   }
 
-  SetTextShadow(shadows: string) {
-    mason_gtk_text_set_shadow(this, shadows ?? '');
+  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
+    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
   }
 
   get Placeholder(): string {
@@ -731,20 +731,32 @@ export class Css {
     if (transformed(element)) mason_gtk_css_background_image(element, source ?? '', fit | 0, alignX | 0, alignY | 0);
   }
 
-  static SetBackgroundLayers(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_layers(element, spec ?? '');
+  static SetAppFolder(path: string) {
+    mason_gtk_css_set_app_folder(path ?? '');
   }
 
-  static SetBoxShadow(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_box_shadow(element, spec ?? '');
+  static SetBackground(element: Element, property: number, value: string): number {
+    return transformed(element) ? mason_gtk_css_set_background(element, property, value ?? '') : -1;
   }
 
-  static SetFilter(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_filter(element, spec ?? '', false);
+  static ApplyStyle(element: any, property: number, value: string, em: number, rem: number): boolean {
+    return !!element && mason_gtk_css_apply_style(element, (property & 0x100) !== 0, property & 0xff, value ?? '', em, rem);
   }
 
-  static SetBackdropFilter(element: Element, spec: string) {
-    if (transformed(element)) mason_gtk_css_set_filter(element, spec ?? '', true);
+  static ApplyDeclarations(element: any, block: string, em: number, rem: number): string {
+    return element ? (mason_gtk_css_apply_declarations(element, block ?? '', em, rem) ?? '') : '';
+  }
+
+  static SetBoxShadow(element: Element, shadows: string, currentColor: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_box_shadow(element, shadows ?? '', currentColor, em, rem);
+  }
+
+  static SetFilter(element: Element, value: string, currentColor: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_filter(element, value ?? '', false, currentColor, em, rem);
+  }
+
+  static SetBackdropFilter(element: Element, value: string, currentColor: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_filter(element, value ?? '', true, currentColor, em, rem);
   }
 
   static SetMask(element: Element, spec: string) {
@@ -765,6 +777,10 @@ export class Css {
 
   static ClearTransform(element: Element) {
     if (transformed(element)) mason_gtk_css_clear_transform(element);
+  }
+
+  static SetTransform(element: Element, value: string, width: number, height: number, em: number, rem: number) {
+    if (transformed(element)) mason_gtk_css_set_transform(element, value ?? '', width, height, em, rem);
   }
 
   static SetTransformOrigin(element: Element, x: number, y: number) {

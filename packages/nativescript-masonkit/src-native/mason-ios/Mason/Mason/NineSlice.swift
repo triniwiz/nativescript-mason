@@ -62,173 +62,77 @@ struct NineSliceSpec: Equatable {
                                                width: Array(repeating: .auto, count: 4),
                                                outset: Array(repeating: .number(0), count: 4), repeatX: .stretch, repeatY: .stretch)
 
-  /// An image token: `url()`, a gradient, or `none` (nil inside).
-  static func parseSource(_ token: String) -> String?? {
-    let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
-    let lower = t.lowercased()
-    if lower == "none" { return .some(nil) }
-    guard let fn = cssFunction(t) else { return nil }
-    if fn.name == "url" || fn.name.hasSuffix("gradient") { return .some(t) }
-    return nil
-  }
-
-  /// 1-4 non-negative numbers or percentages, with `fill` first or last.
-  static func parseSlice(_ tokens: [String]) -> ([NineSliceNumber], Bool)? {
-    var ts = tokens.map { $0.lowercased() }
-    var fill = false
-    if ts.first == "fill" {
-      fill = true
-      ts.removeFirst()
-    } else if ts.last == "fill" {
-      fill = true
-      ts.removeLast()
-    }
-    var values: [NineSliceNumber] = []
-    for t in ts {
-      if t.hasSuffix("%"), let v = cssNumber(String(t.dropLast())), v >= 0 {
-        values.append(.percent(v / 100))
-      } else if let v = cssNumber(t), v >= 0 {
-        values.append(.number(v))
-      } else {
-        return nil
-      }
-    }
-    guard let four = expandCssBox(values) else { return nil }
-    return (four, fill)
-  }
-
-  static func parseWidth(_ tokens: [String], em: CGFloat) -> [NineSliceWidth]? {
-    var values: [NineSliceWidth] = []
-    for t in tokens {
-      if t.lowercased() == "auto" {
-        values.append(.auto)
-      } else if let v = cssNumber(t) {
-        guard v >= 0 else { return nil }
-        values.append(.number(v))
-      } else if let l = CssLength.parse(t, em: em), !l.isNegative {
-        switch l {
-        case .points(let p): values.append(.length(p))
-        case .percent(let f): values.append(.percent(f))
-        }
-      } else {
-        return nil
-      }
-    }
-    return expandCssBox(values)
-  }
-
-  static func parseOutset(_ tokens: [String], em: CGFloat) -> [NineSliceOutset]? {
-    var values: [NineSliceOutset] = []
-    for t in tokens {
-      if let v = cssNumber(t) {
-        guard v >= 0 else { return nil }
-        values.append(.number(v))
-      } else if !t.hasSuffix("%"), let l = CssLength.parse(t, em: em), case let .points(p) = l, p >= 0 {
-        values.append(.length(p))
-      } else {
-        return nil
-      }
-    }
-    return expandCssBox(values)
-  }
-
-  /// One or two of stretch | repeat | round | space: horizontal, then vertical.
-  static func parseRepeat(_ tokens: [String]) -> (NineSliceRepeat, NineSliceRepeat)? {
-    let values = tokens.compactMap { NineSliceRepeat(rawValue: $0.lowercased()) }
-    guard values.count == tokens.count else { return nil }
-    switch values.count {
-    case 1: return (values[0], values[0])
-    case 2: return (values[0], values[1])
-    default: return nil
-    }
-  }
-
-  /// The `border-image` shorthand: `<source> || <slice> [/ <width>? [/ <outset>]?]? || <repeat>`.
-  /// Nil when invalid; a valid `none` comes back with a nil source.
+  /// The `border-image` shorthand; nil when it draws nothing (`none` or invalid).
   static func parseBorderImage(_ value: String, em: CGFloat = 16) -> NineSliceSpec? {
-    let tokens = splitCssValue(value.trimmingCharacters(in: .whitespacesAndNewlines), separators: ["/"])
-    guard !tokens.isEmpty else { return nil }
-    var spec = borderImageInitial
-    var sawSource = false, sawSlice = false, sawRepeat = false
-    var i = 0
-    func isRepeat(_ t: String) -> Bool { NineSliceRepeat(rawValue: t.lowercased()) != nil }
-    func isSlicePart(_ t: String) -> Bool {
-      let l = t.lowercased()
-      if l == "fill" { return true }
-      if l.hasSuffix("%") { return cssNumber(String(l.dropLast())) != nil }
-      return cssNumber(l) != nil
-    }
-    while i < tokens.count {
-      let t = tokens[i]
-      if !sawSource, let source = parseSource(t) {
-        spec.source = source
-        sawSource = true
-        i += 1
-      } else if !sawRepeat, isRepeat(t) {
-        var j = i
-        while j < tokens.count, j - i < 2, isRepeat(tokens[j]) { j += 1 }
-        guard let (x, y) = parseRepeat(Array(tokens[i..<j])) else { return nil }
-        spec.repeatX = x
-        spec.repeatY = y
-        sawRepeat = true
-        i = j
-      } else if !sawSlice, isSlicePart(t) {
-        var j = i
-        while j < tokens.count, isSlicePart(tokens[j]) { j += 1 }
-        guard let (slice, fill) = parseSlice(Array(tokens[i..<j])) else { return nil }
-        spec.slice = slice
-        spec.fill = fill
-        sawSlice = true
-        i = j
-        // `/ width`, `/ width / outset` or `/ / outset`.
-        if i < tokens.count, tokens[i] == "/" {
-          i += 1
-          var k = i
-          while k < tokens.count, tokens[k] != "/", parseSource(tokens[k]) == nil, !isRepeat(tokens[k]) { k += 1 }
-          let widthTokens = Array(tokens[i..<k])
-          i = k
-          var outsetTokens: [String] = []
-          if i < tokens.count, tokens[i] == "/" {
-            i += 1
-            var k2 = i
-            while k2 < tokens.count, tokens[k2] != "/", parseSource(tokens[k2]) == nil, !isRepeat(tokens[k2]) { k2 += 1 }
-            outsetTokens = Array(tokens[i..<k2])
-            i = k2
-            guard !outsetTokens.isEmpty else { return nil }
-          } else if widthTokens.isEmpty {
-            return nil
-          }
-          if !widthTokens.isEmpty {
-            guard let w = parseWidth(widthTokens, em: em) else { return nil }
-            spec.width = w
-          }
-          if !outsetTokens.isEmpty {
-            guard let o = parseOutset(outsetTokens, em: em) else { return nil }
-            spec.outset = o
-          }
-        }
-      } else {
-        return nil
-      }
-    }
-    return spec
+    BackgroundBufferReader.read(mason_css_parse_nine_slice_shorthand(value, false)) { decode($0, em: em) } ?? nil
   }
 
-  /// The `mask-border-*` longhands; an empty or invalid longhand keeps its initial value.
+  /// The `mask-border-*` longhands; empty strings are initial values. The source is nil when
+  /// nothing is drawn, including when a longhand is invalid.
   static func maskBorder(source: String, slice: String, width: String, outset: String, repeat: String, em: CGFloat = 16) -> NineSliceSpec {
-    var spec = maskBorderInitial
-    if let s = parseSource(source) { spec.source = s }
-    if let (v, fill) = parseSlice(splitCssValue(slice)) {
-      spec.slice = v
-      spec.fill = fill
+    if source.isEmpty { return maskBorderInitial }
+    var pointers = [UnsafePointer<CChar>?](repeating: nil, count: 6)
+    let strings = [source, slice, width, outset, `repeat`]
+    func call(_ i: Int) -> NineSliceSpec? {
+      if i == strings.count {
+        return pointers.withUnsafeBufferPointer {
+          BackgroundBufferReader.read(mason_css_parse_nine_slice($0.baseAddress, true)) { decode($0, em: em) }
+        } ?? nil
+      }
+      if strings[i].isEmpty { return call(i + 1) }
+      return strings[i].withCString { p in
+        pointers[i] = p
+        return call(i + 1)
+      }
     }
-    if let w = parseWidth(splitCssValue(width), em: em) { spec.width = w }
-    if let o = parseOutset(splitCssValue(outset), em: em) { spec.outset = o }
-    if let (x, y) = parseRepeat(splitCssValue(`repeat`)) {
-      spec.repeatX = x
-      spec.repeatY = y
+    return call(0) ?? maskBorderInitial
+  }
+
+  private static let unitNames = ["px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx"]
+
+  private static func points(_ unit: UInt8, _ value: Float, em: CGFloat) -> CGFloat {
+    switch unit {
+    case BackgroundBuffer.Unit.PX: return CGFloat(value)
+    case BackgroundBuffer.Unit.EM: return CGFloat(value) * em
+    case BackgroundBuffer.Unit.DPPX: return CGFloat(value / NSCMason.scale)
+    default:
+      let name = Int(unit) < unitNames.count ? unitNames[Int(unit)] : nil
+      return CGFloat(cssPxForUnit(value, name, nil))
     }
-    return spec
+  }
+
+  static func decode(_ raw: UnsafeRawBufferPointer, em: CGFloat) -> NineSliceSpec? {
+    typealias H = NineSliceBuffer.Header
+    typealias V = NineSliceBuffer.Value
+    guard raw.count >= H.STRIDE + 12 * V.STRIDE else { return nil }
+    func u8(_ at: Int) -> UInt8 { raw.load(fromByteOffset: at, as: UInt8.self) }
+    func u32(_ at: Int) -> UInt32 { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
+    func side(_ i: Int) -> (kind: UInt8, unit: UInt8, value: Float) {
+      let at = H.STRIDE + i * V.STRIDE
+      return (u8(at + V.KIND), u8(at + V.UNIT), Float(bitPattern: u32(at + V.VALUE)))
+    }
+    let repeats: [NineSliceRepeat] = [.stretch, .repeat, .round, .space]
+    let slice: [NineSliceNumber] = (0..<4).map {
+      let s = side($0)
+      return s.kind == NineSliceBuffer.Kind.NUMBER ? .number(CGFloat(s.value)) : .percent(CGFloat(s.value))
+    }
+    let width: [NineSliceWidth] = (4..<8).map {
+      let s = side($0)
+      switch s.kind {
+      case NineSliceBuffer.Kind.AUTO: return .auto
+      case NineSliceBuffer.Kind.NUMBER: return .number(CGFloat(s.value))
+      default: return s.unit == BackgroundBuffer.Unit.PERCENT ? .percent(CGFloat(s.value)) : .length(points(s.unit, s.value, em: em))
+      }
+    }
+    let outset: [NineSliceOutset] = (8..<12).map {
+      let s = side($0)
+      return s.kind == NineSliceBuffer.Kind.NUMBER ? .number(CGFloat(s.value)) : .length(points(s.unit, s.value, em: em))
+    }
+    let sourceAt = H.STRIDE + 12 * V.STRIDE + Int(u32(H.IMAGE_BYTES))
+    let sourceLength = Int(u32(H.SOURCE_BYTES))
+    let source = String(decoding: UnsafeRawBufferPointer(rebasing: raw[sourceAt..<(sourceAt + sourceLength)]), as: UTF8.self)
+    return NineSliceSpec(source: source, slice: slice, fill: u8(H.FILL) != 0, width: width, outset: outset,
+                         repeatX: repeats[Int(min(u8(H.REPEAT_X), 3))], repeatY: repeats[Int(min(u8(H.REPEAT_Y), 3))])
   }
 
   /// The border image area: the border box grown by the outsets. `borders` are the element's
@@ -444,10 +348,8 @@ final class NineSliceSource {
   private var raster: (key: [CGFloat], image: CGImage)?
 
   init?(_ token: String) {
-    let layer = parseLayer(token)
-    guard layer.image != nil || layer.gradient != nil else { return nil }
+    guard let layer = BackgroundBufferReader.parseImage(token) else { return nil }
     // Drawn as one tile filling the rect it is given.
-    layer.backgroundColor = nil
     layer.position = nil
     layer.size = nil
     layer.repeatType = .noRepeat

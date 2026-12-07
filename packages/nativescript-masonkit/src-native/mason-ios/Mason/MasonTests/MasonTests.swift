@@ -30,29 +30,33 @@ final class MasonTests: XCTestCase {
 
   // MARK: - View Creation Tests
 
+  private func gradient(_ css: String) -> Gradient? {
+    BackgroundBufferReader.parseImage(css)?.gradient
+  }
+
   func test_gradientStopWithTwoPositionsBecomesTwoStops() {
-    let gradient = parseGradient("linear-gradient(to right, blue, rgb(0, 0, 255) 10% 30%, green 40%)")
-    XCTAssertEqual(gradient?.stops, ["blue", "rgb(0, 0, 255) 10%", "rgb(0, 0, 255) 30%", "green 40%"])
+    let g = gradient("linear-gradient(to right, blue, rgb(0, 0, 255) 10% 30%, green 40%)")
+    XCTAssertEqual(g?.stops.count, 4)
+    XCTAssertEqual(g?.stops[1].position?.fraction ?? 0, 0.1, accuracy: 1e-6)
+    XCTAssertEqual(g?.stops[2].position?.fraction ?? 0, 0.3, accuracy: 1e-6)
   }
 
   func test_gradientInterpolationMethodIsSeparatedFromTheDirection() {
-    let gradient = parseGradient("linear-gradient(to bottom right in oklab, #6366f1 0%, #d946ef 100%)")
-    XCTAssertEqual(gradient?.direction, "to bottom right")
-    XCTAssertEqual(gradient?.stops, ["#6366f1 0%", "#d946ef 100%"])
-    XCTAssertEqual(gradient?.interpolation, ColorInterpolation(space: .oklab))
+    let g = gradient("linear-gradient(to bottom right in oklab, #6366f1 0%, #d946ef 100%)")
+    XCTAssertEqual(g?.cornerX, 1)
+    XCTAssertEqual(g?.cornerY, 1)
+    XCTAssertEqual(g?.stops.count, 2)
+    XCTAssertEqual(g?.interpolation, ColorInterpolation(space: .oklab))
 
-    let alone = parseGradient("linear-gradient(in oklab, red, blue)")
-    XCTAssertNil(alone?.direction)
-    XCTAssertEqual(alone?.stops, ["red", "blue"])
+    let alone = gradient("linear-gradient(in oklab, red, blue)")
+    XCTAssertEqual(alone?.angle, 180)
+    XCTAssertEqual(alone?.stops.count, 2)
   }
 
-  func test_gradientInterpolationExtractsHueMethodsAndUnknownSpaces() {
-    let hue = ColorInterpolation.extract("90deg in oklch longer hue")
-    XCTAssertEqual(hue?.rest, "90deg")
-    XCTAssertEqual(hue?.method, ColorInterpolation(space: .oklch, hue: .longer))
-    XCTAssertEqual(ColorInterpolation.extract("in oklch to right")?.rest, "to right")
-    XCTAssertEqual(ColorInterpolation.extract("to right in display-p3")?.method.space, .srgb)
-    XCTAssertNil(ColorInterpolation.extract("circle at center"))
+  func test_gradientInterpolationHueMethods() {
+    XCTAssertEqual(gradient("linear-gradient(90deg in oklch longer hue, red, blue)")?.interpolation, ColorInterpolation(space: .oklch, hue: .longer))
+    XCTAssertEqual(gradient("linear-gradient(to right in display-p3, red, blue)")?.interpolation?.space, .srgb)
+    XCTAssertNil(gradient("radial-gradient(circle at center, red, blue)")?.interpolation)
   }
 
   // Reference values: CSS Color 4 `color-mix(in <space>, a, b)` at 50%.
@@ -964,6 +968,19 @@ final class CSSFilterFunctionTests: XCTestCase {
     guard case .dropShadow(let x, let y, let blur, _) = CSSFilters.parse("drop-shadow(2px 3px 4px black)").first else { return XCTFail("drop-shadow") }
     XCTAssertEqual([x, y, blur], [2, 3, 4])
   }
+
+  func testFilterDefaultsAndShadowColor() {
+    guard case .grayscale(let g) = CSSFilters.parse("grayscale()").first, case .invert(let i) = CSSFilters.parse("invert()").first else {
+      return XCTFail("defaults")
+    }
+    XCTAssertEqual([g, i], [1, 1], "an omitted amount is 100%")
+    guard case .dropShadow(let x, _, _, let red) = CSSFilters.parse("drop-shadow(red 2px 3px)").first else { return XCTFail("color first") }
+    XCTAssertEqual(x, 2)
+    XCTAssertEqual(red, UIColor.colorFromARGB(0xffff0000))
+    guard case .dropShadow(_, _, _, let current) = CSSFilters.parse("drop-shadow(1px 1px)", currentColor: .green).first else { return XCTFail("currentColor") }
+    XCTAssertEqual(current, .green)
+    XCTAssertTrue(CSSFilters.parse("blur(-1px)").isEmpty)
+  }
 }
 
 final class ElementFilterTests: XCTestCase {
@@ -1027,9 +1044,11 @@ final class ElementFilterTests: XCTestCase {
   }
 
   func testShadowColoursParseWithoutCrashing() {
-    for css in ["drop-shadow(1px 1px rgb(0 0 0 / 50%))", "drop-shadow(1px 1px #zzz)", "drop-shadow(1px 1px hsl(120 100% 50%))", "drop-shadow(#ff000080 1px 1px)"] {
+    for css in ["drop-shadow(1px 1px rgb(0 0 0 / 50%))", "drop-shadow(1px 1px hsl(120 100% 50%))", "drop-shadow(#ff000080 1px 1px)"] {
       XCTAssertEqual(CSSFilters.parse(css).count, 1, css)
     }
+    // An invalid colour makes the whole value invalid, as in CSS.
+    XCTAssertTrue(CSSFilters.parse("drop-shadow(1px 1px #zzz)").isEmpty)
     guard case .dropShadow(_, _, _, let color) = CSSFilters.parse("drop-shadow(#ff000080 1px 1px)").first else { return XCTFail("parse") }
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     color.getRed(&r, green: &g, blue: &b, alpha: &a)
@@ -1187,6 +1206,53 @@ final class HTMLParserTests: XCTestCase {
     }
   }
 
+  func testViewportUnitDetection() {
+    for css in ["width: 10vw", "height:.5VH", "min-height: 100dvh", "gap: 2svmin", "top: 3lvmax"] {
+      XCTAssertTrue(hasViewportUnit(css), css)
+    }
+    for css in ["", "color: navy", "width: 10px; flex: 1", "grid-area: dvh", "font: 12px vh"] {
+      XCTAssertFalse(hasViewportUnit(css), css)
+    }
+  }
+
+  func testInlineStyleAppliesInCore() throws {
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<div style=\"display: flex; flex-direction: column; justify-content: space-between; padding: 4px 8px; " +
+      "width: 50%; gap: 6px; color: #ff0000; border: 2px dashed blue; background: linear-gradient(red, blue)\"></div>")
+    let style = try XCTUnwrap(roots.first?.style)
+    let scale = NSCMason.scale
+    XCTAssertEqual(style.display, .Flex)
+    XCTAssertEqual(style.flexDirection, .Column)
+    XCTAssertEqual(style.justifyContent, .SpaceBetween)
+    XCTAssertEqual(style.padding.top, .Points(4 * scale))
+    XCTAssertEqual(style.padding.left, .Points(8 * scale))
+    XCTAssertEqual(style.size.width, .Percent(0.5))
+    XCTAssertEqual(style.gap.width, .Points(6 * scale))
+    XCTAssertEqual(style.color, 0xFFFF0000)
+    XCTAssertEqual(style.mBorderTop.width, .Points(2 * scale))
+    XCTAssertFalse(style.mBackground.layers.isEmpty, "background is left for the platform's parser")
+    withExtendedLifetime(roots) {}
+  }
+
+  func testTokenizerKeepsTextAndDecodesEntities() {
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<!-- note --><P Style='COLOR: #00FF00'>café 漢字 👍🏽 &amp; &#x41;&#66;</P ><textarea>a<B>b</TEXTAREA>")
+    XCTAssertEqual(roots.count, 2)
+    XCTAssertEqual(texts(roots[0]), ["café 漢字 👍🏽 & AB"])
+    XCTAssertEqual(roots[0].style.color, 0xFF00FF00, "attribute names are case-insensitive")
+    withExtendedLifetime(roots) {}
+  }
+
+  func testCollapsingKeepsNoBreakSpaces() {
+    XCTAssertEqual(HTMLParser.collapseWhitespace("  a \n\t b  "), " a b ")
+    XCTAssertEqual(HTMLParser.collapseWhitespace("a\u{00A0}\u{00A0}b"), "a\u{00A0}\u{00A0}b")
+    XCTAssertEqual(HTMLParser.collapseWhitespace(" \n "), "")
+    let parser = HTMLParser(mason: NSCMason.shared)
+    let roots = parser.parse("<p>a&nbsp;&nbsp;b</p>")
+    XCTAssertEqual(texts(roots[0]), ["a\u{00A0}\u{00A0}b"])
+    withExtendedLifetime(roots) {}
+  }
+
   func testPreKeepsWhitespace() {
     let parser = HTMLParser(mason: NSCMason.shared)
     let roots = parser.parse("<pre>\n  a  b\n<code>  c\n    d</code></pre><p>  e   f  </p>")
@@ -1276,5 +1342,16 @@ final class ImgLocalSourceTests: XCTestCase {
     let (state, img) = load(NSTemporaryDirectory() + "mason-img-missing-\(UUID().uuidString).png")
     XCTAssertEqual(state, .Error)
     XCTAssertNil(img.image)
+  }
+
+  func testCssColorsParseInCore() {
+    XCTAssertEqual(cssColorARGB("#4f46e5"), 0xFF4F46E5)
+    XCTAssertEqual(cssColorARGB("rebeccapurple"), 0xFF663399)
+    XCTAssertEqual(cssColorARGB("hsl(120 100% 50%)"), 0xFF00FF00)
+    XCTAssertEqual(cssColorARGB("oklch(62.8% 0.2577 29.23)"), 0xFFFF0000)
+    XCTAssertEqual(cssColorARGB("color-mix(in srgb, red 30%, blue)"), 0xFF4D00B3)
+    XCTAssertNil(cssColorARGB("currentColor"))
+    XCTAssertNil(cssColorARGB("nope"))
+    XCTAssertEqual(UIColor(css: "rgb(0 0 0 / 50%)")?.toUInt32(), 0x80000000)
   }
 }

@@ -12,15 +12,18 @@
 #include <d2d1_1.h>
 #include <d3d11_4.h>
 #include <dxgi.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.Graphics.DirectX.h>
-#include <winrt/Microsoft.UI.Composition.h>
+#ifdef NS_XAML_UWP
+#include <windows.ui.composition.interop.h>
+namespace xaml_composition_interop = ABI::Windows::UI::Composition;
+#else
 #include <winrt/Microsoft.UI.Composition.Interop.h>
+namespace xaml_composition_interop = winrt::xaml_composition;
+#endif
 #include "BoxShape.h"
 
 namespace mason_mask
 {
-    namespace mucomp = winrt::Microsoft::UI::Composition;
+    namespace mucomp = winrt::xaml_composition;
 
     struct Corner
     {
@@ -60,7 +63,7 @@ namespace mason_mask
         // Owned by the wait on it; set to end that wait early.
         HANDLE removed{ nullptr };
         uint64_t generation{ 0 };
-        winrt::Microsoft::UI::Dispatching::DispatcherQueue queue{ nullptr };
+        winrt::xaml_dispatching::DispatcherQueue queue{ nullptr };
     };
 
     inline winrt::com_ptr<ID2D1Device> CreateD2DDevice(winrt::com_ptr<ID3D11Device>* d3dOut = nullptr)
@@ -83,7 +86,7 @@ namespace mason_mask
     // A white square of side 2r + 2 device pixels with anti-aliased corners of radius r.
     inline bool Draw(Corner const& corner)
     {
-        auto interop = corner.surface.as<mucomp::ICompositionDrawingSurfaceInterop>();
+        auto interop = corner.surface.as<xaml_composition_interop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         if (FAILED(interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset))) return false;
@@ -98,7 +101,7 @@ namespace mason_mask
 
     inline bool Draw(Hole const& hole)
     {
-        auto interop = hole.surface.as<mucomp::ICompositionDrawingSurfaceInterop>();
+        auto interop = hole.surface.as<xaml_composition_interop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         if (FAILED(interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset))) return false;
@@ -116,7 +119,7 @@ namespace mason_mask
 
     inline bool Draw(Painted const& p)
     {
-        auto interop = p.surface.as<mucomp::ICompositionDrawingSurfaceInterop>();
+        auto interop = p.surface.as<xaml_composition_interop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         if (FAILED(interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset))) return false;
@@ -157,7 +160,7 @@ namespace mason_mask
         device.d3d = nullptr;
         device.removed = nullptr;
         ++device.generation;
-        if (!device.queue) device.queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+        if (!device.queue) device.queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
         auto d3d4 = d3d ? d3d.try_as<ID3D11Device4>() : nullptr;
         if (!d3d4 || !device.queue) return;
         winrt::handle signal{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
@@ -173,7 +176,7 @@ namespace mason_mask
         winrt::com_ptr<ID3D11Device> d3d;
         auto d2d = CreateD2DDevice(&d3d);
         if (!d2d) return false;
-        auto interop = device.graphics.as<mucomp::ICompositionGraphicsDeviceInterop>();
+        auto interop = device.graphics.as<xaml_composition_interop::ICompositionGraphicsDeviceInterop>();
         if (FAILED(interop->SetRenderingDevice(d2d.get()))) return false;
         // RenderingDeviceReplaced redraws the corners.
         WatchRemoval(device, d3d);
@@ -188,10 +191,15 @@ namespace mason_mask
         winrt::com_ptr<ID3D11Device> d3d;
         auto d2d = CreateD2DDevice(&d3d);
         if (!d2d) return nullptr;
-        auto interop = compositor.try_as<mucomp::ICompositorInterop>();
+        auto interop = compositor.try_as<xaml_composition_interop::ICompositorInterop>();
         if (!interop) return nullptr;
         mucomp::ICompositionGraphicsDevice created{ nullptr };
+#ifdef NS_XAML_UWP
+        // UWP's interop header is the raw ABI: hand it the projected object's ABI slot.
+        if (FAILED(interop->CreateGraphicsDevice(d2d.get(), reinterpret_cast<ABI::Windows::UI::Composition::ICompositionGraphicsDevice**>(winrt::put_abi(created)))) || !created) return nullptr;
+#else
         if (FAILED(interop->CreateGraphicsDevice(d2d.get(), &created)) || !created) return nullptr;
+#endif
         if (!device) device = new Device();
         device->compositor = compositor;
         device->graphics = created.as<mucomp::CompositionGraphicsDevice>();
@@ -219,8 +227,8 @@ namespace mason_mask
         corner.radius = key / 4.0f;
         const float side = std::ceil(corner.radius) * 2.0f + 2.0f;
         corner.surface = device.graphics.CreateDrawingSurface({ side, side },
-            winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+            winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
         if (!Draw(corner) && !(ReplaceRenderingDevice(device) && Draw(corner))) return nullptr;
         corner.brush = device.compositor.CreateSurfaceBrush(corner.surface);
         // The nine-grid stretches its source; a uniformly scaled source leaves a centered square.
@@ -265,8 +273,8 @@ namespace mason_mask
             hole.radius = radiusQ / 4.0f;
             const float side = (std::ceil(hole.frame) + std::ceil(hole.radius)) * 2.0f + 2.0f;
             hole.surface = device->graphics.CreateDrawingSurface({ side, side },
-                winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+                winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
             if (!Draw(hole) && !(ReplaceRenderingDevice(*device) && Draw(hole))) return nullptr;
             hole.brush = compositor.CreateSurfaceBrush(hole.surface);
             hole.brush.Stretch(mucomp::CompositionStretch::Fill);
@@ -298,8 +306,8 @@ namespace mason_mask
         Painted p;
         p.paint = std::move(paint);
         p.surface = device.graphics.CreateDrawingSurface({ (std::max)(width, 1.0f), (std::max)(height, 1.0f) },
-            winrt::Microsoft::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            winrt::Microsoft::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+            winrt::xaml_directx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            winrt::xaml_directx::DirectXAlphaMode::Premultiplied);
         if (!Draw(p) && !(ReplaceRenderingDevice(device) && Draw(p))) return nullptr;
         p.brush = device.compositor.CreateSurfaceBrush(p.surface);
         p.brush.Stretch(mucomp::CompositionStretch::Fill);

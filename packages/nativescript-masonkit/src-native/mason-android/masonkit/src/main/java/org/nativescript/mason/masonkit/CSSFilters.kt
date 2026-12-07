@@ -28,12 +28,12 @@ import java.util.WeakHashMap
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 
-private val FILTER_REGEX = Regex("""(\w+(?:-\w+)?)\(([^()]*(?:\([^()]*\)[^()]*)*)\)""")
 internal val SPLIT_REGEX = Regex("""\s+""")
 private const val PI_FLOAT = Math.PI.toFloat()
-private const val RAD_TO_DEG = (180f / PI_FLOAT)
 
 // Keep author-supplied blur radii bounded before they reach RenderEffect.
 internal const val MAX_RENDER_EFFECT_BLUR_RADIUS_PX = 100f
@@ -1125,134 +1125,6 @@ class CSSFilters {
       return cm
     }
 
-    internal fun parseCssColor(value: String): Int {
-      val trimmed = value.trim().lowercase()
-
-      return when {
-        trimmed.startsWith("#") -> {
-          val hex = trimmed.removePrefix("#")
-          when (hex.length) {
-            3 -> {
-              // #RGB → expand
-              val r = hex[0].toString().repeat(2).toInt(16)
-              val g = hex[1].toString().repeat(2).toInt(16)
-              val b = hex[2].toString().repeat(2).toInt(16)
-              0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
-            }
-
-            6 -> {
-              // #RRGGBB
-              0xFF000000.toInt() or hex.toInt(16)
-            }
-
-            8 -> {
-              // #AARRGGBB
-              hex.toLong(16).toInt()
-            }
-
-            else -> Color.BLACK
-          }
-        }
-
-        trimmed.startsWith("rgb(") -> {
-          val nums =
-            trimmed.removePrefix("rgb(").removeSuffix(")").split(",").map { it.trim().toInt() }
-          val (r, g, b) = nums
-          0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
-        }
-
-        trimmed.startsWith("rgba(") -> {
-          val nums = trimmed.removePrefix("rgba(").removeSuffix(")").split(",").map { it.trim() }
-          val r = nums[0].toInt()
-          val g = nums[1].toInt()
-          val b = nums[2].toInt()
-          val a = (nums[3].toFloat() * 255f).toInt().coerceIn(0, 255)
-          (a shl 24) or (r shl 16) or (g shl 8) or b
-        }
-
-        else -> COLOR_MAP[trimmed] ?: Color.BLACK
-      }
-    }
-
-    private fun parseCssAngle(value: String): Float {
-      val trimmed = value.trim().lowercase()
-      return when {
-        trimmed.endsWith("deg") -> trimmed.removeSuffix("deg").toFloatOrNull() ?: 0f
-        trimmed.endsWith("grad") -> (trimmed.removeSuffix("grad").toFloatOrNull() ?: 0f) * 0.9f
-        trimmed.endsWith("rad") -> (trimmed.removeSuffix("rad").toFloatOrNull() ?: 0f) * RAD_TO_DEG
-        trimmed.endsWith("turn") -> (trimmed.removeSuffix("turn").toFloatOrNull() ?: 0f) * 360f
-        else -> trimmed.toFloatOrNull() ?: 0f
-      }
-    }
-
-    private fun parseCssFloat(
-      value: String,
-      default: Float = 0f,
-      canUseDip: Boolean = false
-    ): Float {
-      return when {
-        // px is a CSS pixel: a length scales with the density like a bare number.
-        value.endsWith("px") -> (value.removeSuffix("px").toFloatOrNull() ?: default).let {
-          if (canUseDip) it * Resources.getSystem().displayMetrics.density else it
-        }
-        value.endsWith("%") -> (value.removeSuffix("%").toFloatOrNull() ?: default) / 100f
-        else -> {
-          val ret = value.toFloatOrNull() ?: default
-          if (canUseDip) {
-            ret * Resources.getSystem().displayMetrics.density
-          } else {
-            ret
-          }
-        }
-      }
-    }
-
-    private fun parseDropShadow(value: String): Filter.DropShadow? {
-      val tokens = mutableListOf<String>()
-      val sb = StringBuilder()
-      var parenDepth = 0
-
-      for (c in value.trim()) {
-        when {
-          c == '(' -> {
-            parenDepth++
-            sb.append(c)
-          }
-
-          c == ')' -> {
-            parenDepth--
-            sb.append(c)
-          }
-
-          c.isWhitespace() && parenDepth == 0 -> {
-            if (sb.isNotEmpty()) {
-              tokens.add(sb.toString())
-              sb.clear()
-            }
-          }
-
-          else -> sb.append(c)
-        }
-      }
-
-      if (sb.isNotEmpty()) tokens.add(sb.toString())
-      if (tokens.size < 2) return null
-
-      val offsetX = parseCssFloat(tokens[0], 0f, true)
-      val offsetY = parseCssFloat(tokens[1], 0f, true)
-      // A shadow's blur is a radius, twice the deviation the other blurs carry.
-      val blur = if (tokens.size >= 3) parseCssFloat(tokens[2], 0f, true) / 2f else 0f
-
-      val color = if (tokens.size >= 4) {
-        parseCssColor(tokens.subList(3, tokens.size).joinToString(" "))
-      } else {
-        Color.BLACK
-      }
-
-      return Filter.DropShadow(offsetX, offsetY, blur, color)
-    }
-
-
     // small LRU to avoid re-blurring identical source + params in the same runtime
     private val dropShadowCache = LruCache<String, Bitmap>(32)
 
@@ -1281,35 +1153,45 @@ class CSSFilters {
       }
     }
 
+    private val FILTER_UNITS = arrayOf("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")
+
+    /** Device px for a filter length. */
+    private fun devicePx(unit: Int, value: Float): Float = when (unit) {
+      BackgroundBuffer.Unit.DPPX -> value
+      BackgroundBuffer.Unit.PX -> value * Mason.shared.scale
+      else -> cssPxForUnit(value, FILTER_UNITS.getOrNull(unit), null) * Mason.shared.scale
+    }
+
+    /** A `filter` / `backdrop-filter` value; [currentColor] fills a drop-shadow without a colour. */
     @JvmStatic
-    fun parse(value: String): CSSFilter {
-      val filters = mutableListOf<Filter>()
-
-      FILTER_REGEX.findAll(value).forEach { match ->
-        val name = match.groupValues[1].lowercase()
-        val value = match.groupValues[2].trim()
-
-        when (name) {
-          "blur" -> filters.add(Filter.Blur(parseCssFloat(value, 0f, true)))
-          "brightness" -> filters.add(Filter.Brightness(parseCssFloat(value, 1f)))
-          "contrast" -> filters.add(Filter.Contrast(parseCssFloat(value, 1f)))
-          "saturate" -> filters.add(Filter.Saturate(parseCssFloat(value, 1f)))
-          "hue-rotate" -> filters.add(Filter.HueRotate(parseCssAngle(value)))
-          "invert" -> filters.add(Filter.Invert(parseCssFloat(value, 0f)))
-          "opacity" -> filters.add(Filter.Opacity(parseCssFloat(value, 1f)))
-          "sepia" -> filters.add(Filter.Sepia(parseCssFloat(value, 0f)))
-          "grayscale" -> filters.add(Filter.Grayscale(parseCssFloat(value, 0f)))
-          "drop-shadow" -> parseDropShadow(value)?.let { filters.add(it) }
+    fun parse(value: String, currentColor: Int = Color.BLACK): CSSFilter {
+      val b = (if (value.isBlank()) null else ParseScratch.parse { Style.nativeParseFilter(value, it) })
+        ?: return CSSFilter("", emptyList())
+      val f = FilterBuffer.Func
+      val filters = List(b.getInt(FilterBuffer.Header.COUNT)) { i ->
+        val r = FilterBuffer.Header.STRIDE + i * f.STRIDE
+        fun u8(at: Int) = b.get(r + at).toInt() and 0xFF
+        fun v(at: Int) = b.getFloat(r + at)
+        when (u8(f.KIND)) {
+          FilterBuffer.Kind.BLUR -> Filter.Blur(devicePx(u8(f.UNIT_0), v(f.VALUE_0)))
+          FilterBuffer.Kind.BRIGHTNESS -> Filter.Brightness(v(f.VALUE_0))
+          FilterBuffer.Kind.CONTRAST -> Filter.Contrast(v(f.VALUE_0))
+          FilterBuffer.Kind.GRAYSCALE -> Filter.Grayscale(v(f.VALUE_0))
+          FilterBuffer.Kind.HUE_ROTATE -> Filter.HueRotate(v(f.VALUE_0))
+          FilterBuffer.Kind.INVERT -> Filter.Invert(v(f.VALUE_0))
+          FilterBuffer.Kind.OPACITY -> Filter.Opacity(v(f.VALUE_0))
+          FilterBuffer.Kind.SATURATE -> Filter.Saturate(v(f.VALUE_0))
+          FilterBuffer.Kind.SEPIA -> Filter.Sepia(v(f.VALUE_0))
+          else -> Filter.DropShadow(
+            devicePx(u8(f.UNIT_0), v(f.VALUE_0)),
+            devicePx(u8(f.UNIT_1), v(f.VALUE_1)),
+            // A shadow's blur is a radius, twice the deviation the other blurs carry.
+            devicePx(u8(f.UNIT_2), v(f.VALUE_2)) / 2f,
+            if (u8(f.FLAGS) and FilterBuffer.Flag.CURRENT_COLOR != 0) currentColor else b.getInt(r + f.ARGB),
+          )
         }
       }
-
-      return CSSFilter(
-        if (filters.isNotEmpty()) {
-          value
-        } else {
-          ""
-        }, filters
-      )
+      return CSSFilter(if (filters.isNotEmpty()) value else "", filters)
     }
   }
 }

@@ -264,7 +264,7 @@ class ViewUtils {
               background.bgPaint.style = android.graphics.Paint.Style.FILL
               Background.fillBorderBox(canvas, style.mBorderRenderer, width, height, background.bgPaint)
             }
-            boxGradient?.let { Background.fillBoxGradient(canvas, it, style.mBorderRenderer, width, height) }
+            boxGradient?.let { Background.fillBoxGradient(canvas, it, style.mBorderRenderer, width, height, style.resolvedColor) }
           } else canvas.withSave {
             // Blend modes composite within the element's own background group.
             val blends = background.layers.any { it.blendMode != BackgroundBlendMode.NORMAL }
@@ -386,7 +386,7 @@ class ViewUtils {
       val css = style.resolvedFilterString
       if ((style.mFilter == null && css.isNotEmpty()) || (style.mFilter != null && style.mFilter?.css != css)) {
         val hadFilters = style.mFilter?.filters?.isNotEmpty() ?: false
-        style.mFilter = CSSFilters.parse(css)
+        style.mFilter = CSSFilters.parse(css, style.resolvedColor)
         if (style.mFilter?.filters?.isNotEmpty() == true || (css.isEmpty() && hadFilters)) {
           (style.node.view as? View)?.invalidate()
         }

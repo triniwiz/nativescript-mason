@@ -35,6 +35,7 @@ pub enum Image {
     Url {
         src: String,
     },
+    Gradient(Box<mason_core::css::background::Gradient>),
 }
 
 /// px plus a percentage of what it resolves against.
@@ -170,51 +171,6 @@ pub fn parse_stops(spec: &str) -> Vec<Stop> {
         .collect()
 }
 
-/// `inset,dx,dy,blur,spread,argb;...`
-pub fn parse_shadows(spec: &str) -> Vec<Shadow> {
-    spec.split(';')
-        .filter_map(|s| {
-            let v: Vec<f64> = s.split(',').filter_map(|n| n.trim().parse().ok()).collect();
-            (v.len() >= 6).then(|| Shadow {
-                inset: v[0] != 0.0,
-                dx: v[1] as f32,
-                dy: v[2] as f32,
-                blur: v[3] as f32,
-                spread: v[4] as f32,
-                argb: v[5] as u32,
-            })
-        })
-        .collect()
-}
-
-/// `m,<20>` / `b,sigma` / `d,x,y,sigma,argb`, `;`-separated.
-pub fn parse_filters(spec: &str) -> Vec<Filter> {
-    spec.split(';')
-        .filter_map(|s| {
-            let mut parts = s.split(',');
-            let kind = parts.next()?.trim();
-            let v: Vec<f64> = parts.filter_map(|n| n.trim().parse().ok()).collect();
-            match kind {
-                "m" if v.len() >= 20 => {
-                    let mut m = [0f32; 20];
-                    for (i, x) in v.iter().take(20).enumerate() {
-                        m[i] = *x as f32;
-                    }
-                    Some(Filter::Matrix(m))
-                }
-                "b" if !v.is_empty() => Some(Filter::Blur(v[0] as f32)),
-                "d" if v.len() >= 4 => Some(Filter::DropShadow {
-                    dx: v[0] as f32,
-                    dy: v[1] as f32,
-                    sigma: v[2] as f32,
-                    argb: v[3] as u32,
-                }),
-                _ => None,
-            }
-        })
-        .collect()
-}
-
 fn f(v: &Value) -> f32 {
     v.as_f64().unwrap_or(0.0) as f32
 }
@@ -228,45 +184,12 @@ fn len_of(v: &Value) -> Option<Len> {
     })
 }
 
-fn stops_of(v: &Value) -> Vec<Stop> {
-    let flat = v
-        .get("s")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    flat.chunks(2)
-        .filter(|c| c.len() == 2)
-        .map(|c| Stop {
-            offset: f(&c[0]),
-            argb: c[1].as_f64().unwrap_or(0.0) as u32,
-        })
-        .collect()
-}
-
 /// Stop positions as given (`p`: fraction, `l`: px; NaN for neither), resolved against the
 /// gradient's length when drawn. Empty when every stop came as a fraction.
 #[derive(Clone, Debug, Default)]
 pub struct StopLengths {
     pub pct: Vec<f32>,
     pub px: Vec<f32>,
-}
-
-fn lengths_of(v: &Value, n: usize) -> StopLengths {
-    let nums = |key: &str| -> Vec<f32> {
-        v.get(key)
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .map(|x| x.as_f64().map_or(f32::NAN, |x| x as f32))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (pct, px) = (nums("p"), nums("l"));
-    if pct.len() != n || px.len() != n {
-        return StopLengths::default();
-    }
-    StopLengths { pct, px }
 }
 
 /// The stops on a gradient line `length` px long, as a ramp over `from..to` of it (fractions):
@@ -332,129 +255,3 @@ pub fn ramp(
     (from, to, out)
 }
 
-pub fn image_of(v: &Value) -> Option<Image> {
-    let repeating = v.get("rp").is_some();
-    match v.get("t")?.as_str()? {
-        "img" => Some(Image::Url {
-            src: v.get("src")?.as_str()?.to_string(),
-        }),
-        "lin" => {
-            let corner = v
-                .get("k")
-                .and_then(Value::as_array)
-                .map(|k| (k.first().map_or(0.0, f), k.get(1).map_or(0.0, f)));
-            Some(Image::Linear {
-                angle: v.get("a").map_or(180.0, f),
-                corner,
-                stops: stops_of(v),
-                lengths: lengths_of(v, stops_of(v).len()),
-                repeating,
-            })
-        }
-        "rad" => {
-            let pair = |key: &str, d: f32| {
-                v.get(key)
-                    .and_then(Value::as_array)
-                    .map_or((d, d), |a| (a.first().map_or(d, f), a.get(1).map_or(d, f)))
-            };
-            Some(Image::Radial {
-                center: pair("c", 0.5),
-                radius: pair("r", 0.5),
-                stops: stops_of(v),
-                lengths: lengths_of(v, stops_of(v).len()),
-                repeating,
-            })
-        }
-        "con" => {
-            let c = v
-                .get("c")
-                .and_then(Value::as_array)
-                .map_or((0.5, 0.5), |a| {
-                    (a.first().map_or(0.5, f), a.get(1).map_or(0.5, f))
-                });
-            Some(Image::Conic {
-                angle: v.get("a").map_or(0.0, f),
-                center: c,
-                stops: stops_of(v),
-            })
-        }
-        _ => None,
-    }
-}
-
-/// `[1]` cover, `[2]` contain, `[0, hasW, wPx, wPct, hasH, hPx, hPct]`.
-fn size_of(v: Option<&Value>) -> LayerSize {
-    let Some(a) = v.and_then(Value::as_array) else {
-        return LayerSize::Auto;
-    };
-    let n = |i: usize| a.get(i).map_or(0.0, f);
-    match a.first().and_then(Value::as_u64) {
-        Some(1) => LayerSize::Cover,
-        Some(2) => LayerSize::Contain,
-        _ if a.len() >= 7 => {
-            let w = (n(1) != 0.0).then(|| Len {
-                px: n(2),
-                pct: n(3),
-            });
-            let h = (n(4) != 0.0).then(|| Len {
-                px: n(5),
-                pct: n(6),
-            });
-            if w.is_none() && h.is_none() {
-                LayerSize::Auto
-            } else {
-                LayerSize::Explicit(w, h)
-            }
-        }
-        _ => LayerSize::Auto,
-    }
-}
-
-/// `{ l: [{ i, sz, p, r, o, c, ... }] }` (mask.windows.ts).
-pub fn parse_layers(spec: &str) -> Vec<Layer> {
-    let Ok(root) = serde_json::from_str::<Value>(spec) else {
-        return Vec::new();
-    };
-    let Some(list) = root.get("l").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    list.iter().map(layer_of).collect()
-}
-
-/// One `{ i, sz, p, r, o, c }` layer.
-pub fn layer_of(l: &Value) -> Layer {
-    let p = l
-        .get("p")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let at = |i: usize| p.get(i).map_or(0.0, f);
-    let repeat = match l.get("r") {
-        Some(Value::Array(a)) => (
-            a.first().and_then(Value::as_u64).unwrap_or(0) as u8,
-            a.get(1).and_then(Value::as_u64).unwrap_or(0) as u8,
-        ),
-        Some(v) => {
-            let r = v.as_u64().unwrap_or(0) as u8;
-            (r, r)
-        }
-        None => (0, 0),
-    };
-    Layer {
-        image: l.get("i").and_then(image_of),
-        size: size_of(l.get("sz")),
-        position: (
-            Len {
-                px: at(0),
-                pct: at(1),
-            },
-            Len {
-                px: at(2),
-                pct: at(3),
-            },
-        ),
-        repeat,
-        origin: l.get("o").and_then(Value::as_u64).unwrap_or(1) as u8,
-        clip: l.get("c").and_then(Value::as_u64).unwrap_or(0) as u8,
-    }
-}

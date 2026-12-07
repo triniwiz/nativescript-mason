@@ -11,8 +11,11 @@ namespace winrt::NativeScript::Mason::implementation
     struct Node : NodeT<Node>
     {
         Node(winrt::Windows::Foundation::IInspectable const& engineKeepAlive, ::CMason* mason, ::CMasonNode* node)
-            : m_engine(engineKeepAlive), m_mason(mason), m_node(node) {}
+            : m_engine(engineKeepAlive), m_mason(mason), m_node(node), m_id(node ? mason_node_id(node) : 0) {}
         ~Node();
+
+        // The live wrapper for `node`, so JS gets one object per node.
+        static winrt::NativeScript::Mason::Node Wrap(winrt::Windows::Foundation::IInspectable const& engineKeepAlive, ::CMason* mason, ::CMasonNode* node);
 
         // tree mutation
         void AddChild(winrt::NativeScript::Mason::Node const& child);
@@ -117,6 +120,10 @@ namespace winrt::NativeScript::Mason::implementation
         ::CMason* m_mason{ nullptr };
         ::CMasonNode* m_node{ nullptr };
         winrt::NativeScript::Mason::MeasureFunc m_measure{ nullptr };
+        winrt::NativeScript::Mason::Style m_style{ nullptr };
+        uint64_t m_id{ 0 };
         bool m_destroyed{ false };
+
+        void Unregister() noexcept;
     };
 }

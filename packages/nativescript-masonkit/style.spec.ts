@@ -1,10 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { styleUnderTest, type StyleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { setCssUnitContext } from './units';
 import { style_ } from './symbols';
-import { DECORATION_COLOR_UNSET, isSideList, parseBorderRadiusShorthand, parseCornerShape, parseLinearGradientCss, parseRadialGradientCss, parseTextDecoration, refreshViewportUnits, parseTextDecorationLine, parseTransformOrigin, textDecorationLineToCss } from './style';
+import { StyleWriteProperty } from './style-write-property';
+import { refreshViewportUnits, textDecorationLineToCss } from './style';
+
+const PADDING_BIT = 1n << 15n;
+const BORDER_RADIUS_BIT = 1n << 41n;
 
 // The unit contract these tests encode:
 //
@@ -356,61 +360,6 @@ describe('CSS relative units', () => {
   });
 });
 
-describe('Windows border-radius parsing', () => {
-  // Since core 9.1's shorthand split hands mason the CSS text, a bare parseFloat
-  // turned `1rem` into 1 and `50%` into 50.
-  beforeEach(() => {
-    setCssUnitContext({ rootFontSize: 16, viewportWidth: 400, viewportHeight: 800 });
-  });
-
-  it.each(SCALES)('resolves lengths to dip at scale %i', (scale) => {
-    setScreenScale(scale);
-    const r = parseBorderRadiusShorthand('1rem 10px 12pt 4');
-    expect(r.tl).toEqual({ type: 0, value: 16 });
-    expect(r.tr.value).toBeCloseTo(10, 4);
-    expect(r.br.value).toBeCloseTo(16, 4);
-    expect(r.bl).toEqual({ type: 0, value: 4 });
-  });
-
-  it('keeps a percentage as a 0-1 fraction for native to resolve against the box', () => {
-    const r = parseBorderRadiusShorthand('50%');
-    expect(r.tl).toEqual({ type: 1, value: 0.5 });
-    expect(r.br).toEqual({ type: 1, value: 0.5 });
-  });
-
-  it('expands 2 and 3 values in CSS corner order', () => {
-    expect(parseBorderRadiusShorthand('1px 2px')).toMatchObject({ tl: { value: 1 }, tr: { value: 2 }, br: { value: 1 }, bl: { value: 2 } });
-    expect(parseBorderRadiusShorthand('1px 2px 3px')).toMatchObject({ tl: { value: 1 }, tr: { value: 2 }, br: { value: 3 }, bl: { value: 2 } });
-  });
-
-  it('ignores the vertical radii after a slash', () => {
-    expect(parseBorderRadiusShorthand('8px / 2px').tl).toEqual({ type: 0, value: 8 });
-  });
-});
-
-describe('Windows corner-shape parsing', () => {
-  it('maps keywords to their CSS superellipse parameter', () => {
-    expect(parseCornerShape('round')).toEqual([1, 1, 1, 1]);
-    expect(parseCornerShape('squircle')).toEqual([2, 2, 2, 2]);
-    expect(parseCornerShape('bevel scoop')).toEqual([0, -1, 0, -1]);
-    expect(parseCornerShape('notch square round')).toEqual([-Infinity, Infinity, 1, Infinity]);
-    expect(parseCornerShape('round bevel scoop squircle')).toEqual([1, 0, -1, 2]);
-  });
-
-  it('takes any number or infinity in superellipse()', () => {
-    expect(parseCornerShape('superellipse(1.5)')).toEqual([1.5, 1.5, 1.5, 1.5]);
-    expect(parseCornerShape('superellipse(-2) superellipse(infinity)')).toEqual([-2, Infinity, -2, Infinity]);
-    expect(parseCornerShape('superellipse(-infinity)')).toEqual([-Infinity, -Infinity, -Infinity, -Infinity]);
-  });
-
-  it('rejects unknown tokens', () => {
-    expect(parseCornerShape('superellipse')).toBeNull();
-    expect(parseCornerShape('superellipse(nan)')).toBeNull();
-    expect(parseCornerShape('round wobbly')).toBeNull();
-    expect(parseCornerShape('round round round round round')).toBeNull();
-  });
-});
-
 describe('Windows CSS-string shorthands', () => {
   // `__WINDOWS__` is compiled out here, so these call the handler setPseudoCssStringValue routes to.
   const apply = (t: StyleUnderTest, name: string, value: string) => (t.style as any).applyWindowsCssString(name, value);
@@ -421,86 +370,91 @@ describe('Windows CSS-string shorthands', () => {
     setCssUnitContext({ rootFontSize: 16, viewportWidth: 400, viewportHeight: 800 });
   });
 
-  it('reads the dip suffix paddingCss gives a number', () => {
-    const t = styleUnderTest();
-    apply(t, 'padding', '10dip');
-    expect(sides(t, 'PADDING')).toEqual([10, 10, 10, 10]);
+  // Box shorthands go to mason-core, which parses them straight into the buffer (tested in Rust).
+  function withApplyStyle(result: boolean) {
+    const calls: unknown[][] = [];
+    (globalThis as any).NativeScript = { Mason: { Css: { ApplyStyle: (...args: unknown[]) => (calls.push(args), result) } } };
+    return calls;
+  }
+
+  afterEach(() => {
+    delete (globalThis as any).NativeScript;
   });
 
-  it('resolves rem and keeps percentages as fractions', () => {
+  it('hands box shorthands to mason-core with their property code', () => {
+    const calls = withApplyStyle(true);
     const t = styleUnderTest();
-    apply(t, 'margin', '1rem 5%');
-    expect(sides(t, 'MARGIN')[0]).toBe(16);
-    expect(sides(t, 'MARGIN')[1]).toBeCloseTo(0.05, 6);
-    expect(t.getInt8(K.MARGIN_RIGHT_TYPE)).toBe(TYPE_PERCENT_DIM);
-  });
-
-  it('ignores a side list with an invalid token, as CSS does', () => {
-    const t = styleUnderTest();
-    apply(t, 'margin', '8px');
-    apply(t, 'margin', '1px 2p 3px 4px');
-    expect(sides(t, 'MARGIN')).toEqual([8, 8, 8, 8]);
-  });
-
-  it('accepts lengths, percentages, auto and functions as sides', () => {
-    expect(isSideList('0 auto')).toBe(true);
-    expect(isSideList('1rem 5% -2px .5em')).toBe(true);
-    expect(isSideList('calc(1px + 2px) 4px')).toBe(true);
-    expect(isSideList('10dip')).toBe(true);
-    expect(isSideList('1px 2px 3px 4px 5px')).toBe(false);
-    expect(isSideList('red')).toBe(false);
-  });
-
-  it('applies inset', () => {
-    const t = styleUnderTest();
-    apply(t, 'inset', '1px 2px 3px 4px');
-    expect(sides(t, 'INSET')).toEqual([1, 2, 3, 4]);
-  });
-
-  it('resolves border widths in em', () => {
-    const t = styleUnderTest();
-    apply(t, 'border', '0.5em solid red');
-    expect(t.getFloat32(K.BORDER_TOP_VALUE)).toBe(8);
-  });
-
-  it('writes the text-decoration shorthand and resets omitted longhands', () => {
-    const t = styleUnderTest();
-    apply(t, 'text-decoration-style', 'wavy');
-    apply(t, 'text-decoration', 'underline line-through red');
-    expect(t.getUint8(K.DECORATION_LINE)).toBe(5);
-    expect(t.getUint8(K.DECORATION_STYLE)).toBe(0);
-    expect(t.view.getUint32(K.DECORATION_COLOR, true)).toBe(0xffff0000);
-    expect(t.getUint8(K.DECORATION_LINE_STATE)).toBe(1);
-  });
-
-  it('writes one longhand without touching the others', () => {
-    const t = styleUnderTest();
-    apply(t, 'text-decoration', 'overline dotted');
-    apply(t, 'text-decoration-line', 'none');
-    expect(t.getUint8(K.DECORATION_LINE)).toBe(0);
-    expect(t.getUint8(K.DECORATION_STYLE)).toBe(2);
-  });
-
-  it('writes corner-shape exponents in CSS corner order', () => {
-    const t = styleUnderTest();
-    const corners = () => ['TOP_LEFT', 'TOP_RIGHT', 'BOTTOM_RIGHT', 'BOTTOM_LEFT'].map((c) => t.getFloat32(K[`BORDER_RADIUS_${c}_EXPONENT`]));
-    apply(t, 'corner-shape', 'squircle scoop');
-    expect(corners()).toEqual([2, -1, 2, -1]);
+    (t.style as any).nativeView = {};
+    apply(t, 'padding', '1px 2px');
+    expect(calls[0].slice(1, 3)).toEqual([StyleWriteProperty.Padding, '1px 2px']);
+    // WinRT rejects undefined for a float, so every basis is a number.
+    expect(calls[0].slice(3).map((v) => typeof v)).toEqual(['number', 'number']);
+    expect(t.dirty() & PADDING_BIT).toBe(PADDING_BIT);
     apply(t, 'corner-shape-bottom-left', 'notch');
-    expect(corners()).toEqual([2, -1, 2, -Infinity]);
-    apply(t, 'corner-shape-top-left', 'round bevel');
-    expect(corners()).toEqual([2, -1, 2, -Infinity]);
-    apply(t, 'corner-shape', 'round wobbly');
-    expect(corners()).toEqual([2, -1, 2, -Infinity]);
-    apply(t, 'corner-shape', '');
-    expect(corners()).toEqual([1, 1, 1, 1]);
+    expect(calls[1][1]).toBe(StyleWriteProperty.CornerShapeBottomLeft);
+    expect(t.dirty() & BORDER_RADIUS_BIT).toBe(BORDER_RADIUS_BIT);
   });
 
-  it('ignores a declaration with an unknown token', () => {
+  it('applies an inline style attribute through mason-core and returns the rest', () => {
+    const calls: unknown[][] = [];
+    (globalThis as any).NativeScript = { Mason: { Css: { ApplyDeclarations: (...args: unknown[]) => (calls.push(args), `${PADDING_BIT},0,0,0\u001dbackground-color\u001fred\u001efont-family\u001fserif`) } } };
     const t = styleUnderTest();
-    apply(t, 'text-decoration', 'underline');
-    apply(t, 'text-decoration', 'underline bogus');
-    expect(t.getUint8(K.DECORATION_LINE)).toBe(1);
+    (t.style as any).nativeView = {};
+    expect((t.style as any).applyInlineDeclarations('padding: 4px; background-color: red; font-family: serif')).toEqual([
+      ['background-color', 'red'],
+      ['font-family', 'serif'],
+    ]);
+    expect(calls[0].slice(1).map((v) => typeof v)).toEqual(['string', 'number', 'number']);
+    expect(t.dirty() & PADDING_BIT).toBe(PADDING_BIT);
+    (globalThis as any).NativeScript.Mason.Css.ApplyDeclarations = () => '';
+    expect((t.style as any).applyInlineDeclarations('color: red')).toBeNull();
+  });
+
+  it('resolves calc() first, since mason-core reads none', () => {
+    const calls = withApplyStyle(true);
+    const t = styleUnderTest();
+    (t.style as any).nativeView = {};
+    apply(t, 'margin', 'calc(1px + 2px) 4px');
+    expect(calls[0][2]).toBe('3px 4px');
+  });
+
+  it('commits nothing when mason-core rejects the value', () => {
+    withApplyStyle(false);
+    const t = styleUnderTest();
+    (t.style as any).nativeView = {};
+    apply(t, 'border', '1px 2px');
+    expect(t.dirty()).toBe(-1n);
+  });
+
+  it('routes text-decoration and the border side lists to mason-core', () => {
+    const calls = withApplyStyle(true);
+    const t = styleUnderTest();
+    (t.style as any).nativeView = {};
+    apply(t, 'text-decoration', 'underline red');
+    expect(calls[0][1]).toBe(StyleWriteProperty.TextDecoration);
+    for (const bit of [51n, 52n, 62n, 67n]) expect(t.dirty() & (1n << bit)).toBe(1n << bit);
+    apply(t, 'text-decoration-line', 'none');
+    expect(calls[1][1]).toBe(StyleWriteProperty.TextDecorationLine);
+    apply(t, 'border-color', 'red blue');
+    expect(calls[2][1]).toBe(StyleWriteProperty.BorderColor);
+    apply(t, 'border-width', 'thin');
+    expect(calls[3][1]).toBe(StyleWriteProperty.BorderWidth);
+  });
+
+  it.each([
+    ['transform-origin', StyleWriteProperty.TransformOrigin, 81n],
+    ['object-position', StyleWriteProperty.ObjectPosition, 72n],
+    ['text-indent', StyleWriteProperty.TextIndent, 79n],
+    ['word-spacing', StyleWriteProperty.WordSpacing, 77n],
+    ['font-stretch', StyleWriteProperty.FontStretch, 78n],
+    ['font-variant-numeric', StyleWriteProperty.FontVariantNumeric, 71n],
+  ])('routes %s to mason-core', (name, code, state) => {
+    const calls = withApplyStyle(true);
+    const t = styleUnderTest();
+    (t.style as any).nativeView = {};
+    apply(t, name, '1px');
+    expect(calls[0][1]).toBe(code);
+    expect(t.dirty() & (1n << state)).toBe(1n << state);
   });
 });
 
@@ -534,76 +488,11 @@ describe('resetting a color', () => {
   });
 });
 
-describe('text-decoration parsing', () => {
-  const px = (token: string) => (/^\d+px$/.test(token) ? parseFloat(token) : undefined);
-
-  it('reads tokens in any order', () => {
-    expect(parseTextDecoration('2px dashed #00ff00 overline', px)).toEqual({ line: 2, style: 3, color: 0xff00ff00, thickness: 2 });
-  });
-
-  it('treats currentcolor, auto and none as the initial values', () => {
-    expect(parseTextDecoration('none currentcolor auto', px)).toEqual({ line: 0, style: 0, color: DECORATION_COLOR_UNSET, thickness: 0 });
-  });
-
-  it('keeps spelling and grammar errors as standalone values', () => {
-    expect(parseTextDecorationLine('spelling-error')).toBe(8);
-    expect(parseTextDecorationLine('underline grammar-error')).toBe(16);
+describe('text-decoration serializing', () => {
+  it('names the line bit set', () => {
     expect(textDecorationLineToCss(16)).toBe('grammar-error');
-  });
-
-  it('round-trips the line bit set', () => {
-    expect(parseTextDecorationLine('line-through underline')).toBe(5);
     expect(textDecorationLineToCss(5)).toBe('underline line-through');
     expect(textDecorationLineToCss(0)).toBe('none');
-    expect(parseTextDecorationLine('sideways')).toBeNull();
-  });
-});
-
-describe('gradient length stops', () => {
-  it('keeps a length position apart and places that stop as if it had none', () => {
-    const g = parseLinearGradientCss('repeating-linear-gradient(0deg, red 0px 20px, transparent 20px 40px)')!;
-    expect(g.lengths).toEqual([0, 20, 20, 40]);
-    expect(g.positions).toEqual([null, null, null, null]);
-    expect(g.offsets).toEqual([0, 1 / 3, 2 / 3, 1]);
-    expect(parseLinearGradientCss('linear-gradient(red 10%, blue)')!.lengths).toBeUndefined();
-  });
-
-  it('marks a radial circle with its size keyword or radius', () => {
-    expect(parseRadialGradientCss('radial-gradient(circle, red, blue)')!.circle).toBe(3);
-    expect(parseRadialGradientCss('radial-gradient(circle closest-side at 20% 30%, red, blue)')!.circle).toBe(0);
-    expect(parseRadialGradientCss('radial-gradient(circle 20px, red, blue)')!.circleRadius).toBe(20);
-    expect(parseRadialGradientCss('radial-gradient(red, blue)')!.circle).toBeUndefined();
-    expect(parseRadialGradientCss('radial-gradient(ellipse at top, red, blue)')!.circle).toBeUndefined();
-  });
-});
-
-describe('parseLinearGradientCss', () => {
-  it('separates the interpolation method from the direction', () => {
-    const g = parseLinearGradientCss('linear-gradient(to bottom right in oklab, #6366f1 0%, #d946ef 100%)');
-    expect(g?.angle).toBe(135);
-    expect(g?.interpolation).toBe('oklab');
-    expect(g?.colors.length).toBe(2);
-    expect(g?.offsets).toEqual([0, 1]);
-  });
-
-  it('accepts the method before the direction, alone, or with a hue method', () => {
-    expect(parseLinearGradientCss('linear-gradient(in oklch to right, #f00, #00f)')).toMatchObject({ angle: 90, interpolation: 'oklch' });
-    expect(parseLinearGradientCss('linear-gradient(in oklab, #f00, #00f)')).toMatchObject({ angle: 180, interpolation: 'oklab' });
-    const hue = parseLinearGradientCss('linear-gradient(90deg in oklch longer hue, #f00, #00f)');
-    expect(hue).toMatchObject({ angle: 90, interpolation: 'oklch longer hue' });
-    expect(hue?.colors.length).toBe(2);
-  });
-
-  it('leaves gradients without a method interpolating in sRGB', () => {
-    expect(parseLinearGradientCss('linear-gradient(to right, #f00, #00f)')).toMatchObject({ angle: 90, interpolation: '' });
-  });
-
-  it('reports corner keywords, whose line depends on the box', () => {
-    expect(parseLinearGradientCss('linear-gradient(to bottom right, #f00, #00f)')?.corner).toEqual([1, 1]);
-    expect(parseLinearGradientCss('linear-gradient(to left top in oklab, #f00, #00f)')?.corner).toEqual([-1, -1]);
-    expect(parseLinearGradientCss('linear-gradient(to top right, #f00, #00f)')?.corner).toEqual([1, -1]);
-    expect(parseLinearGradientCss('linear-gradient(to right, #f00, #00f)')?.corner).toBeUndefined();
-    expect(parseLinearGradientCss('linear-gradient(135deg, #f00, #00f)')?.corner).toBeUndefined();
   });
 });
 
@@ -676,29 +565,24 @@ describe('text-spacing-trim', () => {
 });
 
 describe('text-indent', () => {
-  it.each(SCALES)('a length is stored in device pixels at scale %i', (scale) => {
+  // mason-core parses it (tested in Rust); a length is stored in device px.
+  it.each(SCALES)('reads a length back in CSS pixels at scale %i', (scale) => {
     setScreenScale(scale);
     const t = styleUnderTest();
-    assign(t, 'textIndent', '10px');
-    expect(t.getFloat32(K.TEXT_INDENT)).toBeCloseTo(10 * scale, 4);
-    expect(t.getUint8(K.TEXT_INDENT_TYPE)).toBe(0);
-    expect(t.getUint8(K.TEXT_INDENT_STATE)).toBe(1);
+    t.view.setUint8(K.TEXT_INDENT_STATE, 1);
+    t.view.setFloat32(K.TEXT_INDENT, 10 * scale, true);
     expect((t.style as any).textIndent).toBe('10px');
-  });
-
-  it('a percentage keeps its number and the percent type', () => {
-    setScreenScale(2);
-    const t = styleUnderTest();
-    assign(t, 'text-indent', '5% hanging');
-    expect(t.getFloat32(K.TEXT_INDENT)).toBe(5);
-    expect(t.getUint8(K.TEXT_INDENT_TYPE)).toBe(1);
+    t.view.setUint8(K.TEXT_INDENT_TYPE, 1);
+    t.view.setFloat32(K.TEXT_INDENT, 5, true);
     expect((t.style as any).textIndent).toBe('5%');
   });
 
-  it('ignores a value with no length', () => {
+  it('sends a number as CSS pixels', () => {
     const t = styleUnderTest();
-    assign(t, 'textIndent', 'each-line');
-    expect(t.getUint8(K.TEXT_INDENT_STATE)).toBe(0);
+    const calls: unknown[][] = [];
+    (t.style as any).applyStyleWrite = (...args: unknown[]) => calls.push(args);
+    assign(t, 'textIndent', 12);
+    expect(calls).toEqual([['text-indent', StyleWriteProperty.TextIndent, 12]]);
   });
 });
 
@@ -723,32 +607,25 @@ describe('line-clamp', () => {
   });
 });
 
-describe('transform-origin', () => {
+describe('transform-origin and object-position', () => {
   beforeEach(() => setScreenScale(2));
 
-  it.each([
-    ['center', [1, 50, 1, 50]],
-    ['top left', [1, 0, 1, 0]],
-    ['left top', [1, 0, 1, 0]],
-    ['top', [1, 50, 1, 0]],
-    ['right', [1, 100, 1, 50]],
-    ['bottom center', [1, 50, 1, 100]],
-    ['10px 20%', [0, 20, 1, 20]],
-    ['25% 75% 10px', [1, 25, 1, 75]],
-  ])('%s', (value, [xType, x, yType, y]) => {
-    expect(parseTransformOrigin(value)).toEqual({ xType, x, yType, y });
-  });
-
-  it.each(['', 'left right', 'bottom 10px', 'a b c d'])('rejects "%s"', (value) => {
-    expect(parseTransformOrigin(value)).toBeNull();
-  });
-
-  it('round-trips through the buffer in CSS pixels', () => {
+  // mason-core parses both (tested in Rust); lengths are stored in device px.
+  it('read back in CSS pixels', () => {
     const t = styleUnderTest();
-    assign(t, 'transformOrigin', '10px 20%');
-    expect(t.getUint8(K.TRANSFORM_ORIGIN_STATE)).toBe(1);
-    expect(t.getFloat32(K.TRANSFORM_ORIGIN_X_VALUE)).toBe(20);
+    t.view.setUint8(K.TRANSFORM_ORIGIN_STATE, 1);
+    t.view.setUint8(K.TRANSFORM_ORIGIN_X_TYPE, 0);
+    t.view.setFloat32(K.TRANSFORM_ORIGIN_X_VALUE, 20, true);
+    t.view.setUint8(K.TRANSFORM_ORIGIN_Y_TYPE, 1);
+    t.view.setFloat32(K.TRANSFORM_ORIGIN_Y_VALUE, 20, true);
     expect((t.style as any).transformOrigin).toBe('10px 20%');
+    expect((t.style as any).objectPosition).toBe('50% 50%');
+    t.view.setUint8(K.OBJECT_POSITION_STATE, 1);
+    t.view.setUint8(K.OBJECT_POSITION_X_TYPE, 1);
+    t.view.setFloat32(K.OBJECT_POSITION_X_VALUE, 100, true);
+    t.view.setUint8(K.OBJECT_POSITION_Y_TYPE, 0);
+    t.view.setFloat32(K.OBJECT_POSITION_Y_VALUE, 8, true);
+    expect((t.style as any).objectPosition).toBe('100% 4px');
   });
 });
 

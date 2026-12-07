@@ -2,8 +2,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Text.h>
 #include "Node.h"
 #include "StyleKeys.h"
@@ -11,8 +9,8 @@
 
 namespace mason_form
 {
-    namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
-    namespace muxm = winrt::Microsoft::UI::Xaml::Media;
+    namespace muxc = winrt::xaml::Controls;
+    namespace muxm = winrt::xaml::Media;
 
     struct TextStyle
     {
@@ -52,7 +50,7 @@ namespace mason_form
         s.hasBackground = (bg >> 24) != 0;
     }
 
-    inline void OverrideTheme(muxc::Control const& control, std::initializer_list<const wchar_t*> keys, winrt::Microsoft::UI::Xaml::Media::Brush const& brush)
+    inline void OverrideTheme(muxc::Control const& control, std::initializer_list<const wchar_t*> keys, winrt::xaml::Media::Brush const& brush)
     {
         auto resources = control.Resources();
         for (auto key : keys)
@@ -65,7 +63,7 @@ namespace mason_form
 
     inline void StripFieldChrome(muxc::Control const& control)
     {
-        namespace mux = winrt::Microsoft::UI::Xaml;
+        namespace mux = winrt::xaml;
         control.MinWidth(0);
         control.MinHeight(0);
         control.Padding(mux::Thickness{});
@@ -80,7 +78,7 @@ namespace mason_form
 
     inline void RefreshTheme(muxc::Control const& control)
     {
-        namespace mux = winrt::Microsoft::UI::Xaml;
+        namespace mux = winrt::xaml;
         const auto theme = control.RequestedTheme();
         control.RequestedTheme(theme == mux::ElementTheme::Light ? mux::ElementTheme::Dark : mux::ElementTheme::Light);
         control.RequestedTheme(theme);
@@ -128,7 +126,7 @@ namespace mason_form
         else control.ClearValue(muxc::Control::CharacterSpacingProperty());
         if (auto tb = control.try_as<muxc::TextBox>())
         {
-            namespace mux = winrt::Microsoft::UI::Xaml;
+            namespace mux = winrt::xaml;
             mux::TextAlignment a = mux::TextAlignment::Left;
             switch (s.textAlign)
             {

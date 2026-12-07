@@ -1,9 +1,11 @@
 use mason_core::{Mason, NodeRef};
 use std::ffi::{c_char, c_int, c_void, CStr};
 
+pub mod background;
 pub mod ffi;
 pub mod node;
 pub mod style;
+pub mod svg;
 pub mod util;
 
 #[derive(Debug)]

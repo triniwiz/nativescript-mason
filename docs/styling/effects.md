@@ -143,7 +143,7 @@ All mask gradients work on every platform, including `conic-gradient()` and the 
 .card { clip-path: inset(0 round 16px); }
 ```
 
-Supported shapes: `inset()`, `rect()`, `xywh()` (all with an optional `round` radius), `circle()` and `ellipse()` (with `at <position>`), `polygon()` and `path()` (with an optional fill rule). A reference box (`border-box`, `padding-box`, `content-box`, ...) can follow the shape, or be used alone to clip to that box with its border radii. `url()` and invalid values behave as `none`.
+Supported shapes: `inset()`, `rect()`, `xywh()` (all with an optional `round` radius), `circle()` and `ellipse()` (with `closest-side`, `farthest-side`, `closest-corner` or `farthest-corner` radii and `at <position>`), `polygon()` and `path()` (with an optional fill rule). A reference box (`border-box`, `padding-box`, `content-box`, ...) can follow the shape, or be used alone to clip to that box with its border radii. `url()` and invalid values behave as `none`.
 
 Supported on iOS, Android, Windows and Linux, including hit testing against the shape.
 

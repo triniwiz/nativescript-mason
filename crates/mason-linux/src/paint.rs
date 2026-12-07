@@ -1,6 +1,7 @@
 //! GSK painting: shadows, backgrounds, borders, clip, children in z-order.
 
 use crate::css::{self, Filter, Image, Layer, LayerSize, Stop};
+use mason_core::css::background::Gradient;
 use crate::element::{Element, Kind};
 use crate::engine::StyleView;
 use gtk::prelude::*;
@@ -14,6 +15,19 @@ pub fn rgba(argb: u32) -> gdk::RGBA {
         (argb & 0xff) as f32 / 255.0,
         ((argb >> 24) & 0xff) as f32 / 255.0,
     )
+}
+
+/// The `color` that `currentColor` means for `el`: its own or the nearest ancestor's.
+pub fn current_color(el: &Element) -> u32 {
+    let mut cur = Some(el.clone());
+    while let Some(e) = cur {
+        let style = e.style();
+        if style.u8(StyleKeys::FONT_COLOR_STATE) != 0 {
+            return style.u32(StyleKeys::FONT_COLOR);
+        }
+        cur = Element::mason_parent(e.upcast_ref());
+    }
+    crate::svg::DEFAULT_COLOR
 }
 
 /// Corner radii (x, y) as tl, tr, br, bl, resolved against the box.
@@ -507,7 +521,7 @@ pub fn linear_points(
     let deg = match corner {
         Some((cx, cy)) if cx != 0.0 || cy != 0.0 => {
             // "to <corner>": perpendicular to the diagonal through the other two corners
-            let a = (h / w).atan().to_degrees();
+            let a = (w / h).atan().to_degrees();
             match (cx.signum() as i32, cy.signum() as i32) {
                 (1, -1) => 90.0 - a,
                 (1, 1) => 90.0 + a,
@@ -602,14 +616,85 @@ pub fn draw_image(
             let c = graphene::Point::new(x + center.0 * w, y + center.1 * h);
             s.append_conic_gradient(&rect, &c, *angle, &color_stops(stops));
         }
+        Image::Gradient(g) => draw_gradient(el, s, g, rect),
         Image::Url { src } => {
             if let Some(texture) = crate::image::texture_for(src, el.upcast_ref()) {
                 let (tw, th) = (texture.width() as f32, texture.height() as f32);
                 let dest = fit_rect(fit, align, tw, th, rect);
+                let scale = el.scale_factor().max(1) as f32;
+                let (dw, dh) = (dest.width() * scale, dest.height() * scale);
+                let texture = crate::image::texture_at(src, el, dw, dh).unwrap_or(texture);
                 s.push_clip(&rect);
                 s.append_texture(&texture, &dest);
                 s.pop();
             }
+        }
+    }
+}
+
+fn draw_gradient(el: &Element, s: &gtk::Snapshot, g: &Gradient, rect: graphene::Rect) {
+    use crate::background::{point, radii, resolve_stops};
+    use mason_core::css::background::{GradientKind, LinearDirection};
+    let (x, y, w, h) = (rect.x(), rect.y(), rect.width(), rect.height());
+    let viewport = el
+        .root()
+        .map_or((w, h), |r| (r.width() as f32, r.height() as f32));
+    let style = el.style();
+    let current = if style.u8(StyleKeys::FONT_COLOR_STATE) != 0 {
+        style.u32(StyleKeys::FONT_COLOR)
+    } else {
+        0xff00_0000
+    };
+    match g.kind {
+        GradientKind::Linear => {
+            let (angle, corner) = match g.direction {
+                LinearDirection::Angle(a) => (a, None),
+                LinearDirection::Corner { x, y } => (0.0, Some((x as f32, y as f32))),
+            };
+            let (start, end) = linear_points(angle, corner, &rect);
+            let (dx, dy) = (end.x() - start.x(), end.y() - start.y());
+            let stops = resolve_stops(g, dx.hypot(dy), current, viewport);
+            if stops.len() < 2 {
+                if let Some(st) = stops.first() {
+                    s.append_color(&rgba(st.argb), &rect);
+                }
+                return;
+            }
+            let (from, to, stops) = css::ramp(&stops, &Default::default(), dx.hypot(dy), g.repeating);
+            let at = |t: f32| graphene::Point::new(start.x() + dx * t, start.y() + dy * t);
+            let (start, end) = (at(from), at(to));
+            let stops = color_stops(&stops);
+            if g.repeating {
+                s.append_repeating_linear_gradient(&rect, &start, &end, &stops);
+            } else {
+                s.append_linear_gradient(&rect, &start, &end, &stops);
+            }
+        }
+        GradientKind::Radial => {
+            let (cx, cy) = point(&g.position.x, &g.position.y, w, h, viewport);
+            let (rx, ry) = radii(g, cx, cy, w, h, viewport);
+            let stops = resolve_stops(g, rx, current, viewport);
+            if stops.len() < 2 {
+                return;
+            }
+            let (from, to, stops) = css::ramp(&stops, &Default::default(), rx, g.repeating);
+            let (from, to) = (from.max(0.0), to.max(from.max(0.0) + 1e-4));
+            let c = graphene::Point::new(x + cx, y + cy);
+            let stops = color_stops(&stops);
+            if g.repeating {
+                s.append_repeating_radial_gradient(&rect, &c, rx, ry, from, to, &stops);
+            } else {
+                s.append_radial_gradient(&rect, &c, rx, ry, from, to, &stops);
+            }
+        }
+        GradientKind::Conic => {
+            let (cx, cy) = point(&g.position.x, &g.position.y, w, h, viewport);
+            let stops = resolve_stops(g, 0.0, current, viewport);
+            if stops.len() < 2 {
+                return;
+            }
+            let c = graphene::Point::new(x + cx, y + cy);
+            s.append_conic_gradient(&rect, &c, g.from_deg, &color_stops(&stops));
         }
     }
 }

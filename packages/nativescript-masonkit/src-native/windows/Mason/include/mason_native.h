@@ -21,6 +21,25 @@ typedef struct CMason CMason;
 
 typedef struct CMasonNode CMasonNode;
 
+/**
+ * A shaped run being reported by a `CSvgShapeFn`.
+ */
+typedef struct CSvgShapeResult CSvgShapeResult;
+
+/**
+ * Shapes `text` for `<text>` layout and reports the run with `mason_svg_shape_result`. `families`
+ * is the font-family list joined by U+001F.
+ */
+typedef void (*CSvgShapeFn)(void *ctx,
+                            const char *text,
+                            const char *families,
+                            float size,
+                            int32_t weight,
+                            bool italic,
+                            float letter_spacing,
+                            float word_spacing,
+                            struct CSvgShapeResult *out);
+
 typedef struct CMasonInlineTextSegment {
   float width;
   float ascent;
@@ -109,6 +128,8 @@ bool mason_node_is_equal(struct CMasonNode *node_a, struct CMasonNode *node_b);
 void mason_node_array_destroy(struct NodeArray *array);
 
 void mason_node_destroy(struct CMasonNode *node);
+
+uint64_t mason_node_id(const struct CMasonNode *node);
 
 struct CMasonNode *mason_node_new_image_node(struct CMason *mason);
 
@@ -475,6 +496,89 @@ void mason_style_release_style_buffer(struct CMasonBuffer *buffer);
 
 struct CMasonBuffer *mason_style_get_style_buffer(struct CMason *mason, struct CMasonNode *node);
 
+struct CMasonBuffer *mason_style_set_background(struct CMason *mason,
+                                                struct CMasonNode *node,
+                                                uint8_t property,
+                                                const char *value);
+
+struct CMasonBuffer *mason_style_get_background_buffer(struct CMason *mason, struct CMasonNode *node);
+
+char *mason_style_get_background_css(struct CMason *mason, struct CMasonNode *node, uint8_t property);
+
+struct CMasonBuffer *mason_css_parse_images(const char *value);
+
+struct CMasonBuffer *mason_css_parse_mask(const char *const *longhands);
+
+struct CMasonBuffer *mason_css_parse_clip_path(const char *value);
+
+struct CMasonBuffer *mason_css_parse_nine_slice(const char *const *longhands, bool mask);
+
+struct CMasonBuffer *mason_css_parse_nine_slice_shorthand(const char *value, bool mask);
+
+struct CMasonBuffer *mason_css_parse_filter(const char *value);
+
+struct CMasonBuffer *mason_css_parse_shadows(const char *value, bool text);
+
+struct CMasonBuffer *mason_css_parse_transform(const char *value);
+
+struct CMasonBuffer *mason_css_transform_style_region(const char *value,
+                                                     float em,
+                                                     float rem,
+                                                     float viewport_width,
+                                                     float viewport_height);
+
+bool mason_css_transform_affine(const char *value,
+                                float width,
+                                float height,
+                                float em,
+                                float rem,
+                                float viewport_width,
+                                float viewport_height,
+                                float *out);
+
+struct CMasonBuffer *mason_css_shadow_steps(const char *value,
+                                           bool text,
+                                           float em,
+                                           float rem,
+                                           float viewport_width,
+                                           float viewport_height,
+                                           uint32_t current_argb);
+
+struct CMasonBuffer *mason_css_filter_steps(const char *value,
+                                           float em,
+                                           float rem,
+                                           float viewport_width,
+                                           float viewport_height,
+                                           uint32_t current_argb);
+
+uint8_t *mason_style_prepare_mut_ptr(struct CMason *mason, struct CMasonNode *node);
+
+bool mason_css_apply_style(uint8_t property,
+                         const char *value,
+                         float em,
+                         float rem,
+                         float viewport_width,
+                         float viewport_height,
+                         float scale,
+                         uint32_t current_argb,
+                         uint8_t *buffer,
+                         uintptr_t len);
+
+uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);
+
+char *mason_css_apply_declarations(const char *block,
+                                   float em,
+                                   float rem,
+                                   float viewport_width,
+                                   float viewport_height,
+                                   float scale,
+                                   uint32_t current_argb,
+                                   uint8_t *buffer,
+                                   uintptr_t len,
+                                   uint64_t *out_state);
+
+void mason_background_buffer_release(struct CMasonBuffer *buffer);
+
 const uint8_t *mason_style_get_style_data(struct CMason *mason, struct CMasonNode *node, uintptr_t *out_len);
 
 char *mason_style_get_grid_area_css(struct CMason *mason, struct CMasonNode *node);
@@ -506,8 +610,28 @@ struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int3
 
 void mason_util_destroy_string(char *string);
 
+/**
+ * Reports a shaped run: metrics, then the outline as css::path tags and coordinates.
+ */
+void mason_svg_shape_result(struct CSvgShapeResult *out,
+                            float advance,
+                            float ascent,
+                            float descent,
+                            float x_height,
+                            const float *commands,
+                            uintptr_t count);
+
+/**
+ * Parses an SVG document into an svg-buffer.schema buffer, shaping `<text>` through `shape`.
+ * Null when it isn't a usable SVG; release with `mason_svg_buffer_release`.
+ */
+struct CMasonBuffer *mason_svg_parse(const char *svg, CSvgShapeFn shape, void *ctx);
+
+void mason_svg_buffer_release(struct CMasonBuffer *buffer);
+
 #if defined(__cplusplus)
 }  // extern "C"
 #endif
+
 
 #endif  /* MASON_C_H */

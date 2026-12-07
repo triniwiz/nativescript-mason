@@ -66,17 +66,32 @@ public class HTMLParser: NSObject {
   /// Never rendered: these and their content are left out of the tree.
   private static let droppedElements: Set<String> = ["style", "script", "title", "head", "meta", "link", "base"]
 
+  private static let lt = UInt8(ascii: "<"), gt = UInt8(ascii: ">"), slash = UInt8(ascii: "/"), equals = UInt8(ascii: "=")
+  private static let bang = UInt8(ascii: "!"), question = UInt8(ascii: "?"), dash = UInt8(ascii: "-")
+  private static let doubleQuote = UInt8(ascii: "\""), singleQuote = UInt8(ascii: "'")
+
+  @inline(__always) private static func isSpace(_ b: UInt8) -> Bool {
+    return b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0C
+  }
+
+  /// Every delimiter is ASCII, so the scan runs over UTF-8 bytes and each token is decoded once.
   private func tokenize(_ html: String) -> [Token] {
     var tokens: [Token] = []
-    let chars = Array(html)
-    let len = chars.count
+    let bytes = Array(html.utf8)
+    let len = bytes.count
     var i = 0
+    func string(_ start: Int, _ end: Int) -> String { String(decoding: bytes[start..<end], as: UTF8.self) }
+    func lowercased(_ start: Int, _ end: Int) -> String {
+      var ascii = true
+      for k in start..<end where bytes[k] >= 0x80 || (bytes[k] >= 0x41 && bytes[k] <= 0x5A) { ascii = false; break }
+      return ascii ? string(start, end) : string(start, end).lowercased()
+    }
 
     while i < len {
-      if chars[i] == "<" {
+      if bytes[i] == Self.lt {
         // Check for comment <!-- ... -->
-        if i + 3 < len && chars[i+1] == "!" && chars[i+2] == "-" && chars[i+3] == "-" {
-          if let endIdx = findCommentEnd(chars, from: i + 4) {
+        if i + 3 < len && bytes[i+1] == Self.bang && bytes[i+2] == Self.dash && bytes[i+3] == Self.dash {
+          if let endIdx = findCommentEnd(bytes, from: i + 4) {
             i = endIdx
             continue
           }
@@ -84,9 +99,9 @@ public class HTMLParser: NSObject {
 
         // `<!doctype html>`, `<?xml ...?>` and `<![CDATA[...]]>` are not tags;
         // skip them so they don't parse as a "!doctype" tag.
-        if i + 1 < len && (chars[i+1] == "!" || chars[i+1] == "?") {
+        if i + 1 < len && (bytes[i+1] == Self.bang || bytes[i+1] == Self.question) {
           var j = i + 2
-          while j < len && chars[j] != ">" { j += 1 }
+          while j < len && bytes[j] != Self.gt { j += 1 }
           i = j < len ? j + 1 : len
           continue
         }
@@ -95,28 +110,28 @@ public class HTMLParser: NSObject {
         i += 1
 
         // Skip whitespace after <
-        while i < len && chars[i].isWhitespace { i += 1 }
+        while i < len && Self.isSpace(bytes[i]) { i += 1 }
 
-        let isClosing = i < len && chars[i] == "/"
+        let isClosing = i < len && bytes[i] == Self.slash
         if isClosing { i += 1 }
 
         // Parse tag name
         let nameStart = i
-        while i < len && chars[i] != ">" && chars[i] != "/" && !chars[i].isWhitespace {
+        while i < len && bytes[i] != Self.gt && bytes[i] != Self.slash && !Self.isSpace(bytes[i]) {
           i += 1
         }
-        let tagName = String(chars[nameStart..<i]).lowercased()
+        let tagName = lowercased(nameStart, i)
 
         if tagName.isEmpty {
           // Malformed tag, treat as text
-          tokens.append(.text(String(chars[tagStart...tagStart])))
+          tokens.append(.text("<"))
           i = tagStart + 1
           continue
         }
 
         if isClosing {
           // Skip to >
-          while i < len && chars[i] != ">" { i += 1 }
+          while i < len && bytes[i] != Self.gt { i += 1 }
           if i < len { i += 1 }
           tokens.append(.closeTag(name: tagName))
           continue
@@ -124,42 +139,42 @@ public class HTMLParser: NSObject {
 
         // Parse attributes
         var attributes: [String: String] = [:]
-        while i < len && chars[i] != ">" && chars[i] != "/" {
+        while i < len && bytes[i] != Self.gt && bytes[i] != Self.slash {
           // Skip whitespace
-          while i < len && chars[i].isWhitespace { i += 1 }
-          if i >= len || chars[i] == ">" || chars[i] == "/" { break }
+          while i < len && Self.isSpace(bytes[i]) { i += 1 }
+          if i >= len || bytes[i] == Self.gt || bytes[i] == Self.slash { break }
 
           // Attribute name
           let attrNameStart = i
-          while i < len && chars[i] != "=" && chars[i] != ">" && chars[i] != "/" && !chars[i].isWhitespace {
+          while i < len && bytes[i] != Self.equals && bytes[i] != Self.gt && bytes[i] != Self.slash && !Self.isSpace(bytes[i]) {
             i += 1
           }
-          let attrName = String(chars[attrNameStart..<i]).lowercased()
+          let attrName = lowercased(attrNameStart, i)
           if attrName.isEmpty { break }
 
           // Skip whitespace
-          while i < len && chars[i].isWhitespace { i += 1 }
+          while i < len && Self.isSpace(bytes[i]) { i += 1 }
 
           var attrValue = ""
-          if i < len && chars[i] == "=" {
+          if i < len && bytes[i] == Self.equals {
             i += 1
             // Skip whitespace
-            while i < len && chars[i].isWhitespace { i += 1 }
+            while i < len && Self.isSpace(bytes[i]) { i += 1 }
 
-            if i < len && (chars[i] == "\"" || chars[i] == "'") {
-              let quote = chars[i]
+            if i < len && (bytes[i] == Self.doubleQuote || bytes[i] == Self.singleQuote) {
+              let quote = bytes[i]
               i += 1
               let valStart = i
-              while i < len && chars[i] != quote { i += 1 }
-              attrValue = String(chars[valStart..<i])
+              while i < len && bytes[i] != quote { i += 1 }
+              attrValue = string(valStart, i)
               if i < len { i += 1 } // skip closing quote
             } else {
               // Unquoted value
               let valStart = i
-              while i < len && !chars[i].isWhitespace && chars[i] != ">" && chars[i] != "/" {
+              while i < len && !Self.isSpace(bytes[i]) && bytes[i] != Self.gt && bytes[i] != Self.slash {
                 i += 1
               }
-              attrValue = String(chars[valStart..<i])
+              attrValue = string(valStart, i)
             }
           }
 
@@ -167,11 +182,11 @@ public class HTMLParser: NSObject {
         }
 
         var selfClosing = false
-        if i < len && chars[i] == "/" {
+        if i < len && bytes[i] == Self.slash {
           selfClosing = true
           i += 1
         }
-        if i < len && chars[i] == ">" { i += 1 }
+        if i < len && bytes[i] == Self.gt { i += 1 }
 
         if HTMLParser.voidElements.contains(tagName) {
           selfClosing = true
@@ -181,15 +196,16 @@ public class HTMLParser: NSObject {
         // to the matching close tag.
         if !selfClosing && HTMLParser.rawTextElements.contains(tagName) {
           tokens.append(.openTag(name: tagName, attributes: attributes, selfClosing: false))
-          let closing = Array("</" + tagName)
+          let closing = Array(("</" + tagName).utf8)
           let bodyStart = i
           var j = i
           var found = -1
           while j + closing.count <= len {
             var matches = true
-            for k in 0..<closing.count where Character(chars[j + k].lowercased()) != closing[k] {
-              matches = false
-              break
+            for k in 0..<closing.count {
+              var b = bytes[j + k]
+              if b >= 0x41 && b <= 0x5A { b |= 0x20 }
+              if b != closing[k] { matches = false; break }
             }
             if matches {
               found = j
@@ -199,11 +215,11 @@ public class HTMLParser: NSObject {
           }
           let bodyEnd = found >= 0 ? found : len
           if bodyEnd > bodyStart {
-            tokens.append(.text(String(chars[bodyStart..<bodyEnd])))
+            tokens.append(.text(string(bodyStart, bodyEnd)))
           }
           i = bodyEnd
           if found >= 0 {
-            while i < len && chars[i] != ">" { i += 1 }
+            while i < len && bytes[i] != Self.gt { i += 1 }
             if i < len { i += 1 }
             tokens.append(.closeTag(name: tagName))
           }
@@ -214,8 +230,13 @@ public class HTMLParser: NSObject {
       } else {
         // Text content
         let textStart = i
-        while i < len && chars[i] != "<" { i += 1 }
-        let text = decodeEntities(String(chars[textStart..<i]))
+        var entity = false
+        while i < len && bytes[i] != Self.lt {
+          if bytes[i] == UInt8(ascii: "&") { entity = true }
+          i += 1
+        }
+        let raw = string(textStart, i)
+        let text = entity ? decodeEntities(raw) : raw
         if !text.isEmpty {
           tokens.append(.text(text))
         }
@@ -225,11 +246,11 @@ public class HTMLParser: NSObject {
     return tokens
   }
 
-  private func findCommentEnd(_ chars: [Character], from start: Int) -> Int? {
+  private func findCommentEnd(_ bytes: [UInt8], from start: Int) -> Int? {
     var i = start
-    let len = chars.count
+    let len = bytes.count
     while i + 2 < len {
-      if chars[i] == "-" && chars[i+1] == "-" && chars[i+2] == ">" {
+      if bytes[i] == Self.dash && bytes[i+1] == Self.dash && bytes[i+2] == Self.gt {
         return i + 3
       }
       i += 1
@@ -513,110 +534,46 @@ public class HTMLParser: NSObject {
   /// every run of whitespace becomes one space, and a run that is *only*
   /// whitespace disappears. A single space around markup is kept, because
   /// `a <b>b</b>` needs the gap.
+  /// Runs of HTML (ASCII) whitespace become one space; a no-break space is kept.
   static func collapseWhitespace(_ text: String) -> String {
     if text.isEmpty { return text }
-    if text.allSatisfy({ $0.isWhitespace }) { return "" }
-    var out = ""
+    var out: [UInt8] = []
+    out.reserveCapacity(text.utf8.count)
     var inWhitespace = false
-    for ch in text {
-      if ch.isWhitespace {
+    var changed = false
+    for byte in text.utf8 {
+      if isSpace(byte) {
+        if inWhitespace || byte != 0x20 { changed = true }
         inWhitespace = true
       } else {
-        if inWhitespace { out.append(" ") }
+        if inWhitespace { out.append(0x20) }
         inWhitespace = false
-        out.append(ch)
+        out.append(byte)
       }
     }
-    if inWhitespace { out.append(" ") }
-    return out
-  }
-
-  /// Split an inline `style` attribute into (property, value) pairs.
-  ///
-  /// A plain `split(separator: ";")` breaks any value containing a semicolon
-  /// inside parentheses or quotes — `background-image: url(data:image/png;base64,...)`
-  /// and `font-family: "A;B"` both came apart — and the same applies to the `:`
-  /// split, which a `url(http://...)` value defeats.
-  static func splitDeclarations(_ styleString: String) -> [(String, String)] {
-    var out: [(String, String)] = []
-    for declaration in splitTopLevel(styleString, separator: ";") {
-      guard let colon = indexOfTopLevel(declaration, target: ":"), colon > 0 else { continue }
-      let property = String(declaration.prefix(colon)).trimmingCharacters(in: .whitespaces).lowercased()
-      let value = String(declaration.dropFirst(colon + 1)).trimmingCharacters(in: .whitespaces)
-      if !property.isEmpty && !value.isEmpty {
-        out.append((property, value))
-      }
-    }
-    return out
-  }
-
-  /// Split on `separator`, ignoring occurrences inside quotes or parentheses.
-  static func splitTopLevel(_ input: String, separator: Character) -> [String] {
-    var out: [String] = []
-    var current = ""
-    var depth = 0
-    var quote: Character? = nil
-    for ch in input {
-      if let q = quote {
-        if ch == q { quote = nil }
-        current.append(ch)
-      } else if ch == "\"" || ch == "'" {
-        quote = ch
-        current.append(ch)
-      } else if ch == "(" {
-        depth += 1
-        current.append(ch)
-      } else if ch == ")" {
-        if depth > 0 { depth -= 1 }
-        current.append(ch)
-      } else if ch == separator && depth == 0 {
-        out.append(current)
-        current = ""
-      } else {
-        current.append(ch)
-      }
-    }
-    out.append(current)
-    return out
-  }
-
-  /// Offset of the first `target` outside quotes and parentheses, or nil.
-  static func indexOfTopLevel(_ input: String, target: Character) -> Int? {
-    var depth = 0
-    var quote: Character? = nil
-    for (index, ch) in input.enumerated() {
-      if let q = quote {
-        if ch == q { quote = nil }
-      } else if ch == "\"" || ch == "'" {
-        quote = ch
-      } else if ch == "(" {
-        depth += 1
-      } else if ch == ")" {
-        if depth > 0 { depth -= 1 }
-      } else if ch == target && depth == 0 {
-        return index
-      }
-    }
-    return nil
+    if out.isEmpty { return "" }
+    if inWhitespace { out.append(0x20) }
+    return changed ? String(decoding: out, as: UTF8.self) : text
   }
 
   private func applyInlineStyle(_ styleString: String, to element: MasonElement) {
-    let declarations = Self.splitDeclarations(styleString)
-    element.configure { style in
-      for (property, value) in declarations {
-        applyStyleProperty(property, value: value, to: style)
-      }
-    }
-    let viewport = declarations.filter { hasViewportUnit($0.1) }
-    if !viewport.isEmpty {
-      Self.viewportStyles.setObject(ViewportDeclarations(viewport), forKey: element.uiView)
+    element.configure { style in applyDeclarations(styleString, to: style) }
+    if hasViewportUnit(styleString) {
+      Self.viewportStyles.setObject(ViewportDeclarations(styleString), forKey: element.uiView)
       NSCMason.watchViewport()
     }
   }
 
+  /// mason-core applies the buffer properties; the rest go through the style's own setters.
+  private func applyDeclarations(_ block: String, to style: MasonStyle) {
+    for (property, value) in style.applyDeclarations(block) {
+      applyStyleProperty(property, value: value, to: style)
+    }
+  }
+
   private final class ViewportDeclarations {
-    let list: [(String, String)]
-    init(_ list: [(String, String)]) { self.list = list }
+    let block: String
+    init(_ block: String) { self.block = block }
   }
 
   // Inline declarations that used vw/vh/vmin/vmax, applied again when the window resizes.
@@ -628,270 +585,19 @@ public class HTMLParser: NSObject {
     let parser = HTMLParser(mason: NSCMason.shared)
     for view in views {
       guard let element = view as? MasonElement, let declarations = viewportStyles.object(forKey: view) else { continue }
-      element.configure { style in
-        for (property, value) in declarations.list {
-          parser.applyStyleProperty(property, value: value, to: style)
-        }
-      }
+      element.configure { style in parser.applyDeclarations(declarations.block, to: style) }
     }
   }
 
+  /// The declarations mason-core leaves for the platform: non-buffer values with their own parsers.
   private func applyStyleProperty(_ property: String, value: String, to style: MasonStyle) {
     switch property {
-    case "display":
-      switch value {
-      case "flex": style.display = .Flex
-      case "grid": style.display = .Grid
-      case "block": style.display = .Block
-      case "inline": style.display = .Inline
-      case "inline-block": style.display = .InlineBlock
-      case "inline-flex": style.display = .InlineFlex
-      case "inline-grid": style.display = .InlineGrid
-      case "none": style.display = .None
-      default: break
-      }
-
-    case "flex-direction":
-      switch value {
-      case "row": style.flexDirection = .Row
-      case "column": style.flexDirection = .Column
-      case "row-reverse": style.flexDirection = .RowReverse
-      case "column-reverse": style.flexDirection = .ColumnReverse
-      default: break
-      }
-
-    case "justify-content":
-      switch value {
-      case "flex-start", "start": style.justifyContent = .Start
-      case "flex-end", "end": style.justifyContent = .End
-      case "center": style.justifyContent = .Center
-      case "space-between": style.justifyContent = .SpaceBetween
-      case "space-around": style.justifyContent = .SpaceAround
-      case "space-evenly": style.justifyContent = .SpaceEvenly
-      default: break
-      }
-
-    case "align-items":
-      switch value {
-      case "flex-start", "start": style.alignItems = .Start
-      case "flex-end", "end": style.alignItems = .End
-      case "center": style.alignItems = .Center
-      case "stretch": style.alignItems = .Stretch
-      case "baseline": style.alignItems = .Baseline
-      default: break
-      }
-
-    case "align-self":
-      switch value {
-      case "flex-start", "start": style.alignSelf = .Start
-      case "flex-end", "end": style.alignSelf = .End
-      case "center": style.alignSelf = .Center
-      case "stretch": style.alignSelf = .Stretch
-      case "baseline": style.alignSelf = .Baseline
-      default: break
-      }
-
-    case "flex-wrap":
-      switch value {
-      case "nowrap": style.flexWrap = .NoWrap
-      case "wrap": style.flexWrap = .Wrap
-      case "wrap-reverse": style.flexWrap = .WrapReverse
-      default: break
-      }
-
-    case "flex-grow":
-      if let v = Float(value) { style.flexGrow = v }
-
-    case "flex-shrink":
-      if let v = Float(value) { style.flexShrink = v }
-
-    case "gap":
-      // `gap` accepts one value (both axes) or two (`row-gap column-gap`).
-      let gapTokens = value.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-      if gapTokens.count >= 2,
-         let row = parseDimension(gapTokens[0]),
-         let column = parseDimension(gapTokens[1]) {
-        style.gap = MasonSize(row, column)
-      } else if let v = parseDimension(value) {
-        style.gap = MasonSize(v, v)
-      }
-
-    case "color":
-      if let c = parseColor(value) {
-        style.color = c
-      }
-
     case "background-color":
       if let c = parseColor(value) {
         style.backgroundColor = c
       }
-
-    case "font-size":
-      if let v = parseFloatValue(value) {
-        style.fontSize = Float(v)
-      }
-
-    case "font-weight":
-      style.fontWeight = value
-
-    case "width":
-      if let v = parseDimensionAuto(value) { style.width = v }
-    case "height":
-      if let v = parseDimensionAuto(value) { style.height = v }
-    case "min-width":
-      if let v = parseDimensionAuto(value) { style.minWidth = v }
-    case "min-height":
-      if let v = parseDimensionAuto(value) { style.minHeight = v }
-    case "max-width":
-      if let v = parseDimensionAuto(value) { style.maxWidth = v }
-    case "max-height":
-      if let v = parseDimensionAuto(value) { style.maxHeight = v }
-      
-    case "border":
-      style.mBorderRender.parseBorderShorthand(value)
-    case "border-left":
-      style.mBorderRender.parseBorderSideShorthand(.left, value)
-    case "border-right":
-      style.mBorderRender.parseBorderSideShorthand(.right, value)
-    case "border-top":
-      style.mBorderRender.parseBorderSideShorthand(.top, value)
-    case "border-bottom":
-      style.mBorderRender.parseBorderSideShorthand(.bottom, value)
-    case "padding":
-      if let v = parseDimension(value) {
-        style.padding = MasonRect(v, v, v, v)
-      }
-    case "padding-left":
-      if let v = parseDimension(value) { style.paddingLeft = v }
-    case "padding-right":
-      if let v = parseDimension(value) { style.paddingRight = v }
-    case "padding-top":
-      if let v = parseDimension(value) { style.paddingTop = v }
-    case "padding-bottom":
-      if let v = parseDimension(value) { style.paddingBottom = v }
-
-    case "margin":
-      if let v = parseLengthPercentageAuto(value) {
-        style.margin = MasonRect(v, v, v, v)
-      }
-    case "margin-left":
-      if let v = parseLengthPercentageAuto(value) { style.marginLeft = v }
-    case "margin-right":
-      if let v = parseLengthPercentageAuto(value) { style.marginRight = v }
-    case "margin-top":
-      if let v = parseLengthPercentageAuto(value) { style.marginTop = v }
-    case "margin-bottom":
-      if let v = parseLengthPercentageAuto(value) { style.marginBottom = v }
-
-    case "position":
-      switch value {
-      case "static": style.position = .Static
-      case "relative": style.position = .Relative
-      case "absolute": style.position = .Absolute
-      case "fixed": style.position = .Fixed
-      case "sticky": style.position = .Sticky
-      default: break
-      }
-
-    case "overflow":
-      if let o = parseOverflow(value) {
-        style.overflow = MasonPoint(o, o)
-      }
-    case "overflow-x":
-      if let o = parseOverflow(value) { style.overflowX = o }
-    case "overflow-y":
-      if let o = parseOverflow(value) { style.overflowY = o }
-
-    case "text-align":
-      switch value {
-      case "left": style.textAlign = .Left
-      case "center": style.textAlign = .Center
-      case "right": style.textAlign = .Right
-      case "justify": style.textAlign = .Justify
-      // Kotlin's parser has always accepted these; iOS's did not, so the same
-      // markup laid out differently on the two platforms.
-      case "start": style.textAlign = .Start
-      case "end": style.textAlign = .End
-      default: break
-      }
-
-    // MARK: Additional flex / grid alignment
-
-    case "align-content":
-      switch value {
-      case "flex-start", "start": style.alignContent = .Start
-      case "flex-end", "end": style.alignContent = .End
-      case "center": style.alignContent = .Center
-      case "stretch": style.alignContent = .Stretch
-      case "space-between": style.alignContent = .SpaceBetween
-      case "space-around": style.alignContent = .SpaceAround
-      case "space-evenly": style.alignContent = .SpaceEvenly
-      case "normal": style.alignContent = .Normal
-      default: break
-      }
-
-    case "justify-items":
-      switch value {
-      case "flex-start", "start": style.justifyItems = .Start
-      case "flex-end", "end": style.justifyItems = .End
-      case "center": style.justifyItems = .Center
-      case "stretch": style.justifyItems = .Stretch
-      case "baseline": style.justifyItems = .Baseline
-      case "normal": style.justifyItems = .Normal
-      default: break
-      }
-
-    case "justify-self":
-      switch value {
-      case "flex-start", "start": style.justifySelf = .Start
-      case "flex-end", "end": style.justifySelf = .End
-      case "center": style.justifySelf = .Center
-      case "stretch": style.justifySelf = .Stretch
-      case "baseline": style.justifySelf = .Baseline
-      case "normal": style.justifySelf = .Normal
-      default: break
-      }
-
-    case "flex":
-      applyFlexShorthand(value, to: style)
-    case "flex-basis":
-      if let v = parseDimensionAuto(value) { style.flexBasis = v }
-
-    case "row-gap":
-      if let v = parseDimension(value) { style.gap = MasonSize(v, style.gap.height) }
-    case "column-gap":
-      if let v = parseDimension(value) { style.gap = MasonSize(style.gap.width, v) }
-
-    // MARK: Positioning
-
-    case "inset":
-      applyInsetShorthand(value, to: style)
-    case "top":
-      if let v = parseLengthPercentageAuto(value) { style.topInset = v }
-    case "right":
-      if let v = parseLengthPercentageAuto(value) { style.rightInset = v }
-    case "bottom":
-      if let v = parseLengthPercentageAuto(value) { style.bottomInset = v }
-    case "left":
-      if let v = parseLengthPercentageAuto(value) { style.leftInset = v }
-
-    case "aspect-ratio":
-      style.aspectRatio = parseAspectRatio(value)
-
-    case "box-sizing":
-      switch value {
-      case "border-box": style.boxSizing = .BorderBox
-      case "content-box": style.boxSizing = .ContentBox
-      default: break
-      }
-
-    case "direction":
-      switch value {
-      case "ltr": style.direction = .LTR
-      case "rtl": style.direction = .RTL
-      case "inherit": style.direction = .Inherit
-      default: break
-      }
+    case "font-family":
+      style.fontFamily = value
 
     // MARK: Grid
 
@@ -918,9 +624,7 @@ public class HTMLParser: NSObject {
 
     // MARK: Visual (pass-through CSS string parsers)
 
-    case "border-radius": style.borderRadius = value
     case "border-image": style.borderImage = value
-    case "corner-shape": style.cornerShape = value
     case "box-shadow": style.boxShadow = value
     case "text-shadow": style.textShadow = value
     case "filter": style.filter = value
@@ -952,124 +656,6 @@ public class HTMLParser: NSObject {
     case "mask-border-outset": style.maskBorderOutset = value
     case "mask-border-repeat": style.maskBorderRepeat = value
     case "mask-border-mode": style.maskBorderMode = value
-
-    case "z-index":
-      if let v = Int32(value) { style.zIndex = v }
-
-    case "float":
-      switch value {
-      case "none": style.float = .None
-      case "left": style.float = .Left
-      case "right": style.float = .Right
-      default: break
-      }
-
-    case "clear":
-      switch value {
-      case "none": style.clear = .None
-      case "left": style.clear = .Left
-      case "right": style.clear = .Right
-      case "both": style.clear = .Both
-      default: break
-      }
-
-    case "object-fit":
-      switch value {
-      case "fill": style.objectFit = .Fill
-      case "contain": style.objectFit = .Contain
-      case "cover": style.objectFit = .Cover
-      case "none": style.objectFit = .None
-      case "scale-down": style.objectFit = .ScaleDown
-      default: break
-      }
-
-    case "list-style-type": style.applyListStyleType(value)
-    case "list-style-position": style.applyListStylePosition(value)
-
-    // MARK: Text / font
-
-    case "font-family":
-      style.fontFamily = value
-    case "font-style":
-      switch value {
-      case "italic": style.setFontStyle(.Italic, 0)
-      case "oblique": style.setFontStyle(.Oblique, 0)
-      case "normal": style.setFontStyle(.Normal, 0)
-      default: break
-      }
-    case "line-height":
-      if value != "normal", let v = parseFloatValue(value) { style.lineHeight = v }
-    case "letter-spacing":
-      if value == "normal" {
-        style.letterSpacing = 0
-      } else if let v = parseFloatValue(value) {
-        style.letterSpacing = v
-      }
-    case "font-variant-numeric":
-      style.fontVariantNumericString = value
-
-    case "text-decoration":
-      style.setTextDecoration(value)
-    case "text-decoration-line":
-      style.textDecorationLine = value
-    case "text-decoration-color":
-      style.textDecorationColor = value
-    case "text-decoration-style":
-      style.textDecorationStyle = value
-    case "text-decoration-thickness":
-      let t = value.trimmingCharacters(in: .whitespaces).lowercased()
-      if t == "auto" || t == "from-font" {
-        style.decorationThickness = 0
-      } else if let v = parseLength(style, value) {
-        style.decorationThickness = v
-      }
-
-    case "text-transform":
-      switch value {
-      case "none": style.textTransform = .None
-      case "capitalize": style.textTransform = .Capitalize
-      case "uppercase": style.textTransform = .Uppercase
-      case "lowercase": style.textTransform = .Lowercase
-      default: break
-      }
-
-    case "white-space":
-      switch value {
-      case "normal": style.whiteSpace = .Normal
-      case "pre": style.whiteSpace = .Pre
-      case "pre-wrap": style.whiteSpace = .PreWrap
-      case "pre-line": style.whiteSpace = .PreLine
-      case "nowrap": style.whiteSpace = .NoWrap
-      case "break-spaces": style.whiteSpace = .BreakSpaces
-      default: break
-      }
-
-    case "text-wrap":
-      switch value {
-      case "wrap": style.textWrap = .Wrap
-      case "nowrap": style.textWrap = .NoWrap
-      case "balance": style.textWrap = .Balance
-      case "pretty": style.textWrap = .Pretty
-      default: break
-      }
-
-    case "text-overflow":
-      switch value {
-      case "clip": style.textOverflow = .Clip
-      case "ellipsis": style.textOverflow = .Ellipse(nil)
-      default: style.textOverflow = .Custom(value)
-      }
-
-    case "text-justify":
-      switch value {
-      case "none": style.textJustify = .None
-      case "auto": style.textJustify = .Auto
-      case "inter-word": style.textJustify = .InterWord
-      case "inter-character": style.textJustify = .InterCharacter
-      case "distribute": style.textJustify = .Distribute
-      default: break
-      }
-
     default:
       break
     }
@@ -1081,10 +667,6 @@ public class HTMLParser: NSObject {
   // device-scale and percentage handling match every other code path (margins,
   // borders, etc.).
 
-  private func parseDimension(_ value: String) -> MasonLengthPercentage? {
-    return parseLengthPercentage(value)
-  }
-
   private func parseDimensionAuto(_ value: String) -> MasonDimension? {
     guard let lpa = parseLengthPercentageAuto(value) else { return nil }
     switch lpa {
@@ -1095,169 +677,8 @@ public class HTMLParser: NSObject {
     }
   }
 
-  /// First whitespace-delimited token of a value (e.g. the line keyword of a
-  /// `text-decoration` shorthand).
-  private func firstToken(_ value: String) -> String {
-    return value.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? value
-  }
-
-  private func parseOverflow(_ value: String) -> Overflow? {
-    switch value {
-    case "visible": return .Visible
-    case "hidden": return .Hidden
-    case "scroll": return .Scroll
-    case "clip": return .Clip
-    case "auto": return .Auto
-    default: return nil
-    }
-  }
-
-  /// Parses `aspect-ratio` as either a ratio (`16 / 9`) or a single number (`1.5`).
-  private func parseAspectRatio(_ value: String) -> Float? {
-    let v = value.lowercased()
-    if v == "auto" { return nil }
-    if v.contains("/") {
-      let parts = v.split(separator: "/")
-      if parts.count == 2,
-         let w = Float(parts[0].trimmingCharacters(in: .whitespaces)),
-         let h = Float(parts[1].trimmingCharacters(in: .whitespaces)),
-         h != 0 {
-        return w / h
-      }
-      return nil
-    }
-    return Float(v)
-  }
-
-  /// Parses the `flex` shorthand (`none`, `auto`, `<grow>`, `<grow> <shrink>`,
-  /// `<grow> <shrink> <basis>`, `<grow> <basis>`).
-  private func applyFlexShorthand(_ value: String, to style: MasonStyle) {
-    let v = value.trimmingCharacters(in: .whitespaces).lowercased()
-    switch v {
-    case "none":
-      style.flexGrow = 0; style.flexShrink = 0; style.flexBasis = .Auto
-      return
-    case "auto":
-      style.flexGrow = 1; style.flexShrink = 1; style.flexBasis = .Auto
-      return
-    case "initial":
-      style.flexGrow = 0; style.flexShrink = 1; style.flexBasis = .Auto
-      return
-    default: break
-    }
-
-    let tokens = v.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    var grow: Float? = nil
-    var shrink: Float? = nil
-    var basis: MasonDimension? = nil
-
-    for token in tokens {
-      // A plain unitless number is a grow/shrink factor; anything else is a basis.
-      if token == "auto" || token.hasSuffix("%") || token.hasSuffix("px") {
-        basis = parseDimensionAuto(token)
-      } else if let n = Float(token) {
-        if grow == nil { grow = n } else if shrink == nil { shrink = n }
-      } else {
-        basis = parseDimensionAuto(token)
-      }
-    }
-
-    style.flexGrow = grow ?? 1
-    style.flexShrink = shrink ?? 1
-    // `flex: 1` resolves basis to 0; an explicit basis token overrides that.
-    style.flexBasis = basis ?? .Points(0)
-  }
-
-  /// Parses the `inset` shorthand (1–4 length/percentage/auto values, CSS order
-  /// top / right / bottom / left).
-  private func applyInsetShorthand(_ value: String, to style: MasonStyle) {
-    let tokens = value.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    let parsed = tokens.compactMap { parseLengthPercentageAuto($0) }
-    guard !parsed.isEmpty else { return }
-
-    let top = parsed[0]
-    let right = parsed.count > 1 ? parsed[1] : top
-    let bottom = parsed.count > 2 ? parsed[2] : top
-    let left = parsed.count > 3 ? parsed[3] : right
-    style.inset = MasonRect(top, right, bottom, left)
-  }
-
-  private func parseFloatValue(_ value: String) -> Float? {
-    if value.hasSuffix("px") {
-      return Float(value.dropLast(2))
-    } else if value.hasSuffix("pt") {
-      return Float(value.dropLast(2))
-    } else if value.hasSuffix("em") {
-      if let v = Float(value.dropLast(2)) {
-        return v * 16 // approximate em to px
-      }
-    } else if value.hasSuffix("rem") {
-      if let v = Float(value.dropLast(3)) {
-        return v * 16
-      }
-    }
-    return Float(value)
-  }
-
   private func parseColor(_ value: String) -> UInt32? {
-    // Prefer the canonical CSS color parser (handles rgb()/rgba()/hsl() and the
-    // full named-color set); fall back to the local hex/named handling below.
-    if let color = UIColor(css: value.trimmingCharacters(in: .whitespaces)) {
-      return color.toUInt32()
-    }
-
-    var hex = value.trimmingCharacters(in: .whitespaces)
-    if hex.hasPrefix("#") {
-      hex = String(hex.dropFirst())
-    } else {
-      // Named colors
-      return namedColor(hex)
-    }
-
-    var rgba: UInt64 = 0
-    Scanner(string: hex).scanHexInt64(&rgba)
-
-    switch hex.count {
-    case 3:
-      // #RGB -> #RRGGBB
-      let r = (rgba >> 8) & 0xF
-      let g = (rgba >> 4) & 0xF
-      let b = rgba & 0xF
-      let red = (r * 0x11) << 16
-      let green = (g * 0x11) << 8
-      let blue = (b * 0x11)
-      return UInt32(0xFF000000 | red | green | blue)
-    case 6:
-      // #RRGGBB
-      return UInt32(0xFF000000 | rgba)
-    case 8:
-      // #RRGGBBAA
-      let r = (rgba >> 24) & 0xFF
-      let g = (rgba >> 16) & 0xFF
-      let b = (rgba >> 8) & 0xFF
-      let a = rgba & 0xFF
-      return UInt32(a << 24 | r << 16 | g << 8 | b)
-    default:
-      return nil
-    }
-  }
-
-  private func namedColor(_ name: String) -> UInt32? {
-    switch name.lowercased() {
-    case "black": return 0xFF000000
-    case "white": return 0xFFFFFFFF
-    case "red": return 0xFFFF0000
-    case "green": return 0xFF008000
-    case "blue": return 0xFF0000FF
-    case "yellow": return 0xFFFFFF00
-    case "cyan": return 0xFF00FFFF
-    case "magenta": return 0xFFFF00FF
-    case "gray", "grey": return 0xFF808080
-    case "orange": return 0xFFFFA500
-    case "purple": return 0xFF800080
-    case "transparent": return 0x00000000
-    default: return nil
-    }
+    cssColorARGB(value)
   }
 
   // MARK: - Input Type Mapping
@@ -1345,10 +766,20 @@ public class HTMLParser: NSObject {
   }
 }
 
-private let viewportUnitRegex = try! NSRegularExpression(pattern: "[0-9.](vw|vh|vmin|vmax)\\b", options: .caseInsensitive)
-
-/// True when CSS text holds a vw/vh/vmin/vmax length.
+/// True when CSS text holds a viewport length (`vw`, `dvh`, `svmin`...): a number, an optional
+/// d/s/l, then v and w, h or m. A byte scan; Foundation's string search costs microseconds.
 func hasViewportUnit(_ value: String) -> Bool {
-  guard value.contains("v") || value.contains("V") else { return false }
-  return viewportUnitRegex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+  var before: UInt8 = 0, last: UInt8 = 0, current: UInt8 = 0
+  for byte in value.utf8 {
+    let lower = byte | 0x20
+    if current == UInt8(ascii: "v") && (lower == UInt8(ascii: "w") || lower == UInt8(ascii: "h") || lower == UInt8(ascii: "m")) {
+      let number = { (c: UInt8) in (c >= UInt8(ascii: "0") && c <= UInt8(ascii: "9")) || c == UInt8(ascii: ".") }
+      let prefixed = last == UInt8(ascii: "d") || last == UInt8(ascii: "s") || last == UInt8(ascii: "l")
+      if number(last) || (prefixed && number(before)) { return true }
+    }
+    before = last
+    last = current
+    current = lower
+  }
+  return false
 }

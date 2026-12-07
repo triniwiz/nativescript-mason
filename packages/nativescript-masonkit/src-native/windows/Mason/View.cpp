@@ -8,10 +8,6 @@
 #include "Events.h"
 #include "Text.h"
 #include "SummaryAutomationPeer.h"
-#include <winrt/Microsoft.UI.Xaml.Automation.h>
-#include <winrt/Microsoft.UI.Xaml.Input.h>
-#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
-
 using namespace winrt;
 using namespace winrt::Windows::Foundation;
 
@@ -41,10 +37,10 @@ namespace winrt::NativeScript::Mason::implementation
         m_node = CreateNodeForKind(m_engine, nodeKind);
 
         auto node = m_node;
-        Loaded([node](winrt::Windows::Foundation::IInspectable const& sender, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&)
+        Loaded([node](winrt::Windows::Foundation::IInspectable const& sender, winrt::xaml::RoutedEventArgs const&)
         {
             if (node) node.MarkDirty();
-            if (auto el = sender.try_as<winrt::Microsoft::UI::Xaml::UIElement>())
+            if (auto el = sender.try_as<winrt::xaml::UIElement>())
             {
                 el.InvalidateMeasure();
                 el.InvalidateArrange();
@@ -61,7 +57,7 @@ namespace winrt::NativeScript::Mason::implementation
     void View::SyncStyle(int32_t d0, int32_t d1, int32_t d2, int32_t d3)
     {
         m_visual.styleDirty = true;
-        mason_leaf::StyleSynced(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, mason_leaf::DirtyWords(d0, d1, d2, d3));
+        mason_leaf::StyleSynced(get_strong().as<winrt::xaml::UIElement>(), m_node, mason_leaf::DirtyWords(d0, d1, d2, d3));
     }
 
     Size View::MeasureOverride(Size const& availableSize)
@@ -69,15 +65,15 @@ namespace winrt::NativeScript::Mason::implementation
         if (!m_node) return Size{ 0, 0 };
         // Children added to a closed details since the last pass are hidden before they're synced.
         if (m_role == 1) HideClosedContent(false);
-        return mason_panel::Measure(m_engine, m_node, get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), Children(), availableSize);
+        return mason_panel::Measure(m_engine, m_node, get_strong().as<winrt::xaml::UIElement>(), Children(), availableSize);
     }
 
     Size View::ArrangeOverride(Size const& finalSize)
     {
         if (!m_node) return finalSize;
-        auto result = mason_panel::Arrange(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, Children(), finalSize);
-        mason_visual::Apply(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
-        mason_cssmask::RepaintTextClips(get_strong().as<winrt::Microsoft::UI::Xaml::UIElement>(), false);
+        auto result = mason_panel::Arrange(get_strong().as<winrt::xaml::UIElement>(), m_node, Children(), finalSize);
+        mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
+        mason_cssmask::RepaintTextClips(get_strong().as<winrt::xaml::UIElement>(), false);
         return result;
     }
 
@@ -98,10 +94,10 @@ namespace winrt::NativeScript::Mason::implementation
         }
 
         // The View a panel child stands for: itself, or the content of its ScrollViewer host.
-        nsm::View ViewOf(winrt::Microsoft::UI::Xaml::UIElement const& child)
+        nsm::View ViewOf(winrt::xaml::UIElement const& child)
         {
             if (auto view = child.try_as<nsm::View>()) return view;
-            if (auto host = child.try_as<winrt::Microsoft::UI::Xaml::Controls::ScrollViewer>()) return host.Content().try_as<nsm::View>();
+            if (auto host = child.try_as<winrt::xaml::Controls::ScrollViewer>()) return host.Content().try_as<nsm::View>();
             return nullptr;
         }
     }
@@ -135,9 +131,9 @@ namespace winrt::NativeScript::Mason::implementation
     nsm::View View::Details()
     {
         if (m_role != kSummary) return nullptr;
-        auto fe = get_strong().as<winrt::Microsoft::UI::Xaml::FrameworkElement>();
+        auto fe = get_strong().as<winrt::xaml::FrameworkElement>();
         auto parent = fe.Parent();
-        if (auto host = parent.try_as<winrt::Microsoft::UI::Xaml::Controls::ScrollViewer>()) parent = host.Parent();
+        if (auto host = parent.try_as<winrt::xaml::Controls::ScrollViewer>()) parent = host.Parent();
         auto details = parent.try_as<nsm::View>();
         return details && winrt::get_self<View>(details)->m_role == kDetails ? details : nullptr;
     }
@@ -155,7 +151,7 @@ namespace winrt::NativeScript::Mason::implementation
     // its Mason children) for as long as it's closed.
     void View::HideClosedContent(bool resync)
     {
-        winrt::Microsoft::UI::Xaml::UIElement summary{ nullptr };
+        winrt::xaml::UIElement summary{ nullptr };
         if (m_role == kDetails)
         {
             for (auto const& child : Children())
@@ -183,11 +179,11 @@ namespace winrt::NativeScript::Mason::implementation
             auto view = ViewOf(child);
             if (!view || winrt::get_self<View>(view)->m_role != kSummary) continue;
             RefreshMarkers(view);
-            namespace peers = winrt::Microsoft::UI::Xaml::Automation::Peers;
+            namespace peers = winrt::xaml::Automation::Peers;
             if (auto peer = peers::FrameworkElementAutomationPeer::FromElement(view))
             {
-                using winrt::Microsoft::UI::Xaml::Automation::ExpandCollapseState;
-                peer.RaisePropertyChangedEvent(winrt::Microsoft::UI::Xaml::Automation::ExpandCollapsePatternIdentifiers::ExpandCollapseStateProperty(),
+                using winrt::xaml::Automation::ExpandCollapseState;
+                peer.RaisePropertyChangedEvent(winrt::xaml::Automation::ExpandCollapsePatternIdentifiers::ExpandCollapseStateProperty(),
                     winrt::box_value(m_open ? ExpandCollapseState::Collapsed : ExpandCollapseState::Expanded),
                     winrt::box_value(m_open ? ExpandCollapseState::Expanded : ExpandCollapseState::Collapsed));
             }
@@ -195,7 +191,7 @@ namespace winrt::NativeScript::Mason::implementation
         }
     }
 
-    winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationPeer View::OnCreateAutomationPeer()
+    winrt::xaml::Automation::Peers::AutomationPeer View::OnCreateAutomationPeer()
     {
         if (m_role == kSummary) return winrt::make<SummaryAutomationPeer>(*this);
         return base_type::OnCreateAutomationPeer();

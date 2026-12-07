@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F0A7E1C2D3B4000100C0DE01 /* FontWeightFaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE02 /* FontWeightFaceTests.swift */; };
+		F0A7E1C2D3B4000100C0DE05 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE06 /* Fonts */; };
+		F0A7E1C2D3B4000100C0DE03 /* NestedSpanFlattenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE04 /* NestedSpanFlattenTests.swift */; };
 		0AE3F6404DEC1D298257A893 /* MasonPositioning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3566126DEDA2AF8CE957357F /* MasonPositioning.swift */; };
 		1AF2FF69B11149D230637010 /* ApplyToViewPerfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5459FF307D3F16D85FCF73 /* ApplyToViewPerfTests.swift */; };
 		1B0E7A11C4F2D6E8A9B3C501 /* InlineBoxAfterTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B0E7A11C4F2D6E8A9B3C502 /* InlineBoxAfterTextTests.swift */; };
@@ -100,6 +103,15 @@
 		F1E4F960296271FB0091913B /* TrackSizingFunction.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E4F95F296271FB0091913B /* TrackSizingFunction.swift */; };
 		F1ECDA172F6A88D200C60E04 /* TransformViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1ECDA162F6A88D200C60E04 /* TransformViewController.swift */; };
 		F1EE402B2ECF791800EAF4CC /* BackgroundParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE402A2ECF791600EAF4CC /* BackgroundParser.swift */; };
+		48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */; };
+		9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */; };
+		9D85AA736D3DF3B2036ED281 /* ShadowBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121172 /* ShadowBuffer.swift */; };
+		9D85AA736D3DF3B2036ED282 /* StyleWrite.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121173 /* StyleWrite.swift */; };
+		463317DFFC27EB4FCA4CA21F /* SvgBufferReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37949E8ED7CE511FA9A186B9 /* SvgBufferReader.swift */; };
+		8313BEE2C8DAFBADF7FAFACD /* SvgBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CC34CB6045756BC93444E77 /* SvgBuffer.swift */; };
+		9D85AA736D3DF3B2036ED280 /* FilterBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */; };
+		9D85AA736D3DF3B2036ED27F /* NineSliceBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */; };
+		9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */; };
 		F1EE402D2ECFA98F00EAF4CC /* CSSFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE402C2ECFA98E00EAF4CC /* CSSFilters.swift */; };
 		F1EE40332ED666E500EAF4CC /* BorderParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE40322ED666DA00EAF4CC /* BorderParser.swift */; };
 		F1EE93522E84BA4500DA90BB /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EE93512E84BA3E00DA90BB /* Extensions.swift */; };
@@ -165,6 +177,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F0A7E1C2D3B4000100C0DE02 /* FontWeightFaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontWeightFaceTests.swift; sourceTree = "<group>"; };
+		F0A7E1C2D3B4000100C0DE06 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
+		F0A7E1C2D3B4000100C0DE04 /* NestedSpanFlattenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NestedSpanFlattenTests.swift; sourceTree = "<group>"; };
 		1B0E7A11C4F2D6E8A9B3C502 /* InlineBoxAfterTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineBoxAfterTextTests.swift; sourceTree = "<group>"; };
 		3566126DEDA2AF8CE957357F /* MasonPositioning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonPositioning.swift; sourceTree = "<group>"; };
 		5A7E0C1DB0A15F6E00C0FE02 /* SvgParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgParser.swift; sourceTree = "<group>"; };
@@ -260,6 +275,15 @@
 		F1E4F95F296271FB0091913B /* TrackSizingFunction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackSizingFunction.swift; sourceTree = "<group>"; };
 		F1ECDA162F6A88D200C60E04 /* TransformViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransformViewController.swift; sourceTree = "<group>"; };
 		F1EE402A2ECF791600EAF4CC /* BackgroundParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundParser.swift; sourceTree = "<group>"; };
+		000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundBufferReader.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB121172 /* ShadowBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB121173 /* StyleWrite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleWrite.swift; sourceTree = "<group>"; };
+		37949E8ED7CE511FA9A186B9 /* SvgBufferReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgBufferReader.swift; sourceTree = "<group>"; };
+		9CC34CB6045756BC93444E77 /* SvgBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NineSliceBuffer.swift; sourceTree = "<group>"; };
+		D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipPathBuffer.swift; sourceTree = "<group>"; };
 		F1EE402C2ECFA98E00EAF4CC /* CSSFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSFilters.swift; sourceTree = "<group>"; };
 		F1EE40322ED666DA00EAF4CC /* BorderParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BorderParser.swift; sourceTree = "<group>"; };
 		F1EE93512E84BA3E00DA90BB /* Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Extensions.swift; sourceTree = "<group>"; };
@@ -399,6 +423,15 @@
 				F1EE40322ED666DA00EAF4CC /* BorderParser.swift */,
 				F1EE402C2ECFA98E00EAF4CC /* CSSFilters.swift */,
 				F1EE402A2ECF791600EAF4CC /* BackgroundParser.swift */,
+				000D39B28579AD531B9822E2 /* BackgroundBufferReader.swift */,
+				D0E48EB512BA9D77BB12116E /* BackgroundBuffer.swift */,
+				D0E48EB512BA9D77BB121172 /* ShadowBuffer.swift */,
+				D0E48EB512BA9D77BB121173 /* StyleWrite.swift */,
+				37949E8ED7CE511FA9A186B9 /* SvgBufferReader.swift */,
+				9CC34CB6045756BC93444E77 /* SvgBuffer.swift */,
+				D0E48EB512BA9D77BB121171 /* FilterBuffer.swift */,
+				D0E48EB512BA9D77BB121170 /* NineSliceBuffer.swift */,
+				D0E48EB512BA9D77BB12116F /* ClipPathBuffer.swift */,
 				F134016E2ECE04DC00D6CFD9 /* Border.swift */,
 				F134016C2ECE04CB00D6CFD9 /* Background.swift */,
 				5A7E0C1DB0A15F6E00C0FE02 /* SvgParser.swift */,
@@ -468,6 +501,9 @@
 				AD5459FF307D3F16D85FCF73 /* ApplyToViewPerfTests.swift */,
 				B4D8E1F2A3C60011AABBCD10 /* CoreLayoutInteropTests.swift */,
 				C0FFEE5C0011AABBCC000001 /* ScrollTests.swift */,
+				F0A7E1C2D3B4000100C0DE02 /* FontWeightFaceTests.swift */,
+				F0A7E1C2D3B4000100C0DE06 /* Fonts */,
+				F0A7E1C2D3B4000100C0DE04 /* NestedSpanFlattenTests.swift */,
 			);
 			path = MasonTests;
 			sourceTree = "<group>";
@@ -685,6 +721,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F0A7E1C2D3B4000100C0DE05 /* Fonts in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -785,6 +822,15 @@
 				F1F4F1032F0F862C00FBA616 /* MasonNumberInput.swift in Sources */,
 				F155B4D82F0F34D7004419BF /* MasonTextInput.swift in Sources */,
 				F1EE402B2ECF791800EAF4CC /* BackgroundParser.swift in Sources */,
+				48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */,
+				9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED281 /* ShadowBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED282 /* StyleWrite.swift in Sources */,
+				463317DFFC27EB4FCA4CA21F /* SvgBufferReader.swift in Sources */,
+				8313BEE2C8DAFBADF7FAFACD /* SvgBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED280 /* FilterBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED27F /* NineSliceBuffer.swift in Sources */,
+				9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */,
 				F1BEB7462F0F920600FDFE3F /* MasonRadioInput.swift in Sources */,
 				F18E99132DCB73FC0062B4F7 /* Img.swift in Sources */,
 				F18483DF29356CBF00EC35F4 /* Enums.swift in Sources */,
@@ -808,6 +854,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				F184839C293534D800EC35F4 /* MasonTests.swift in Sources */,
+				F0A7E1C2D3B4000100C0DE01 /* FontWeightFaceTests.swift in Sources */,
+				F0A7E1C2D3B4000100C0DE03 /* NestedSpanFlattenTests.swift in Sources */,
 				A1B2C3D4E5F60001AABBCC01 /* SuperellipseTests.swift in Sources */,
 				A1B2C3D4E5F60001AABBCD01 /* LengthScanTests.swift in Sources */,
 				F1A7C0DE0000000000000A01 /* LayerPaintTests.swift in Sources */,

@@ -11,7 +11,6 @@ import UIKit
 import AppKit
 #endif
 
-private let SPLIT_REGEX = try! NSRegularExpression(pattern: "\\s+")
 
 struct TextShadow {
   let offsetX: CGFloat
@@ -93,138 +92,49 @@ struct BoxShadow: Hashable {
 }
 
 enum ShadowParser {
+  private static let unitNames = ["px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx"]
+
+  /// Shadows in points; `text` parses `text-shadow`. An invalid value is no shadows.
+  private static func decode<T>(style: MasonStyle, value: String, text: Bool,
+                                _ make: (_ length: (Int, Int) -> CGFloat, _ inset: Bool, _ color: UIColor) -> T) -> [T] {
+    if value.isEmpty { return [] }
+    return BackgroundBufferReader.read(mason_css_parse_shadows(value, text)) { raw -> [T] in
+      typealias S = ShadowBuffer.Shadow
+      guard raw.count >= ShadowBuffer.Header.STRIDE else { return [] }
+      func u8(_ at: Int) -> UInt8 { raw.load(fromByteOffset: at, as: UInt8.self) }
+      func u32(_ at: Int) -> UInt32 { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
+      let em = style.resolvedFontSize
+      let current = UIColor.colorFromARGB(style.resolvedColor)
+      return (0..<Int(u32(ShadowBuffer.Header.COUNT))).map { i in
+        let r = ShadowBuffer.Header.STRIDE + i * S.STRIDE
+        let length = { (unitAt: Int, valueAt: Int) -> CGFloat in
+          let unit = u8(r + unitAt)
+          let v = Float(bitPattern: u32(r + valueAt))
+          if unit == BackgroundBuffer.Unit.DPPX { return CGFloat(v / NSCMason.scale) }
+          let name = Int(unit) < unitNames.count ? unitNames[Int(unit)] : nil
+          return CGFloat(cssPxForUnit(v, name, em))
+        }
+        let flags = u8(r + S.FLAGS)
+        let color = flags & ShadowBuffer.Flag.CURRENT_COLOR != 0 ? current : UIColor.colorFromARGB(u32(r + S.ARGB))
+        return make(length, flags & ShadowBuffer.Flag.INSET != 0, color)
+      }
+    } ?? []
+  }
 
   static func parseTextShadow(style: MasonStyle, value: String) -> [TextShadow] {
-    return splitShadowLayers(value)
-      .compactMap { rawShadow in
-        let shadow = rawShadow.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let tokens = splitByWhitespace(shadow)
-
-        var offsetX: CGFloat?
-        var offsetY: CGFloat?
-        var blur: CGFloat = 0
-        var color: UIColor?
-        
-        for token in tokens {
-          if let length = parseLength(style, token, resolve: true) {
-            if offsetX == nil {
-              offsetX = CGFloat(length)
-            } else if offsetY == nil {
-              offsetY = CGFloat(length)
-            } else {
-              blur = max(0, CGFloat(length)) // blur must be ≥ 0
-            }
-            continue
-          }
-
-          if let parsedColor = parseColor(token) {
-            color = parsedColor
-          }
-        }
-
-        guard let x = offsetX, let y = offsetY else {
-          return nil
-        }
-        
-        return TextShadow(
-          offsetX: x,
-          offsetY: y,
-          blurRadius: blur * 0.1,
-          color: (color ?? .black).adjustedAlpha(1.15)
-        )
-
-      }
+    decode(style: style, value: value, text: true) { length, _, color in
+      typealias S = ShadowBuffer.Shadow
+      return TextShadow(offsetX: length(S.X_UNIT, S.X), offsetY: length(S.Y_UNIT, S.Y),
+                        blurRadius: length(S.BLUR_UNIT, S.BLUR) * 0.1, color: color.adjustedAlpha(1.15))
+    }
   }
 
-  /// Parse CSS box-shadow value.
-  /// Syntax: [inset] <offset-x> <offset-y> [blur-radius] [spread-radius] <color>
-  /// Multiple shadows separated by commas are supported.
+  /// CSS `box-shadow`: `inset? <x> <y> <blur>? <spread>? <color>?`, comma separated.
   static func parseBoxShadow(style: MasonStyle, value: String) -> [BoxShadow] {
-    return splitShadowLayers(value)
-      .compactMap { rawShadow in
-        let shadow = rawShadow.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tokens = splitByWhitespace(shadow)
-
-        var inset = false
-        var lengths: [CGFloat] = []
-        var color: UIColor?
-
-        for token in tokens {
-          // Check for inset keyword
-          if token.lowercased() == "inset" {
-            inset = true
-            continue
-          }
-
-          // Try length first
-          if let length = parseLength(style, token, resolve: true) {
-            lengths.append(CGFloat(length))
-            continue
-          }
-
-          // Try color
-          if let parsedColor = parseColor(token) {
-            color = parsedColor
-          }
-        }
-
-        // Must have at least two lengths (offset-x and offset-y)
-        guard lengths.count >= 2 else {
-          return nil
-        }
-
-        let offsetX = lengths[0]
-        let offsetY = lengths[1]
-        let blur = lengths.count >= 3 ? max(0, lengths[2]) : 0
-        let spread = lengths.count >= 4 ? lengths[3] : 0
-
-        return BoxShadow(
-          offsetX: offsetX,
-          offsetY: offsetY,
-          blurRadius: blur,
-          spreadRadius: spread,
-          color: color ?? .black,
-          inset: inset
-        )
-      }
-  }
-
-  // MARK: - Helpers
-
-  /// Tokenise keeping parenthesised groups (e.g. `rgba(0, 0, 0, 0.5)`) intact.
-  private static func splitByWhitespace(_ string: String) -> [String] {
-    var tokens: [String] = []
-    var current = ""
-    var depth = 0
-    for ch in string {
-      switch ch {
-      case "(": depth += 1; current.append(ch)
-      case ")": depth -= 1; current.append(ch)
-      case _ where ch.isWhitespace && depth == 0:
-        if !current.isEmpty { tokens.append(current); current = "" }
-      default: current.append(ch)
-      }
+    decode(style: style, value: value, text: false) { length, inset, color in
+      typealias S = ShadowBuffer.Shadow
+      return BoxShadow(offsetX: length(S.X_UNIT, S.X), offsetY: length(S.Y_UNIT, S.Y), blurRadius: length(S.BLUR_UNIT, S.BLUR),
+                       spreadRadius: length(S.SPREAD_UNIT, S.SPREAD), color: color, inset: inset)
     }
-    if !current.isEmpty { tokens.append(current) }
-    return tokens
-  }
-
-  /// Split comma-separated shadow layers while respecting parenthesised groups.
-  private static func splitShadowLayers(_ value: String) -> [String] {
-    var layers: [String] = []
-    var current = ""
-    var depth = 0
-    for ch in value {
-      switch ch {
-      case "(": depth += 1; current.append(ch)
-      case ")": depth -= 1; current.append(ch)
-      case "," where depth == 0:
-        layers.append(current); current = ""
-      default: current.append(ch)
-      }
-    }
-    if !current.isEmpty { layers.append(current) }
-    return layers
   }
 }

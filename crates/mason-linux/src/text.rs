@@ -13,6 +13,28 @@ use std::cell::{Cell, RefCell};
 
 const OBJECT: char = '\u{FFFC}';
 const BASELINE_QUERY: f32 = -4.0;
+/// font-variant-numeric bits and the OpenType features they turn on.
+const NUMERIC_FEATURES: [(u8, &str); 8] = [
+    (1, "lnum"),
+    (2, "onum"),
+    (4, "pnum"),
+    (8, "tnum"),
+    (16, "frac"),
+    (32, "afrc"),
+    (64, "ordn"),
+    (128, "zero"),
+];
+/// Upper bounds of font-stretch percentages (x 100) for each Pango width, as CSS rounds them.
+const STRETCHES: [(i32, pango::Stretch); 8] = [
+    (5625, pango::Stretch::UltraCondensed),
+    (6875, pango::Stretch::ExtraCondensed),
+    (8125, pango::Stretch::Condensed),
+    (9375, pango::Stretch::SemiCondensed),
+    (10624, pango::Stretch::Normal),
+    (11875, pango::Stretch::SemiExpanded),
+    (13750, pango::Stretch::Expanded),
+    (17500, pango::Stretch::ExtraExpanded),
+];
 
 /// Vertical writing: Some(lr) for vertical-lr, Some(false) for vertical-rl.
 fn vertical(el: &Element) -> Option<bool> {
@@ -358,8 +380,13 @@ pub struct TextStyle {
     pub italic: bool,
     pub family: String,
     pub decoration: u8,
+    pub decoration_style: u8,
     pub decoration_color: Option<u32>,
     pub letter_spacing: f32,
+    /// Extra advance after each word separator.
+    pub word_spacing: f32,
+    /// font-stretch as a percentage x 100, 0 when unset.
+    pub stretch: i32,
     pub line_height: Option<(u8, f32)>,
     pub white_space: u8,
     pub transform: u8,
@@ -436,10 +463,14 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         italic: first(FONT_STYLE_STATE).is_some_and(|s| s.i8(FONT_STYLE_TYPE) != 0),
         family,
         decoration: own.u8(DECORATION_LINE),
+        decoration_style: own.u8(DECORATION_STYLE),
         decoration_color: (own.u8(DECORATION_COLOR_STATE) != 0
             && own.u32(DECORATION_COLOR) != 0xdead_beef)
             .then(|| own.u32(DECORATION_COLOR)),
         letter_spacing: first(LETTER_SPACING_STATE).map_or(0.0, |s| s.f32(LETTER_SPACING)),
+        // Type 0 is px; a percentage (1) isn't modelled and normal (2) is none.
+        word_spacing: first(WORD_SPACING_STATE).filter(|s| s.u8(WORD_SPACING_TYPE) == 0).map_or(0.0, |s| s.f32(WORD_SPACING)),
+        stretch: first(FONT_STRETCH_STATE).map_or(0, |s| s.i32(FONT_STRETCH)),
         line_height: first(LINE_HEIGHT_STATE).map(|s| (s.u8(LINE_HEIGHT_TYPE), s.f32(LINE_HEIGHT))),
         white_space: first(WHITE_SPACE_STATE).map_or(0, |s| s.u8(WHITE_SPACE)),
         transform: first(TEXT_TRANSFORM_STATE).map_or(0, |s| s.u8(TEXT_TRANSFORM)),
@@ -456,7 +487,48 @@ pub fn resolve_style(el: &Element) -> TextStyle {
             0.0
         },
         background: own.u32(BACKGROUND_COLOR),
-        features,
+        features: with_numeric_features(features, first(FONT_VARIANT_NUMERIC_STATE).map_or(0, |s| s.u8(FONT_VARIANT_NUMERIC))),
+    }
+}
+
+/// font-feature-settings with the features font-variant-numeric asks for.
+fn with_numeric_features(mut features: String, numeric: u8) -> String {
+    for (bit, tag) in NUMERIC_FEATURES {
+        if numeric & bit != 0 {
+            if !features.is_empty() {
+                features.push_str(", ");
+            }
+            features.push('"');
+            features.push_str(tag);
+            features.push('"');
+        }
+    }
+    features
+}
+
+fn stretch_of(value: i32) -> pango::Stretch {
+    if value <= 0 {
+        return pango::Stretch::Normal;
+    }
+    STRETCHES.iter().find(|(max, _)| value <= *max).map_or(pango::Stretch::UltraExpanded, |(_, s)| *s)
+}
+
+fn is_word_separator(ch: char) -> bool {
+    matches!(ch, ' ' | '\u{a0}' | '\u{1361}' | '\u{3000}')
+}
+
+/// The Pango weight nearest a CSS font-weight.
+pub(crate) fn pango_weight(weight: i32) -> pango::Weight {
+    match weight {
+        w if w <= 150 => pango::Weight::Thin,
+        w if w <= 250 => pango::Weight::Ultralight,
+        w if w <= 350 => pango::Weight::Light,
+        w if w <= 450 => pango::Weight::Normal,
+        w if w <= 550 => pango::Weight::Medium,
+        w if w <= 650 => pango::Weight::Semibold,
+        w if w <= 750 => pango::Weight::Bold,
+        w if w <= 850 => pango::Weight::Ultrabold,
+        _ => pango::Weight::Heavy,
     }
 }
 
@@ -468,23 +540,24 @@ fn font_desc(style: &TextStyle) -> pango::FontDescription {
         style.italic,
     ));
     desc.set_absolute_size(style.size as f64 * pango::SCALE as f64);
-    desc.set_weight(match style.weight {
-        w if w <= 150 => pango::Weight::Thin,
-        w if w <= 250 => pango::Weight::Ultralight,
-        w if w <= 350 => pango::Weight::Light,
-        w if w <= 450 => pango::Weight::Normal,
-        w if w <= 550 => pango::Weight::Medium,
-        w if w <= 650 => pango::Weight::Semibold,
-        w if w <= 750 => pango::Weight::Bold,
-        w if w <= 850 => pango::Weight::Ultrabold,
-        _ => pango::Weight::Heavy,
-    });
+    desc.set_weight(pango_weight(style.weight));
     desc.set_style(if style.italic {
         pango::Style::Italic
     } else {
         pango::Style::Normal
     });
+    desc.set_stretch(stretch_of(style.stretch));
     desc
+}
+
+/// Pango draws solid and double underlines; a wavy one is marked with Pango's error underline and
+/// drawn by `append_layout`. Dotted and dashed draw solid.
+fn underline_of(style: u8) -> pango::Underline {
+    match style {
+        1 => pango::Underline::Double,
+        4 => pango::Underline::Error,
+        _ => pango::Underline::Single,
+    }
 }
 
 fn rgb16(argb: u32) -> (u16, u16, u16, u16) {
@@ -499,8 +572,8 @@ fn insert(list: &pango::AttrList, attr: impl Into<pango::Attribute>, start: u32,
     list.insert(a);
 }
 
-/// Attributes of a nested element over its byte range (the host's are the layout defaults).
-fn span_attrs(list: &pango::AttrList, style: &TextStyle, start: u32, end: u32, nested: bool) {
+/// Attributes of a nested element over its byte range of `text` (the host's are the layout defaults).
+fn span_attrs(list: &pango::AttrList, text: &str, style: &TextStyle, start: u32, end: u32, nested: bool) {
     if start >= end {
         return;
     }
@@ -523,7 +596,7 @@ fn span_attrs(list: &pango::AttrList, style: &TextStyle, start: u32, end: u32, n
     if style.decoration & 1 != 0 {
         insert(
             list,
-            pango::AttrInt::new_underline(pango::Underline::Single),
+            pango::AttrInt::new_underline(underline_of(style.decoration_style)),
             start,
             end,
         );
@@ -567,6 +640,15 @@ fn span_attrs(list: &pango::AttrList, style: &TextStyle, start: u32, end: u32, n
             start,
             end,
         );
+    }
+    // Pango has no word spacing: separators get it as extra letter spacing.
+    if style.word_spacing != 0.0 {
+        let spacing = ((style.letter_spacing + style.word_spacing) * pango::SCALE as f32) as i32;
+        let range = text.get(start as usize..end as usize).unwrap_or_default();
+        for (i, ch) in range.char_indices().filter(|(_, ch)| is_word_separator(*ch)) {
+            let at = start + i as u32;
+            insert(list, pango::AttrInt::new_letter_spacing(spacing), at, at + ch.len_utf8() as u32);
+        }
     }
     match style.transform {
         1 => insert(
@@ -762,7 +844,7 @@ fn build(host: &Element, avail: f32) -> Built {
         }
         let end = b.text.len() as u32;
         if nested {
-            span_attrs(&b.attrs, style, start, end, true);
+            span_attrs(&b.attrs, &b.text, style, start, end, true);
             b.ranges.push((start, end, el.clone()));
         }
     }
@@ -869,6 +951,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
     }
     span_attrs(
         &list,
+        &built.text,
         &TextStyle {
             background: 0,
             ..style.clone()
@@ -1432,14 +1515,14 @@ fn draw_paragraph(
             s.save();
             s.translate(&graphene::Point::new(0.0, block - y0 - y1));
             s.push_clip(&graphene::Rect::new(-1e5, y0, 2e5, y1 - y0));
-            s.append_layout(layout, color);
+            append_layout(s, layout, color);
             s.pop();
             s.restore();
         }
         return;
     }
     let Some(bands) = bands else {
-        s.append_layout(layout, color);
+        append_layout(s, layout, color);
         return;
     };
     for band in bands {
@@ -1453,12 +1536,112 @@ fn draw_paragraph(
                 band.height,
             ));
         }
-        s.append_layout(&band.layout, color);
+        append_layout(s, &band.layout, color);
         if band.lines > 0 {
             s.pop();
         }
         s.restore();
     }
+}
+
+/// A layout with its wavy underlines: Pango has none, so marked runs get a wave drawn under them.
+fn append_layout(s: &gtk::Snapshot, layout: &pango::Layout, color: &gtk::gdk::RGBA) {
+    let waves = wavy_runs(layout);
+    if waves.is_empty() {
+        s.append_layout(layout, color);
+        return;
+    }
+    let plain = layout.copy();
+    if let Some(attrs) = plain.attributes().and_then(|a| a.copy()) {
+        let _ = attrs.filter(|a| is_wavy(a));
+        plain.set_attributes(Some(&attrs));
+    }
+    s.append_layout(&plain, color);
+    for wave in waves {
+        let (r, g, b) = wave.color.map_or(
+            (
+                color.red() as f64,
+                color.green() as f64,
+                color.blue() as f64,
+            ),
+            |c| {
+                (
+                    c.red() as f64 / 65535.0,
+                    c.green() as f64 / 65535.0,
+                    c.blue() as f64 / 65535.0,
+                )
+            },
+        );
+        let (t, amp) = (wave.thickness, wave.thickness * 1.5);
+        let cr = s.append_cairo(&graphene::Rect::new(
+            wave.x,
+            wave.y - amp - t,
+            wave.width,
+            2.0 * (amp + t),
+        ));
+        cr.set_source_rgba(r, g, b, color.alpha() as f64);
+        cr.set_line_width(t as f64);
+        // A sine with a period of 6 thicknesses, at least 4px.
+        let k = std::f32::consts::TAU / (6.0 * t).max(4.0);
+        cr.move_to(wave.x as f64, wave.y as f64);
+        let mut dx = 0.0f32;
+        while dx < wave.width {
+            dx = (dx + 0.5).min(wave.width);
+            cr.line_to((wave.x + dx) as f64, (wave.y - amp * (k * dx).sin()) as f64);
+        }
+        let _ = cr.stroke();
+    }
+}
+
+struct Wave {
+    x: f32,
+    y: f32,
+    width: f32,
+    thickness: f32,
+    color: Option<pango::Color>,
+}
+
+fn is_wavy(attr: &pango::Attribute) -> bool {
+    attr.type_() == pango::AttrType::Underline
+        && attr
+            .downcast_ref::<pango::AttrInt>()
+            .is_some_and(|a| a.value() == pango::Underline::Error.into_glib())
+}
+
+/// Where each run marked wavy draws its underline, in layout pixels.
+fn wavy_runs(layout: &pango::Layout) -> Vec<Wave> {
+    let unit = pango::SCALE as f32;
+    let mut waves = Vec::new();
+    let mut iter = layout.iter();
+    loop {
+        if let Some(run) = iter.run_readonly() {
+            let item = run.item();
+            let analysis = item.analysis();
+            let attrs = analysis.extra_attrs();
+            if attrs.iter().any(is_wavy) {
+                let color = attrs
+                    .iter()
+                    .find(|a| a.type_() == pango::AttrType::UnderlineColor)
+                    .and_then(|a| a.downcast_ref::<pango::AttrColor>().map(|c| c.color()));
+                let metrics = analysis.font().metrics(None);
+                let thickness = (metrics.underline_thickness() as f32 / unit).max(1.0);
+                let (_, logical) = iter.run_extents();
+                // The wave's top on the underline's.
+                waves.push(Wave {
+                    x: logical.x() as f32 / unit,
+                    y: (iter.baseline() - metrics.underline_position()) as f32 / unit
+                        + thickness * 1.5,
+                    width: logical.width() as f32 / unit,
+                    thickness,
+                    color,
+                });
+            }
+        }
+        if !iter.next_run() {
+            break;
+        }
+    }
+    waves
 }
 
 /// Where a byte index lands: its rectangle in the band holding it, and that band's offset.
@@ -1502,12 +1685,8 @@ pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
             (y - content.y() as f64, ly)
         }
         None => {
-            let (dx, dy) =
-                paragraph_offset(host, &layout, None, content.width(), content.height());
-            (
-                x - (content.x() + dx) as f64,
-                y - (content.y() + dy) as f64,
-            )
+            let (dx, dy) = paragraph_offset(host, &layout, None, content.width(), content.height());
+            (x - (content.x() + dx) as f64, y - (content.y() + dy) as f64)
         }
     };
     let (inside, index, _) = layout.xy_to_index(
@@ -1577,10 +1756,54 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn underline_styles() {
+        use pango::Underline;
+        let styles: Vec<Underline> = (0..5).map(super::underline_of).collect();
+        assert_eq!(
+            styles,
+            [
+                Underline::Single,
+                Underline::Double,
+                Underline::Single,
+                Underline::Single,
+                Underline::Error
+            ]
+        );
+    }
+
+    #[test]
     fn empty_lines_advance_whole_chars() {
         let text = "x\u{2029}y";
         assert_eq!(super::line_advance(text, 1, 0), 3);
         assert_eq!(super::line_advance(text, 0, 1), 1);
         assert!(text.is_char_boundary(1 + super::line_advance(text, 1, 0)));
+    }
+
+    #[test]
+    fn font_values() {
+        assert_eq!(super::with_numeric_features(String::new(), 8 | 128), "\"tnum\", \"zero\"");
+        assert_eq!(super::with_numeric_features("\"liga\" 0".into(), 2), "\"liga\" 0, \"onum\"");
+        assert_eq!(super::stretch_of(0), pango::Stretch::Normal);
+        assert_eq!(super::stretch_of(7500), pango::Stretch::Condensed);
+        assert_eq!(super::stretch_of(8750), pango::Stretch::SemiCondensed);
+        assert_eq!(super::stretch_of(20000), pango::Stretch::UltraExpanded);
+    }
+
+    #[test]
+    fn word_spacing_widens_separators() {
+        use gtk::prelude::*;
+        crate::gtk_test::on_gtk(|| {
+            let el = crate::element::Element::new(crate::element::Kind::Text);
+            let text = "a b\u{a0}c";
+            let width = |word_spacing: f32| {
+                let style = super::TextStyle { word_spacing, ..super::resolve_style(&el) };
+                let list = pango::AttrList::new();
+                super::span_attrs(&list, text, &style, 0, text.len() as u32, false);
+                let layout = el.create_pango_layout(Some(text));
+                layout.set_attributes(Some(&list));
+                layout.pixel_size().0
+            };
+            assert_eq!(width(10.0) - width(0.0), 20, "two separators, 10px each");
+        });
     }
 }

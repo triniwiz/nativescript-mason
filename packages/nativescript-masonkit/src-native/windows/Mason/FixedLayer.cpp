@@ -8,7 +8,7 @@ using namespace winrt::Windows::Foundation;
 
 namespace winrt::NativeScript::Mason::implementation
 {
-    namespace mux = winrt::Microsoft::UI::Xaml;
+    namespace mux = winrt::xaml;
     namespace nsm = winrt::NativeScript::Mason;
 
     Size FixedLayer::MeasureOverride(Size const&)

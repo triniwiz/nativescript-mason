@@ -643,7 +643,6 @@ mod tests {
 
     /// root with children a and b; every pointer event reaching root is logged.
     fn tree() -> (Element, Element, Element) {
-        gtk::init().expect("gtk");
         events::set_dispatcher(Some(record));
         let root = Element::new(Kind::View);
         let a = Element::new(Kind::View);
@@ -677,55 +676,57 @@ mod tests {
 
     #[test]
     fn pointer_sequences() {
-        let (root, a, b) = tree();
-        let window: gtk::Widget = root.clone().upcast();
+        crate::gtk_test::on_gtk(|| {
+            let (root, a, b) = tree();
+            let window: gtk::Widget = root.clone().upcast();
 
-        // A touch: boundary events, implicit capture, and its end.
-        begin(7, "touch");
-        down(7, at(75.0, 75.0, 1), Some(b.clone()), &window);
-        movement(7, Sample { button: -1, ..at(20.0, 20.0, 1) }, || Some(a.clone()), &window, false);
-        up(7, at(20.0, 20.0, 0), || Some(a.clone()), &window);
-        assert_eq!(
-            log(),
-            [
-                "pointerover:b", "pointerenter:root", "pointerdown:b", "gotpointercapture:b",
-                "pointermove:b", "pointerup:b", "lostpointercapture:b", "pointerout:b", "pointerleave:root"
-            ]
-        );
+            // A touch: boundary events, implicit capture, and its end.
+            begin(7, "touch");
+            down(7, at(75.0, 75.0, 1), Some(b.clone()), &window);
+            movement(7, Sample { button: -1, ..at(20.0, 20.0, 1) }, || Some(a.clone()), &window, false);
+            up(7, at(20.0, 20.0, 0), || Some(a.clone()), &window);
+            assert_eq!(
+                log(),
+                [
+                    "pointerover:b", "pointerenter:root", "pointerdown:b", "gotpointercapture:b",
+                    "pointermove:b", "pointerup:b", "lostpointercapture:b", "pointerout:b", "pointerleave:root"
+                ]
+            );
 
-        // A mouse follows what's under it until captured.
-        LOG.with(|l| l.borrow_mut().clear());
-        begin(MOUSE_ID, "mouse");
-        down(MOUSE_ID, at(10.0, 10.0, 1), Some(a.clone()), &window);
-        movement(MOUSE_ID, at(80.0, 80.0, 1), || Some(b.clone()), &window, false);
-        assert!(set_capture(&root, MOUSE_ID));
-        assert!(has_capture(&root, MOUSE_ID));
-        movement(MOUSE_ID, at(90.0, 90.0, 1), || Some(a.clone()), &window, false);
-        up(MOUSE_ID, at(90.0, 90.0, 0), || Some(a.clone()), &window);
-        let moves: Vec<String> = log().into_iter().filter(|e| !e.contains("enter") && !e.contains("leave")).collect();
-        assert_eq!(
-            moves,
-            [
-                "pointerover:a", "pointerdown:a", "pointerout:a", "pointerover:b", "pointermove:b",
-                "gotpointercapture:root", "pointerout:b", "pointerover:root", "pointermove:root",
-                "pointerup:root", "lostpointercapture:root"
-            ]
-        );
-        // A released mouse button can't be captured.
-        assert!(!set_capture(&root, MOUSE_ID));
+            // A mouse follows what's under it until captured.
+            LOG.with(|l| l.borrow_mut().clear());
+            begin(MOUSE_ID, "mouse");
+            down(MOUSE_ID, at(10.0, 10.0, 1), Some(a.clone()), &window);
+            movement(MOUSE_ID, at(80.0, 80.0, 1), || Some(b.clone()), &window, false);
+            assert!(set_capture(&root, MOUSE_ID));
+            assert!(has_capture(&root, MOUSE_ID));
+            movement(MOUSE_ID, at(90.0, 90.0, 1), || Some(a.clone()), &window, false);
+            up(MOUSE_ID, at(90.0, 90.0, 0), || Some(a.clone()), &window);
+            let moves: Vec<String> = log().into_iter().filter(|e| !e.contains("enter") && !e.contains("leave")).collect();
+            assert_eq!(
+                moves,
+                [
+                    "pointerover:a", "pointerdown:a", "pointerout:a", "pointerover:b", "pointermove:b",
+                    "gotpointercapture:root", "pointerout:b", "pointerover:root", "pointermove:root",
+                    "pointerup:root", "lostpointercapture:root"
+                ]
+            );
+            // A released mouse button can't be captured.
+            assert!(!set_capture(&root, MOUSE_ID));
 
-        // A cancelled touch ends with pointercancel and its boundary events.
-        LOG.with(|l| l.borrow_mut().clear());
-        begin(8, "touch");
-        down(8, at(5.0, 5.0, 1), Some(a.clone()), &window);
-        cancel(8);
-        assert_eq!(log()[log().len() - 3..], ["pointercancel:a", "pointerout:a", "pointerleave:root"]);
-        assert!(!POINTERS.with(|p| p.borrow().contains_key(&8)));
+            // A cancelled touch ends with pointercancel and its boundary events.
+            LOG.with(|l| l.borrow_mut().clear());
+            begin(8, "touch");
+            down(8, at(5.0, 5.0, 1), Some(a.clone()), &window);
+            cancel(8);
+            assert_eq!(log()[log().len() - 3..], ["pointercancel:a", "pointerout:a", "pointerleave:root"]);
+            assert!(!POINTERS.with(|p| p.borrow().contains_key(&8)));
 
-        // pointer-events: none leaves the element out of hit testing (children are picked first).
-        b.set_pointer_events(1);
-        assert!(!b.contains(1.0, 1.0));
-        assert_eq!(target_at_element(&b), Some(root.clone()));
+            // pointer-events: none leaves the element out of hit testing (children are picked first).
+            b.set_pointer_events(1);
+            assert!(!b.contains(1.0, 1.0));
+            assert_eq!(target_at_element(&b), Some(root.clone()));
+        });
     }
 
     fn target_at_element(el: &Element) -> Option<Element> {

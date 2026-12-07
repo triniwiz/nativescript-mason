@@ -1,3 +1,4 @@
+#include "XamlNamespace.h"
 import "Node.idl";
 import "Style.idl";
 import "Element.idl";
@@ -5,7 +6,7 @@ import "Element.idl";
 namespace NativeScript.Mason
 {
     [default_interface]
-    runtimeclass View : Microsoft.UI.Xaml.Controls.Panel, NativeScript.Mason.IMasonElement
+    runtimeclass View : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
         View();
         View(Int32 nodeKind);

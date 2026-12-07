@@ -1,11 +1,12 @@
+#include "XamlNamespace.h"
 import "View.idl";
 
 namespace NativeScript.Mason
 {
     // A <summary> as UI Automation sees it: a button that expands or collapses its <details>.
     [default_interface]
-    runtimeclass SummaryAutomationPeer : Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer,
-        Microsoft.UI.Xaml.Automation.Provider.IExpandCollapseProvider, Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+    runtimeclass SummaryAutomationPeer : XAML_NAMESPACE.Automation.Peers.FrameworkElementAutomationPeer,
+        XAML_NAMESPACE.Automation.Provider.IExpandCollapseProvider, XAML_NAMESPACE.Automation.Provider.IInvokeProvider
     {
         SummaryAutomationPeer(View owner);
     }

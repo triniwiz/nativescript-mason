@@ -587,13 +587,28 @@ class TextEngine(val container: TextContainer) {
   internal val percentTextIndent: Boolean
     get() = style.resolvedTextIndentIsPercent && style.resolvedTextIndent != 0f
 
-  // line-clamp: max visible lines, 0 for none. Inline boxes are not clamped.
+  // line-clamp: max visible lines, 0 for none. Inline boxes are not clamped, but a flex or grid
+  // item, a float or an absolutely positioned box is blockified and is.
   private val lineClamp: Int
     get() {
       val clamp = style.resolvedLineClamp
       if (clamp <= 0) return 0
-      return if (style.isValueInitialized && style.display == Display.Inline) 0 else clamp
+      return if (isUnblockifiedInline()) 0 else clamp
     }
+
+  private fun isUnblockifiedInline(): Boolean {
+    val s = style
+    if (!s.isValueInitialized || s.display != Display.Inline) return false
+    if (s.position == Position.Absolute || s.position == Position.Fixed) return false
+    if (s.float != org.nativescript.mason.masonkit.enums.Float.None) return false
+    val parent = node.layoutParent ?: node.parent ?: return true
+    val ps = parent.style
+    if (!ps.isValueInitialized) return true
+    return when (ps.display) {
+      Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid -> false
+      else -> true
+    }
+  }
 
   // StaticLayout indents the start of a line from the side its paragraph direction starts on.
   private fun startsRtl(text: CharSequence, heuristic: TextDirectionHeuristic): Boolean =

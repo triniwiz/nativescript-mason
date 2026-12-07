@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './button';
+import { frameworkRegistry } from './framework-registry';
 import { native_ } from './symbols';
 import { Li, Span } from './web';
 
@@ -49,5 +50,28 @@ describe.each([
     load();
 
     expect(setTextContent).toHaveBeenLastCalledWith('5');
+  });
+});
+
+describe('direct .text write on empty framework-managed text element', () => {
+  it('falls through to textContent when the adapter has no children and syntheticTextOnEmpty is false', () => {
+    frameworkRegistry.register({
+      name: 'test-angular-empty',
+      getElement: (view) => ((view as any).__testEmptyAdapter ? view : null),
+      getChildren: () => [],
+      classify: () => 'element',
+      syntheticTextOnEmpty: false,
+    });
+
+    const { element, setTextContent, load } = withNative(Span);
+    element.__testEmptyAdapter = true;
+    load();
+
+    element.text = 'Banana';
+    expect(setTextContent).toHaveBeenLastCalledWith('Banana');
+    expect(element.textContent).toBe('Banana');
+
+    element.text = 'Apple';
+    expect(setTextContent).toHaveBeenLastCalledWith('Apple');
   });
 });

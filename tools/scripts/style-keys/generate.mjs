@@ -1,5 +1,5 @@
 // Generates StyleKeys (style buffer byte offsets) and StateKeys (dirty-mask bits)
-// for every language from style-keys.schema.
+// for every language from style-keys.schema, plus the value-type codes the slots share.
 //
 //   node tools/scripts/style-keys/generate.mjs           rewrite the generated blocks
 //   node tools/scripts/style-keys/generate.mjs --check   exit 1 when one is stale
@@ -17,10 +17,13 @@ const SCHEMA_REL = relative(root, SCHEMA).replaceAll('\\', '/');
 
 const SIZES = { u8: 1, i8: 1, i32: 4, u32: 4, f32: 4, i64: 8 };
 const LANGS = ['rust', 'kotlin', 'swift', 'ts', 'cpp'];
+// [codes] types per language: rust, kotlin, swift, cpp.
+const CODE_TYPES = { i8: ['i8', 'Byte', 'Int8', 'int8_t'], u8: ['u8', 'UByte', 'UInt8', 'uint8_t'], i32: ['i32', 'Int', 'Int32', 'int32_t'] };
 
 export function parseSchema(text) {
   const style = [];
   const state = [];
+  const codes = [];
   let section = null;
   let offset = 0;
   let bit = 0;
@@ -36,10 +39,10 @@ export function parseSchema(text) {
     const header = /^\[(\w+)\]$/.exec(body);
     if (header) {
       section = header[1];
-      if (section !== 'style' && section !== 'state') fail(line, `unknown section [${section}]`);
+      if (!['style', 'state', 'codes'].includes(section)) fail(line, `unknown section [${section}]`);
       return;
     }
-    const list = section === 'style' ? style : section === 'state' ? state : null;
+    const list = { style, state, codes }[section];
     if (!list) return;
     // Blank lines and whole-line comments become section breaks in the output.
     if (!body) {
@@ -50,7 +53,12 @@ export function parseSchema(text) {
     const name = tokens.shift();
     if (!/^[A-Z][A-Z0-9_]*$/.test(name)) fail(line, `bad name "${name}"`);
 
-    if (section === 'style') {
+    if (section === 'codes') {
+      const [type, value, ...rest] = tokens;
+      if (!CODE_TYPES[type]) fail(line, `${name}: unknown type "${type}"`);
+      if (!/^-?\d+$/.test(value ?? '') || rest.length) fail(line, `${name}: expected "${name} ${type} <integer>"`);
+      codes.push({ kind: 'code', name, type, value: Number(value), comment, line });
+    } else if (section === 'style') {
       const type = tokens.shift();
       const bytes = /^bytes\((\d+)\)$/.exec(type ?? '');
       const size = bytes ? Number(bytes[1]) : SIZES[type];
@@ -84,14 +92,15 @@ export function parseSchema(text) {
   });
 
   const seen = new Map();
-  for (const entry of [...style, ...state]) {
+  for (const entry of [...style, ...state, ...codes]) {
     if (!entry.name) continue;
     const key = `${entry.kind}:${entry.name}`;
     if (seen.has(key)) fail(entry.line, `${entry.name} is already defined on line ${seen.get(key)}`);
     seen.set(key, entry.line);
   }
 
-  return { style, state, bufferSize: Math.ceil(offset / 4) * 4 };
+  // The style arena packs buffers back to back and reads them as 8-byte aligned.
+  return { style, state, codes, bufferSize: Math.ceil(offset / 8) * 8 };
 }
 
 const camel = (name) => name.toLowerCase().replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
@@ -156,18 +165,26 @@ function alignComments(out, comment) {
   return result;
 }
 
+// [codes] entries, then a blank line when there are any.
+function codeLines(s, render) {
+  const out = lines(s.codes, '//', render);
+  return out.length ? [...out, ''] : out;
+}
+const codeType = (c, lang) => CODE_TYPES[c.type][['rust', 'kotlin', 'swift', 'cpp'].indexOf(lang)];
+
 const RENDER = {
+  'rust:codes': (s) => alignComments(lines(s.codes, '//', (c) => `pub const ${c.name}: ${codeType(c, 'rust')} = ${c.value};`), '//'),
   'rust:offsets': (s) => alignComments(lines(s.style, '//', (f) => `${f.name} = ${f.offset},`), '//'),
   'rust:state': (s) => alignComments(lines(s.state, '//', (b) => `const ${stateName(b, 'rust')} = 1u128 << ${b.bit};`), '//'),
   'rust:size': (s) => [`pub const STYLE_BUFFER_SIZE: usize = ${s.bufferSize};`],
 
-  'kotlin:offsets': (s) => [`const val STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...lines(s.style, '//', (f) => `const val ${f.name} = ${f.offset}`)],
+  'kotlin:offsets': (s) => [`const val STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...codeLines(s, (c) => `const val ${c.name}: ${codeType(c, 'kotlin')} = ${c.value}`), ...lines(s.style, '//', (f) => `const val ${f.name} = ${f.offset}`)],
   'kotlin:state': (s) => lines(s.state, '//', (b) => (stateName(b, 'kotlin') ? `val ${stateName(b, 'kotlin')} = flag(${b.bit})` : null)),
 
-  'swift:offsets': (s) => [`public static let STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...lines(s.style, '//', (f) => `public static let ${f.name} = ${f.offset}`)],
+  'swift:offsets': (s) => [`public static let STYLE_BUFFER_SIZE = ${s.bufferSize}`, '', ...codeLines(s, (c) => `public static let ${c.name}: ${codeType(c, 'swift')} = ${c.value}`), ...lines(s.style, '//', (f) => `public static let ${f.name} = ${f.offset}`)],
   'swift:state': (s) => lines(s.state, '//', (b) => (stateName(b, 'swift') ? `public static let ${stateName(b, 'swift')} = StateKeys(${b.bit})` : null)),
 
-  'ts:offsets': (s) => [`STYLE_BUFFER_SIZE = ${s.bufferSize},`, '', ...lines(s.style, '//', (f) => `${f.name} = ${f.offset},`)],
+  'ts:offsets': (s) => [`STYLE_BUFFER_SIZE = ${s.bufferSize},`, '', ...codeLines(s, (c) => `${c.name} = ${c.value},`), ...lines(s.style, '//', (f) => `${f.name} = ${f.offset},`)],
   'ts:state': (s) => lines(s.state, '//', (b) => (stateName(b, 'ts') ? `static readonly ${stateName(b, 'ts')} = StateKeys.flag(${b.bit});` : null)),
 };
 
@@ -175,6 +192,7 @@ const NATIVE = 'packages/nativescript-masonkit/src-native';
 const REGIONS = [
   { file: 'crates/mason-core/src/style/mod.rs', blocks: ['rust:offsets', 'rust:state'] },
   { file: 'crates/mason-core/src/style/arena.rs', blocks: ['rust:size'] },
+  { file: 'crates/mason-core/src/style/utils.rs', blocks: ['rust:codes'] },
   { file: `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit/Style.kt`, blocks: ['kotlin:offsets', 'kotlin:state'] },
   { file: `${NATIVE}/mason-ios/Mason/Mason/MasonStyle.swift`, blocks: ['swift:offsets', 'swift:state'] },
   { file: 'packages/nativescript-masonkit/style.ts', blocks: ['ts:offsets', 'ts:state'] },
@@ -194,6 +212,7 @@ function cppHeader(s) {
     '{',
     indent(`inline constexpr uint32_t kStyleBufferSize = ${s.bufferSize};`),
     '',
+    ...codeLines(s, (c) => `inline constexpr ${codeType(c, 'cpp')} ${cppName(c.name)} = ${c.value};`).map(indent),
     ...field.map(indent),
     '}',
     '',
@@ -207,6 +226,190 @@ function cppHeader(s) {
 }
 
 const FILES = [{ file: `${NATIVE}/windows/Mason/StyleKeys.h`, render: cppHeader }];
+
+// Background and clip-path buffers: records and enum codes, generated as whole files per language.
+function recordSchema(file, records, kotlin, swift, cpp) {
+  const path = resolve(here, file);
+  return { path, rel: relative(root, path).replaceAll('\\', '/'), records, kotlin, swift, cpp };
+}
+
+const BG = recordSchema('background-buffer.schema', ['header', 'layer', 'stop'], 'BackgroundBuffer', 'BackgroundBuffer', 'mason_background_buffer');
+const CLIP = recordSchema('clip-path-buffer.schema', ['header', 'point'], 'ClipPathBuffer', 'ClipPathBuffer', 'mason_clip_path_buffer');
+const FILTER = recordSchema('filter-buffer.schema', ['header', 'func'], 'FilterBuffer', 'FilterBuffer', 'mason_filter_buffer');
+const SHADOW = recordSchema('shadow-buffer.schema', ['header', 'shadow'], 'ShadowBuffer', 'ShadowBuffer', 'mason_shadow_buffer');
+const TRANSFORM = recordSchema('transform-buffer.schema', ['header', 'func'], 'TransformBuffer', 'TransformBuffer', 'mason_transform_buffer');
+const STYLE_WRITE = recordSchema('style-write.schema', [], 'StyleWrite', 'StyleWrite', 'mason_style_write');
+const SVG = recordSchema('svg-buffer.schema', ['header'], 'SvgBuffer', 'SvgBuffer', 'mason_svg_buffer');
+const NINE = recordSchema('nine-slice-buffer.schema', ['header', 'value'], 'NineSliceBuffer', 'NineSliceBuffer', 'mason_nine_slice_buffer');
+
+export function parseRecordSchema(text, def = BG) {
+  const records = Object.fromEntries(def.records.map((r) => [r, { fields: [], size: 0 }]));
+  const enums = [];
+  let current = null;
+  const fail = (line, msg) => {
+    throw new Error(`${def.rel}:${line}: ${msg}`);
+  };
+  text.split('\n').forEach((raw, i) => {
+    const line = i + 1;
+    const hash = raw.indexOf('#');
+    const body = (hash >= 0 ? raw.slice(0, hash) : raw).trim();
+    const comment = hash >= 0 ? raw.slice(hash + 1).trim() : '';
+    const header = /^\[(\w+)(?:\s+(\w+))?\]$/.exec(body);
+    if (header) {
+      if (header[1] === 'enum') {
+        current = { kind: 'enum', name: header[2], values: [], next: 0 };
+        enums.push(current);
+      } else if (records[header[1]]) {
+        current = { kind: 'record', record: records[header[1]] };
+      } else fail(line, `unknown section [${header[1]}]`);
+      return;
+    }
+    if (!body || !current) return;
+    const tokens = body.split(/\s+/);
+    const name = tokens.shift();
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) fail(line, `bad name "${name}"`);
+    if (current.kind === 'record') {
+      const type = tokens.shift();
+      const size = SIZES[type];
+      if (!size) fail(line, `${name}: unknown type "${type}"`);
+      const rec = current.record;
+      if (rec.fields.some((f) => f.name === name)) fail(line, `${name} is already defined`);
+      if (rec.size % size !== 0) fail(line, `${name}: ${type} at byte ${rec.size} is not aligned`);
+      rec.fields.push({ name, type, offset: rec.size, comment });
+      rec.size += size;
+    } else {
+      const pin = tokens.length ? /^@(\d+)$/.exec(tokens[0]) : null;
+      if (tokens.length && !pin) fail(line, `${name}: unexpected "${tokens[0]}"`);
+      const value = pin ? Number(pin[1]) : current.next;
+      if (current.values.some((v) => v.name === name)) fail(line, `${name} is already defined`);
+      current.values.push({ name, value, comment });
+      current.next = value + 1;
+    }
+  });
+  for (const r of def.records) records[r].stride = Math.ceil(records[r].size / 4) * 4;
+  return { def, records, enums };
+}
+
+const pascal = (name) => camel(name).replace(/^./, (c) => c.toUpperCase());
+const note = (c) => (c ? ` // ${c}` : '');
+const banner = (s) => `// Generated from ${s.def.rel} by tools/scripts/style-keys/generate.mjs. Do not edit.`;
+
+function recRust(s) {
+  const out = [banner(s), '#![allow(dead_code)]', ''];
+  for (const r of s.def.records) {
+    const rec = s.records[r];
+    out.push(`pub mod ${r} {`, `    pub const STRIDE: usize = ${rec.stride};`);
+    for (const f of rec.fields) out.push(`    pub const ${f.name}: usize = ${f.offset};${note(f.comment)}`);
+    out.push('}', '');
+  }
+  for (const e of s.enums) {
+    out.push(`pub mod ${e.name.toLowerCase()} {`);
+    for (const v of e.values) out.push(`    pub const ${v.name}: u8 = ${v.value};${note(v.comment)}`);
+    out.push('}', '');
+  }
+  return out.join('\n');
+}
+
+function recKotlin(s) {
+  const out = [banner(s), 'package org.nativescript.mason.masonkit', '', `object ${s.def.kotlin} {`];
+  for (const r of s.def.records) {
+    const rec = s.records[r];
+    out.push(`  object ${pascal(r)} {`, `    const val STRIDE = ${rec.stride}`);
+    for (const f of rec.fields) out.push(`    const val ${f.name} = ${f.offset}${note(f.comment)}`);
+    out.push('  }', '');
+  }
+  for (const e of s.enums) {
+    out.push(`  object ${pascal(e.name)} {`);
+    for (const v of e.values) out.push(`    const val ${v.name} = ${v.value}${note(v.comment)}`);
+    out.push('  }', '');
+  }
+  if (out[out.length - 1] === '') out.pop();
+  out.push('}', '');
+  return out.join('\n');
+}
+
+function recSwift(s) {
+  const out = [banner(s), '', `public enum ${s.def.swift} {`];
+  for (const r of s.def.records) {
+    const rec = s.records[r];
+    out.push(`  public enum ${pascal(r)} {`, `    public static let STRIDE = ${rec.stride}`);
+    for (const f of rec.fields) out.push(`    public static let ${f.name} = ${f.offset}${note(f.comment)}`);
+    out.push('  }', '');
+  }
+  for (const e of s.enums) {
+    out.push(`  public enum ${pascal(e.name)} {`);
+    for (const v of e.values) out.push(`    public static let ${v.name}: UInt8 = ${v.value}${note(v.comment)}`);
+    out.push('  }', '');
+  }
+  if (out[out.length - 1] === '') out.pop();
+  out.push('}', '');
+  return out.join('\n');
+}
+
+function recCpp(s) {
+  const out = [banner(s), '#pragma once', '#include <cstdint>', '', `namespace ${s.def.cpp}`, '{'];
+  for (const r of s.def.records) {
+    const rec = s.records[r];
+    out.push(`    namespace ${r}`, '    {', `        inline constexpr uint32_t kStride = ${rec.stride};`);
+    for (const f of rec.fields) out.push(`        inline constexpr uint32_t ${cppName(f.name)} = ${f.offset};${note(f.comment)}`);
+    out.push('    }', '');
+  }
+  for (const e of s.enums) {
+    out.push(`    namespace ${e.name.toLowerCase()}`, '    {');
+    for (const v of e.values) out.push(`        inline constexpr uint8_t ${cppName(v.name)} = ${v.value};${note(v.comment)}`);
+    out.push('    }', '');
+  }
+  if (out[out.length - 1] === '') out.pop();
+  out.push('}', '');
+  return out.join('\n');
+}
+
+const bgTs = (s) => propertyTs(s, 'Background', 'BackgroundProperty');
+const styleWriteTs = (s) => propertyTs(s, 'Style write', 'StyleWriteProperty');
+
+function propertyTs(s, what, name) {
+  // TS only names properties.
+  const prop = s.enums.find((e) => e.name === 'PROPERTY');
+  const out = [banner(s), '', `/** ${what} property codes for the native setters. */`, `export const enum ${name} {`];
+  for (const v of prop.values) out.push(`  ${pascal(v.name)} = ${v.value},`);
+  out.push('}', '');
+  return out.join('\n');
+}
+
+const KOTLIN_DIR = `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit`;
+const RECORD_FILES = [
+  [BG, 'crates/mason-core/src/css/buffer_keys.rs', recRust],
+  [BG, `${KOTLIN_DIR}/BackgroundBuffer.kt`, recKotlin],
+  [BG, `${NATIVE}/mason-ios/Mason/Mason/BackgroundBuffer.swift`, recSwift],
+  [BG, `${NATIVE}/windows/Mason/BackgroundBuffer.h`, recCpp],
+  [BG, 'packages/nativescript-masonkit/background-property.ts', bgTs],
+  [CLIP, 'crates/mason-core/src/css/clip_keys.rs', recRust],
+  [CLIP, `${KOTLIN_DIR}/ClipPathBuffer.kt`, recKotlin],
+  [CLIP, `${NATIVE}/mason-ios/Mason/Mason/ClipPathBuffer.swift`, recSwift],
+  [CLIP, `${NATIVE}/windows/Mason/ClipPathBuffer.h`, recCpp],
+  [NINE, 'crates/mason-core/src/css/nine_slice_keys.rs', recRust],
+  [FILTER, 'crates/mason-core/src/css/filter_keys.rs', recRust],
+  [SHADOW, 'crates/mason-core/src/css/shadow_keys.rs', recRust],
+  [TRANSFORM, 'crates/mason-core/src/css/transform_keys.rs', recRust],
+  [TRANSFORM, `${KOTLIN_DIR}/TransformBuffer.kt`, recKotlin],
+  [SHADOW, `${KOTLIN_DIR}/ShadowBuffer.kt`, recKotlin],
+  [SHADOW, `${NATIVE}/mason-ios/Mason/Mason/ShadowBuffer.swift`, recSwift],
+  [SHADOW, `${NATIVE}/windows/Mason/ShadowBuffer.h`, recCpp],
+  [FILTER, `${KOTLIN_DIR}/FilterBuffer.kt`, recKotlin],
+  [FILTER, `${NATIVE}/mason-ios/Mason/Mason/FilterBuffer.swift`, recSwift],
+  [SVG, 'crates/mason-core/src/css/svg_keys.rs', recRust],
+  [SVG, `${KOTLIN_DIR}/SvgBuffer.kt`, recKotlin],
+  [SVG, `${NATIVE}/mason-ios/Mason/Mason/SvgBuffer.swift`, recSwift],
+  [SVG, `${NATIVE}/windows/Mason/SvgBuffer.h`, recCpp],
+  [STYLE_WRITE, 'crates/mason-core/src/css/style_write_keys.rs', recRust],
+  [STYLE_WRITE, `${KOTLIN_DIR}/StyleWrite.kt`, recKotlin],
+  [STYLE_WRITE, `${NATIVE}/mason-ios/Mason/Mason/StyleWrite.swift`, recSwift],
+  [STYLE_WRITE, `${NATIVE}/windows/Mason/StyleWrite.h`, recCpp],
+  [STYLE_WRITE, 'packages/nativescript-masonkit/style-write-property.ts', styleWriteTs],
+  [NINE, `${KOTLIN_DIR}/NineSliceBuffer.kt`, recKotlin],
+  [NINE, `${NATIVE}/mason-ios/Mason/Mason/NineSliceBuffer.swift`, recSwift],
+  [NINE, `${NATIVE}/windows/Mason/NineSliceBuffer.h`, recCpp],
+];
 
 function fillRegions(source, file, blocks, schema) {
   let out = source;
@@ -238,6 +441,12 @@ function main() {
     const path = resolve(root, file);
     const before = existsSync(path) ? read(path) : '';
     outputs.push({ file, path, before, after: render(schema) });
+  }
+  const parsed = new Map([BG, CLIP, NINE, FILTER, SHADOW, TRANSFORM, STYLE_WRITE, SVG].map((def) => [def, parseRecordSchema(read(def.path), def)]));
+  for (const [def, file, render] of RECORD_FILES) {
+    const path = resolve(root, file);
+    const before = existsSync(path) ? read(path) : '';
+    outputs.push({ file, path, before, after: render(parsed.get(def)) });
   }
 
   const stale = outputs.filter((o) => o.before !== o.after);

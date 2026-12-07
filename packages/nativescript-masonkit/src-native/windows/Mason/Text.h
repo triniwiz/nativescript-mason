@@ -42,7 +42,9 @@ namespace winrt::NativeScript::Mason::implementation
         bool IsButton() const { return m_isButton; }
         bool DimsWhenPressed() const { return m_dimsWhenPressed; }
         void DimsWhenPressed(bool value) { m_dimsWhenPressed = value; }
-        winrt::event_token Invoked(winrt::Microsoft::UI::Xaml::RoutedEventHandler const& handler) { return m_invoked.add(handler); }
+        bool TabStop() const;
+        void TabStop(bool value);
+        winrt::event_token Invoked(winrt::xaml::RoutedEventHandler const& handler) { return m_invoked.add(handler); }
         void Invoked(winrt::event_token const& token) noexcept { m_invoked.remove(token); }
         void RaiseInvoked();
 
@@ -65,7 +67,7 @@ namespace winrt::NativeScript::Mason::implementation
         double FontSize() const;
         void FontSize(double value);
         void SetFontFamily(hstring const& families);
-        void SetTextShadow(hstring const& shadows);
+        void SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem);
         void SetFontFeatureSettings(hstring const& value);
         static hstring Transformed(hstring const& text, uint8_t transform);
         static hstring ResolveFontFamily(hstring const& families);
@@ -75,8 +77,8 @@ namespace winrt::NativeScript::Mason::implementation
         void ClearRuns();
         void SetInlineText(winrt::NativeScript::Mason::Text const& child, int32_t index);
         void RemoveInlineText(winrt::NativeScript::Mason::Text const& child);
-        void SetInlineBox(winrt::Microsoft::UI::Xaml::UIElement const& child, int32_t index);
-        void RemoveInlineBox(winrt::Microsoft::UI::Xaml::UIElement const& child);
+        void SetInlineBox(winrt::xaml::UIElement const& child, int32_t index);
+        void RemoveInlineBox(winrt::xaml::UIElement const& child);
 
         bool IsAnonymous() const { return m_isAnonymous; }
         void IsAnonymous(bool value) { m_isAnonymous = value; }
@@ -99,11 +101,11 @@ namespace winrt::NativeScript::Mason::implementation
             bool isBox{ false };
         };
         std::vector<InlineItem> InlineItems();
-        std::vector<winrt::Microsoft::UI::Xaml::UIElement> InlineBoxes() const;
+        std::vector<winrt::xaml::UIElement> InlineBoxes() const;
 
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& available);
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& finalSize);
-        winrt::Microsoft::UI::Xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
+        winrt::xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
 
         // The text a screen reader reads when this Text draws its own glyphs.
         winrt::hstring AccessibleText() const;
@@ -141,7 +143,7 @@ namespace winrt::NativeScript::Mason::implementation
             Resolved format;
             bool isBreak{ false };
             Text const* owner{ nullptr };
-            winrt::Microsoft::UI::Xaml::UIElement box{ nullptr };
+            winrt::xaml::UIElement box{ nullptr };
             bool operator==(BuiltRun const&) const = default;
         };
 
@@ -150,7 +152,7 @@ namespace winrt::NativeScript::Mason::implementation
         {
             winrt::NativeScript::Mason::TextNode run{ nullptr };
             winrt::NativeScript::Mason::Text text{ nullptr };
-            winrt::Microsoft::UI::Xaml::UIElement box{ nullptr };
+            winrt::xaml::UIElement box{ nullptr };
         };
 
         struct Piece
@@ -168,8 +170,8 @@ namespace winrt::NativeScript::Mason::implementation
         bool IsHidden() const;
         Text* TopHost();
         void AdoptBoxes(Text* from, Text* to);
-        void HostBox(winrt::Microsoft::UI::Xaml::UIElement const& box);
-        void ReleaseBox(winrt::Microsoft::UI::Xaml::UIElement const& box);
+        void HostBox(winrt::xaml::UIElement const& box);
+        void ReleaseBox(winrt::xaml::UIElement const& box);
         void SyncBoxNodes(std::vector<BuiltRun> const& runs);
         void HookInput();
         void SetPressed(winrt::Windows::Foundation::IInspectable const& target);
@@ -281,8 +283,8 @@ namespace winrt::NativeScript::Mason::implementation
         void SyncFloatParent();
 
         // Lays the TextBlock out for a line width, infinity for max-content.
-        static void LayOut(winrt::Microsoft::UI::Xaml::Controls::TextBlock const& block, MeasureCache& cache, float width);
-        static void SetWrap(winrt::Microsoft::UI::Xaml::Controls::TextBlock const& block, MeasureCache& cache, bool wrap);
+        static void LayOut(winrt::xaml::Controls::TextBlock const& block, MeasureCache& cache, float width);
+        static void SetWrap(winrt::xaml::Controls::TextBlock const& block, MeasureCache& cache, bool wrap);
         void StoreMinContentRuns(std::vector<BuiltRun> const& runs);
 
         void Init(winrt::NativeScript::Mason::Node const& node);
@@ -297,7 +299,7 @@ namespace winrt::NativeScript::Mason::implementation
         bool m_isButton{ false };
         bool m_pressed{ false };
         bool m_dimsWhenPressed{ true };
-        winrt::event<winrt::Microsoft::UI::Xaml::RoutedEventHandler> m_invoked;
+        winrt::event<winrt::xaml::RoutedEventHandler> m_invoked;
         bool m_direct{ false };
         // Paragraph formatting changed without the runs changing.
         bool m_paragraphDirty{ false };
@@ -364,7 +366,12 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::NativeScript::Mason::Mason m_engine{ nullptr };
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
-        winrt::Microsoft::UI::Xaml::Controls::TextBlock m_text{ nullptr };
+        winrt::xaml::Controls::TextBlock m_text{ nullptr };
+#ifdef NS_XAML_UWP
+        // A button's focus target on UWP, where only a Control takes keyboard/gamepad focus: a
+        // transparent ContentControl over the button. Its key events bubble to the button.
+        winrt::xaml::Controls::ContentControl m_focusProxy{ nullptr };
+#endif
         winrt::NativeScript::Mason::TextNode m_contentNode{ nullptr };
         std::vector<Entry> m_runs;
         
@@ -373,7 +380,7 @@ namespace winrt::NativeScript::Mason::implementation
         double m_fontSizePercent{ 0 };
         double OwnFontSize() const;
         bool m_listItem{ false };
-        winrt::Microsoft::UI::Composition::SpriteVisual m_marker{ nullptr };
+        winrt::xaml_composition::SpriteVisual m_marker{ nullptr };
         std::string m_markerKey;
         std::wstring m_insideMarker;
         bool m_markerRebuildQueued{ false };

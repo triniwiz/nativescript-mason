@@ -589,3 +589,74 @@ fn inline_grid_children_use_grid_layout() {
         c3_layout.location.y
     );
 }
+
+#[test]
+fn inline_flex_text_container_centers_child_and_applies_padding_in_block() {
+    for (label, parent_display) in [("block", Display::Block), ("flex", Display::Flex)] {
+        let mut mason = Mason::new();
+
+        let root = mason.create_node();
+        let rid = root.id();
+        mason.with_style_mut(rid, |s| {
+            s.set_display(parent_display);
+            s.set_size(Size {
+                width: Dimension::length(400.0),
+                height: Dimension::auto(),
+            });
+        });
+
+        // A text container (such as <button>) with display: inline-flex and an explicit child box
+        // must lay out that child with flexbox instead of falling into leaf text measurement.
+        let button = mason.create_text_node();
+        let bid = button.id();
+        mason.set_measure(bid, Some(measure_60x30), std::ptr::null_mut());
+        mason.with_style_mut(bid, |s| {
+            s.set_display(Display::Flex);
+            s.set_display_mode(DisplayMode::Box);
+            s.set_align_items(Some(AlignItems::CENTER));
+            s.set_justify_content(Some(JustifyContent::CENTER));
+            s.set_size(Size {
+                width: Dimension::auto(),
+                height: Dimension::length(36.0),
+            });
+            s.set_padding(Rect {
+                left: LengthPercentage::length(16.0),
+                right: LengthPercentage::length(16.0),
+                top: LengthPercentage::length(0.0),
+                bottom: LengthPercentage::length(0.0),
+            });
+        });
+
+        let text = mason.create_text_node();
+        let tid = text.id();
+        mason.set_measure(tid, Some(measure_40x20), std::ptr::null_mut());
+        mason.with_style_mut(tid, |s| {
+            s.set_display(Display::Block);
+            s.set_display_mode(DisplayMode::Inline);
+        });
+
+        mason.append_node(bid, &[tid]);
+        mason.append_node(rid, &[bid]);
+        mason.compute_wh(rid, 400.0, 400.0);
+
+        let button_l = mason.layout_raw(bid);
+        let text_l = mason.layout_raw(tid);
+
+        assert!(
+            approx(button_l.size.width, 72.0) && approx(button_l.size.height, 36.0),
+            "[{label}] expected 72x36 inline-flex box, got {}x{}",
+            button_l.size.width,
+            button_l.size.height
+        );
+        assert!(
+            approx(text_l.location.x, 16.0),
+            "[{label}] expected child x=16 (left padding), got {}",
+            text_l.location.x
+        );
+        assert!(
+            approx(text_l.location.y, 8.0),
+            "[{label}] expected child y=8 (vertically centered), got {}",
+            text_l.location.y
+        );
+    }
+}
