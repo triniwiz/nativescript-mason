@@ -49,12 +49,43 @@ class MasonLayoutTree {
   internal var exportBuffer = EMPTY_FLOATS
     private set
 
+  internal var deltaNodeIds = EMPTY_INTS
+    private set
+
+  internal val deltaMeta = LongArray(2)
+
+  internal var isDeltaTree = false
+    internal set
+
+  @JvmField
+  internal var pendingFullApply = false
+
+  internal var lastExportedEpoch = 0L
+    internal set
+
+  // Maps stable slot index -> Android Node.objectId (-1 when unoccupied).
+  internal var slotNodeIds = EMPTY_INTS
+    private set
+
+  private var freeSlots = EMPTY_INTS
+  private var freeSlotTop = 0
+
   private var parseStackNode = IntArray(32)
   private var parseStackRemaining = IntArray(32)
 
   internal fun ensureExportCapacity(required: Int) {
     if (required > exportBuffer.size) {
       exportBuffer = FloatArray(required)
+    }
+  }
+
+  internal fun ensureDeltaCapacity(requiredNodes: Int) {
+    if (requiredNodes > deltaNodeIds.size) {
+      deltaNodeIds = IntArray(requiredNodes)
+    }
+    val requiredFloats = requiredNodes * 22
+    if (requiredFloats > exportBuffer.size) {
+      exportBuffer = FloatArray(requiredFloats)
     }
   }
 
@@ -68,11 +99,242 @@ class MasonLayoutTree {
   @JvmField
   internal var reading = false
 
+  /**
+   * Applies `count` dirty-node records from [deltaNodeIds] and [exportBuffer] into stable
+   * per-node slots without clearing untouched clean nodes. Returns false if a DFS is mid-walk.
+   *
+   * On a full reset (`fullReset == true`), parses the DFS-ordered flat array directly into
+   * contiguous primitive arrays (avoiding per-node `ObjectManager` / `WeakReference` lookups)
+   * and marks [pendingFullApply] so `applyLayoutFlat` binds each `Node` in a single DFS walk.
+   */
+  internal fun applyDelta(count: Int, fullReset: Boolean): Boolean {
+    if (reading) {
+      return false
+    }
+    if (fullReset) {
+      freeSlotTop = 0
+      if (count <= 0) {
+        isDeltaTree = true
+        pendingFullApply = false
+        nodeCount = 0
+        childIndicesCount = 0
+        return true
+      }
+      val parsed = parseFlatArray(exportBuffer, count * 22)
+      if (!parsed) {
+        return false
+      }
+      System.arraycopy(deltaNodeIds, 0, slotNodeIds, 0, nodeCount)
+      isDeltaTree = true
+      pendingFullApply = true
+      return true
+    }
+    isDeltaTree = true
+    if (count <= 0) {
+      return true
+    }
+    val ids = deltaNodeIds
+    val data = exportBuffer
+    val mgr = ObjectManager.shared
+    var arrayIndex = 0
+    var needsChildRelink = false
+    for (i in 0 until count) {
+      val nodeId = ids[i]
+      val node = mgr.getNode(nodeId)
+      if (node == null) {
+        arrayIndex += 22
+        continue
+      }
+      var reused = false
+      val slot = if (node.layoutTreeRef === this) {
+        val existing = node.layoutTreeIndex
+        if (existing >= 0 && existing < nodeCount && slotNodeIds[existing] == nodeId) {
+          reused = true
+          existing
+        } else {
+          allocSlot(nodeId)
+        }
+      } else {
+        val prevTree = node.layoutTreeRef
+        if (prevTree !== this && prevTree.isDeltaTree && prevTree.lastExportedEpoch != 0L) {
+          prevTree.lastExportedEpoch = 0L
+        }
+        allocSlot(nodeId)
+      }
+
+      val f4 = slot * 4
+      val s2 = slot * 2
+      order[slot] = data[arrayIndex++].toInt()
+      frames[f4] = data[arrayIndex++]
+      frames[f4 + 1] = data[arrayIndex++]
+      frames[f4 + 2] = data[arrayIndex++]
+      frames[f4 + 3] = data[arrayIndex++]
+
+      borders[f4] = data[arrayIndex++]
+      borders[f4 + 1] = data[arrayIndex++]
+      borders[f4 + 2] = data[arrayIndex++]
+      borders[f4 + 3] = data[arrayIndex++]
+
+      margins[f4] = data[arrayIndex++]
+      margins[f4 + 1] = data[arrayIndex++]
+      margins[f4 + 2] = data[arrayIndex++]
+      margins[f4 + 3] = data[arrayIndex++]
+
+      paddings[f4] = data[arrayIndex++]
+      paddings[f4 + 1] = data[arrayIndex++]
+      paddings[f4 + 2] = data[arrayIndex++]
+      paddings[f4 + 3] = data[arrayIndex++]
+
+      contentSizes[s2] = data[arrayIndex++]
+      contentSizes[s2 + 1] = data[arrayIndex++]
+
+      scrollbarSizes[s2] = data[arrayIndex++]
+      scrollbarSizes[s2 + 1] = data[arrayIndex++]
+
+      val oldChildCnt = if (reused) childCount[slot] else -1
+      val newChildCnt = data[arrayIndex++].toInt()
+      childCount[slot] = newChildCnt
+      if (!reused || oldChildCnt != newChildCnt) {
+        needsChildRelink = true
+      }
+
+      node.layoutTreeRef = this
+      node.layoutTreeIndex = slot
+      node.markNeedsLayoutApply()
+    }
+    if (needsChildRelink) {
+      relinkDirtyParents(ids, count, mgr)
+    }
+    return true
+  }
+
+  private fun relinkDirtyParents(ids: IntArray, count: Int, mgr: ObjectManager) {
+    for (i in 0 until count) {
+      val node = mgr.getNode(ids[i]) ?: continue
+      if (node.layoutTreeRef !== this) continue
+      val slot = node.layoutTreeIndex
+      if (slot < 0 || slot >= nodeCount) continue
+      val cnt = childCount[slot]
+      if (cnt <= 0) continue
+
+      val kids = node.children
+      var nativeKidCount = 0
+      for (k in 0 until kids.size) {
+        if (kids[k].nativePtr != 0L) nativeKidCount++
+      }
+
+      val oldStart = childStart[slot]
+      val start = childIndicesCount
+      ensureChildIndicesCapacity(start + cnt)
+      var written = 0
+
+      if (nativeKidCount > 0) {
+        for (k in 0 until kids.size) {
+          val kid = kids[k]
+          if (kid.nativePtr == 0L) continue
+          if (written < cnt) {
+            childIndices[start + written] =
+              if (kid.layoutTreeRef === this && kid.layoutTreeIndex in 0 until nodeCount) kid.layoutTreeIndex else -1
+            written++
+          }
+        }
+      } else {
+        // Fallback when node.children is not linked (e.g. synthetic delta tests):
+        // preserve prior valid child indices and append newly-emitted delta children.
+        var scan = oldStart
+        while (written < cnt && scan < childIndicesCount) {
+          val existing = childIndices[scan]
+          if (existing in 1 until nodeCount && existing != slot) {
+            childIndices[start + written] = existing
+            written++
+            scan++
+          } else {
+            break
+          }
+        }
+        var d = i + 1
+        while (written < cnt && d < count) {
+          val cand = mgr.getNode(ids[d])
+          if (cand != null && cand.layoutTreeRef === this) {
+            val cs = cand.layoutTreeIndex
+            if (cs in 0 until nodeCount && cs != slot) {
+              var dup = false
+              for (p in 0 until written) {
+                if (childIndices[start + p] == cs) {
+                  dup = true
+                  break
+                }
+              }
+              if (!dup) {
+                childIndices[start + written] = cs
+                written++
+              }
+            }
+          }
+          d++
+        }
+      }
+      while (written < cnt) {
+        childIndices[start + written] = -1
+        written++
+      }
+      childStart[slot] = start
+      childIndicesCount = start + cnt
+    }
+  }
+
+  private fun allocSlot(nodeId: Int): Int {
+    if (freeSlotTop > 0) {
+      freeSlotTop--
+      val slot = freeSlots[freeSlotTop]
+      slotNodeIds[slot] = nodeId
+      return slot
+    }
+    // Reclaim slots belonging to GC'd or reparented nodes if churn grew the table large.
+    if (nodeCount >= 2048) {
+      reclaimDeadSlots()
+      if (freeSlotTop > 0) {
+        freeSlotTop--
+        val slot = freeSlots[freeSlotTop]
+        slotNodeIds[slot] = nodeId
+        return slot
+      }
+    }
+    val slot = nodeCount
+    ensureCapacity(slot + 1, 0)
+    slotNodeIds[slot] = nodeId
+    nodeCount = slot + 1
+    return slot
+  }
+
+  private fun reclaimDeadSlots() {
+    val mgr = ObjectManager.shared
+    for (slot in 1 until nodeCount) {
+      val id = slotNodeIds[slot]
+      if (id < 0) continue
+      val n = mgr.getNode(id)
+      if (n == null || n.layoutTreeRef !== this || n.layoutTreeIndex != slot || n.nativePtr == 0L) {
+        slotNodeIds[slot] = -1
+        if (freeSlotTop == freeSlots.size) {
+          freeSlots = freeSlots.copyOf(maxOf(freeSlots.size * 2, 64))
+        }
+        freeSlots[freeSlotTop++] = slot
+      }
+    }
+  }
+
   /** Returns false (and leaves this tree untouched) if a DFS is currently reading it. */
   fun fromFloatArray(args: FloatArray, length: Int = args.size): Boolean {
     if (reading) {
       return false
     }
+    isDeltaTree = false
+    pendingFullApply = false
+    lastExportedEpoch = 0L
+    return parseFlatArray(args, length)
+  }
+
+  private fun parseFlatArray(args: FloatArray, length: Int): Boolean {
     require(length in 0..args.size) { "fromFloatArray: invalid length $length for array size ${args.size}" }
     val STRIDE = 22
     val estimatedNodes = length / STRIDE
@@ -169,7 +431,6 @@ class MasonLayoutTree {
       }
 
       nodeCount++
-      ensureCapacity(nodeCount + 1, childIndicesCount)
     }
 
     return true
@@ -187,6 +448,11 @@ class MasonLayoutTree {
       order = order.copyOf(newSize)
       childStart = childStart.copyOf(newSize)
       childCount = childCount.copyOf(newSize)
+      val oldSlotLen = slotNodeIds.size
+      slotNodeIds = slotNodeIds.copyOf(newSize)
+      for (k in oldSlotLen until newSize) {
+        slotNodeIds[k] = -1
+      }
     }
     ensureChildIndicesCapacity(childIndicesCap)
   }
@@ -429,6 +695,7 @@ data class Layout(
         val children = ArrayList<Layout>(childCount)
         for (c in 0 until childCount) {
           val childIdx = tree.childIndices.getOrNull(childStart + c) ?: continue
+          if (childIdx !in 0 until tree.nodeCount || childIdx == i) continue
           children.add(fromMasonTree(tree, childIdx))
         }
 
@@ -448,6 +715,57 @@ data class Layout(
       } catch (_: Throwable) {
         return empty
       }
+    }
+
+    @JvmStatic
+    internal fun fromNode(node: Node): Layout {
+      val tree = node.layoutTreeRef
+      if (tree.nodeCount == 0) return empty
+      val i = node.layoutTreeIndex
+      if (i < 0 || i >= tree.nodeCount) return empty
+      val fIdx = i * 4
+      val sIdx = i * 2
+      val rawChildren = node.children
+      val children = ArrayList<Layout>(rawChildren.size)
+      for (c in 0 until rawChildren.size) {
+        val child = rawChildren[c]
+        if (child.nativePtr == 0L) continue
+        children.add(fromNode(child))
+      }
+      return Layout(
+        tree.order.atOrZero(i),
+        tree.frames.atOrZero(fIdx),
+        tree.frames.atOrZero(fIdx + 1),
+        tree.frames.atOrZero(fIdx + 2),
+        tree.frames.atOrZero(fIdx + 3),
+        Rect(
+          tree.borders.atOrZero(fIdx),
+          tree.borders.atOrZero(fIdx + 1),
+          tree.borders.atOrZero(fIdx + 2),
+          tree.borders.atOrZero(fIdx + 3)
+        ),
+        Rect(
+          tree.margins.atOrZero(fIdx),
+          tree.margins.atOrZero(fIdx + 1),
+          tree.margins.atOrZero(fIdx + 2),
+          tree.margins.atOrZero(fIdx + 3)
+        ),
+        Rect(
+          tree.paddings.atOrZero(fIdx),
+          tree.paddings.atOrZero(fIdx + 1),
+          tree.paddings.atOrZero(fIdx + 2),
+          tree.paddings.atOrZero(fIdx + 3)
+        ),
+        Size(
+          tree.contentSizes.atOrZero(sIdx),
+          tree.contentSizes.atOrZero(sIdx + 1)
+        ),
+        Size(
+          tree.scrollbarSizes.atOrZero(sIdx),
+          tree.scrollbarSizes.atOrZero(sIdx + 1)
+        ),
+        children
+      )
     }
   }
 }

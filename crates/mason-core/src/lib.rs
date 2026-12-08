@@ -195,14 +195,76 @@ fn copy_output_inner(
     }
 }
 
-fn push_layout_record(
-    inner: &crate::tree::TreeInner,
-    node: Id,
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayoutDeltaRecord {
+    pub order: u32,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub border_top: f32,
+    pub border_right: f32,
+    pub border_bottom: f32,
+    pub border_left: f32,
+    pub margin_top: f32,
+    pub margin_right: f32,
+    pub margin_bottom: f32,
+    pub margin_left: f32,
+    pub padding_top: f32,
+    pub padding_right: f32,
+    pub padding_bottom: f32,
+    pub padding_left: f32,
+    pub content_width: f32,
+    pub content_height: f32,
+    pub scrollbar_width: f32,
+    pub scrollbar_height: f32,
+    pub child_count: u32,
+}
+
+impl LayoutDeltaRecord {
+    #[inline]
+    pub fn to_f32_array(&self) -> [f32; 22] {
+        [
+            self.order as f32,
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+            self.border_top,
+            self.border_right,
+            self.border_bottom,
+            self.border_left,
+            self.margin_top,
+            self.margin_right,
+            self.margin_bottom,
+            self.margin_left,
+            self.padding_top,
+            self.padding_right,
+            self.padding_bottom,
+            self.padding_left,
+            self.content_width,
+            self.content_height,
+            self.scrollbar_width,
+            self.scrollbar_height,
+            self.child_count as f32,
+        ]
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AppleLayoutDelta {
+    pub apple_node: *mut std::ffi::c_void,
+    pub layout: LayoutDeltaRecord,
+}
+
+#[inline]
+fn build_layout_delta_record(
+    n: &crate::node::Node,
     child_count: usize,
-    output: &mut Vec<f32>,
     use_rounding: bool,
-) {
-    let n = &inner.nodes[node];
+) -> LayoutDeltaRecord {
     let layout = if use_rounding {
         n.final_layout
     } else {
@@ -220,30 +282,74 @@ fn push_layout_record(
         }
     };
 
-    output.extend_from_slice(&[
-        layout.order as f32,
-        layout.location.x,
-        layout.location.y,
-        layout.size.width,
-        export_h,
-        layout.border.top,
-        layout.border.right,
-        layout.border.bottom,
-        layout.border.left,
-        layout.margin.top,
-        layout.margin.right,
-        layout.margin.bottom,
-        layout.margin.left,
-        layout.padding.top,
-        layout.padding.right,
-        layout.padding.bottom,
-        layout.padding.left,
-        layout.scrollable_overflow_rect.right(),
-        layout.scrollable_overflow_rect.bottom(),
-        layout.scrollbar_size.width,
-        layout.scrollbar_size.height,
-        child_count as f32,
-    ]);
+    LayoutDeltaRecord {
+        order: layout.order,
+        x: layout.location.x,
+        y: layout.location.y,
+        width: layout.size.width,
+        height: export_h,
+        border_top: layout.border.top,
+        border_right: layout.border.right,
+        border_bottom: layout.border.bottom,
+        border_left: layout.border.left,
+        margin_top: layout.margin.top,
+        margin_right: layout.margin.right,
+        margin_bottom: layout.margin.bottom,
+        margin_left: layout.margin.left,
+        padding_top: layout.padding.top,
+        padding_right: layout.padding.right,
+        padding_bottom: layout.padding.bottom,
+        padding_left: layout.padding.left,
+        content_width: layout.scrollable_overflow_rect.right(),
+        content_height: layout.scrollable_overflow_rect.bottom(),
+        scrollbar_width: layout.scrollbar_size.width,
+        scrollbar_height: layout.scrollbar_size.height,
+        child_count: child_count as u32,
+    }
+}
+
+fn push_layout_record(
+    inner: &crate::tree::TreeInner,
+    node: Id,
+    child_count: usize,
+    output: &mut Vec<f32>,
+    use_rounding: bool,
+) {
+    let record = build_layout_delta_record(&inner.nodes[node], child_count, use_rounding);
+    output.extend_from_slice(&record.to_f32_array());
+}
+
+fn visit_delta_inner<F>(
+    inner: &crate::tree::TreeInner,
+    node: Id,
+    since_epoch: u64,
+    force_full: bool,
+    use_rounding: bool,
+    f: &mut F,
+) where
+    F: FnMut(Id, &LayoutDeltaRecord),
+{
+    let Some(n) = inner.nodes.get(node) else {
+        return;
+    };
+    let self_dirty = force_full || n.self_changed_epoch > since_epoch;
+    let desc_dirty = force_full || n.descendant_changed_epoch > since_epoch;
+    if !self_dirty && !desc_dirty {
+        return;
+    }
+    let children = inner.children.get(node);
+    let len = children.map(|c| c.len()).unwrap_or(0);
+    if self_dirty {
+        let record = build_layout_delta_record(n, len, use_rounding);
+        f(node, &record);
+    }
+    if desc_dirty {
+        if let Some(children) = children {
+            for &child in children {
+                visit_delta_inner(inner, child, since_epoch, force_full, use_rounding, f);
+            }
+        }
+    }
 }
 
 fn copy_output_to_slice_inner(
@@ -370,6 +476,14 @@ impl Mason {
 
     pub fn get_device_scale(&self) -> f32 {
         f32::from_bits(self.0.inner().density.load(Ordering::Acquire))
+    }
+
+    pub fn use_rounding(&self) -> bool {
+        self.0.use_rounding()
+    }
+
+    pub fn set_use_rounding(&mut self, value: bool) {
+        self.0.set_use_rounding(value);
     }
 
     pub fn with_capacity(size: usize) -> Self {
@@ -758,6 +872,124 @@ impl Mason {
         let mut position = 0;
         copy_output_to_slice_inner(&inner, node_id, output, &mut position, use_rounding);
         position
+    }
+
+    /// Current monotonic layout epoch for this tree.
+    pub fn layout_epoch(&self) -> u64 {
+        self.0.inner().layout_epoch
+    }
+
+    /// Walks only subtrees under `node_id` whose layout, hidden state, or children changed
+    /// since `since_epoch` (`0` exports the full subtree), invoking `f` in DFS pre-order.
+    /// Returns the tree's current layout epoch.
+    pub fn visit_layout_delta<F>(&self, node_id: Id, since_epoch: u64, mut f: F) -> u64
+    where
+        F: FnMut(Id, &LayoutDeltaRecord),
+    {
+        let inner = self.0.inner();
+        let epoch = inner.layout_epoch;
+        let force_full = since_epoch == 0 || since_epoch < inner.full_export_required_epoch;
+        let use_rounding = inner.use_rounding;
+        visit_delta_inner(&inner, node_id, since_epoch, force_full, use_rounding, &mut f);
+        epoch
+    }
+
+    /// Collects all nodes under `node_id` whose exported layout changed since `since_epoch`.
+    pub fn layout_delta_records(
+        &self,
+        node_id: Id,
+        since_epoch: u64,
+    ) -> (u64, Vec<(Id, LayoutDeltaRecord)>) {
+        let mut out = Vec::new();
+        let epoch = self.visit_layout_delta(node_id, since_epoch, |id, record| {
+            out.push((id, *record));
+        });
+        (epoch, out)
+    }
+
+    /// Writes changed nodes under `node_id` (keyed by Android node `objectId`) into caller-owned
+    /// slices and returns `(current_epoch, required_node_count, is_full_export)`.
+    /// When `is_full_export` is true, every node in the subtree is emitted in DFS pre-order
+    /// (with `-1` for nodes lacking an Android id) so the caller can parse the flat array
+    /// linearly without per-node `ObjectManager` lookups. If `required_node_count` exceeds
+    /// `out_ids.len()` or `out_floats.len() / 22`, the caller should grow the buffers and retry.
+    #[cfg(target_os = "android")]
+    pub fn layout_delta_android_into(
+        &self,
+        node_id: Id,
+        since_epoch: u64,
+        out_ids: &mut [jint],
+        out_floats: &mut [f32],
+    ) -> (u64, usize, bool) {
+        let inner = self.0.inner();
+        let node_data = self.0.node_data();
+        let epoch = inner.layout_epoch;
+        let force_full = since_epoch == 0 || since_epoch < inner.full_export_required_epoch;
+        let use_rounding = inner.use_rounding;
+        let cap = out_ids.len().min(out_floats.len() / 22);
+        let mut count = 0usize;
+        visit_delta_inner(
+            &inner,
+            node_id,
+            since_epoch,
+            force_full,
+            use_rounding,
+            &mut |id, record| {
+                let android_id = node_data
+                    .get(id)
+                    .and_then(|d| d.android_data.map(|a| a.id))
+                    .unwrap_or(-1);
+                if force_full || android_id >= 0 {
+                    if count < cap {
+                        out_ids[count] = android_id;
+                        let start = count * 22;
+                        out_floats[start..start + 22].copy_from_slice(&record.to_f32_array());
+                    }
+                    count += 1;
+                }
+            },
+        );
+        (epoch, count, force_full)
+    }
+
+    /// Collects changed nodes under `node_id` along with their Apple node pointers into `out`
+    /// (clearing `out` first) while holding locks briefly, and returns the current epoch.
+    pub fn layout_delta_apple_into(
+        &self,
+        node_id: Id,
+        since_epoch: u64,
+        out: &mut Vec<AppleLayoutDelta>,
+    ) -> u64 {
+        out.clear();
+        let inner = self.0.inner();
+        let node_data = self.0.node_data();
+        let epoch = inner.layout_epoch;
+        let force_full = since_epoch == 0 || since_epoch < inner.full_export_required_epoch;
+        let use_rounding = inner.use_rounding;
+        visit_delta_inner(
+            &inner,
+            node_id,
+            since_epoch,
+            force_full,
+            use_rounding,
+            &mut |id, record| {
+                #[cfg(target_vendor = "apple")]
+                let apple_node = node_data
+                    .get(id)
+                    .and_then(|d| d.apple_data.as_ref().map(|a| a.as_ptr()))
+                    .unwrap_or(std::ptr::null_mut());
+                #[cfg(not(target_vendor = "apple"))]
+                let apple_node = {
+                    let _ = (&node_data, id);
+                    std::ptr::null_mut()
+                };
+                out.push(AppleLayoutDelta {
+                    apple_node,
+                    layout: *record,
+                });
+            },
+        );
+        epoch
     }
 
     pub fn layout_raw(&self, node_id: Id) -> Layout {

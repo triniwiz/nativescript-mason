@@ -42,6 +42,10 @@ impl AppleNode {
     pub fn from_ptr(ptr: *mut NSObject) -> Option<Self> {
         std::ptr::NonNull::new(ptr).map(AppleNode)
     }
+    #[inline]
+    pub fn as_ptr(&self) -> *mut std::ffi::c_void {
+        self.0.as_ptr() as *mut std::ffi::c_void
+    }
     fn object(&self) -> &NSObject {
         unsafe { self.0.as_ref() }
     }
@@ -612,6 +616,11 @@ pub struct Node {
     pub(crate) subtree_analysis: Option<SubtreeAnalysis>,
     pub(crate) unrounded_layout: Layout,
     pub(crate) final_layout: Layout,
+    /// `TreeInner::layout_epoch` when this node's own exported layout, hidden state,
+    /// or child list last changed (`0` = never laid out / uninitialized).
+    pub(crate) self_changed_epoch: u64,
+    /// Maximum `self_changed_epoch` across all strict descendants of this node.
+    pub(crate) descendant_changed_epoch: u64,
     pub(crate) guard: Arc<()>,
     pub(crate) has_measure: bool,
     pub(crate) measures_with_text_engine: bool,
@@ -640,6 +649,8 @@ impl Node {
             subtree_analysis: None,
             unrounded_layout: Default::default(),
             final_layout: Default::default(),
+            self_changed_epoch: 0,
+            descendant_changed_epoch: 0,
             guard: Default::default(),
             has_measure: false,
             measures_with_text_engine: false,
@@ -665,6 +676,8 @@ impl Node {
             subtree_analysis: None,
             unrounded_layout: Default::default(),
             final_layout: Default::default(),
+            self_changed_epoch: 0,
+            descendant_changed_epoch: 0,
             guard: Default::default(),
             has_measure: false,
             measures_with_text_engine: false,

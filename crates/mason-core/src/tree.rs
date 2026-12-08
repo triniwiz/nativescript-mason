@@ -89,6 +89,14 @@ pub(crate) struct TreeInner {
     pub(crate) uid: u64,
     // Each <details> (see `Tree::sync_details`) with the children it hid on the last sync.
     pub(crate) details: Vec<(Id, Vec<Id>)>,
+    /// Monotonic counter incremented on every `compute_layout` pass and post-compute
+    /// structural mutation so incremental layout exporters can prune unchanged subtrees.
+    pub(crate) layout_epoch: u64,
+    /// When `since_epoch < full_export_required_epoch` (e.g. rounding mode flipped or
+    /// tree cleared), incremental export falls back to emitting the full subtree.
+    pub(crate) full_export_required_epoch: u64,
+    /// True once at least one `compute_layout` has run on this tree.
+    pub(crate) has_computed: bool,
 }
 
 impl TreeInner {
@@ -138,6 +146,9 @@ impl TreeInner {
             viewport_height: None,
             uid: next_tree_uid(),
             details: Vec::new(),
+            layout_epoch: 0,
+            full_export_required_epoch: 0,
+            has_computed: false,
         }
     }
 
@@ -161,12 +172,107 @@ impl TreeInner {
             viewport_height: None,
             uid: next_tree_uid(),
             details: Vec::new(),
+            layout_epoch: 0,
+            full_export_required_epoch: 0,
+            has_computed: false,
         }
     }
 
-    #[inline(always)]
-    pub fn node_from_id_mut(&mut self, node_id: NodeId) -> &mut Node {
-        self.nodes.get_mut(node_id.into()).unwrap()
+    /// Marks `id`'s own layout/exported state as changed in the current `layout_epoch`
+    /// and propagates `descendant_changed_epoch` up the ancestor chain, stopping early
+    /// once an ancestor is already stamped for this epoch.
+    #[inline]
+    pub(crate) fn mark_layout_changed(&mut self, id: Id) {
+        let epoch = self.layout_epoch.max(1);
+        let Some(node) = self.nodes.get_mut(id) else {
+            return;
+        };
+        if node.self_changed_epoch < epoch {
+            node.self_changed_epoch = epoch;
+        }
+        let mut cur = self.parents.get(id).copied().flatten();
+        while let Some(parent_id) = cur {
+            let Some(parent) = self.nodes.get_mut(parent_id) else {
+                break;
+            };
+            if parent.descendant_changed_epoch >= epoch {
+                break;
+            }
+            parent.descendant_changed_epoch = epoch;
+            cur = self.parents.get(parent_id).copied().flatten();
+        }
+    }
+
+    /// Runs `f` on `id` to update its `unrounded_layout`, and records the node (and its
+    /// ancestor chain) as changed when the node had no prior layout or any exported layout
+    /// field changed.
+    #[inline]
+    pub(crate) fn update_unrounded_layout<R>(
+        &mut self,
+        id: Id,
+        f: impl FnOnce(&mut Node) -> R,
+    ) -> Option<R> {
+        let (ret, changed) = {
+            let node = self.nodes.get_mut(id)?;
+            let before = node.unrounded_layout;
+            let was_uninitialized = node.self_changed_epoch == 0;
+            let ret = f(node);
+            let changed = was_uninitialized || !layout_eq(&before, &node.unrounded_layout);
+            (ret, changed)
+        };
+        if changed {
+            self.mark_layout_changed(id);
+        }
+        Some(ret)
+    }
+
+    /// Records a structural change under `parent` (child added/removed/reordered) and
+    /// stamps any newly attached subtree(s) so incremental exporters always emit them.
+    pub(crate) fn mark_structure_changed(&mut self, parent: Id, attached_roots: &[Id]) {
+        if !self.has_computed {
+            return;
+        }
+        self.layout_epoch += 1;
+        let epoch = self.layout_epoch;
+        self.mark_layout_changed(parent);
+        if attached_roots.is_empty() {
+            return;
+        }
+        let mut stack: Vec<Id> = Vec::with_capacity(attached_roots.len());
+        stack.extend_from_slice(attached_roots);
+        let mut any_attached = false;
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.nodes.get_mut(id) else {
+                continue;
+            };
+            any_attached = true;
+            node.self_changed_epoch = epoch;
+            if let Some(children) = self.children.get(id) {
+                if !children.is_empty() {
+                    node.descendant_changed_epoch = epoch;
+                    stack.extend_from_slice(children);
+                }
+            }
+        }
+        if any_attached {
+            // `parent` now has changed descendants as well as a changed child list.
+            if let Some(p) = self.nodes.get_mut(parent) {
+                if p.descendant_changed_epoch < epoch {
+                    p.descendant_changed_epoch = epoch;
+                }
+            }
+            let mut cur = self.parents.get(parent).copied().flatten();
+            while let Some(anc_id) = cur {
+                let Some(anc) = self.nodes.get_mut(anc_id) else {
+                    break;
+                };
+                if anc.descendant_changed_epoch >= epoch {
+                    break;
+                }
+                anc.descendant_changed_epoch = epoch;
+                cur = self.parents.get(anc_id).copied().flatten();
+            }
+        }
     }
 
     #[inline(always)]
@@ -181,6 +287,42 @@ impl Default for TreeInner {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[inline]
+fn f32_eq(a: f32, b: f32) -> bool {
+    a == b || (a.is_nan() && b.is_nan())
+}
+
+#[inline]
+pub(crate) fn layout_eq(a: &Layout, b: &Layout) -> bool {
+    a.order == b.order
+        && f32_eq(a.location.x, b.location.x)
+        && f32_eq(a.location.y, b.location.y)
+        && f32_eq(a.size.width, b.size.width)
+        && f32_eq(a.size.height, b.size.height)
+        && f32_eq(a.border.top, b.border.top)
+        && f32_eq(a.border.right, b.border.right)
+        && f32_eq(a.border.bottom, b.border.bottom)
+        && f32_eq(a.border.left, b.border.left)
+        && f32_eq(a.margin.top, b.margin.top)
+        && f32_eq(a.margin.right, b.margin.right)
+        && f32_eq(a.margin.bottom, b.margin.bottom)
+        && f32_eq(a.margin.left, b.margin.left)
+        && f32_eq(a.padding.top, b.padding.top)
+        && f32_eq(a.padding.right, b.padding.right)
+        && f32_eq(a.padding.bottom, b.padding.bottom)
+        && f32_eq(a.padding.left, b.padding.left)
+        && f32_eq(
+            a.scrollable_overflow_rect.right(),
+            b.scrollable_overflow_rect.right(),
+        )
+        && f32_eq(
+            a.scrollable_overflow_rect.bottom(),
+            b.scrollable_overflow_rect.bottom(),
+        )
+        && f32_eq(a.scrollbar_size.width, b.scrollbar_size.width)
+        && f32_eq(a.scrollbar_size.height, b.scrollbar_size.height)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -543,7 +685,14 @@ impl Tree {
     }
 
     pub fn set_use_rounding(&mut self, value: bool) {
-        self.inner_mut().use_rounding = value;
+        let mut inner = self.inner_mut();
+        if inner.use_rounding != value {
+            inner.use_rounding = value;
+            if inner.has_computed {
+                inner.layout_epoch += 1;
+                inner.full_export_required_epoch = inner.layout_epoch;
+            }
+        }
     }
 
     pub fn inline_run_nesting(&self) -> usize {
@@ -1368,6 +1517,15 @@ impl Tree {
         // earlier because the tree lock was contended.
         drain_deferred_cleanup(&self.0, self.deferred_cleanup_queue(), &self.2);
 
+        {
+            let mut inner = self.inner_mut();
+            inner.layout_epoch += 1;
+            inner.has_computed = true;
+            if inner.use_rounding != use_rounding {
+                inner.full_export_required_epoch = inner.layout_epoch;
+            }
+        }
+
         self.sync_details();
         // A detached subtree computed as its own root no longer inherits a mode.
         Self::sync_writing_mode(&mut self.inner_mut(), root.into());
@@ -1496,38 +1654,40 @@ impl Tree {
         if is_scroll_container_y {
             if let AvailableSpace::Definite(constraint_h) = parent_available_height {
                 let mut inner = self.0.write();
-                if let Some(node) = inner.nodes.get_mut(id) {
+                inner.update_unrounded_layout(id, |node| {
                     if node.unrounded_layout.size.height > constraint_h {
                         if node.unrounded_layout.scrollable_overflow_rect.bottom()
                             < node.unrounded_layout.size.height
                         {
-                            node.unrounded_layout.scrollable_overflow_rect = crate::overflow_with_bottom(
-                                node.unrounded_layout.scrollable_overflow_rect,
-                                node.unrounded_layout.size.height,
-                            );
+                            node.unrounded_layout.scrollable_overflow_rect =
+                                crate::overflow_with_bottom(
+                                    node.unrounded_layout.scrollable_overflow_rect,
+                                    node.unrounded_layout.size.height,
+                                );
                         }
                         node.unrounded_layout.size.height = constraint_h;
                     }
-                }
+                });
             }
         }
 
         if is_scroll_container_x {
             if let AvailableSpace::Definite(constraint_w) = parent_available_width {
                 let mut inner = self.0.write();
-                if let Some(node) = inner.nodes.get_mut(id) {
+                inner.update_unrounded_layout(id, |node| {
                     if node.unrounded_layout.size.width > constraint_w {
                         if node.unrounded_layout.scrollable_overflow_rect.right()
                             < node.unrounded_layout.size.width
                         {
-                            node.unrounded_layout.scrollable_overflow_rect = crate::overflow_with_right(
-                                node.unrounded_layout.scrollable_overflow_rect,
-                                node.unrounded_layout.size.width,
-                            );
+                            node.unrounded_layout.scrollable_overflow_rect =
+                                crate::overflow_with_right(
+                                    node.unrounded_layout.scrollable_overflow_rect,
+                                    node.unrounded_layout.size.width,
+                                );
                         }
                         node.unrounded_layout.size.width = constraint_w;
                     }
-                }
+                });
             }
         }
 
@@ -1852,6 +2012,7 @@ impl Tree {
             // layout caches intact, so a subsequent compute from the root returns
             // a stale cached layout and never re-lays-out the mutated subtree.
             Tree::mark_dirty_inner(tree, parent);
+            tree.mark_structure_changed(parent, &[]);
         }
     }
 
@@ -1866,6 +2027,7 @@ impl Tree {
             let children = tree.children.get_mut(parent).unwrap();
             children.push(child);
             Tree::mark_dirty_inner(&mut tree, parent);
+            tree.mark_structure_changed(parent, &[child]);
         }
     }
 
@@ -1879,6 +2041,7 @@ impl Tree {
                 Self::set_parent_inner(tree, child, Some(parent));
             }
             Self::mark_dirty_inner(tree, parent);
+            tree.mark_structure_changed(parent, children);
             return;
         };
         if current.as_slice() == children {
@@ -1896,6 +2059,7 @@ impl Tree {
                         siblings.retain(|&id| id != child);
                     }
                     Self::mark_dirty_inner(tree, old_parent);
+                    tree.mark_structure_changed(old_parent, &[]);
                 }
             }
         }
@@ -1911,6 +2075,7 @@ impl Tree {
         current.clear();
         current.extend_from_slice(children);
         Self::mark_dirty_inner(tree, parent);
+        tree.mark_structure_changed(parent, children);
         if tree.has_writing_modes {
             for &child in children {
                 Self::sync_writing_mode(tree, child);
@@ -1940,6 +2105,7 @@ impl Tree {
             let children = tree.children.get_mut(parent).unwrap();
             children.insert(0, child);
             Tree::mark_dirty_inner(&mut tree, parent);
+            tree.mark_structure_changed(parent, &[child]);
         }
     }
 
@@ -1956,6 +2122,7 @@ impl Tree {
         }
         // Mark the parent dirty, matching `append`/`add_child_at_index`.
         Tree::mark_dirty_inner(&mut tree, parent);
+        tree.mark_structure_changed(parent, children);
     }
 
     pub fn child_count(&self, node: Id) -> usize {
@@ -1981,6 +2148,9 @@ impl Tree {
         tree.nodes.clear();
         tree.parents.clear();
         tree.children.clear();
+        tree.layout_epoch += 1;
+        tree.full_export_required_epoch = tree.layout_epoch;
+        tree.has_computed = false;
         drop(tree);
         self.2.write().clear();
     }
@@ -2045,9 +2215,11 @@ impl Tree {
             children.push(node);
             Tree::set_parent_inner(&mut tree, node, Some(parent));
             Tree::mark_dirty_inner(&mut tree, parent);
+            tree.mark_structure_changed(parent, &[node]);
             return;
         }
         Tree::mark_dirty_inner(&mut tree, parent);
+        tree.mark_structure_changed(parent, &[node]);
     }
 
     pub fn insert_before(&mut self, parent: Id, node: Id, reference: Id) {
@@ -2080,6 +2252,7 @@ impl Tree {
         Tree::set_parent_inner(&mut tree, node, Some(parent));
 
         Tree::mark_dirty_inner(&mut tree, parent);
+        tree.mark_structure_changed(parent, &[node]);
     }
 
     pub fn add_child_at_index(&mut self, node: Id, child: Id, index: usize) {
@@ -2110,6 +2283,7 @@ impl Tree {
             Tree::set_parent_inner(&mut tree, child, Some(node));
 
             Tree::mark_dirty_inner(&mut tree, node);
+            tree.mark_structure_changed(node, &[child]);
         }
     }
 
@@ -2179,11 +2353,13 @@ impl Tree {
                 .is_some_and(|n| n.set_hidden(false))
             {
                 Self::mark_dirty_inner(&mut tree, child);
+                tree.mark_layout_changed(child);
             }
         }
         for &child in next.iter().flat_map(|(_, hide)| hide) {
             if tree.nodes[child].set_hidden(true) {
                 Self::mark_dirty_inner(&mut tree, child);
+                tree.mark_layout_changed(child);
             }
         }
         tree.details = next;
@@ -2232,8 +2408,13 @@ impl Tree {
         // cost a heap allocation per call.
         let mut side = None;
         while let Some(id) = current {
+            // Pure-inline spans (`DisplayMode::Inline`) are laid out by their enclosing
+            // formatting context without populating their own Taffy cache, so they always
+            // report AlreadyEmpty even when an ancestor container still holds stale layout.
+            let is_inline =
+                tree.nodes[id].style().display_mode() == crate::style::DisplayMode::Inline;
             match tree.nodes[id].mark_dirty() {
-                ClearState::AlreadyEmpty if !first_step => break,
+                ClearState::AlreadyEmpty if !first_step && !is_inline => break,
                 _ => {
                     side.get_or_insert_with(block_measure_cache)
                         .remove(&block_key(tree.uid, id));
@@ -2258,6 +2439,7 @@ impl Tree {
             tree.parents.remove(replaced);
             Self::set_parent_inner(&mut tree, child, Some(node));
             Self::mark_dirty_inner(&mut tree, node);
+            tree.mark_structure_changed(node, &[child]);
         }
 
         Some(NodeRef {
@@ -2325,6 +2507,7 @@ impl Tree {
             }
 
             Tree::mark_dirty_inner(tree, parent);
+            tree.mark_structure_changed(parent, &[]);
 
             let collectable: Vec<Id> = children
                 .into_iter()
@@ -2516,25 +2699,32 @@ impl LayoutPartialTree for Tree {
         let id: Id = node_id.into();
         let mut tree = self.inner_mut();
         if let Some(pos) = tree.inline_run_pending.iter().position(|&x| x == id) {
-            let node = tree.node_from_id_mut(node_id);
-            // preserve location, update size/metrics from the computed layout
-            node.unrounded_layout.size = layout.size;
-            node.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
-            node.unrounded_layout.border = layout.border;
-            node.unrounded_layout.padding = layout.padding;
-            node.unrounded_layout.margin = layout.margin;
+            tree.update_unrounded_layout(id, |node| {
+                // preserve location, update size/metrics from the computed layout
+                node.unrounded_layout.size = layout.size;
+                node.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
+                node.unrounded_layout.border = layout.border;
+                node.unrounded_layout.padding = layout.padding;
+                node.unrounded_layout.margin = layout.margin;
+            });
             // consume this pending entry
             tree.inline_run_pending.remove(pos);
             // if that was the last pending entry, we can clear the nesting guard
             if tree.inline_run_pending.is_empty() {
                 tree.inline_run_nesting = tree.inline_run_nesting.saturating_sub(1);
             }
-        } else {
-            let node = tree.node_from_id_mut(node_id);
-            node.unrounded_layout = *layout;
-            if crate::writing_mode::current_frame().is_vertical() {
-                crate::writing_mode::record_placed(id);
+        } else if crate::writing_mode::current_frame().is_vertical() {
+            // Frame coordinates are transient until layout_in_frame converts them back to
+            // physical coordinates; record the pre-write physical layout so epoch tracking
+            // compares old physical vs new physical without false-positive deltas.
+            if let Some(node) = tree.nodes.get_mut(id) {
+                crate::writing_mode::record_placed(id, node.unrounded_layout);
+                node.unrounded_layout = *layout;
             }
+        } else {
+            tree.update_unrounded_layout(id, |node| {
+                node.unrounded_layout = *layout;
+            });
         }
     }
 
@@ -3758,7 +3948,19 @@ impl RoundTree for Tree {
     }
 
     fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        self.node_from_id_mut(node_id).final_layout = *layout;
+        let id: Id = node_id.into();
+        let mut tree = self.inner_mut();
+        let changed = {
+            let Some(node) = tree.nodes.get_mut(id) else {
+                return;
+            };
+            let changed = node.self_changed_epoch == 0 || !layout_eq(&node.final_layout, layout);
+            node.final_layout = *layout;
+            changed
+        };
+        if changed {
+            tree.mark_layout_changed(id);
+        }
     }
 
     fn is_out_of_flow(&self, node_id: NodeId) -> bool {

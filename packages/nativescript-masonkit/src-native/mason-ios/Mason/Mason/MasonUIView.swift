@@ -709,7 +709,10 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     didSet {
       if isScrollContainer { _ensureScrollGesture() }
       // Clipping and content size depend on it; the next layout pass re-applies them.
-      if isScrollContainer != oldValue { node.appliedStyleVersion = .max }
+      if isScrollContainer != oldValue {
+        node.appliedStyleVersion = .max
+        node.markNeedsViewApply()
+      }
     }
   }
   private var _scrollPanStartOffset: CGPoint = .zero

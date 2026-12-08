@@ -221,20 +221,75 @@ public class MasonNode: NSObject {
   // what's actually trusted elsewhere as the node's real box size.
   @objc private dynamic var computedWidth: CGFloat {
     if cachedWidth > 0 { return cachedWidth }
-    let w = computedLayout.width
+    let w = layoutBox.width
     return w.isNaN ? 0 : CGFloat(w)
   }
 
   @objc private dynamic var computedHeight: CGFloat {
     if cachedHeight > 0 { return cachedHeight }
-    let h = computedLayout.height
+    let h = layoutBox.height
     return h.isNaN ? 0 : CGFloat(h)
   }
   
   
   public internal(set) var nativePtr: OpaquePointer?
-  
-  public internal(set) var computedLayout = MasonLayout.empty
+
+  // Inline layout geometry updated directly from Rust delta push without allocating
+  // a MasonLayoutTree or per-child MasonLayout (NSObject) wrapper on every pass.
+  internal var layoutBox = MasonLayoutBox()
+  internal var appliedLayoutBox = MasonLayoutBox()
+  internal var hasAppliedLayoutBox = false
+  internal var lastExportedEpoch: UInt64 = 0
+  private var _cachedComputedLayout: MasonLayout? = nil
+
+  public internal(set) var computedLayout: MasonLayout {
+    get {
+      if let cached = _cachedComputedLayout { return cached }
+      let layout = MasonLayout(box: layoutBox, ownerNode: self)
+      _cachedComputedLayout = layout
+      return layout
+    }
+    set {
+      layoutBox = newValue.toLayoutBox()
+      _cachedComputedLayout = newValue
+    }
+  }
+
+  @inline(__always)
+  internal func updateLayoutBox(_ record: CMasonLayoutRecord) {
+    layoutBox = MasonLayoutBox(record: record)
+    _cachedComputedLayout = nil
+  }
+
+  // Incremental view-apply pruning flags: set on layout delta push, visual-only style
+  // version bumps, lazy view attachment, pending scroll, or shadow-layer churn.
+  internal var needsViewApply: Bool = false
+  internal var hasPendingViewApply: Bool = false
+  internal var needsShadowReconcile: Bool = false
+  internal var hasFixedOrStickyDescendant: Bool = false
+
+  internal var isFixedOrSticky: Bool {
+    guard style.isValueInitialized else { return false }
+    let pos = style.position
+    return pos == .Fixed || pos == .Sticky
+  }
+
+  internal func markNeedsViewApply() {
+    needsViewApply = true
+    var anc = layoutParent
+    while let parent = anc, !parent.hasPendingViewApply {
+      parent.hasPendingViewApply = true
+      anc = parent.layoutParent
+    }
+  }
+
+  internal func markHasFixedOrStickyDescendant() {
+    var anc = layoutParent
+    while let parent = anc, !parent.hasFixedOrStickyDescendant {
+      parent.hasFixedOrStickyDescendant = true
+      anc = parent.layoutParent
+    }
+  }
 
   // The view and style version the last applyToView applied.
   internal weak var appliedView: UIView? = nil
@@ -276,7 +331,11 @@ public class MasonNode: NSObject {
   // Set when a "scroll"/"scrollend" listener is added; until then scrolling queues no events.
   internal var listensForScroll: Bool = false
   // A scrollTo made before this node was laid out, applied by the next layout pass.
-  internal var hasPendingScroll: Bool = false
+  internal var hasPendingScroll: Bool = false {
+    didSet {
+      if hasPendingScroll { markNeedsViewApply() }
+    }
+  }
   // <details>/<summary> (see MasonDetails): 0 none, 1 details, 2 summary.
   internal var detailsRole = 0
   internal var detailsOpen = false
@@ -304,7 +363,10 @@ public class MasonNode: NSObject {
   public typealias MeasureFunc = (CGSize?, CGSize) -> CGSize
   
   internal weak var view: UIView? = nil {
-    didSet { syncRetainedView() }
+    didSet {
+      syncRetainedView()
+      if view != nil { markNeedsViewApply() }
+    }
   }
 
   // `view` above is weak and only the view hierarchy keeps it alive. A text container draws its
@@ -557,6 +619,19 @@ public class MasonNode: NSObject {
       if isAnonymous { layoutParent?.hasAnonymousChild = true }
       MasonStyle.resolveEpoch &+= 1
       syncRetainedView()
+      if let p = layoutParent {
+        if lastExportedEpoch != 0 { lastExportedEpoch = 0 }
+        if hasFixedOrStickyDescendant || isFixedOrSticky {
+          markHasFixedOrStickyDescendant()
+        }
+        if needsViewApply || hasPendingViewApply || needsShadowReconcile {
+          var anc: MasonNode? = p
+          while let parent = anc, !parent.hasPendingViewApply {
+            parent.hasPendingViewApply = true
+            anc = parent.layoutParent
+          }
+        }
+      }
     }
   }
   public internal(set) var parent: MasonNode? {
@@ -1971,6 +2046,10 @@ extension MasonNode {
     let layoutParent = reference.layoutParent
     guard let removed = layoutParent?.children.remove(at: idx) else {return nil}
     NodeUtils.removeView(self, removed.view)
+    if MasonShadowLayer.anyCreated || CSSFilters.FilterOutputLayer.anyCreated {
+      needsShadowReconcile = true
+      markNeedsViewApply()
+    }
     // Detach from the Rust layout tree as well (matches Android); without
     // this the layout engine keeps measuring the removed child.
     if let ptr = layoutParent?.nativePtr, let childPtr = removed.nativePtr {
@@ -1989,6 +2068,10 @@ extension MasonNode {
   }
   
  public func removeAllChildren() {
+    if MasonShadowLayer.anyCreated || CSSFilters.FilterOutputLayer.anyCreated {
+      needsShadowReconcile = true
+      markNeedsViewApply()
+    }
     for child in children {
       // Recursively clean up the entire subtree so grandchild nodes
       // are detached on the Rust side before we release Swift references.

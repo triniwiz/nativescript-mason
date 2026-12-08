@@ -2,12 +2,62 @@ use crate::node::{NodeMeasure, NodeType};
 use crate::style::{DisplayMode, FontMetrics, VerticalAlign, VerticalAlignValue};
 use crate::style::utils::resolve_calc;
 use crate::{Id, InlineSegment, Tree};
+use std::cell::RefCell;
 
 use taffy::{
     compute_leaf_layout, AvailableSpace, BlockContext, BoxSizing, CoreStyle, Dimension, Display,
-    LayoutInput, LayoutOutput, LayoutPartialTree, MaybeMath, MaybeResolve, NodeId, Point, Position,
-    ResolveOrZero, RunMode, Size, SizingMode,
+    Layout, LayoutInput, LayoutOutput, LayoutPartialTree, MaybeMath, MaybeResolve, NodeId, Point,
+    Position, ResolveOrZero, RunMode, Size, SizingMode,
 };
+
+thread_local! {
+    /// Stack of `(child_id, pre_pass_layout)` recorded during an inline layout pass.
+    /// On `PerformLayout`, final layouts are diffed once against the first recorded pre-pass
+    /// layout (avoiding transient `Point::zero()` false positives). On `ComputeSize`, saved
+    /// layouts are restored so sizing probes never corrupt cached child geometry or emit deltas.
+    static INLINE_TOUCHED: RefCell<Vec<(Id, Layout)>> = const { RefCell::new(Vec::new()) };
+}
+
+#[inline(always)]
+fn inline_touched_len() -> usize {
+    INLINE_TOUCHED.with(|v| v.borrow().len())
+}
+
+#[inline(always)]
+fn record_inline_touched(id: Id, prev: Layout) {
+    INLINE_TOUCHED.with(|v| v.borrow_mut().push((id, prev)));
+}
+
+fn finish_inline_touched(tree: &mut Tree, start: usize, run_mode: RunMode) {
+    INLINE_TOUCHED.with(|v| {
+        let mut touched = v.borrow_mut();
+        if touched.len() <= start {
+            return;
+        }
+        // Stable sort by Id preserves the first recorded pre-pass layout for each child.
+        touched[start..].sort_by_key(|(id, _)| *id);
+        let mut inner = tree.inner_mut();
+        let mut last = None;
+        for &(id, prev) in &touched[start..] {
+            if last == Some(id) {
+                continue;
+            }
+            last = Some(id);
+            if run_mode == RunMode::PerformLayout {
+                let changed = inner
+                    .nodes
+                    .get(id)
+                    .is_some_and(|node| !crate::tree::layout_eq(&prev, &node.unrounded_layout));
+                if changed {
+                    inner.mark_layout_changed(id);
+                }
+            } else if let Some(node) = inner.nodes.get_mut(id) {
+                node.unrounded_layout = prev;
+            }
+        }
+        touched.truncate(start);
+    });
+}
 
 /// Reusable per-thread buffers for inline layout, which otherwise allocates and frees
 /// several Vecs per node on every pass. Dropping a `ScratchVec` returns its buffer.
@@ -1551,7 +1601,7 @@ impl Tree {
 
             let layout = self.compute_child_layout(child_node_id, measure_inputs);
 
-            if let Some(child) = self.nodes_mut().get_mut(child_id) {
+            self.write_inline_child_layout(child_id, |child| {
                 let padding = child
                     .style()
                     .get_padding()
@@ -1583,7 +1633,7 @@ impl Tree {
                 child.unrounded_layout.padding = padding;
                 child.unrounded_layout.scrollable_overflow_rect =
                     crate::scrollable_overflow_rect_from_size(content_size);
-            }
+            });
 
             #[cfg(target_vendor = "apple")]
             if let Some(data) = self.node_data_mut().get_mut(child_id) {
@@ -1608,13 +1658,13 @@ impl Tree {
         // Check if this is an empty inline text container
         if self.is_empty_inline_text(child_id) {
             // Empty inline elements have 0x0 size
-            if let Some(child) = self.nodes_mut().get_mut(child_id) {
+            self.write_inline_child_layout(child_id, |child| {
                 child.unrounded_layout.location = Point::zero();
                 child.unrounded_layout.size = Size::ZERO;
                 child.unrounded_layout.scrollable_overflow_rect = taffy::ScrollableOverflow::ZERO;
                 child.unrounded_layout.padding = taffy::Rect::zero();
                 child.unrounded_layout.border = taffy::Rect::zero();
-            }
+            });
 
             return LayoutOutput {
                 size: Size::ZERO,
@@ -1684,7 +1734,7 @@ impl Tree {
                 },
             );
 
-            if let Some(child) = self.nodes_mut().get_mut(child_id) {
+            self.write_inline_child_layout(child_id, |child| {
                 let padding = child
                     .style()
                     .get_padding()
@@ -1699,7 +1749,7 @@ impl Tree {
                 child.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
                 child.unrounded_layout.padding = padding;
                 child.unrounded_layout.border = border;
-            }
+            });
 
             #[cfg(test)]
             crate::test_helpers::call_computed_size(
@@ -1917,7 +1967,7 @@ impl Tree {
                 },
             );
 
-            if let Some(child) = self.nodes_mut().get_mut(child_id) {
+            self.write_inline_child_layout(child_id, |child| {
                 let padding = child
                     .style()
                     .get_padding()
@@ -1932,7 +1982,7 @@ impl Tree {
                 child.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
                 child.unrounded_layout.padding = padding;
                 child.unrounded_layout.border = border;
-            }
+            });
 
             #[cfg(target_vendor = "apple")]
             if let Some(data) = self.node_data_mut().get_mut(child_id) {
@@ -1999,14 +2049,14 @@ impl Tree {
                         + border.bottom,
                 };
 
-                if let Some(child) = self.nodes_mut().get_mut(child_id) {
+                self.write_inline_child_layout(child_id, |child| {
                     child.unrounded_layout.location = Point::zero();
                     child.unrounded_layout.size = size;
                     child.unrounded_layout.scrollable_overflow_rect =
                         crate::scrollable_overflow_rect_from_size(content_size);
                     child.unrounded_layout.padding = padding;
                     child.unrounded_layout.border = border;
-                }
+                });
 
                 #[cfg(target_vendor = "apple")]
                 if let Some(data) = self.node_data_mut().get_mut(child_id) {
@@ -2059,7 +2109,7 @@ impl Tree {
 
         let layout = self.compute_child_layout(child_node_id, measure_inputs);
 
-        if let Some(child) = self.nodes_mut().get_mut(child_id) {
+        self.write_inline_child_layout(child_id, |child| {
             let padding = child
                 .style()
                 .get_padding()
@@ -2111,7 +2161,7 @@ impl Tree {
                             .max(0.0),
                     });
             }
-        }
+        });
 
         #[cfg(target_vendor = "apple")]
         if let Some(data) = self.node_data_mut().get_mut(child_id) {
@@ -2210,10 +2260,10 @@ impl Tree {
             }
         }
 
-        if let Some(child) = self.nodes_mut().get_mut(child_id) {
+        self.write_inline_child_layout(child_id, |child| {
             child.unrounded_layout.size = layout.size;
             child.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
-        }
+        });
 
         // Notify platform of computed size
         #[cfg(target_vendor = "apple")]
@@ -2281,6 +2331,14 @@ impl Tree {
     /// containing block. If both left and right (or top and bottom) are auto
     /// the element stays at its static position, the container's content-box
     /// origin.
+    fn write_inline_child_layout(&mut self, child_id: Id, f: impl FnOnce(&mut crate::node::Node)) {
+        let mut inner = self.inner_mut();
+        if let Some(node) = inner.nodes.get_mut(child_id) {
+            record_inline_touched(child_id, node.unrounded_layout);
+            f(node);
+        }
+    }
+
     fn layout_absolute_children(
         &mut self,
         abs_children: &[Id],
@@ -2290,6 +2348,9 @@ impl Tree {
         parent_size: Size<Option<f32>>,
         inputs: LayoutInput,
     ) {
+        if inputs.run_mode != RunMode::PerformLayout {
+            return;
+        }
         let cb_width = (container_size.width - border.left - border.right).max(0.0);
         let cb_height = (container_size.height - border.top - border.bottom).max(0.0);
 
@@ -2412,7 +2473,7 @@ impl Tree {
                 pb.top + child_margin.top
             };
 
-            if let Some(node) = self.nodes_mut().get_mut(child_id) {
+            self.inner_mut().update_unrounded_layout(child_id, |node| {
                 node.unrounded_layout.location = Point { x, y };
                 node.unrounded_layout.size = child_layout.size;
                 node.unrounded_layout.scrollable_overflow_rect =
@@ -2425,7 +2486,7 @@ impl Tree {
                     .resolve_or_zero(parent_size, resolve_calc);
                 node.unrounded_layout.padding = child_padding;
                 node.unrounded_layout.border = child_border;
-            }
+            });
 
             // Notify platform of computed size
             #[cfg(target_vendor = "apple")]
@@ -2448,6 +2509,18 @@ impl Tree {
     }
 
     pub fn compute_inline_or_mixed_layout(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> LayoutOutput {
+        let touched_start = inline_touched_len();
+        let output = self.compute_inline_or_mixed_layout_inner(node_id, inputs, block_ctx);
+        finish_inline_touched(self, touched_start, inputs.run_mode);
+        output
+    }
+
+    fn compute_inline_or_mixed_layout_inner(
         &mut self,
         node_id: NodeId,
         inputs: LayoutInput,
@@ -2744,8 +2817,12 @@ impl Tree {
                     let mut stack: Vec<Id> = flow_child_ids.clone();
                     while let Some(cur) = stack.pop() {
                         if self.is_inline_level(cur) {
-                            let sz = self.nodes()[cur].unrounded_layout.size;
-                            if sz.width == 0.0 && sz.height == 0.0 {
+                            let needs_measure = inputs.run_mode == RunMode::PerformLayout || {
+                                let node = &self.nodes()[cur];
+                                let sz = node.unrounded_layout.size;
+                                (sz.width == 0.0 && sz.height == 0.0) || node.cache.is_empty()
+                            };
+                            if needs_measure {
                                 self.measure_inline_child(cur, child_inputs);
                             }
                         }
@@ -2891,14 +2968,14 @@ impl Tree {
                 // overriding the child's `y` for list-item children.
                 let parent_is_list = style.get_item_is_list();
                 for (child_id, x, y) in placements.iter() {
-                    if let Some(node) = self.nodes_mut().get_mut(*child_id) {
+                    self.write_inline_child_layout(*child_id, |node| {
                         node.unrounded_layout.location.x = *x;
                         if parent_is_list && node.is_list_item() {
                             // Leave y untouched so native container can position it.
                         } else {
                             node.unrounded_layout.location.y = *y;
                         }
-                    }
+                    });
                 }
             } else {
                 drop(segments);
@@ -2934,12 +3011,12 @@ impl Tree {
             // returned to the caller, and writing it here would leave the probe's size behind
             // whenever the parent's final layout is then served from its cache.
             if inputs.run_mode == RunMode::PerformLayout {
-                if let Some(node) = self.nodes_mut().get_mut(id) {
+                self.inner_mut().update_unrounded_layout(id, |node| {
                     node.unrounded_layout.size = ret.size;
                     node.unrounded_layout.scrollable_overflow_rect = ret.scrollable_overflow_rect;
                     node.unrounded_layout.padding = padding;
                     node.unrounded_layout.border = border;
-                }
+                });
             }
 
             // Notify platform of computed size
@@ -3197,7 +3274,7 @@ impl Tree {
         let parent_is_list = style.get_item_is_list();
         let physical_content_width = (output.size.width - pb.left - pb.right).max(0.0);
         for &(child_id, x, y) in placements.iter() {
-            if let Some(node) = self.nodes_mut().get_mut(child_id) {
+            self.write_inline_child_layout(child_id, |node| {
                 let (x, y) = if vertical_flow {
                     // Line position x runs down the box; block position y runs across it,
                     // from the right for vertical-rl.
@@ -3217,7 +3294,7 @@ impl Tree {
                 } else {
                     node.unrounded_layout.location.y = y;
                 }
-            }
+            });
         }
 
         // For scroll/overflow containers, ensure content_size reflects the true
@@ -3257,12 +3334,12 @@ impl Tree {
 
         // Update the node's layout with proper content_size (real layouts only, as above)
         if inputs.run_mode == RunMode::PerformLayout {
-            if let Some(node) = self.nodes_mut().get_mut(id) {
+            self.inner_mut().update_unrounded_layout(id, |node| {
                 node.unrounded_layout.size = output.size;
                 node.unrounded_layout.scrollable_overflow_rect = output.scrollable_overflow_rect;
                 node.unrounded_layout.padding = padding;
                 node.unrounded_layout.border = border;
-            }
+            });
         }
 
         // Notify platform of computed size

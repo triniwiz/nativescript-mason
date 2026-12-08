@@ -228,8 +228,46 @@ struct CMasonNode *mason_node_new_list_item_node_with_context(struct CMason *mas
                                                                                    float));
 #endif
 
+typedef struct CMasonLayoutRecord {
+  uint32_t order;
+  float x;
+  float y;
+  float width;
+  float height;
+  float border_top;
+  float border_right;
+  float border_bottom;
+  float border_left;
+  float margin_top;
+  float margin_right;
+  float margin_bottom;
+  float margin_left;
+  float padding_top;
+  float padding_right;
+  float padding_bottom;
+  float padding_left;
+  float content_width;
+  float content_height;
+  float scrollbar_width;
+  float scrollbar_height;
+  uint32_t child_count;
+} CMasonLayoutRecord;
+
+typedef struct CMasonLayoutDeltaEntry {
+  void *apple_node;
+  struct CMasonLayoutRecord layout;
+} CMasonLayoutDeltaEntry;
+
+typedef void (*CMasonLayoutDeltaCallback)(void*, const struct CMasonLayoutDeltaEntry*, uintptr_t);
+
 void *mason_node_layout(struct CMason *mason, struct CMasonNode *node, void *(*layout)(const float*,
                                                                                        uintptr_t));
+
+uint64_t mason_node_layout_delta(struct CMason *mason,
+                                 struct CMasonNode *node,
+                                 uint64_t since_epoch,
+                                 void *context,
+                                 CMasonLayoutDeltaCallback callback);
 
 /**
  * 0 horizontal-tb, 1 vertical-rl, 2 vertical-lr.
@@ -322,6 +360,32 @@ void *mason_node_compute_max_content_and_layout(struct CMason *mason,
 void *mason_node_compute_min_content_and_layout(struct CMason *mason,
                                                 struct CMasonNode *node,
                                                 void *(*layout)(const float*, uintptr_t));
+
+uint64_t mason_node_compute_wh_and_layout_delta(struct CMason *mason,
+                                                struct CMasonNode *node,
+                                                float width,
+                                                float height,
+                                                uint64_t since_epoch,
+                                                void *context,
+                                                CMasonLayoutDeltaCallback callback);
+
+uint64_t mason_node_compute_and_layout_delta(struct CMason *mason,
+                                             struct CMasonNode *node,
+                                             uint64_t since_epoch,
+                                             void *context,
+                                             CMasonLayoutDeltaCallback callback);
+
+uint64_t mason_node_compute_max_content_and_layout_delta(struct CMason *mason,
+                                                         struct CMasonNode *node,
+                                                         uint64_t since_epoch,
+                                                         void *context,
+                                                         CMasonLayoutDeltaCallback callback);
+
+uint64_t mason_node_compute_min_content_and_layout_delta(struct CMason *mason,
+                                                         struct CMasonNode *node,
+                                                         uint64_t since_epoch,
+                                                         void *context,
+                                                         CMasonLayoutDeltaCallback callback);
 
 struct CMasonNode *mason_node_get_child_at(struct CMason *mason,
                                            struct CMasonNode *node,
