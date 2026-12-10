@@ -1139,6 +1139,8 @@ SWIFT_CLASS_NAMED("MasonList")
 /// Virtual item count (set by user). Total count = staticItems.count + this value.
 @property (nonatomic) NSInteger count;
 - (void)registerWithCellClass:(Class _Nullable)cellClass forCellWithReuseIdentifier:(NSString * _Nonnull)identifier;
+/// Scrolls the item at <code>index</code> to the top.
+- (void)scrollToIndex:(NSInteger)index animated:(BOOL)animated;
 - (void)layoutSubviews;
 /// Appends a static item at the end of the list (position = current count).
 - (void)addView:(UIView * _Nonnull)item;

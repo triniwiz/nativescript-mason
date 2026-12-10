@@ -1227,6 +1227,7 @@ public struct MasonNodeView {
     @objc set
   }
   @objc @_Concurrency.MainActor @preconcurrency public func register(cellClass: Swift.AnyClass?, forCellWithReuseIdentifier identifier: Swift.String)
+  @objc @_Concurrency.MainActor @preconcurrency public func scrollToIndex(_ index: Swift.Int, animated: Swift.Bool)
   @_Concurrency.MainActor @preconcurrency @objc override dynamic public func layoutSubviews()
   @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: UIKit.UIView)
   @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: UIKit.UIView, at index: Swift.Int)
