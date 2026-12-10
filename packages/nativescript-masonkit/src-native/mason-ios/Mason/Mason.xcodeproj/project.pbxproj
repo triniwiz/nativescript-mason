@@ -43,7 +43,6 @@
 		C0FFEE5C0011AABBCC000002 /* ScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE5C0011AABBCC000001 /* ScrollTests.swift */; };
 		F1047C672EDE8E3B00599B56 /* Button.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1047C662EDE8E0E00599B56 /* Button.swift */; };
 		F10A1B122F02684500888DDD /* Br.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A1B112F02684200888DDD /* Br.swift */; };
-		F11B22282FE5F757009B961E /* SDWebImage in Frameworks */ = {isa = PBXBuildFile; productRef = F11B22272FE5F757009B961E /* SDWebImage */; };
 		F12BE0232F5425D0008C6B6B /* BoxShadowRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0222F5425D0008C6B6B /* BoxShadowRenderer.swift */; };
 		F12BE0252F544160008C6B6B /* MasonShadowLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */; };
 		F134016D2ECE04CE00D6CFD9 /* Background.swift in Sources */ = {isa = PBXBuildFile; fileRef = F134016C2ECE04CB00D6CFD9 /* Background.swift */; };
@@ -306,7 +305,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F11B22282FE5F757009B961E /* SDWebImage in Frameworks */,
 				F1C3CDBB2FDEB7BB006B9F6C /* FontManager in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -694,7 +692,6 @@
 			mainGroup = F1848382293534D800EC35F4;
 			packageReferences = (
 				F1C3CDB92FDEB7BB006B9F6C /* XCRemoteSwiftPackageReference "font-manager" */,
-				F11B22262FE5F757009B961E /* XCRemoteSwiftPackageReference "SDWebImage" */,
 			);
 			productRefGroup = F184838D293534D800EC35F4 /* Products */;
 			projectDirPath = "";
@@ -1513,14 +1510,6 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		F11B22262FE5F757009B961E /* XCRemoteSwiftPackageReference "SDWebImage" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/SDWebImage/SDWebImage.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 5.21.7;
-			};
-		};
 		F1C3CDB92FDEB7BB006B9F6C /* XCRemoteSwiftPackageReference "font-manager" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/NativeScript/font-manager";
@@ -1532,11 +1521,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		F11B22272FE5F757009B961E /* SDWebImage */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F11B22262FE5F757009B961E /* XCRemoteSwiftPackageReference "SDWebImage" */;
-			productName = SDWebImage;
-		};
 		F1C3CDBA2FDEB7BB006B9F6C /* FontManager */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F1C3CDB92FDEB7BB006B9F6C /* XCRemoteSwiftPackageReference "font-manager" */;
