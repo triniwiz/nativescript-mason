@@ -327,6 +327,13 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
   public func register(cellClass: AnyClass?, forCellWithReuseIdentifier identifier: String ){
     list.register(cellClass, forCellWithReuseIdentifier: identifier)
   }
+
+  /// Scrolls the item at `index` to the top.
+  public func scrollToIndex(_ index: Int, animated: Bool) {
+    list.layoutIfNeeded()
+    guard index >= 0, index < list.numberOfItems(inSection: 0) else { return }
+    list.scrollToItem(at: IndexPath(item: index, section: 0), at: .top, animated: animated)
+  }
 #else
   lazy var list: NSCollectionView = makeList()
   lazy var scrollView: NSScrollView = makeScrollView()

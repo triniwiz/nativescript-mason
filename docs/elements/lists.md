@@ -97,5 +97,45 @@ Besides the HTML list elements, the base package exports a native, templated lis
 | `itemTemplate` | Template for each item. |
 | `itemTemplates`, `itemTemplateSelector` | Several keyed templates, and a function or binding expression that picks one per item. |
 | `itemIdGenerator` | `(item, index, items) => number`; defaults to the index. |
-| `refresh()` | Re-renders the items. |
-| `itemLoading` event | Fired as each item view is prepared. |
+| `refresh()` | Re-renders the items, reading the item count again (use it after changing a plain array in place). |
+| `scrollToIndex(index)`, `scrollToIndexAnimated(index)` | Scrolls the item at `index` to the top of the list. On Windows and Linux, where every item is rendered, the row is scrolled into view in the list or the scroll view around it. |
+| `itemLoading` event | Fired as each item view is prepared. A handler may set `args.view` to supply the row. |
+| `itemDisposed` event | Fired when the list drops a row's view (`args.view`) for good. |
+| `loadMoreItems` event | Fired when the last item is shown. |
+
+Rows are styled by the page's CSS like any other view.
+
+Two things to know when sizing the list:
+
+- Rows are recycled, so they don't make up the list's height. Give the list a height (`height: 100%` in a `GridLayout` star row, for example), or it measures 0 and shows nothing.
+- It is a `ul`/`ol`, so it keeps the 40px `padding-left` gutter for markers. Set `padding: 0` if the rows have no markers.
+
+### Vue
+
+`@triniwiz/nativescript-masonkit/vue` exports `MasonList`, which turns slots into item templates (nativescript-vue 3.1.2 or later). Each slot receives `{ item, index, even, odd }`; `itemTemplateSelector(item, index, items)` returns the slot name for an item, and `default` is used otherwise. Add `ordered` for an `OrderedList`.
+
+```vue
+<script setup lang="ts">
+import { ref } from 'nativescript-vue';
+import { MasonList } from '@triniwiz/nativescript-masonkit/vue';
+
+const list = ref();
+const rows = ref([
+  { type: 'day', label: 'Monday' },
+  { type: 'vote', title: 'Lunch?' },
+]);
+</script>
+
+<template>
+  <MasonList ref="list" :items="rows" :itemTemplateSelector="(row) => row.type" style="height: 100%; padding: 0">
+    <template #day="{ item }">
+      <div class="day"><span>{{ item.label }}</span></div>
+    </template>
+    <template #vote="{ item, index }">
+      <div class="card">{{ index }}. {{ item.title }}</div>
+    </template>
+  </MasonList>
+</template>
+```
+
+The component ref has `scrollToIndex(index, animated?)`, `refresh()` and `nativeView`.

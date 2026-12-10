@@ -105,6 +105,37 @@ class ListView @JvmOverloads constructor(
     fun onCreate(type: Int): View
     fun onBind(holder: Holder, index: Int)
     fun getItemViewType(position: Int): Int
+
+    /** A full pool dropped [holder]. */
+    fun onDiscard(holder: Holder)
+  }
+
+  /** A row whose view is set at bind time. */
+  class ItemContainer(context: Context) : ViewGroup(context) {
+    var content: View? = null
+      set(value) {
+        if (field === value) return
+        field?.let { removeView(it) }
+        field = value
+        if (value != null) {
+          (value.parent as? ViewGroup)?.removeView(value)
+          addView(value)
+        }
+      }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      val child = content
+      if (child == null) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), 0)
+        return
+      }
+      child.measure(widthMeasureSpec, heightMeasureSpec)
+      setMeasuredDimension(child.measuredWidth, child.measuredHeight)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+      content?.let { it.layout(0, 0, it.measuredWidth, it.measuredHeight) }
+    }
   }
 
   class HolderData(var id: Long = -1, val view: Holder, val viewType: Int)
@@ -325,6 +356,20 @@ class ListView @JvmOverloads constructor(
     Adapter(this)
   }
 
+  /** Reports holders a full pool drops. */
+  private inner class Pool : RecyclerView.RecycledViewPool() {
+    override fun putRecycledView(scrap: RecyclerView.ViewHolder) {
+      val type = scrap.itemViewType
+      val before = getRecycledViewCount(type)
+      super.putRecycledView(scrap)
+      if (getRecycledViewCount(type) != before) return
+      val holder = scrap as? Holder ?: return
+      if (staticItems.containsValue(holder.view)) return
+      virtualItems.remove(holder.view)
+      listener?.onDiscard(holder)
+    }
+  }
+
   private val layoutManager by lazy {
     LinearLayoutManager(context).apply {
       orientation = LinearLayoutManager.VERTICAL
@@ -337,6 +382,7 @@ class ListView @JvmOverloads constructor(
 
   internal val list by lazy {
     val recycler = MasonRecyclerView(context)
+    recycler.setRecycledViewPool(Pool())
     recycler.adapter = adapter
     recycler.setItemViewCacheSize(10)
     layoutManager.initialPrefetchItemCount = 3
@@ -368,6 +414,23 @@ class ListView @JvmOverloads constructor(
 
   fun notifyDataSetChanged() {
     reload()
+  }
+
+  /** Scrolls the item at [index] to the top. */
+  fun scrollToIndex(index: Int, animated: Boolean) {
+    list.post {
+      if (index < 0 || index >= adapter.itemCount) return@post
+      if (animated) {
+        val scroller = object : androidx.recyclerview.widget.LinearSmoothScroller(context) {
+          override fun getVerticalSnapPreference() = SNAP_TO_START
+        }
+        scroller.targetPosition = index
+        layoutManager.startSmoothScroll(scroller)
+      } else {
+        layoutManager.scrollToPositionWithOffset(index, 0)
+        relayoutList()
+      }
+    }
   }
 
 

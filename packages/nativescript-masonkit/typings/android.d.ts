@@ -2638,6 +2638,7 @@ declare module org {
 					public computeWithViewSize(layout: boolean): void;
 					public constructor($this$_init__u24lambda_u2410: globalAndroid.content.Context, this_: org.nativescript.mason.masonkit.Mason);
 					public notifyDataSetChanged(): void;
+					public scrollToIndex(index: number, animated: boolean): void;
 					public append(param0: androidNative.Array<org.nativescript.mason.masonkit.Node>): void;
 					public onLayout(pt: boolean, pr: number, pb: number, this_: number, changed: number): void;
 					public prependView(view: globalAndroid.view.View): void;
@@ -2772,8 +2773,8 @@ declare module org {
 					}
 					export class Holder {
 						public static class: java.lang.Class<org.nativescript.mason.masonkit.ListView.Holder>;
-						public constructor(view: org.nativescript.mason.masonkit.Li);
-						public getView(): org.nativescript.mason.masonkit.Li;
+						public constructor(view: globalAndroid.view.View);
+						public getView(): globalAndroid.view.View;
 					}
 					export class HolderData {
 						public static class: java.lang.Class<org.nativescript.mason.masonkit.ListView.HolderData>;
@@ -2798,11 +2799,19 @@ declare module org {
 							onCreate(param0: number): android.view.View;
 							onBind(param0: org.nativescript.mason.masonkit.ListView.Holder, param1: number): void;
 							getItemViewType(param0: number): number;
+							onDiscard(param0: org.nativescript.mason.masonkit.ListView.Holder): void;
 						});
 						public constructor();
 						public getItemViewType(param0: number): number;
 						public onCreate(param0: number): android.view.View;
 						public onBind(param0: org.nativescript.mason.masonkit.ListView.Holder, param1: number): void;
+						public onDiscard(param0: org.nativescript.mason.masonkit.ListView.Holder): void;
+					}
+					export class ItemContainer extends globalAndroid.view.ViewGroup {
+						public static class: java.lang.Class<org.nativescript.mason.masonkit.ListView.ItemContainer>;
+						public constructor(context: globalAndroid.content.Context);
+						public getContent(): globalAndroid.view.View;
+						public setContent(value: globalAndroid.view.View): void;
 					}
 					export class MasonRecyclerView {
 						public static class: java.lang.Class<org.nativescript.mason.masonkit.ListView.MasonRecyclerView>;

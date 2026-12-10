@@ -1,6 +1,6 @@
-import { ChangedData, CSSType, ItemEventData, ProxyViewContainer, Screen, StackLayout, Utils, View } from '@nativescript/core';
+import { ChangedData, CSSType, EventData, ItemEventData, ProxyViewContainer, Screen, StackLayout, Utils, View } from '@nativescript/core';
 import { ListBase, staticIndexOf } from './common';
-import { ViewBase, setMeasuredFromNative } from '../common';
+import { ViewBase, setMeasuredFromNative, setRootNativeViewFrame } from '../common';
 import { isMasonView_, native_, style_ } from '../symbols';
 import { Tree } from '../tree/index';
 import { Style } from '../style';
@@ -111,6 +111,15 @@ export class List extends ListBase {
     this._view.delegate = this._delegate;
   }
 
+  // The base class ignores core's frame.
+  _setNativeViewFrame(nativeView: any, frame: CGRect): void {
+    if (this.parent?.[isMasonView_]) {
+      nativeView.frame = frame;
+    } else {
+      setRootNativeViewFrame(this, nativeView, frame);
+    }
+  }
+
   public onMeasure(widthMeasureSpec: number, heightMeasureSpec: number) {
     const nativeView = this._view;
     if (nativeView) {
@@ -142,6 +151,14 @@ export class List extends ListBase {
     this._map.forEach((view) => {
       callback(view);
     });
+  }
+
+  public eachChild(callback: (child: any) => boolean): void {
+    this.eachChildView(callback);
+  }
+
+  public _scrollToIndex(index: number, animated: boolean): void {
+    if (this[native_]) this._view.scrollToIndexAnimated(index, animated);
   }
 
   public requestLayout(): void {
@@ -283,6 +300,7 @@ export class List extends ListBase {
 
     cell['nsView'] = null;
     this._map.delete(cell);
+    this.notify(<EventData & { view: View }>{ eventName: ListBase.itemDisposedEvent, object: this, view });
   }
 
   private get _stateView(): DataView {
@@ -293,14 +311,14 @@ export class List extends ListBase {
     this.refresh();
   }
 
-  public _updateItemsCount() {
-    if (!this[listState_]) {
-      this._view.count = this.items ? this.items.length : 0;
-    } else {
-      this._stateView.setInt32(0, this.items ? this.items.length : 0, true);
-    }
+  private _writeItemsCount() {
+    const view = this._view;
+    this._stateView.setInt32(0, this.items ? this.items.length : 0, true);
+    return view;
+  }
 
-    this._view.reload();
+  public _updateItemsCount() {
+    this._writeItemsCount().reload();
   }
 
   public refresh(): void {
@@ -313,7 +331,7 @@ export class List extends ListBase {
       });
 
       if (this.isLoaded) {
-        this._view.reload();
+        this._writeItemsCount().reload();
         this.requestLayout();
         this._isDataDirty = false;
       } else {

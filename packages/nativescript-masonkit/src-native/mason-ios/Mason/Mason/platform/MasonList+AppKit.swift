@@ -164,6 +164,18 @@ extension MasonList {
     list.register(cellClass, forItemWithIdentifier: NSUserInterfaceItemIdentifier(identifier))
   }
 
+  /// Scrolls the item at `index` to the top.
+  public func scrollToIndex(_ index: Int, animated: Bool) {
+    list.layoutSubtreeIfNeeded()
+    guard index >= 0, index < list.numberOfItems(inSection: 0) else { return }
+    let target: Set<IndexPath> = [IndexPath(item: index, section: 0)]
+    if animated {
+      list.animator().scrollToItems(at: target, scrollPosition: .top)
+    } else {
+      list.scrollToItems(at: target, scrollPosition: .top)
+    }
+  }
+
   func syncListWidth() {
     let width = scrollView.contentSize.width
     guard width > 0, let layout = list.collectionViewLayout as? NSCollectionViewFlowLayout,
