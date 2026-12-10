@@ -20,6 +20,7 @@
 		6D1F0A7E2B5C4E9100AA1101 /* InputAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1F0A7E2B5C4E9100AA1102 /* InputAppearanceTests.swift */; };
 		7C3A9E51D2B84F06000A5C01 /* Mask.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3A9E51D2B84F06000A5C02 /* Mask.swift */; };
 		7C3A9E51D2B84F06000A5C03 /* MaskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3A9E51D2B84F06000A5C04 /* MaskTests.swift */; };
+		A1B2C3D4E5F6071829304A04 /* ImageLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* ImageLoaderTests.swift */; };
 		7E1A2B3C4D5E6F7081920A02 /* TextIndentLineClampTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1A2B3C4D5E6F7081920A01 /* TextIndentLineClampTests.swift */; };
 		7E1A2B3C4D5E6F7081920B02 /* TextOrientationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1A2B3C4D5E6F7081920B01 /* TextOrientationTests.swift */; };
 		8D4B1F62E3C95A17000B6D01 /* ClipPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D4B1F62E3C95A17000B6D02 /* ClipPath.swift */; };
@@ -81,6 +82,7 @@
 		F18C9B862E5170CA006E5561 /* Scroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18C9B852E5170B8006E5561 /* Scroll.swift */; };
 		F18C9B882E5199CA006E5561 /* MasonPoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18C9B872E5199C5006E5561 /* MasonPoint.swift */; };
 		F18E99132DCB73FC0062B4F7 /* Img.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18E99122DCB73F80062B4F7 /* Img.swift */; };
+		A1B2C3D4E5F6071829304A02 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A01 /* ImageLoader.swift */; };
 		F1903AC12F22055D00917254 /* MasonList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1903AC02F22051D00917254 /* MasonList.swift */; };
 		F1903AC32F22116300917254 /* MasonLi.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1903AC22F22115D00917254 /* MasonLi.swift */; };
 		F1A7C0DE0000000000000A01 /* LayerPaintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A7C0DE0000000000000A02 /* LayerPaintTests.swift */; };
@@ -187,6 +189,7 @@
 		6D1F0A7E2B5C4E9100AA1102 /* InputAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputAppearanceTests.swift; sourceTree = "<group>"; };
 		7C3A9E51D2B84F06000A5C02 /* Mask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mask.swift; sourceTree = "<group>"; };
 		7C3A9E51D2B84F06000A5C04 /* MaskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaskTests.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A03 /* ImageLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoaderTests.swift; sourceTree = "<group>"; };
 		7E1A2B3C4D5E6F7081920A01 /* TextIndentLineClampTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextIndentLineClampTests.swift; sourceTree = "<group>"; };
 		7E1A2B3C4D5E6F7081920B01 /* TextOrientationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrientationTests.swift; sourceTree = "<group>"; };
 		8D4B1F62E3C95A17000B6D02 /* ClipPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipPath.swift; sourceTree = "<group>"; };
@@ -253,6 +256,7 @@
 		F18C9B852E5170B8006E5561 /* Scroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scroll.swift; sourceTree = "<group>"; };
 		F18C9B872E5199C5006E5561 /* MasonPoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonPoint.swift; sourceTree = "<group>"; };
 		F18E99122DCB73F80062B4F7 /* Img.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Img.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A01 /* ImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoader.swift; sourceTree = "<group>"; };
 		F18E99142DCB95F80062B4F7 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.1.sdk/System/Library/Frameworks/Accelerate.framework; sourceTree = DEVELOPER_DIR; };
 		F1903AC02F22051D00917254 /* MasonList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonList.swift; sourceTree = "<group>"; };
 		F1903AC22F22115D00917254 /* MasonLi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonLi.swift; sourceTree = "<group>"; };
@@ -450,6 +454,7 @@
 				F18C9B872E5199C5006E5561 /* MasonPoint.swift */,
 				F18C9B852E5170B8006E5561 /* Scroll.swift */,
 				F18E99122DCB73F80062B4F7 /* Img.swift */,
+				A1B2C3D4E5F6071829304A01 /* ImageLoader.swift */,
 				F184838F293534D800EC35F4 /* Mason.h */,
 				F1848390293534D800EC35F4 /* Mason.docc */,
 				F18483DA29356C3A00EC35F4 /* MasonUIView.swift */,
@@ -482,6 +487,7 @@
 				A1B2C3D4E5F60001AABBCD04 /* BorderBufferSyncTests.swift */,
 				5A7E0C1DB0A15F6E00C0FE04 /* SvgParserTests.swift */,
 				7C3A9E51D2B84F06000A5C04 /* MaskTests.swift */,
+				A1B2C3D4E5F6071829304A03 /* ImageLoaderTests.swift */,
 				8D4B1F62E3C95A17000B6D06 /* ClipPathTests.swift */,
 				F1A0B0C32F20000100ABCDEF /* PointerEventsTests.swift */,
 				F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */,
@@ -830,6 +836,7 @@
 				9D85AA736D3DF3B2036ED27E /* ClipPathBuffer.swift in Sources */,
 				F1BEB7462F0F920600FDFE3F /* MasonRadioInput.swift in Sources */,
 				F18E99132DCB73FC0062B4F7 /* Img.swift in Sources */,
+				A1B2C3D4E5F6071829304A02 /* ImageLoader.swift in Sources */,
 				F18483DF29356CBF00EC35F4 /* Enums.swift in Sources */,
 				F18483DB29356C3A00EC35F4 /* MasonUIView.swift in Sources */,
 				F12BE0252F544160008C6B6B /* MasonShadowLayer.swift in Sources */,
@@ -860,6 +867,7 @@
 				A1B2C3D4E5F60001AABBCD03 /* BorderBufferSyncTests.swift in Sources */,
 				5A7E0C1DB0A15F6E00C0FE03 /* SvgParserTests.swift in Sources */,
 				7C3A9E51D2B84F06000A5C03 /* MaskTests.swift in Sources */,
+				A1B2C3D4E5F6071829304A04 /* ImageLoaderTests.swift in Sources */,
 				8D4B1F62E3C95A17000B6D05 /* ClipPathTests.swift in Sources */,
 				F1A0B0C42F20000100ABCDEF /* PointerEventsTests.swift in Sources */,
 				F1A0B0F14F20000100ABCDEF /* ListRenderingTests.swift in Sources */,

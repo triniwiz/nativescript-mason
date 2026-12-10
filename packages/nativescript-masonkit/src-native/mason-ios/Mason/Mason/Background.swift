@@ -759,22 +759,16 @@ func loadImageAsync(url: String, completion: @escaping (UIImage?) -> Void) {
     return
   }
 
-  // Check URLCache first to avoid redundant network requests
-  let request = URLRequest(url: u)
-  if let cached = URLCache.shared.cachedResponse(for: request),
-     let image = UIImage(data: cached.data) {
-    completion(image)
+  // Shares requests and caches with <img>; decodes off the main thread.
+  let loader = ImageLoader.shared
+  if let hit = loader.cached(url, for: nil) {
+    completion(hit.image)
     return
   }
-
-  URLSession.shared.dataTask(with: u) { data, response, _ in
+  loader.fetch(u) { data, _ in
     guard let data = data else { completion(nil); return }
-    if let response = response {
-      let cachedData = CachedURLResponse(response: response, data: data)
-      URLCache.shared.storeCachedResponse(cachedData, for: request)
-    }
-    completion(UIImage(data: data))
-  }.resume()
+    loader.decode(data, key: url, box: nil, scale: 1) { completion($0?.image) }
+  }
 }
 
 /// Largest SVG raster edge, in device pixels; anything bigger is drawn scaled up.
