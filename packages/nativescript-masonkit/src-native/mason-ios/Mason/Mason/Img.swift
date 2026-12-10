@@ -9,7 +9,6 @@ import UIKit
 #else
 import AppKit
 #endif
-@_implementationOnly import SDWebImage
 
 @objc(MasonLoadingState)
 public enum LoadingState: Int, RawRepresentable {
@@ -457,37 +456,51 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
     }
     self.state = .Loading
     onStateChange?(.Loading, nil)
-    if let image = SDImageCache.shared.imageFromCache(forKey: src) {
-      if let current = current {
-        CFRunLoopPerformBlock(current, CFRunLoopMode.commonModes.rawValue) {
-          self.state = .Loaded
-          self.image = image
-          self.onStateChange?(.Loaded, nil)
-        }
-        CFRunLoopWakeUp(current)
-      }else {
+    if let image = Img.cache.object(forKey: src as NSString) {
+      finishLoad(generation, on: current) {
         self.state = .Loaded
         self.image = image
         self.onStateChange?(.Loaded, nil)
       }
-    }else {
-      SDWebImageManager.shared.loadImage(with: url, progress: nil) { image, _ , error, type, finished, _ in
-        // a source that gave no image is an error, as an <img>'s `error` event
-        let loaded: LoadingState = image != nil ? .Loaded : .Error
-        if let current = current {
-          CFRunLoopPerformBlock(current, CFRunLoopMode.commonModes.rawValue) {
-            self.state = loaded
-            self.image = image
-            self.onStateChange?(loaded, error)
-          }
-          CFRunLoopWakeUp(current)
-        }else {
-          self.state = loaded
-          self.image = image
-          self.onStateChange?(loaded, error)
-        }
-      }
+      return
     }
+    // URLSession reads http(s), file and data URLs alike; URLCache.shared keeps responses on disk
+    URLSession.shared.dataTask(with: url) { data, response, error in
+      var failure = error
+      if failure == nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse,
+                          userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)", NSURLErrorFailingURLErrorKey: url])
+      }
+      let image = failure == nil ? data.flatMap { Img.decode($0, scale: Img.scaleFactor(url)) } : nil
+      if let image = image { Img.cache.setObject(image, forKey: src as NSString) }
+      // a source that gave no image is an error, as an <img>'s `error` event
+      let loaded: LoadingState = image != nil ? .Loaded : .Error
+      self.finishLoad(generation, on: current) {
+        self.state = loaded
+        self.image = image
+        self.onStateChange?(loaded, failure)
+      }
+    }.resume()
+  }
+
+  private static let cache = NSCache<NSString, UIImage>()
+
+  /// Decodes off the main thread, so drawing the image doesn't decompress it there.
+  private static func decode(_ data: Data, scale: CGFloat) -> UIImage? {
+    #if canImport(UIKit)
+    guard let image = UIImage(data: data, scale: scale) else { return nil }
+    return image.preparingForDisplay() ?? image
+    #else
+    return NSImage(data: data)
+    #endif
+  }
+
+  /// `name@2x.png` and `name@3x.png` are drawn at that scale, as UIKit's asset names are.
+  private static func scaleFactor(_ url: URL) -> CGFloat {
+    let name = url.deletingPathExtension().lastPathComponent
+    if name.hasSuffix("@3x") { return 3 }
+    if name.hasSuffix("@2x") { return 2 }
+    return 1
   }
   public var src: String? {
     didSet {
