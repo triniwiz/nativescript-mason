@@ -1,5 +1,5 @@
-import { CSSType, ItemEventData, View } from '@nativescript/core';
-import { ListBase } from './common';
+import { CSSType, EventData, ItemEventData, View } from '@nativescript/core';
+import { ListBase, scrollRowIntoView } from './common';
 import { Style } from '../style';
 import { Tree } from '../tree';
 import { isMasonView_, native_, style_ } from '../symbols';
@@ -39,18 +39,31 @@ class ListView extends ListBase {
   }
 
   public refresh(): void {
-    for (const view of this._itemViews) this.removeChild(view);
+    for (const view of this._itemViews) {
+      if (!view) continue;
+      this.removeChild(view);
+      this.notify(<EventData & { view: View }>{ eventName: ListBase.itemDisposedEvent, object: this, view });
+    }
     this._itemViews = [];
     const items: any = this.items;
     const count = items ? (typeof items.length === 'number' ? items.length : 0) : 0;
     for (let index = 0; index < count; index++) {
-      const view = ((this._getItemTemplate(index).createView() as View) ?? this._getDefaultItemContent(index)) as View;
-      this.notify(<ItemEventData>{ eventName: ListBase.itemLoadingEvent, object: this, index, view, android: undefined, ios: undefined });
-      if (!view) continue;
+      const args = <ItemEventData>{ eventName: ListBase.itemLoadingEvent, object: this, index, view: this._getItemTemplate(index).createView() as View, android: undefined, ios: undefined };
+      this.notify(args);
+      const view = args.view ?? this._getDefaultItemContent(index);
+      if (!view) {
+        // Keep indices aligned.
+        this._itemViews.push(undefined);
+        continue;
+      }
       this._prepareItem(view, index);
       this.addChild(view);
       this._itemViews.push(view);
     }
+  }
+
+  public _scrollToIndex(index: number, animated: boolean): void {
+    scrollRowIntoView(this._itemViews, index, animated);
   }
 
   public _onItemsChanged(): void {

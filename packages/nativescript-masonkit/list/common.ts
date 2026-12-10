@@ -50,6 +50,14 @@ export const itemTemplatesProperty = new Property<ListBase, string | Array<Keyed
   },
 });
 
+/** Windows and Linux render every row. */
+export function scrollRowIntoView(rows: any[], index: number, animated: boolean): void {
+  const view = rows[index];
+  if (typeof view?.scrollIntoView === 'function') {
+    view.scrollIntoView({ block: 'start', behavior: animated ? 'smooth' : 'auto' });
+  }
+}
+
 /** `child`'s position among the list's static (non-template) children. */
 export function staticIndexOf(list: any, child: any): number {
   let index = 0;
@@ -65,6 +73,8 @@ export abstract class ListBase extends ViewBase implements Omit<TemplatedItemsVi
   public static itemTapEvent = 'itemTap';
   public static loadMoreItemsEvent = 'loadMoreItems';
   public static searchChangeEvent = 'searchChange';
+  /** `args.view` won't be shown again. */
+  public static itemDisposedEvent = 'itemDisposed';
   // TODO: get rid of such hacks.
   public static knownFunctions = ['itemTemplateSelector', 'itemIdGenerator']; //See component-builder.ts isKnownFunction
 
@@ -139,10 +149,14 @@ export abstract class ListBase extends ViewBase implements Omit<TemplatedItemsVi
   }
 
   public scrollToIndex(index: number) {
-    //
+    this._scrollToIndex(index, false);
   }
 
   public scrollToIndexAnimated(index: number) {
+    this._scrollToIndex(index, true);
+  }
+
+  public _scrollToIndex(index: number, animated: boolean) {
     //
   }
 

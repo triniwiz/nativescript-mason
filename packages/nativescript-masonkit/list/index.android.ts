@@ -1,5 +1,5 @@
-import { ChangedData, CSSType, ItemEventData, ObservableArray, ProxyViewContainer, Utils, View } from '@nativescript/core';
-import { itemsProperty, ListBase, staticIndexOf } from './common';
+import { CSSType, EventData, ItemEventData, ProxyViewContainer, StackLayout, Utils, View } from '@nativescript/core';
+import { ListBase, staticIndexOf } from './common';
 import { isMasonView_, native_, style_ } from '../symbols';
 import { Tree } from '../tree';
 import { Style } from '../style';
@@ -27,54 +27,77 @@ class Listener extends java.lang.Object implements org.nativescript.mason.masonk
   }
   public onCreate(type: number): android.view.View {
     const owner = this._owner.get();
-    if (owner) {
-      const template = owner._itemTemplatesInternal[type] ?? owner._itemTemplatesInternal[0];
-
-      const view = template.createView();
-
-      if (view instanceof ProxyViewContainer) {
-      } else {
-        owner._inheritStyles(view);
-        view._setupUI(owner._context);
-
-        if (owner.isLoaded) {
-          owner.loadView(view);
-        }
-      }
-
-      view.nativeViewProtected['view'] = view;
-      return view.nativeViewProtected;
+    if (!owner) {
+      return new org.nativescript.mason.masonkit.ListView.ItemContainer(Utils.android.getApplicationContext());
     }
+    const template = owner._itemTemplatesInternal[type] ?? owner._itemTemplatesInternal[0];
+    const view = template.createView();
+    if (!view) {
+      // Rendered on itemLoading.
+      const container = new org.nativescript.mason.masonkit.ListView.ItemContainer(owner._context);
+      owner._containers.add(container);
+      return container;
+    }
+    const cell = owner._adoptCell(view);
+    cell.nativeViewProtected[cellView_] = cell;
+    return cell.nativeViewProtected;
   }
   public onBind(holder: org.nativescript.mason.masonkit.ListView.Holder, index: number): void {
     const owner = this._owner.get();
-    if (owner) {
-      const holderView = holder.getView()?.['view'];
-      let args = <ItemEventData>{
-        eventName: ListBase.itemLoadingEvent,
-        object: owner,
-        android: holder,
-        ios: undefined,
-        index,
-        view: holderView,
-      };
+    if (!owner) return;
+    const native = holder.getView();
+    const holderView: View = native?.[cellView_];
+    const args = <ItemEventData>{
+      eventName: ListBase.itemLoadingEvent,
+      object: owner,
+      android: holder,
+      ios: undefined,
+      index,
+      view: holderView,
+    };
 
-      owner.notify(args);
+    owner.notify(args);
 
-      if (holderView) {
-        owner._prepareItem(holderView, index);
+    let view = holderView;
+    if (native instanceof org.nativescript.mason.masonkit.ListView.ItemContainer) {
+      const next = args.view || holderView || owner._getDefaultItemContent(index);
+      if (next !== holderView) {
+        if (holderView) owner._releaseCell(holderView);
+        view = owner._adoptCell(next);
+        native.setContent(view.nativeViewProtected);
+        native[cellView_] = view;
       }
     }
+
+    if (view) {
+      owner._prepareItem(view, index);
+    }
+
+    if (owner.items && index === owner.items.length - 1) {
+      owner.notify({ eventName: ListBase.loadMoreItemsEvent, object: owner });
+    }
+  }
+  public onDiscard(holder: org.nativescript.mason.masonkit.ListView.Holder): void {
+    const owner = this._owner.get();
+    if (!owner) return;
+    const native = holder.getView();
+    const view: View = native?.[cellView_];
+    owner._containers.delete(native as never);
+    if (view) owner._releaseCell(view);
   }
 }
 
 const listState_ = Symbol('[[listState]]');
+const cellView_ = Symbol('[[cellView]]');
 
 export class List extends ListBase {
   readonly ordered: boolean;
   [style_];
   _inBatch = false;
   [listState_];
+  _cells = new Set<View>();
+  _containers = new Set<org.nativescript.mason.masonkit.ListView.ItemContainer>();
+  private _adoptingCell = false;
   constructor(ordered: boolean = false) {
     super();
     this.ordered = ordered ?? false;
@@ -112,8 +135,68 @@ export class List extends ListBase {
     this._view.setListener(listener);
   }
 
+  /** A logical child the recycler places. */
+  _adoptCell(view: View): View {
+    if (view instanceof ProxyViewContainer) {
+      const sp = new StackLayout();
+      sp.addChild(view);
+      view = sp;
+    }
+    if (view.parent !== this) {
+      this._adoptingCell = true;
+      try {
+        this._addView(view);
+      } finally {
+        this._adoptingCell = false;
+      }
+    }
+    this._cells.add(view);
+    return view;
+  }
+
+  _releaseCell(view: View): void {
+    if (!this._cells.delete(view)) return;
+    if (view.parent === this) {
+      this._adoptingCell = true;
+      try {
+        this._removeView(view);
+      } finally {
+        this._adoptingCell = false;
+      }
+    }
+    this.notify(<EventData & { view: View }>{ eventName: ListBase.itemDisposedEvent, object: this, view });
+  }
+
+  get _childrenCount(): number {
+    return this._cells.size + this.getChildrenCount();
+  }
+
+  public eachChildView(callback: (child: View) => boolean): void {
+    super.eachChildView(callback as never);
+    this._cells.forEach((view) => {
+      callback(view);
+    });
+  }
+
+  public eachChild(callback: (child: any) => boolean): void {
+    this.eachChildView(callback);
+  }
+
+  public _scrollToIndex(index: number, animated: boolean): void {
+    if (this[native_]) this._view.scrollToIndex(index, animated);
+  }
+
+  disposeNativeView(): void {
+    if (this[native_]) this._view.setListener(null);
+    for (const view of Array.from(this._cells)) this._releaseCell(view);
+    this._containers.clear();
+    super.disposeNativeView();
+  }
+
   // @ts-ignore
   public _addViewToNativeVisualTree(child: any): boolean {
+    // The recycler places rows.
+    if (this._adoptingCell) return true;
     const native = child.nativeViewProtected ?? child.android;
     if (!native) return false;
     this._view.insertStaticView(native, staticIndexOf(this, child));
@@ -123,7 +206,7 @@ export class List extends ListBase {
   // @ts-ignore
   public _removeViewFromNativeVisualTree(child: any): void {
     const native = child.nativeViewProtected ?? child.android;
-    if (native) this._view.removeStaticView(native);
+    if (native && !this._adoptingCell) this._view.removeStaticView(native);
     super._removeViewFromNativeVisualTree(child);
   }
 
@@ -131,22 +214,14 @@ export class List extends ListBase {
     return this[listState_];
   }
 
-  public _onItemsChanged(args: ChangedData<any>): void {}
-
   public _updateItemsCount() {
-    if (!this[listState_]) {
-      this._view.setCount(this.items ? this.items.length : 0);
-    } else {
-      this._stateView.setInt32(0, this.items ? this.items.length : 0, true);
-    }
-
-    this._view.notifyDataSetChanged();
+    const view = this._view;
+    this._stateView.setInt32(0, this.items ? this.items.length : 0, true);
+    view.notifyDataSetChanged();
   }
 
   public refresh(): void {
-    if (this[native_]) {
-      this._view.notifyDataSetChanged();
-    }
+    if (this[native_]) this._updateItemsCount();
   }
 }
 
