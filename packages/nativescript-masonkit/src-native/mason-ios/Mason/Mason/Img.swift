@@ -51,6 +51,8 @@ public class MasonImageLayer: CALayer {
   var image: UIImage? {
     didSet {
       contentsLayer.contents = image?.cgImage
+      // A box that keeps its size gets no layout pass of its own.
+      setNeedsLayout()
     }
   }
   
@@ -228,9 +230,9 @@ public class MasonImageLayer: CALayer {
       if let doc = svg {
         imgW = doc.width
         imgH = doc.height
-      } else if let cgImage = image?.cgImage {
-        imgW = CGFloat(cgImage.width) / contentsLayer.contentsScale
-        imgH = CGFloat(cgImage.height) / contentsLayer.contentsScale
+      } else if image != nil, let natural = view?.naturalPixelSize, natural.width > 0, natural.height > 0 {
+        imgW = natural.width / contentsLayer.contentsScale
+        imgH = natural.height / contentsLayer.contentsScale
       } else {
         contentsLayer.frame = bounds
         contentsLayer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -327,24 +329,16 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
   
   public override class var layerClass: AnyClass { MasonImageLayer.self }
   
-  private func intrinsicContentSizeFitsInsideBounds() -> Bool {
-    guard let image = self.image?.cgImage else { return true }
-    
-    let iw = CGFloat(image.width)
-    let ih = CGFloat(image.height)
-    let vw = bounds.width
-    let vh = bounds.height
-    
-    return iw <= vw && ih <= vh
-  }
-  
   var masonLayer: MasonImageLayer {
     return layer as! MasonImageLayer
   }
   
   public var image: UIImage? {
     didSet {
+      if let d = decoded, d.image !== image { decoded = nil }
       masonLayer.image = image
+      // A sharper bitmap of the same source doesn't change layout.
+      if swappingBitmap { masonLayer.setNeedsLayout(); return }
       node.markDirty()
       requestLayout()
     }
@@ -370,6 +364,7 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
       default:
           masonLayer.contentsLayer.contentsGravity = .resizeAspect
       }
+    masonLayer.setNeedsLayout()
   }
   
   internal var state: LoadingState? = nil
@@ -386,12 +381,55 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
 
   /// Bumped per `src` so a slow load can't overwrite a newer one.
   private var loadGeneration = 0
+  /// Cancelled when `src` changes or the view goes away.
+  private var fetchToken: ImageLoader.Token?
+  /// The decode behind `image`, when it came from `src`.
+  private var decoded: DecodedImage?
+  /// Long side of the sharper decode in flight.
+  private var sharpenTarget: CGFloat = 0
+  private var swappingBitmap = false
 
-  /// Finishes a load on the thread that started it.
-  private func finishLoad(_ generation: Int, on loop: CFRunLoop?, _ apply: @escaping () -> Void) {
-    let run = { [weak self] in
-      guard let self = self, self.loadGeneration == generation else { return }
-      apply()
+  deinit {
+    if let token = fetchToken { ImageLoader.shared.cancel(token) }
+  }
+
+  /// Source pixel size, used by layout; a downsampled bitmap is smaller.
+  var naturalPixelSize: CGSize {
+    guard let image = image else { return .zero }
+    if let d = decoded, d.image === image { return d.pixelSize }
+    #if canImport(UIKit)
+    if let ciImage = image.ciImage { return ciImage.extent.size }
+    #endif
+    if let cg = image.cgImage { return CGSize(width: cg.width, height: cg.height) }
+    return .zero
+  }
+
+  /// The box used to pick a decode size.
+  private var imageBox: ImageBox {
+    let scale = CGFloat(NSCMason.scale)
+    var box = ImageBox(size: bounds.size, fit: style.objectFit, scale: scale)
+    if let window = window {
+      #if canImport(UIKit)
+      let size = window.bounds.size
+      #else
+      let size = window.frame.size
+      #endif
+      box.cap = max(size.width, size.height) * scale
+    }
+    return box
+  }
+
+  /// Held by background callbacks instead of the view, so it is never released off the main thread.
+  private final class WeakImg {
+    weak var img: Img?
+    init(_ img: Img) { self.img = img }
+  }
+
+  /// Runs `apply` on the loading thread if the view is alive and `generation` is current.
+  private static func finishLoad(_ ref: WeakImg, _ generation: Int, on loop: CFRunLoop?, _ apply: @escaping (Img) -> Void) {
+    let run = {
+      guard let img = ref.img, img.loadGeneration == generation else { return }
+      apply(img)
     }
     if let loop = loop {
       CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue, run)
@@ -399,6 +437,18 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
     } else {
       run()
     }
+  }
+
+  private func cancelFetch() {
+    if let token = fetchToken {
+      fetchToken = nil
+      ImageLoader.shared.cancel(token)
+    }
+  }
+
+  /// `~/` sources arrive as absolute paths: a URL without a scheme loads nothing.
+  private static func url(of src: String) -> URL? {
+    src.hasPrefix("/") ? URL(fileURLWithPath: src) : URL(string: src)
   }
 
   /// SVG sources (data URLs, files, `.svg` URLs) go through Mason's SVG reader; nil otherwise.
@@ -412,19 +462,21 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
     guard svgUrl || remote != nil else { return false }
     state = .Loading
     onStateChange?(.Loading, nil)
+    let ref = WeakImg(self)
     let done: (SvgDocument?, Error?) -> Void = { doc, error in
-      self.finishLoad(generation, on: current) {
-        self.state = doc != nil ? .Loaded : .Error
-        self.image = nil
-        self.svg = doc
-        self.onStateChange?(doc != nil ? .Loaded : .Error, error)
+      Img.finishLoad(ref, generation, on: current) { img in
+        img.fetchToken = nil
+        img.state = doc != nil ? .Loaded : .Error
+        img.image = nil
+        img.svg = doc
+        img.onStateChange?(doc != nil ? .Loaded : .Error, error)
       }
     }
     if let remote = remote {
-      URLSession.shared.dataTask(with: remote) { data, _, error in
+      fetchToken = ImageLoader.shared.fetch(remote) { data, error in
         let doc = data.flatMap { String(data: $0, encoding: .utf8) }.flatMap(parseSvgDocument)
         done(doc, error)
-      }.resume()
+      }
     } else {
       done(decodeSvgSource(src), nil)
     }
@@ -435,10 +487,11 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
     let current = CFRunLoopGetCurrent()
     loadGeneration += 1
     let generation = loadGeneration
+    cancelFetch()
+    sharpenTarget = 0
     if svg != nil { svg = nil }
     if let src = src, loadSvg(src, generation, current) { return }
-    // (`~/` sources arrive as absolute paths: a URL without a scheme loads nothing)
-    guard let src = src, let url = src.hasPrefix("/") ? URL(fileURLWithPath: src) : URL(string: src) else {
+    guard let src = src, let url = Img.url(of: src) else {
       if let current = current {
         CFRunLoopPerformBlock(current, CFRunLoopMode.commonModes.rawValue) {
           self.state = .Loaded
@@ -456,52 +509,66 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
     }
     self.state = .Loading
     onStateChange?(.Loading, nil)
-    if let image = Img.cache.object(forKey: src as NSString) {
-      finishLoad(generation, on: current) {
-        self.state = .Loaded
-        self.image = image
-        self.onStateChange?(.Loaded, nil)
-      }
+    let ref = WeakImg(self)
+    let scale = ImageLoader.scale(of: url)
+    let key = ImageLoader.key(src, scale: scale)
+    // Show any cached decode now; sharpenIfNeeded upgrades it after layout.
+    if let hit = ImageLoader.shared.cached(key) {
+      Img.finishLoad(ref, generation, on: current) { $0.finish(hit, nil) }
       return
     }
-    // URLSession reads http(s), file and data URLs alike; URLCache.shared keeps responses on disk
-    URLSession.shared.dataTask(with: url) { data, response, error in
-      var failure = error
-      if failure == nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-        failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse,
-                          userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)", NSURLErrorFailingURLErrorKey: url])
+    // The box is read after the fetch, when the view is usually laid out.
+    fetchToken = ImageLoader.shared.fetch(url) { data, error in
+      Img.finishLoad(ref, generation, on: current) { img in
+        img.fetchToken = nil
+        guard let data = data else { img.finish(nil, error); return }
+        ImageLoader.shared.decode(data, key: key, box: img.imageBox, scale: scale) { result in
+          Img.finishLoad(ref, generation, on: current) { $0.finish(result, nil) }
+        }
       }
-      let image = failure == nil ? data.flatMap { Img.decode($0, scale: Img.scaleFactor(url)) } : nil
-      if let image = image { Img.cache.setObject(image, forKey: src as NSString) }
-      // a source that gave no image is an error, as an <img>'s `error` event
-      let loaded: LoadingState = image != nil ? .Loaded : .Error
-      self.finishLoad(generation, on: current) {
-        self.state = loaded
-        self.image = image
-        self.onStateChange?(loaded, failure)
+    }
+  }
+
+  /// A source that gave no image is an error, as an `<img>`'s `error` event.
+  private func finish(_ result: DecodedImage?, _ error: Error?) {
+    let loaded: LoadingState = result != nil ? .Loaded : .Error
+    state = loaded
+    decoded = result
+    image = result?.image
+    onStateChange?(loaded, error)
+  }
+
+  /// Re-decodes larger when the box outgrows a downsampled bitmap; fires no events.
+  private func sharpenIfNeeded() {
+    guard state == .Loaded, let shown = decoded, shown.image === image, !shown.isFullSize, fetchToken == nil,
+          let src = src, let url = Img.url(of: src) else { return }
+    let box = imageBox
+    let need = box.longSide(for: shown.pixelSize)
+    guard need > shown.decodedLongSide * 1.1, need > sharpenTarget else { return }
+    sharpenTarget = need
+    let ref = WeakImg(self)
+    let generation = loadGeneration, current = CFRunLoopGetCurrent()
+    let scale = ImageLoader.scale(of: url)
+    let key = ImageLoader.key(src, scale: scale)
+    let swap: (DecodedImage?) -> Void = { result in
+      Img.finishLoad(ref, generation, on: current) { img in
+        guard let result = result, result.decodedLongSide > (img.decoded?.decodedLongSide ?? 0) else { return }
+        img.decoded = result
+        img.swappingBitmap = true
+        img.image = result.image
+        img.swappingBitmap = false
       }
-    }.resume()
+    }
+    if let hit = ImageLoader.shared.cached(key, for: box) { swap(hit); return }
+    fetchToken = ImageLoader.shared.fetch(url) { data, _ in
+      Img.finishLoad(ref, generation, on: current) { img in
+        img.fetchToken = nil
+        guard let data = data else { return }
+        ImageLoader.shared.decode(data, key: key, box: img.imageBox, scale: scale, swap)
+      }
+    }
   }
 
-  private static let cache = NSCache<NSString, UIImage>()
-
-  /// Decodes off the main thread, so drawing the image doesn't decompress it there.
-  private static func decode(_ data: Data, scale: CGFloat) -> UIImage? {
-    #if canImport(UIKit)
-    guard let image = UIImage(data: data, scale: scale) else { return nil }
-    return image.preparingForDisplay() ?? image
-    #else
-    return NSImage(data: data)
-    #endif
-  }
-
-  /// `name@2x.png` and `name@3x.png` are drawn at that scale, as UIKit's asset names are.
-  private static func scaleFactor(_ url: URL) -> CGFloat {
-    let name = url.deletingPathExtension().lastPathComponent
-    if name.hasSuffix("@3x") { return 3 }
-    if name.hasSuffix("@2x") { return 2 }
-    return 1
-  }
   public var src: String? {
     didSet {
       loadImage()
@@ -538,6 +605,7 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
   public override func layoutSubviews() {
     super.layoutSubviews()
     autoComputeIfRoot()
+    sharpenIfNeeded()
   }
 
   required init?(coder: NSCoder) {
@@ -568,13 +636,8 @@ public class Img: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObj
     if let doc = view.svg {
       let scale = CGFloat(NSCMason.scale)
       natural = CGSize(width: doc.width * scale, height: doc.height * scale)
-    } else if let image = view.image {
-      if let cgImage = image.cgImage {
-        natural = CGSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-      }
-      if let ciImage = image.ciImage {
-        natural = ciImage.extent.size
-      }
+    } else {
+      natural = view.naturalPixelSize
     }
     // One known side keeps the image's ratio.
     let w = known?.width ?? .nan, h = known?.height ?? .nan
