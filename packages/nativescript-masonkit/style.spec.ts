@@ -122,6 +122,7 @@ const LINE_HEIGHT_DIP: Case[] = [
   { prop: 'lineHeight', input: '20px', valueOffset: K.LINE_HEIGHT, expected: dipConstant(20), typeOffset: K.LINE_HEIGHT_TYPE, typeValue: 1 },
   { prop: 'lineHeight', input: { value: 20, unit: 'dip' }, valueOffset: K.LINE_HEIGHT, expected: dipConstant(20), typeOffset: K.LINE_HEIGHT_TYPE, typeValue: 1 },
   { prop: 'lineHeight', input: '1.5', valueOffset: K.LINE_HEIGHT, expected: dipConstant(1.5), typeOffset: K.LINE_HEIGHT_TYPE, typeValue: 0 },
+  { prop: 'lineHeight', input: '20', valueOffset: K.LINE_HEIGHT, expected: dipConstant(20), typeOffset: K.LINE_HEIGHT_TYPE, typeValue: 1 },
 ];
 
 function assign(t: StyleUnderTest, prop: string, input: unknown) {

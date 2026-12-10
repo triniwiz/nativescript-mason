@@ -5328,9 +5328,9 @@ export class Style {
         this.commitState(StateKeys.LINE_HEIGHT);
         return;
       }
-      // A unitless line-height is a multiplier (`line-height: 1.5`), not a
-      // length — TYPE 0 means "multiply by the resolved font size".
-      const unitless = /^-?[\d.]+$/.test(t);
+      // A unitless line-height is a multiplier (TYPE 0), but from 4 up it is px as on the number path:
+      // Tailwind's `calc(var(--spacing) * 5)` reaches here as "20".
+      const unitless = /^-?[\d.]+$/.test(t) && parseFloat(t) < 4;
       this.prepareMut();
       // An absolute line-height is stored in CSS px (iOS points, Android dip), as the number path.
       setFloat32(this.style_view, StyleKeys.LINE_HEIGHT, unitless ? finite(parseFloat(t) || 0) : finite(layout.toDeviceIndependentPixels(tokenToDevicePx(t, parseFloat(t) || 0, this.emBasisFor(t)))));
