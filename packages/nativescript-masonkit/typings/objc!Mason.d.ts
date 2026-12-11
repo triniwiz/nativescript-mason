@@ -1369,6 +1369,8 @@ declare class MasonList extends UIView implements MasonElementObjc, UICollection
 
 	insertStaticViewAt(view: UIView, childIndex: number): void;
 
+	layoutCellAt(cell: MasonListCell, index: number): boolean;
+
 	removeStaticView(view: UIView): void;
 
 	scrollToIndexAnimated(index: number, animated: boolean): void;

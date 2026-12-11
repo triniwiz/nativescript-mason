@@ -1,9 +1,9 @@
-import { ChangedData, CSSType, EventData, ItemEventData, ProxyViewContainer, Screen, StackLayout, Utils, View } from '@nativescript/core';
+import { ChangedData, CSSType, EventData, ItemEventData, ProxyViewContainer, StackLayout, Utils, View } from '@nativescript/core';
 import { ListBase, staticIndexOf } from './common';
 import { ViewBase, setMeasuredFromNative, setRootNativeViewFrame } from '../common';
 import { isMasonView_, native_, style_ } from '../symbols';
 import { Tree } from '../tree/index';
-import { Style } from '../style';
+import { Style, flushStyleSyncs } from '../style';
 
 const ITEMLOADING = ListBase.itemLoadingEvent;
 
@@ -186,19 +186,16 @@ export class List extends ListBase {
     super._removeViewFromNativeVisualTree(child);
   }
 
-  private _layoutCell(cellView: View): void {
+  private _layoutCell(cell: MasonListCell, cellView: View, index: number): void {
     if (!cellView) return;
 
     const masonElement = (cellView as any)._view;
     if (!masonElement) return;
 
-    // Use the list's current bounds width as the available width
-    const listWidth = this._view.bounds.size.width;
-    if (listWidth <= 0) return;
+    // A new row was styled this turn; its sync is still queued.
+    flushStyleSyncs();
 
-    // @ts-ignore – compute mason layout
-    const scale: number = Screen.mainScreen.scale;
-    masonElement.mason_computeWithSize(listWidth * scale, -2);
+    if (!this._view.layoutCellAt(cell, index)) return;
 
     // @ts-ignore
     const layout = masonElement.node.computedLayout;
@@ -263,7 +260,7 @@ export class List extends ListBase {
         }
       }
 
-      this._layoutCell(view);
+      this._layoutCell(cell, view, index);
 
       // Set up willMove callback for cleanup
       cell.willMove = (c: MasonListCell) => {
