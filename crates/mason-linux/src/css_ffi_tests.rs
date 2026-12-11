@@ -69,10 +69,13 @@ fn shadows_resolve_lengths_and_colors() {
         unsafe { mason_gtk_css_set_box_shadow(ptr(&el), c("1px 1px red blue").as_ptr(), RED, 10.0, 20.0) };
         assert!(el.css_ref().shadows.is_empty(), "an invalid value clears the shadows");
 
-        unsafe { mason_gtk_text_set_shadow(ptr(&el), c("1px 2px 3px").as_ptr(), RED, 10.0, 20.0) };
-        assert!(matches!(el.css_ref().text_shadows[..], [s] if s.dy == 2.0 && s.blur == 3.0 && s.argb == RED));
-        unsafe { mason_gtk_text_set_shadow(ptr(&el), c("inset 1px 2px").as_ptr(), RED, 10.0, 20.0) };
-        assert!(el.css_ref().text_shadows.is_empty(), "text shadows take no inset");
+        #[cfg(any(feature = "inputs", feature = "rich-text"))]
+        {
+            unsafe { mason_gtk_text_set_shadow(ptr(&el), c("1px 2px 3px").as_ptr(), RED, 10.0, 20.0) };
+            assert!(matches!(el.css_ref().text_shadows[..], [s] if s.dy == 2.0 && s.blur == 3.0 && s.argb == RED));
+            unsafe { mason_gtk_text_set_shadow(ptr(&el), c("inset 1px 2px").as_ptr(), RED, 10.0, 20.0) };
+            assert!(el.css_ref().text_shadows.is_empty(), "text shadows take no inset");
+        }
     });
 }
 

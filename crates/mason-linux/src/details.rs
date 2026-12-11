@@ -35,6 +35,9 @@ fn hide_closed_content(details: &Element) {
             continue;
         }
         let hidden_here = unsafe { c.data::<bool>(HIDDEN_KEY).is_some() };
+        #[cfg(not(feature = "inputs"))]
+        let hidden_by_input = false;
+        #[cfg(feature = "inputs")]
         let hidden_by_input = unsafe { c.data::<bool>(crate::input::HIDDEN_KEY).is_some() };
         let hide = closed && Some(&c) != summary.as_ref();
         if hide && (c.is_visible() || hidden_by_input) {

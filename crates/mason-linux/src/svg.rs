@@ -550,7 +550,7 @@ impl PangoShaper {
         let mut desc = pango::FontDescription::new();
         desc.set_family(family);
         desc.set_absolute_size(SHAPE_SIZE as f64 * pango::SCALE as f64);
-        desc.set_weight(crate::text::pango_weight(font.weight));
+        desc.set_weight(crate::text_style::pango_weight(font.weight));
         desc.set_style(if font.italic {
             pango::Style::Italic
         } else {

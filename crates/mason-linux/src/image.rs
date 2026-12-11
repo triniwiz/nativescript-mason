@@ -1,11 +1,17 @@
 //! Image elements and the texture cache; remote URLs are fetched by JS.
 
 use crate::element::Element;
+#[cfg(feature = "images")]
 use crate::engine::{self, mason};
+#[cfg(feature = "images")]
 use crate::paint::{fit_rect, BoxGeometry};
+#[cfg(feature = "images")]
 use gtk::glib::translate::*;
 use gtk::prelude::*;
-use gtk::{gdk, gdk_pixbuf, glib, graphene};
+use gtk::{gdk, gdk_pixbuf, glib};
+#[cfg(feature = "images")]
+use gtk::graphene;
+#[cfg(feature = "images")]
 use mason_core::style::StyleKeys;
 use mason_core::svg::SvgDocument;
 use std::cell::{Cell, RefCell};
@@ -13,6 +19,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, CString};
 use std::rc::Rc;
 
+#[cfg(feature = "images")]
 #[derive(Default)]
 pub struct ImageState {
     pub src: String,
@@ -241,6 +248,7 @@ pub fn texture_loaded(src: &str, bytes: &[u8]) {
         }
     });
     for w in waiters.into_iter().filter_map(|w| w.upgrade()) {
+        #[cfg(feature = "images")]
         if let Ok(el) = w.clone().downcast::<Element>() {
             if el.kind() == crate::element::Kind::Image {
                 if let Some(node) = el.try_node() {
@@ -253,12 +261,14 @@ pub fn texture_loaded(src: &str, bytes: &[u8]) {
     }
 }
 
+#[cfg(feature = "images")]
 pub fn init(el: &Element) {
     el.image_state_mut().replace(ImageState::default());
     let node = el.node();
     mason().set_measure(node.id(), Some(measure), el.as_ptr() as *mut _);
 }
 
+#[cfg(feature = "images")]
 pub fn set_source(el: &Element, src: &str) {
     if let Some(state) = el.image_state_mut().as_mut() {
         if state.src == src {
@@ -273,6 +283,7 @@ pub fn set_source(el: &Element, src: &str) {
     el.queue_draw();
 }
 
+#[cfg(feature = "images")]
 pub fn source(el: &Element) -> String {
     el.image_state()
         .as_ref()
@@ -280,11 +291,13 @@ pub fn source(el: &Element) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(feature = "images")]
 fn natural(el: &Element) -> Option<(f32, f32)> {
     let src = source(el);
     texture_for(&src, el.upcast_ref()).map(|t| (t.width() as f32, t.height() as f32))
 }
 
+#[cfg(feature = "images")]
 extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, _aw: f32, _ah: f32) -> i64 {
     let widget: gtk::Widget = unsafe { from_glib_none(data as *mut gtk::ffi::GtkWidget) };
     let Ok(el) = widget.downcast::<Element>() else {
@@ -300,6 +313,7 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, _aw: f32,
     engine::pack(w, h)
 }
 
+#[cfg(feature = "images")]
 pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let src = source(el);
     let Some(texture) = texture_for(&src, el.upcast_ref()) else {
@@ -341,6 +355,7 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
 }
 
 /// `dest` moved to an object-position: per axis a percentage of the free space, or px from the start edge.
+#[cfg(feature = "images")]
 fn place_object(dest: &graphene::Rect, rect: &graphene::Rect, x: (bool, f32), y: (bool, f32)) -> graphene::Rect {
     let place = |(percent, v): (bool, f32), free: f32, start: f32| if percent { start + free * v / 100.0 } else { start + v };
     graphene::Rect::new(
@@ -354,6 +369,9 @@ fn place_object(dest: &graphene::Rect, rect: &graphene::Rect, x: (bool, f32), y:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine;
+    use gtk::graphene;
+    use mason_core::style::StyleKeys;
 
     const PNG_1X1: &[u8] = &[
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
@@ -449,6 +467,7 @@ mod tests {
         });
     }
 
+    #[cfg(feature = "images")]
     #[test]
     fn object_positions() {
         let (dest, rect) = (graphene::Rect::new(0.0, 0.0, 20.0, 10.0), graphene::Rect::new(5.0, 5.0, 100.0, 50.0));

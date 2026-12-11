@@ -199,6 +199,7 @@ fn target_at(window: &gtk::Widget, x: f64, y: f64) -> Option<Element> {
         cur = w.parent();
     }
     let mut target = target?;
+    #[cfg(feature = "rich-text")]
     if target.text_state().is_some() {
         if let Some(p) = window.compute_point(&target, &gtk::graphene::Point::new(x as f32, y as f32)) {
             target = crate::text::hit_text(&target, p.x() as f64, p.y() as f64);

@@ -4,6 +4,7 @@ use crate::css;
 use crate::element::{dirty_mask, foreign_leaf, Element, Kind};
 use crate::engine::{self, mason};
 use crate::events;
+#[cfg(feature = "rich-text")]
 use crate::textnode::TextNode;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
@@ -206,11 +207,12 @@ pub unsafe extern "C" fn mason_gtk_remove_child(parent: W, child: W) {
     let (Some(parent), Some(child)) = (element(parent), widget(child)) else {
         return;
     };
+    #[cfg(feature = "rich-text")]
     if parent.kind().is_text() {
         crate::text::remove_inline_box(&parent, &child);
-    } else {
-        parent.remove_child(&child);
+        return;
     }
+    parent.remove_child(&child);
 }
 
 /// Percentage width / height of a non-Mason child, as a 0-1 fraction (NaN clears).
@@ -560,6 +562,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_into_view(el: W, block: i32, inline: i
     }
 }
 
+#[cfg(feature = "web-elements")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_set_role(el: W, role: i32) {
     if let Some(el) = element(el) {
@@ -567,11 +570,13 @@ pub unsafe extern "C" fn mason_gtk_set_role(el: W, role: i32) {
     }
 }
 
+#[cfg(feature = "web-elements")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_role(el: W) -> i32 {
     element(el).map_or(0, |e| e.role())
 }
 
+#[cfg(feature = "web-elements")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_set_open(el: W, open: bool) {
     if let Some(el) = element(el) {
@@ -579,11 +584,13 @@ pub unsafe extern "C" fn mason_gtk_set_open(el: W, open: bool) {
     }
 }
 
+#[cfg(feature = "web-elements")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_open(el: W) -> bool {
     element(el).is_some_and(|e| e.open())
 }
 
+#[cfg(feature = "web-elements")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_details(el: W) -> W {
     element(el)
@@ -593,6 +600,7 @@ pub unsafe extern "C" fn mason_gtk_details(el: W) -> W {
         })
 }
 
+#[cfg(any(feature = "lists", feature = "web-elements"))]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_list_set_ordered(el: W, ordered: bool) {
     if let Some(el) = element(el) {
@@ -601,6 +609,7 @@ pub unsafe extern "C" fn mason_gtk_list_set_ordered(el: W, ordered: bool) {
     }
 }
 
+#[cfg(any(feature = "lists", feature = "web-elements"))]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_list_ordered(el: W) -> bool {
     element(el).is_some_and(|e| e.list_ordered())
@@ -676,6 +685,7 @@ pub unsafe extern "C" fn mason_gtk_grid_css(el: W, which: i32) -> *const c_char 
     ret(value)
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_content(el: W, value: *const c_char) {
     if let Some(el) = element(el) {
@@ -683,6 +693,7 @@ pub unsafe extern "C" fn mason_gtk_text_set_content(el: W, value: *const c_char)
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_content(el: W) -> *const c_char {
     ret(element(el)
@@ -691,20 +702,26 @@ pub unsafe extern "C" fn mason_gtk_text_content(el: W) -> *const c_char {
 }
 
 /// Text, Input and TextArea font families.
+#[cfg(any(feature = "inputs", feature = "rich-text"))]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_set_font_family(el: W, family: *const c_char) {
     let Some(el) = element(el) else { return };
     let family = string(family);
+    #[cfg(feature = "rich-text")]
     if el.kind().is_text() {
         if let Some(s) = el.text_state_mut().as_mut() {
             s.font_family = family;
         }
         crate::text::request_rebuild(&el);
-    } else if el.input_state().is_some() {
+        return;
+    }
+    #[cfg(feature = "inputs")]
+    if el.input_state().is_some() {
         crate::input::set_font_family(&el, &family);
     }
 }
 
+#[cfg(feature = "rich-text")]
 unsafe fn text_node(p: *mut glib::gobject_ffi::GObject) -> Option<TextNode> {
     if p.is_null() {
         return None;
@@ -713,6 +730,7 @@ unsafe fn text_node(p: *mut glib::gobject_ffi::GObject) -> Option<TextNode> {
     o.downcast::<TextNode>().ok()
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_run(
     el: W,
@@ -724,6 +742,7 @@ pub unsafe extern "C" fn mason_gtk_text_set_run(
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_remove_run(el: W, run: *mut glib::gobject_ffi::GObject) {
     if let (Some(el), Some(run)) = (element(el), text_node(run)) {
@@ -731,6 +750,7 @@ pub unsafe extern "C" fn mason_gtk_text_remove_run(el: W, run: *mut glib::gobjec
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_clear_runs(el: W) {
     if let Some(el) = element(el) {
@@ -738,6 +758,7 @@ pub unsafe extern "C" fn mason_gtk_text_clear_runs(el: W) {
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_inline_text(el: W, child: W, index: i32) {
     if let (Some(el), Some(child)) = (element(el), element(child)) {
@@ -745,6 +766,7 @@ pub unsafe extern "C" fn mason_gtk_text_set_inline_text(el: W, child: W, index: 
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_remove_inline_text(el: W, child: W) {
     if let (Some(el), Some(child)) = (element(el), element(child)) {
@@ -752,6 +774,7 @@ pub unsafe extern "C" fn mason_gtk_text_remove_inline_text(el: W, child: W) {
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_inline_box(el: W, child: W, index: i32) {
     if let (Some(el), Some(child)) = (element(el), widget(child)) {
@@ -759,6 +782,7 @@ pub unsafe extern "C" fn mason_gtk_text_set_inline_box(el: W, child: W, index: i
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_remove_inline_box(el: W, child: W) {
     if let (Some(el), Some(child)) = (element(el), widget(child)) {
@@ -767,6 +791,7 @@ pub unsafe extern "C" fn mason_gtk_text_remove_inline_box(el: W, child: W) {
 }
 
 /// 0 anonymous, 1 link, 2 list item, 3 dims when pressed, 4 button (read-only).
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_flag(el: W, which: i32, value: bool) {
     let Some(el) = element(el) else { return };
@@ -788,6 +813,7 @@ pub unsafe extern "C" fn mason_gtk_text_set_flag(el: W, which: i32, value: bool)
     el.queue_draw();
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_flag(el: W, which: i32) -> bool {
     let Some(el) = element(el) else { return false };
@@ -819,15 +845,18 @@ unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, curre
         .collect()
 }
 
+#[cfg(any(feature = "inputs", feature = "rich-text"))]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     if let Some(el) = element(el) {
         el.css().text_shadows = resolved_shadows(&el, value, true, current_color, em, rem);
+        #[cfg(feature = "inputs")]
         crate::input::text_shadow_changed(&el);
         el.queue_draw();
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_feature_settings(el: W, value: *const c_char) {
     let Some(el) = element(el) else { return };
@@ -843,11 +872,13 @@ pub unsafe extern "C" fn mason_gtk_text_set_feature_settings(el: W, value: *cons
     crate::text::request_rebuild(&el);
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub extern "C" fn mason_gtk_text_node_new() -> *mut glib::gobject_ffi::GObject {
     TextNode::new().upcast::<glib::Object>().into_glib_ptr()
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_node_set_data(
     run: *mut glib::gobject_ffi::GObject,
@@ -858,6 +889,7 @@ pub unsafe extern "C" fn mason_gtk_text_node_set_data(
     }
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_node_data(
     run: *mut glib::gobject_ffi::GObject,
@@ -865,6 +897,7 @@ pub unsafe extern "C" fn mason_gtk_text_node_data(
     ret(text_node(run).map(|r| r.data()).unwrap_or_default())
 }
 
+#[cfg(feature = "rich-text")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_node_set_break(
     run: *mut glib::gobject_ffi::GObject,
@@ -875,6 +908,7 @@ pub unsafe extern "C" fn mason_gtk_text_node_set_break(
     }
 }
 
+#[cfg(feature = "images")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_image_set_source(el: W, src: *const c_char) {
     if let Some(el) = element(el) {
@@ -882,6 +916,7 @@ pub unsafe extern "C" fn mason_gtk_image_set_source(el: W, src: *const c_char) {
     }
 }
 
+#[cfg(feature = "images")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_image_source(el: W) -> *const c_char {
     ret(element(el)
@@ -889,6 +924,7 @@ pub unsafe extern "C" fn mason_gtk_image_source(el: W) -> *const c_char {
         .unwrap_or_default())
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_type(el: W, kind: i32) {
     if let Some(el) = element(el) {
@@ -896,11 +932,13 @@ pub unsafe extern "C" fn mason_gtk_input_set_type(el: W, kind: i32) {
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_type(el: W) -> i32 {
     element(el).map_or(0, |e| crate::input::kind(&e))
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_value(el: W, value: *const c_char) {
     if let Some(el) = element(el) {
@@ -908,6 +946,7 @@ pub unsafe extern "C" fn mason_gtk_input_set_value(el: W, value: *const c_char) 
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_value(el: W) -> *const c_char {
     ret(element(el)
@@ -915,6 +954,7 @@ pub unsafe extern "C" fn mason_gtk_input_value(el: W) -> *const c_char {
         .unwrap_or_default())
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_placeholder(el: W, value: *const c_char) {
     if let Some(el) = element(el) {
@@ -922,6 +962,7 @@ pub unsafe extern "C" fn mason_gtk_input_set_placeholder(el: W, value: *const c_
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_placeholder(el: W) -> *const c_char {
     ret(element(el)
@@ -930,6 +971,7 @@ pub unsafe extern "C" fn mason_gtk_input_placeholder(el: W) -> *const c_char {
 }
 
 /// 0 checked, 1 appearance none, 2 multiple.
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_flag(el: W, which: i32, value: bool) {
     let Some(el) = element(el) else { return };
@@ -944,6 +986,7 @@ pub unsafe extern "C" fn mason_gtk_input_set_flag(el: W, which: i32, value: bool
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_flag(el: W, which: i32) -> bool {
     let Some(el) = element(el) else { return false };
@@ -958,6 +1001,7 @@ pub unsafe extern "C" fn mason_gtk_input_flag(el: W, which: i32) -> bool {
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_accept(el: W, value: *const c_char) {
     if let Some(el) = element(el) {
@@ -968,6 +1012,7 @@ pub unsafe extern "C" fn mason_gtk_input_set_accept(el: W, value: *const c_char)
 }
 
 /// 0 rows, 1 cols, 2 maxLength.
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_int(el: W, which: i32, value: i32) {
     if let Some(el) = element(el) {
@@ -979,6 +1024,7 @@ pub unsafe extern "C" fn mason_gtk_input_set_int(el: W, which: i32, value: i32) 
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_int(el: W, which: i32) -> i32 {
     let Some(el) = element(el) else { return 0 };
@@ -992,6 +1038,7 @@ pub unsafe extern "C" fn mason_gtk_input_int(el: W, which: i32) -> i32 {
 }
 
 /// `argb` >> 24 == 0 with `clear` resets it.
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_placeholder_color(el: W, argb: u32, clear: bool) {
     if let Some(el) = element(el) {
@@ -999,6 +1046,7 @@ pub unsafe extern "C" fn mason_gtk_input_set_placeholder_color(el: W, argb: u32,
     }
 }
 
+#[cfg(feature = "inputs")]
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_focus(el: W) {
     if let Some(el) = element(el) {
@@ -1327,10 +1375,14 @@ pub extern "C" fn mason_gtk_fonts_changed() {
 
 pub fn relayout_text() {
     fn walk(widget: &gtk::Widget) {
+        #[cfg(any(feature = "inputs", feature = "rich-text"))]
         if let Some(el) = widget.downcast_ref::<Element>() {
+            #[cfg(feature = "rich-text")]
             if el.kind().is_text() {
                 crate::text::request_rebuild(el);
-            } else if el.input_state().is_some() {
+            }
+            #[cfg(feature = "inputs")]
+            if el.input_state().is_some() {
                 el.invalidate_layout();
             }
         }

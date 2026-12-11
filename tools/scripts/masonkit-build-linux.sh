@@ -7,12 +7,13 @@
 # Links libfontmanager.so from @nativescript/font-manager (resolved from the package, or
 # FONT_MANAGER_DIR pointing at a font-manager package folder).
 #
-# Usage: tools/scripts/masonkit-build-linux.sh [--debug]
+# Usage: tools/scripts/masonkit-build-linux.sh [--debug|--profile]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 PROFILE=release
 [ "${1:-}" = "--debug" ] && PROFILE=debug
+SELECTION="${1:-}"
 
 case "$(uname -m)" in
     x86_64) ARCH=x64; TRIPLE=x86_64-linux-gnu ;;
@@ -48,10 +49,27 @@ export FONT_MANAGER_LIB_DIR="$FM_DIR/platforms/linux/lib/$ARCH"
 
 FLAGS=()
 [ "$PROFILE" = release ] && FLAGS+=(--release)
-cargo build -p mason-linux "${FLAGS[@]}"
-
 OUT=packages/nativescript-masonkit/platforms/linux
+if [ "$SELECTION" = "--profile" ]; then
+    [ "$(uname -s)" = Linux ] || { echo "GTK profiles must be linked on a Linux host" >&2; exit 1; }
+    FEATURE_LIST=$(node tools/masonkit-profiles/linux-abi.mjs features)
+    PROFILE_NAME="layout${FEATURE_LIST:+-${FEATURE_LIST//,/-}}"
+    OUT="dist/native/masonkit-linux-profiles/$PROFILE_NAME"
+    FLAGS+=(--no-default-features)
+    CARGO_FEATURES=$(node tools/masonkit-profiles/linux-abi.mjs cargo-features)
+    [ -z "$CARGO_FEATURES" ] || FLAGS+=(--features "$CARGO_FEATURES")
+fi
+
+if command -v mbx >/dev/null; then
+    MBX_TARGET_VIEWS=0 mbx build -p mason-linux "${FLAGS[@]}"
+else
+    cargo build -p mason-linux "${FLAGS[@]}"
+fi
 mkdir -p "$OUT/lib/$ARCH" "$OUT/include"
-install -m 755 "target/$PROFILE/libmasonkit.so" "$OUT/lib/$ARCH/libmasonkit.so"
-cp crates/mason-linux/include/mason_linux.h "$OUT/include/"
+install -m 755 "${CARGO_TARGET_DIR:-target}/$PROFILE/libmasonkit.so" "$OUT/lib/$ARCH/libmasonkit.so"
+if [ "$SELECTION" = "--profile" ]; then
+    node tools/masonkit-profiles/linux-abi.mjs verify "$OUT" "$ARCH"
+else
+    cp crates/mason-linux/include/mason_linux.h "$OUT/include/"
+fi
 echo "built $OUT/lib/$ARCH/libmasonkit.so ($PROFILE)"

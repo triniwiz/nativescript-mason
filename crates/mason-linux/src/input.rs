@@ -3,7 +3,7 @@
 use crate::element::{mark_internal, Element};
 use crate::engine::{self, mason};
 use crate::events::{self, EventInit};
-use crate::text::resolve_style;
+use crate::text_style::resolve_style;
 use gtk::gdk;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
@@ -253,6 +253,9 @@ fn rebuild_control(el: &Element) {
             unsafe {
                 let _ = el.steal_data::<bool>(HIDDEN_KEY);
             }
+            #[cfg(not(feature = "web-elements"))]
+            let hidden_by_details = false;
+            #[cfg(feature = "web-elements")]
             let hidden_by_details =
                 unsafe { el.data::<bool>(crate::details::HIDDEN_KEY).is_some() };
             if !hidden_by_details && !was_visible {
