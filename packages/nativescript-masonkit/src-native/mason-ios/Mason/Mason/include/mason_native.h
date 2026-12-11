@@ -412,6 +412,11 @@ void mason_node_release_float_rects_buffer(struct CMasonBuffer *buffer);
 
 void mason_node_compute_wh(CMason *mason, CMasonNode *node, float width, float height);
 
+/**
+ * A layout root laid out as a block-level box filling the offered width (a list row).
+ */
+void mason_node_set_stretch_root(CMason *mason, CMasonNode *node, bool value);
+
 void mason_node_compute_size(CMason *mason,
                              CMasonNode *node,
                              struct AvailableSpace width,

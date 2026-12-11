@@ -110,18 +110,25 @@ class ListView @JvmOverloads constructor(
     fun onDiscard(holder: Holder)
   }
 
-  /** A row whose view is set at bind time. */
+  /** A row. Its Mason root fills the row's width and is sized and placed by its margin box. */
   class ItemContainer(context: Context) : ViewGroup(context) {
     var content: View? = null
       set(value) {
         if (field === value) return
-        field?.let { removeView(it) }
+        field?.let {
+          (it as? Element)?.node?.stretchRoot = false
+          removeView(it)
+        }
         field = value
         if (value != null) {
           (value.parent as? ViewGroup)?.removeView(value)
+          (value as? Element)?.node?.stretchRoot = true
           addView(value)
         }
       }
+
+    private val margins: Node?
+      get() = (content as? Element)?.node?.takeIf { it.stretchRoot }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
       val child = content
@@ -130,11 +137,25 @@ class ListView @JvmOverloads constructor(
         return
       }
       child.measure(widthMeasureSpec, heightMeasureSpec)
-      setMeasuredDimension(child.measuredWidth, child.measuredHeight)
+      val node = margins
+      if (node == null) {
+        setMeasuredDimension(child.measuredWidth, child.measuredHeight)
+        return
+      }
+      val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+        (node.computedMarginLeft + child.measuredWidth + node.computedMarginRight).toInt()
+      } else {
+        MeasureSpec.getSize(widthMeasureSpec)
+      }
+      setMeasuredDimension(width, (node.computedMarginTop + child.measuredHeight + node.computedMarginBottom).toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-      content?.let { it.layout(0, 0, it.measuredWidth, it.measuredHeight) }
+      val child = content ?: return
+      val node = margins
+      val x = node?.computedMarginLeft?.toInt() ?: 0
+      val y = node?.computedMarginTop?.toInt() ?: 0
+      child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
     }
   }
 
@@ -176,10 +197,16 @@ class ListView @JvmOverloads constructor(
     reload()
   }
 
+  internal fun isStatic(holder: Holder): Boolean {
+    val row = holder.row ?: return false
+    return staticItems.containsValue(row)
+  }
+
   /** Removes a static item; the items after it move up one position. */
   fun removeStaticView(view: View) {
     val key = staticItems.entries.firstOrNull { it.value === view }?.key ?: return
     staticItems.remove(key)
+    (view.parent as? ItemContainer)?.content = null
     for (k in staticItems.keys.sorted()) {
       if (k > key) staticItems[k - 1] = staticItems.remove(k)!!
     }
@@ -251,8 +278,12 @@ class ListView @JvmOverloads constructor(
   internal var virtualItems = mutableListOf<View>()
 
   class Holder(val view: View) : RecyclerView.ViewHolder(view) {
+    /** The row's own view: [view], or what its [ItemContainer] holds. */
+    val row: View?
+      get() = if (view is ItemContainer) view.content else view
+
     init {
-      (view as? Li)?.holder = this
+      (row as? Li)?.holder = this
     }
   }
 
@@ -271,7 +302,9 @@ class ListView @JvmOverloads constructor(
         val staticLi = listView?.staticItems?.get(position)
         if (staticLi != null) {
           NodeUtils.detachNow(staticLi)
-          val holder = Holder(staticLi)
+          val container = ItemContainer(parent.context)
+          container.content = staticLi
+          val holder = Holder(container)
           holder.setIsRecyclable(false)
           return holder
         }
@@ -292,7 +325,13 @@ class ListView @JvmOverloads constructor(
     ) {
       val list = list.get() ?: return
 
-      (holder.view as? Li)?.let { li ->
+      // Only call listener for virtual items (positions not in staticItems).
+      // It may set the row's view, so the marker is bound after it.
+      if (!list.staticItems.containsKey(position)) {
+        list.listener?.onBind(holder, position)
+      }
+
+      (holder.row as? Li)?.let { li ->
         // Sync ordered mode to the Li item
         li.isOrdered = list.isOrdered
         li.position = position
@@ -318,11 +357,6 @@ class ListView @JvmOverloads constructor(
         li.node.dirty()
         li.invalidate()
       }
-
-      // Only call listener for virtual items (positions not in staticItems)
-      if (!list.staticItems.containsKey(position)) {
-        list.listener?.onBind(holder, position)
-      }
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -342,10 +376,10 @@ class ListView @JvmOverloads constructor(
       super.onViewRecycled(holder)
       // Don't reset static items
       val listView = list.get()
-      if (listView != null && listView.staticItems.containsValue(holder.view)) {
+      if (listView != null && listView.isStatic(holder)) {
         return
       }
-      (holder.view as? Li)?.let {
+      (holder.row as? Li)?.let {
         it.resetForRecycle()
         it.holder = null
       }
@@ -364,7 +398,7 @@ class ListView @JvmOverloads constructor(
       super.putRecycledView(scrap)
       if (getRecycledViewCount(type) != before) return
       val holder = scrap as? Holder ?: return
-      if (staticItems.containsValue(holder.view)) return
+      if (isStatic(holder)) return
       virtualItems.remove(holder.view)
       listener?.onDiscard(holder)
     }

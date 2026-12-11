@@ -31,8 +31,8 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
   public class MasonListCell: UICollectionViewCell {
     public var willMove: ((MasonListCell) -> Void)?
     public private(set) var view: MasonElement? = nil
-    private var cachedSized: CGSize? = nil
-    private var cachedWidth: CGFloat = 0
+    fileprivate var cachedSized: CGSize? = nil
+    fileprivate var cachedWidth: CGFloat = 0
     private var appliedLayoutHash: Int = 0
     internal var index: IndexPath? = nil
     /// True while `view` is a static item, which the list owns and may show in another cell.
@@ -46,7 +46,10 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
 
     /// Lets go of a static item, detaching it only if it is still in this cell.
     internal func releaseStatic() {
-      if let old = view, old.uiView.superview === contentView { old.uiView.removeFromSuperview() }
+      if let old = view, old.uiView.superview === contentView {
+        old.uiView.removeFromSuperview()
+        old.node.setStretchRoot(false)
+      }
       view = nil
       holdsStatic = false
     }
@@ -59,9 +62,11 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
         releaseStatic()
       } else if let old = view {
         old.uiView.removeFromSuperview()
+        old.node.setStretchRoot(false)
       }
       view = newView
       if let newView = newView {
+        newView.node.setStretchRoot(true)
         contentView.addSubview(newView.uiView)
       }
     }
@@ -108,30 +113,17 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     public override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
       let attrs = super.preferredLayoutAttributesFitting(layoutAttributes)
 
-      guard let view = view else {
-        return attrs
-      }
-
-      guard
-        let collectionView =
-          superview as? UICollectionView
-          ?? superview?.superview as? UICollectionView
+      guard view != nil,
+            let collectionView = collectionView,
+            let masonList = collectionView.superview as? MasonList
       else {
         return attrs
       }
 
-      let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout
-      let sectionInset = flowLayout?.sectionInset ?? .zero
-      let contentInset = collectionView.adjustedContentInset
-
-      let availableWidth =
-      collectionView.bounds.width
-      - contentInset.left - contentInset.right
-      - sectionInset.left - sectionInset.right
-
+      let availableWidth = masonList.rowWidth(collectionView)
       guard availableWidth > 0 else { return attrs }
 
-      // Check cell-level cache first
+      // Set when the row was last laid out, including by the delegate's bind.
       if let cached = cachedSized, cachedWidth == availableWidth {
         attrs.size = cached
         return attrs
@@ -139,7 +131,6 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
 
       // Check list-level cache (survives cell recycling)
       if let idx = index?.item,
-         let masonList = collectionView.superview as? MasonList,
          masonList.sizeCacheWidth == availableWidth,
          let listCached = masonList.sizeCache[idx] {
         cachedSized = listCached
@@ -148,31 +139,10 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
         return attrs
       }
 
-      let scale = NSCMason.scale
-
-      // Computes and places the row's subtree, so layoutSubviews has a layout to apply.
-      view.computeWithSize(Float(availableWidth) * scale, -2)
-
-      let layout = view.node.computedLayout
-      view.setComputeCache(CGSizeMake(CGFloat(layout.width), CGFloat(layout.height)))
-      // List items always span the full available width; only height is content-driven.
-      let size = CGSizeMake(availableWidth, CGFloat(layout.height / scale).rounded(.up))
-      cachedSized = size
-      cachedWidth = availableWidth
-
-      // Store in list-level cache
-      if let idx = index?.item,
-         let masonList = collectionView.superview as? MasonList {
-        if masonList.sizeCacheWidth != availableWidth {
-          masonList.sizeCache.removeAll()
-          masonList.sizeCacheWidth = availableWidth
-        }
-        masonList.sizeCache[idx] = size
+      if let size = masonList.measureRow(self, at: index?.item) {
+        attrs.size = size
       }
-
-      attrs.size = size
       return attrs
-
     }
     
     public override func layoutSubviews() {
@@ -306,33 +276,102 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
   
   
 #if canImport(UIKit)
-  lazy var list: UICollectionView = {
+  /// Made when the list first enters a window. A scroll view made before the app
+  /// finishes launching never gets UIKit's delayed-touch dispatcher, and its first
+  /// touch throws.
+  private(set) var list: UICollectionView?
+  private var cellClasses: [String: AnyClass] = [:]
+  private var pendingScroll: (index: Int, animated: Bool)?
+
+  private func makeList() -> UICollectionView {
     let layout = UICollectionViewFlowLayout()
     layout.scrollDirection = .vertical
     layout.minimumInteritemSpacing = 0
     layout.minimumLineSpacing = 0
     layout.sectionInset = .zero
-    
+
     layout.estimatedItemSize = UICollectionViewFlowLayout.automaticSize
     layout.itemSize = UICollectionViewFlowLayout.automaticSize
-    
+
     let collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     collection.delegate = self
     collection.dataSource = self
     collection.prefetchDataSource = self
     collection.backgroundColor = .clear
+    for (identifier, cellClass) in cellClasses {
+      collection.register(cellClass, forCellWithReuseIdentifier: identifier)
+    }
     return collection
-  }()
+  }
+
+  public override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard window != nil, list == nil else { return }
+    let collection = makeList()
+    list = collection
+    addSubview(collection)
+    setNeedsLayout()
+  }
 
   public func register(cellClass: AnyClass?, forCellWithReuseIdentifier identifier: String ){
-    list.register(cellClass, forCellWithReuseIdentifier: identifier)
+    guard let cellClass = cellClass else { return }
+    cellClasses[identifier] = cellClass
+    list?.register(cellClass, forCellWithReuseIdentifier: identifier)
   }
 
   /// Scrolls the item at `index` to the top.
   public func scrollToIndex(_ index: Int, animated: Bool) {
+    guard let list = list else {
+      pendingScroll = (index, animated)
+      return
+    }
     list.layoutIfNeeded()
     guard index >= 0, index < list.numberOfItems(inSection: 0) else { return }
     list.scrollToItem(at: IndexPath(item: index, section: 0), at: .top, animated: animated)
+  }
+
+  /// The width rows are laid out at, in points.
+  internal func rowWidth(_ collection: UICollectionView) -> CGFloat {
+    let sectionInset = (collection.collectionViewLayout as? UICollectionViewFlowLayout)?.sectionInset ?? .zero
+    let contentInset = collection.adjustedContentInset
+    return collection.bounds.width
+      - contentInset.left - contentInset.right
+      - sectionInset.left - sectionInset.right
+  }
+
+  /// Lays out `cell`'s row at the rows' width and records its size, in points.
+  internal func measureRow(_ cell: MasonListCell, at index: Int?) -> CGSize? {
+    guard let view = cell.view, let collection = list else { return nil }
+    let width = rowWidth(collection)
+    guard width > 0 else { return nil }
+
+    let scale = NSCMason.scale
+    // Computes and places the row's subtree, so layoutSubviews has a layout to apply.
+    view.computeWithSize(Float(width) * scale, -2)
+
+    let layout = view.node.computedLayout
+    view.setComputeCache(CGSizeMake(CGFloat(layout.width), CGFloat(layout.height)))
+    // The row spans the width; its height is the root's margin box.
+    let height = layout.marginTop + layout.height + layout.marginBottom
+    let size = CGSizeMake(width, CGFloat(height / scale).rounded(.up))
+    cell.cachedSized = size
+    cell.cachedWidth = width
+
+    // Replaces the size an earlier bind kept for this index.
+    if let index = index {
+      if sizeCacheWidth != width {
+        sizeCache.removeAll()
+        sizeCacheWidth = width
+      }
+      sizeCache[index] = size
+    }
+    return size
+  }
+
+  /// Lays out the row the delegate just bound into `cell` for `index`. False
+  /// when the list has no width yet.
+  public func layoutCell(_ cell: MasonListCell, at index: Int) -> Bool {
+    return measureRow(cell, at: index) != nil
   }
 #else
   lazy var list: NSCollectionView = makeList()
@@ -344,7 +383,13 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     style.updateShadowLayer(for: bounds)
     autoComputeIfRoot()
 #if canImport(UIKit)
-    list.frame = contentBox
+    if let list = list {
+      list.frame = contentBox
+      if let scroll = pendingScroll {
+        pendingScroll = nil
+        scrollToIndex(scroll.index, animated: scroll.animated)
+      }
+    }
 #else
     scrollView.frame = contentBox
     syncListWidth()
@@ -404,7 +449,11 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
 
   public func reload(){
     sizeCache.removeAll()
+#if canImport(UIKit)
+    list?.reloadData()
+#else
     list.reloadData()
+#endif
     setNeedsLayout()
     layoutIfNeeded()
   }
@@ -423,9 +472,7 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
     // The UA `padding-inline-start: 40px` of <ul>/<ol>, as on Android.
     style.paddingLeft = .Points(40 * NSCMason.scale)
     register(cellClass: MasonListCell.self, forCellWithReuseIdentifier: "static")
-#if canImport(UIKit)
-    addSubview(list)
-#else
+#if !canImport(UIKit)
     addSubview(scrollView)
 #endif
   }

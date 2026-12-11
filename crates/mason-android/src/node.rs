@@ -1755,16 +1755,35 @@ pub extern "system" fn NodeNativeGetStateBuffer(
     }
 }
 
-/// `<details>`/`<summary>` role (0 none, 1 details, 2 summary) and whether a details is open.
+fn native_set_stretch_root(mason: jlong, node: jlong, value: jboolean) {
+    if mason == 0 || node == 0 {
+        return;
+    }
+    unsafe {
+        let mason = &mut *(mason as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        mason.set_stretch_root(node.id(), value != 0);
+    }
+}
+
+/// A layout root laid out as a block-level box filling the offered width (a list row).
 #[no_mangle]
-pub extern "system" fn Java_org_nativescript_mason_masonkit_NativeHelpers_nativeNodeSetDetails(
+pub extern "system" fn NodeNativeSetStretchRoot(mason: jlong, node: jlong, value: jboolean) {
+    native_set_stretch_root(mason, node, value)
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeSetStretchRootNormal(
     _: JNIEnv,
     _: JClass,
     mason: jlong,
     node: jlong,
-    role: jint,
-    open: jboolean,
+    value: jboolean,
 ) {
+    native_set_stretch_root(mason, node, value)
+}
+
+fn native_set_details(mason: jlong, node: jlong, role: jint, open: jboolean) {
     if mason == 0 || node == 0 {
         return;
     }
@@ -1773,4 +1792,22 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_NativeHelpers_native
         let node = &*(node as *mut NodeRef);
         mason.set_details(node.id(), role as u8, open != 0);
     }
+}
+
+/// `<details>`/`<summary>` role (0 none, 1 details, 2 summary) and whether a details is open.
+#[no_mangle]
+pub extern "system" fn NodeNativeSetDetails(mason: jlong, node: jlong, role: jint, open: jboolean) {
+    native_set_details(mason, node, role, open)
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeSetDetailsNormal(
+    _: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    role: jint,
+    open: jboolean,
+) {
+    native_set_details(mason, node, role, open)
 }

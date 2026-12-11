@@ -763,6 +763,11 @@ public class MasonNode: NSObject {
     mason_node_mark_dirty(mason.nativePtr, nativePtr)
     isLayoutValid = false
   }
+
+  /// As a layout root, fill the offered width like a block-level box (a list row).
+  public func setStretchRoot(_ value: Bool) {
+    mason_node_set_stretch_root(mason.nativePtr, nativePtr, value)
+  }
   
   public func getRoot() -> UIView? {
     return getRootNode().view

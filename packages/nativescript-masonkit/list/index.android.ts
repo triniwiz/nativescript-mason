@@ -32,15 +32,15 @@ class Listener extends java.lang.Object implements org.nativescript.mason.masonk
     }
     const template = owner._itemTemplatesInternal[type] ?? owner._itemTemplatesInternal[0];
     const view = template.createView();
-    if (!view) {
-      // Rendered on itemLoading.
-      const container = new org.nativescript.mason.masonkit.ListView.ItemContainer(owner._context);
-      owner._containers.add(container);
-      return container;
+    const container = new org.nativescript.mason.masonkit.ListView.ItemContainer(owner._context);
+    owner._containers.add(container);
+    // Without a view the row is rendered on itemLoading.
+    if (view) {
+      const cell = owner._adoptCell(view);
+      container.setContent(cell.nativeViewProtected);
+      container[cellView_] = cell;
     }
-    const cell = owner._adoptCell(view);
-    cell.nativeViewProtected[cellView_] = cell;
-    return cell.nativeViewProtected;
+    return container;
   }
   public onBind(holder: org.nativescript.mason.masonkit.ListView.Holder, index: number): void {
     const owner = this._owner.get();

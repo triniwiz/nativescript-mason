@@ -781,6 +781,23 @@ pub extern "C" fn mason_node_compute_wh(
     }
 }
 
+/// A layout root laid out as a block-level box filling the offered width (a list row).
+#[no_mangle]
+pub extern "C" fn mason_node_set_stretch_root(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    value: bool,
+) {
+    if mason.is_null() || node.is_null() {
+        return;
+    }
+    unsafe {
+        let mason = &mut (*mason).0;
+        let node = &(*node).0;
+        mason.set_stretch_root(node.id(), value);
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn mason_node_compute_size(
     mason: *mut CMason,

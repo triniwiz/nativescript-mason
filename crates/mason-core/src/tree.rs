@@ -89,6 +89,10 @@ pub(crate) struct TreeInner {
     pub(crate) uid: u64,
     // Each <details> (see `Tree::sync_details`) with the children it hid on the last sync.
     pub(crate) details: Vec<(Id, Vec<Id>)>,
+    // Roots laid out as a block-level box filling the offered width (`Tree::set_stretch_root`).
+    pub(crate) stretch_roots: SecondaryMap<Id, ()>,
+    // The current pass root's stretched `size.width`, when it has one.
+    pub(crate) root_stretch: Option<(Id, f32)>,
 }
 
 impl TreeInner {
@@ -138,6 +142,8 @@ impl TreeInner {
             viewport_height: None,
             uid: next_tree_uid(),
             details: Vec::new(),
+            stretch_roots: Default::default(),
+            root_stretch: None,
         }
     }
 
@@ -161,6 +167,8 @@ impl TreeInner {
             viewport_height: None,
             uid: next_tree_uid(),
             details: Vec::new(),
+            stretch_roots: Default::default(),
+            root_stretch: None,
         }
     }
 
@@ -638,11 +646,20 @@ impl Tree {
     /// Style handed to taffy, read in the frame of the algorithm asking for it.
     #[inline(always)]
     fn style_guard(&self, node_id: NodeId) -> StyleGuard<'_> {
-        let em_basis = self.inner().margin_em_basis(node_id.into());
+        let (em_basis, width) = {
+            let inner = self.inner();
+            let id: Id = node_id.into();
+            let width = inner
+                .root_stretch
+                .filter(|(root, _)| *root == id)
+                .map(|(_, w)| w);
+            (inner.margin_em_basis(id), width)
+        };
         StyleGuard(
             self.style_from_id(node_id),
             crate::writing_mode::current_frame(),
             em_basis,
+            width,
         )
     }
 
@@ -1421,11 +1438,16 @@ impl Tree {
         mark_ignores_offered_height(&mut self.inner_mut(), root.into());
         self.inner_mut().viewport_height = available_space.height.into_option();
 
+        let stretch = self
+            .stretch_root_width(root.into(), available_space.width)
+            .map(|width| (root.into(), width));
+        let outer_stretch = std::mem::replace(&mut self.inner_mut().root_stretch, stretch);
         {
             let _pass = LayoutPassGuard::enter();
             let _frame = crate::writing_mode::FramePassGuard::enter();
             compute_root_layout(self, root, available_space);
         }
+        self.inner_mut().root_stretch = outer_stretch;
 
         // Post-process scroll containers to clamp their sizes to parent's available space.
         // This is done after layout because block layout measures children with intrinsic sizing
@@ -1437,6 +1459,51 @@ impl Tree {
         if use_rounding {
             round_layout(self, root);
         }
+    }
+
+    /// Lays `node` out, when it's a layout root, as a block-level box in a block container
+    /// as wide as the offered width: an auto width fills it less the margins, as a list row.
+    pub fn set_stretch_root(&mut self, node: Id, value: bool) {
+        let changed = {
+            let mut inner = self.inner_mut();
+            if value {
+                inner.stretch_roots.insert(node, ()).is_none()
+            } else {
+                inner.stretch_roots.remove(node).is_some()
+            }
+        };
+        if changed {
+            self.mark_dirty(node);
+        }
+    }
+
+    /// The `size.width` a stretched root fills `available` with, or None to lay it out as is.
+    fn stretch_root_width(&self, root: Id, available: AvailableSpace) -> Option<f32> {
+        let inner = self.inner();
+        if !inner.stretch_roots.contains_key(root) {
+            return None;
+        }
+        let AvailableSpace::Definite(width) = available else {
+            return None;
+        };
+        let style = inner.nodes.get(root)?.style();
+        if !style.get_size().width.is_auto()
+            || style.get_display() == Display::None
+            || style.display_mode() == crate::style::DisplayMode::Inline
+        {
+            return None;
+        }
+        let basis = Some(width);
+        let margin = style
+            .get_margin_em(inner.margin_em_basis(root))
+            .resolve_or_zero(basis, resolve_calc);
+        let mut fill = width - margin.left - margin.right;
+        if style.get_box_sizing() == taffy::BoxSizing::ContentBox {
+            let padding = style.get_padding().resolve_or_zero(basis, resolve_calc);
+            let border = style.get_border().resolve_or_zero(basis, resolve_calc);
+            fill -= padding.left + padding.right + border.left + border.right;
+        }
+        Some(fill.max(0.0))
     }
 
     pub fn layout(&self, node: Id) -> MappedRwLockReadGuard<'_, RawRwLock, Layout> {

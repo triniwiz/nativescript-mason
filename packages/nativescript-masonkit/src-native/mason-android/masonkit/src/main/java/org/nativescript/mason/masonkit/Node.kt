@@ -1870,6 +1870,16 @@ open class Node internal constructor(
     return removed
   }
 
+  /** As a layout root, fill the offered width like a block-level box (a list row). */
+  var stretchRoot = false
+    set(value) {
+      // Rust holds the lock during compute; a later call sets it.
+      if (field == value || mason.inCompute) return
+      field = value
+      NativeHelpers.nativeNodeSetStretchRoot(mason.nativePtr, nativePtr, value)
+      computeCacheDirty = true
+    }
+
   @JvmOverloads
   fun dirty(force: Boolean = false) {
     // During compute Rust holds the lock — skip JNI to avoid deadlock

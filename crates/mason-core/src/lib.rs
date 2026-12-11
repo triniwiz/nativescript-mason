@@ -893,6 +893,11 @@ impl Mason {
         self.compute_layout(node_id, Size::min_content());
     }
 
+    /// See `Tree::set_stretch_root`: a list row fills the row width like a block-level box.
+    pub fn set_stretch_root(&mut self, node_id: Id, value: bool) {
+        self.0.set_stretch_root(node_id, value);
+    }
+
     pub fn compute_wh(&mut self, node_id: Id, width: f32, height: f32) {
         let size = Size {
             width: f32_to_available_space(width),

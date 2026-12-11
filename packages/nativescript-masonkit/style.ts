@@ -1404,7 +1404,8 @@ function fontStretchFromValue(v: number): string {
 const pendingSyncs: Style[] = [];
 let syncsQueued = false;
 
-function flushStyleSyncs() {
+/** Syncs every style changed this turn now, ahead of its queued microtask. */
+export function flushStyleSyncs() {
   syncsQueued = false;
   // A sync can dirty another style, which then queues a flush of its own.
   const styles = pendingSyncs.splice(0);
