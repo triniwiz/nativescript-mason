@@ -197,10 +197,16 @@ class ListView @JvmOverloads constructor(
     reload()
   }
 
+  internal fun isStatic(holder: Holder): Boolean {
+    val row = holder.row ?: return false
+    return staticItems.containsValue(row)
+  }
+
   /** Removes a static item; the items after it move up one position. */
   fun removeStaticView(view: View) {
     val key = staticItems.entries.firstOrNull { it.value === view }?.key ?: return
     staticItems.remove(key)
+    (view.parent as? ItemContainer)?.content = null
     for (k in staticItems.keys.sorted()) {
       if (k > key) staticItems[k - 1] = staticItems.remove(k)!!
     }
@@ -272,8 +278,12 @@ class ListView @JvmOverloads constructor(
   internal var virtualItems = mutableListOf<View>()
 
   class Holder(val view: View) : RecyclerView.ViewHolder(view) {
+    /** The row's own view: [view], or what its [ItemContainer] holds. */
+    val row: View?
+      get() = if (view is ItemContainer) view.content else view
+
     init {
-      (view as? Li)?.holder = this
+      (row as? Li)?.holder = this
     }
   }
 
@@ -292,7 +302,9 @@ class ListView @JvmOverloads constructor(
         val staticLi = listView?.staticItems?.get(position)
         if (staticLi != null) {
           NodeUtils.detachNow(staticLi)
-          val holder = Holder(staticLi)
+          val container = ItemContainer(parent.context)
+          container.content = staticLi
+          val holder = Holder(container)
           holder.setIsRecyclable(false)
           return holder
         }
@@ -313,7 +325,13 @@ class ListView @JvmOverloads constructor(
     ) {
       val list = list.get() ?: return
 
-      (holder.view as? Li)?.let { li ->
+      // Only call listener for virtual items (positions not in staticItems).
+      // It may set the row's view, so the marker is bound after it.
+      if (!list.staticItems.containsKey(position)) {
+        list.listener?.onBind(holder, position)
+      }
+
+      (holder.row as? Li)?.let { li ->
         // Sync ordered mode to the Li item
         li.isOrdered = list.isOrdered
         li.position = position
@@ -339,11 +357,6 @@ class ListView @JvmOverloads constructor(
         li.node.dirty()
         li.invalidate()
       }
-
-      // Only call listener for virtual items (positions not in staticItems)
-      if (!list.staticItems.containsKey(position)) {
-        list.listener?.onBind(holder, position)
-      }
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -363,10 +376,10 @@ class ListView @JvmOverloads constructor(
       super.onViewRecycled(holder)
       // Don't reset static items
       val listView = list.get()
-      if (listView != null && listView.staticItems.containsValue(holder.view)) {
+      if (listView != null && listView.isStatic(holder)) {
         return
       }
-      (holder.view as? Li)?.let {
+      (holder.row as? Li)?.let {
         it.resetForRecycle()
         it.holder = null
       }
@@ -385,7 +398,7 @@ class ListView @JvmOverloads constructor(
       super.putRecycledView(scrap)
       if (getRecycledViewCount(type) != before) return
       val holder = scrap as? Holder ?: return
-      if (staticItems.containsValue(holder.view)) return
+      if (isStatic(holder)) return
       virtualItems.remove(holder.view)
       listener?.onDiscard(holder)
     }

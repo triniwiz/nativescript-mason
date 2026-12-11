@@ -67,4 +67,42 @@ class ListRowInstrumentedTest {
       assertFalse(row.node.stretchRoot)
     }
   }
+
+  @Test
+  fun aStaticRowFillsTheRowInsideItsMargins() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val mason = Mason()
+
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val list = mason.createListView(context)
+      val row = mason.createView(context)
+      row.style.display = Display.Flex
+      row.style.margin = Rect(margin(6f), margin(12f), margin(6f), margin(12f))
+      val child = mason.createView(context)
+      child.style.size = Size(Dimension.Points(50f), Dimension.Points(20f))
+      row.addView(child)
+      list.addStaticView(row)
+
+      list.measure(
+        MeasureSpec.makeMeasureSpec(400, MeasureSpec.EXACTLY),
+        MeasureSpec.makeMeasureSpec(800, MeasureSpec.EXACTLY)
+      )
+      list.layout(0, 0, 400, 800)
+
+      val container = list.list.getChildAt(0) as ListView.ItemContainer
+      assertSame(row, container.content)
+      val node = row.node
+      val left = node.computedMarginLeft.toInt()
+      val top = node.computedMarginTop.toInt()
+      assertTrue("margins resolve", left > 0 && top > 0)
+      assertEquals(container.width - left - node.computedMarginRight.toInt(), row.width)
+      assertEquals(top + row.height + node.computedMarginBottom.toInt(), container.height)
+      assertEquals(left, row.left)
+      assertEquals(top, row.top)
+
+      list.removeStaticView(row)
+      assertNull(row.parent)
+      assertFalse(row.node.stretchRoot)
+    }
+  }
 }
