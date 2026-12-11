@@ -208,6 +208,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeGetStateBuffer",
                 "nativeNodeSetSegmentsPacked",
                 "nativeNodeComputeWithSizeAndLayoutInto",
+                "nativeNodeSetStretchRoot",
+                "nativeNodeSetDetails",
             ];
 
             let native_helper_signatures = if ret >= ANDROID_O {
@@ -256,6 +258,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJ)I",
                     "(JJ[F[J[I)V",
                     "(JJFF[F)I",
+                    "(JJZ)V",
+                    "(JJIZ)V",
                 ]
             } else {
                 [
@@ -303,6 +307,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "!(JJ)I",
                     "!(JJ[F[J[I)V",
                     "!(JJFF[F)I",
+                    "!(JJZ)V",
+                    "!(JJIZ)V",
                 ]
             };
 
@@ -355,6 +361,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeGetStateBuffer as *mut c_void,
                     node::NodeNativeSetSegmentsPacked as *mut c_void,
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
+                    node::NodeNativeSetStretchRoot as *mut c_void,
+                    node::NodeNativeSetDetails as *mut c_void,
                 ]
             } else {
                 [
@@ -402,6 +410,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeGetStateBuffer as *mut c_void,
                     node::NodeNativeSetSegmentsPacked as *mut c_void,
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
+                    node::NodeNativeSetStretchRootNormal as *mut c_void,
+                    node::NodeNativeSetDetailsNormal as *mut c_void,
                 ]
             };
 
