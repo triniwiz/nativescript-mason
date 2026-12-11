@@ -46,7 +46,10 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
 
     /// Lets go of a static item, detaching it only if it is still in this cell.
     internal func releaseStatic() {
-      if let old = view, old.uiView.superview === contentView { old.uiView.removeFromSuperview() }
+      if let old = view, old.uiView.superview === contentView {
+        old.uiView.removeFromSuperview()
+        old.node.setStretchRoot(false)
+      }
       view = nil
       holdsStatic = false
     }
@@ -59,9 +62,11 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
         releaseStatic()
       } else if let old = view {
         old.uiView.removeFromSuperview()
+        old.node.setStretchRoot(false)
       }
       view = newView
       if let newView = newView {
+        newView.node.setStretchRoot(true)
         contentView.addSubview(newView.uiView)
       }
     }
@@ -346,8 +351,9 @@ public class MasonList: MasonViewBase,MasonEventTarget, MasonElement, MasonEleme
 
     let layout = view.node.computedLayout
     view.setComputeCache(CGSizeMake(CGFloat(layout.width), CGFloat(layout.height)))
-    // List items always span the full available width; only height is content-driven.
-    let size = CGSizeMake(width, CGFloat(layout.height / scale).rounded(.up))
+    // The row spans the width; its height is the root's margin box.
+    let height = layout.marginTop + layout.height + layout.marginBottom
+    let size = CGSizeMake(width, CGFloat(height / scale).rounded(.up))
     cell.cachedSized = size
     cell.cachedWidth = width
 

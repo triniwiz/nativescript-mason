@@ -108,6 +108,8 @@ public class NativeHelpers {
   // <details>/<summary> role (0 none, 1 details, 2 summary) and whether a details is open.
   static native void nativeNodeSetDetails(long mason, long node, int role, boolean open);
 
+  static native void nativeNodeSetStretchRoot(long mason, long node, boolean value);
+
   @CriticalNative
   static native boolean nativeNodeDirty(long mason, long node);
 

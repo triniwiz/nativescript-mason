@@ -16,10 +16,12 @@ use taffy::{
 /// `.1` is the frame the asking algorithm runs in: sides and sizes are read in it, so a
 /// vertical container's algorithm sees its inline axis as x (see `writing_mode`).
 /// `.2` is the font size (CSS px) the node's `em` margins resolve against.
+/// `.3` is the width a stretched layout root fills, standing in for its auto width.
 pub struct StyleGuard<'a>(
     pub(crate) MappedRwLockReadGuard<'a, RawRwLock, Style>,
     pub(crate) LayoutFrame,
     pub(crate) f32,
+    pub(crate) Option<f32>,
 );
 
 impl<'a> Deref for StyleGuard<'a> {
@@ -87,7 +89,11 @@ impl<'a> CoreStyle for StyleGuard<'a> {
 
     #[inline(always)]
     fn size(&self) -> Size<Dimension> {
-        self.1.size(self.get_size())
+        let mut size = self.get_size();
+        if let Some(width) = self.3 {
+            size.width = Dimension::length(width);
+        }
+        self.1.size(size)
     }
 
     #[inline(always)]

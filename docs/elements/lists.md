@@ -103,7 +103,7 @@ Besides the HTML list elements, the base package exports a native, templated lis
 | `itemDisposed` event | Fired when the list drops a row's view (`args.view`) for good. |
 | `loadMoreItems` event | Fired when the last item is shown. |
 
-Rows are styled by the page's CSS like any other view.
+Rows are styled by the page's CSS like any other view. A row's root element is laid out as a block in the row: with no width set it fills the row, flex and grid included, and its margins count toward the row's height.
 
 Two things to know when sizing the list:
 

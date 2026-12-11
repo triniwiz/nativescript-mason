@@ -102,4 +102,40 @@ final class ListRenderingTests: XCTestCase {
     XCTAssertEqual(cell.preferredLayoutAttributesFitting(attrs).size.height, 80, accuracy: 0.5)
     XCTAssertEqual(list.sizeCache[0]?.height ?? 0, 80, accuracy: 0.5)
   }
+
+  func testAFlexRowFillsTheRowInsideItsMargins() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let list = mason.createListView()
+    list.style.paddingLeft = .Points(0)
+    list.frame = window.bounds
+    window.addSubview(list)
+    window.isHidden = false
+    list.layoutIfNeeded()
+    let collection = try! XCTUnwrap(list.list)
+    let rowWidth = list.rowWidth(collection)
+
+    let scale = NSCMason.scale
+    let row = MasonUIView(mason: mason)
+    row.style.display = .Flex
+    row.style.margin = MasonRect(.Points(6 * scale), .Points(12 * scale), .Points(6 * scale), .Points(12 * scale))
+    let child = MasonUIView(mason: mason)
+    child.style.size = MasonSize(.Points(50 * scale), .Points(20 * scale))
+    row.addView(child)
+
+    let cell = MasonList.MasonListCell.initWithEmptyBackground()
+    cell.setView(row)
+    collection.addSubview(cell)
+    XCTAssertTrue(list.layoutCell(cell, at: 0))
+
+    let layout = row.node.computedLayout
+    XCTAssertEqual(CGFloat(layout.width / scale), rowWidth - 24, accuracy: 0.5)
+    XCTAssertEqual(CGFloat(layout.x / scale), 12, accuracy: 0.5)
+    XCTAssertEqual(CGFloat(layout.y / scale), 6, accuracy: 0.5)
+    XCTAssertEqual(list.sizeCache[0]?.height ?? 0, 32, accuracy: 0.5, "the row's height is its margin box")
+
+    // Out of the cell it lays out as any root again.
+    cell.setView(nil)
+    row.computeWithSize(Float(rowWidth) * scale, -2)
+    XCTAssertEqual(CGFloat(row.node.computedLayout.width / scale), 50, accuracy: 0.5)
+  }
 }

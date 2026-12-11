@@ -110,18 +110,25 @@ class ListView @JvmOverloads constructor(
     fun onDiscard(holder: Holder)
   }
 
-  /** A row whose view is set at bind time. */
+  /** A row. Its Mason root fills the row's width and is sized and placed by its margin box. */
   class ItemContainer(context: Context) : ViewGroup(context) {
     var content: View? = null
       set(value) {
         if (field === value) return
-        field?.let { removeView(it) }
+        field?.let {
+          (it as? Element)?.node?.stretchRoot = false
+          removeView(it)
+        }
         field = value
         if (value != null) {
           (value.parent as? ViewGroup)?.removeView(value)
+          (value as? Element)?.node?.stretchRoot = true
           addView(value)
         }
       }
+
+    private val margins: Node?
+      get() = (content as? Element)?.node?.takeIf { it.stretchRoot }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
       val child = content
@@ -130,11 +137,25 @@ class ListView @JvmOverloads constructor(
         return
       }
       child.measure(widthMeasureSpec, heightMeasureSpec)
-      setMeasuredDimension(child.measuredWidth, child.measuredHeight)
+      val node = margins
+      if (node == null) {
+        setMeasuredDimension(child.measuredWidth, child.measuredHeight)
+        return
+      }
+      val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+        (node.computedMarginLeft + child.measuredWidth + node.computedMarginRight).toInt()
+      } else {
+        MeasureSpec.getSize(widthMeasureSpec)
+      }
+      setMeasuredDimension(width, (node.computedMarginTop + child.measuredHeight + node.computedMarginBottom).toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-      content?.let { it.layout(0, 0, it.measuredWidth, it.measuredHeight) }
+      val child = content ?: return
+      val node = margins
+      val x = node?.computedMarginLeft?.toInt() ?: 0
+      val y = node?.computedMarginTop?.toInt() ?: 0
+      child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
     }
   }
 

@@ -208,7 +208,10 @@ export class List extends ListBase {
     const hSpec = Utils.layout.makeMeasureSpec(h, Utils.layout.EXACTLY);
 
     ViewBase.measureChild(this as never, cellView, wSpec, hSpec);
-    View.layoutChild(this as never, cellView as never, 0, 0, w, h);
+    // Placed as laid out, inside its margins; core's layoutChild would apply them again.
+    const x = layout.x;
+    const y = layout.y;
+    cellView.layout(x, y, x + w, y + h);
   }
 
   public _prepareCell(cell: MasonListCell, indexPath: NSIndexPath): void {
