@@ -424,6 +424,7 @@ public let MasonLengthPercentageSizeZero: Mason.MasonSize<Mason.MasonLengthPerce
     @objc get
   }
   @objc public func markDirty()
+  @objc public func setStretchRoot(_ value: Swift.Bool)
   @objc public func getRoot() -> UIKit.UIView?
   @objc public func getDefaultAttributes() -> [Foundation.NSAttributedString.Key : Any]
 }
@@ -1006,8 +1007,10 @@ public struct MasonNodeView {
     @objc get
     @objc set
   }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func didMoveToWindow()
   @objc @_Concurrency.MainActor @preconcurrency public func register(cellClass: Swift.AnyClass?, forCellWithReuseIdentifier identifier: Swift.String)
   @objc @_Concurrency.MainActor @preconcurrency public func scrollToIndex(_ index: Swift.Int, animated: Swift.Bool)
+  @objc @_Concurrency.MainActor @preconcurrency public func layoutCell(_ cell: Mason.MasonList.MasonListCell, at index: Swift.Int) -> Swift.Bool
   @_Concurrency.MainActor @preconcurrency @objc override dynamic public func layoutSubviews()
   @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: UIKit.UIView)
   @objc @_Concurrency.MainActor @preconcurrency public func addView(_ item: UIKit.UIView, at index: Swift.Int)

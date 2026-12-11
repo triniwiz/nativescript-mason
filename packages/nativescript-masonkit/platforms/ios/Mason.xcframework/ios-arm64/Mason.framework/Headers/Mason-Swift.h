@@ -1118,6 +1118,7 @@ SWIFT_CLASS_NAMED("MasonLi")
 @end
 
 @protocol MasonListDelegate;
+@class MasonListCell;
 @class UICollectionView;
 @class NSIndexPath;
 @class UICollectionViewCell;
@@ -1138,9 +1139,13 @@ SWIFT_CLASS_NAMED("MasonList")
 @property (nonatomic, strong) NSMutableData * _Nonnull values;
 /// Virtual item count (set by user). Total count = staticItems.count + this value.
 @property (nonatomic) NSInteger count;
+- (void)didMoveToWindow;
 - (void)registerWithCellClass:(Class _Nullable)cellClass forCellWithReuseIdentifier:(NSString * _Nonnull)identifier;
 /// Scrolls the item at <code>index</code> to the top.
 - (void)scrollToIndex:(NSInteger)index animated:(BOOL)animated;
+/// Lays out the row the delegate just bound into <code>cell</code> for <code>index</code>. False
+/// when the list has no width yet.
+- (BOOL)layoutCell:(MasonListCell * _Nonnull)cell at:(NSInteger)index SWIFT_WARN_UNUSED_RESULT;
 - (void)layoutSubviews;
 /// Appends a static item at the end of the list (position = current count).
 - (void)addView:(UIView * _Nonnull)item;
@@ -1271,6 +1276,8 @@ SWIFT_CLASS_NAMED("MasonNode")
 - (nonnull instancetype)initWithMason:(NSCMason * _Nonnull)doc children:(NSArray<MasonNode *> * _Nonnull)nodes OBJC_DESIGNATED_INITIALIZER;
 @property (nonatomic, readonly) BOOL isDirty;
 - (void)markDirty;
+/// As a layout root, fill the offered width like a block-level box (a list row).
+- (void)setStretchRoot:(BOOL)value;
 - (UIView * _Nullable)getRoot SWIFT_WARN_UNUSED_RESULT;
 /// Helper to get default text attributes for new text nodes
 - (NSDictionary<NSAttributedStringKey, id> * _Nonnull)getDefaultAttributes SWIFT_WARN_UNUSED_RESULT;
