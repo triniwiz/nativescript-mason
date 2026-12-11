@@ -120,6 +120,43 @@ private fun Char.keepsStaticLayout(): Boolean = when (this) {
   else -> false
 }
 
+/**
+ * False only when this character can't make `TextDirectionHeuristics.ANYRTL_LTR` report RTL: that
+ * needs a strong right-to-left character (bidi class R or AL), an unassigned code point (which it
+ * treats as RTL inside RTL blocks) or a supplementary character. Checking this per character
+ * skips the full-text direction scan for text that is merely non-Latin, such as an em dash or CJK.
+ */
+internal fun Char.mayBeStrongRtl(): Boolean {
+  if (this < FIRST_RTL_CHAR) return false
+  if (isSurrogate()) return true
+  return when (Character.getDirectionality(this)) {
+    Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+    Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+    Character.DIRECTIONALITY_UNDEFINED -> true
+    else -> false
+  }
+}
+
+/**
+ * [text] with each space that follows a space or a newline, or starts the text, dropped (see
+ * `TextEngine.collapseFlowSpaces`). Returns [text] itself when nothing is dropped.
+ */
+internal fun collapseFlowSpaces(text: String): String {
+  var i = 0
+  while (i < text.length) {
+    if (text[i] == ' ' && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n')) break
+    i++
+  }
+  if (i == text.length) return text
+  val out = StringBuilder(text.length).append(text, 0, i)
+  while (i < text.length) {
+    val c = text[i]
+    if (c != ' ' || (out.isNotEmpty() && out[out.length - 1] != ' ' && out[out.length - 1] != '\n')) out.append(c)
+    i++
+  }
+  return out.toString()
+}
+
 private fun uniformAdvances(text: CharSequence, paint: TextPaint, scratch: TextPaint): FloatArray? {
   val len = text.length
   if (len == 0) return null
@@ -129,7 +166,7 @@ private fun uniformAdvances(text: CharSequence, paint: TextPaint, scratch: TextP
   var maybeRtl = false
   for (c in chars) {
     if (c == '\t' || c == '\n') return null
-    if (c >= FIRST_RTL_CHAR) maybeRtl = true
+    if (!maybeRtl && c.mayBeStrongRtl()) maybeRtl = true
   }
   if (maybeRtl && TextDirectionHeuristics.ANYRTL_LTR.isRtl(chars, 0, len)) return null
   scratch.set(paint)
@@ -2114,22 +2151,26 @@ class TextEngine(val container: TextContainer) {
 
   private fun preparableText(child: TextNode): String? {
     val processed = child.container?.let { TextNode.processText(child.data, it.style) } ?: child.data
-    val text = SpannableStringBuilder(processed).also { collapseFlowSpaces(it) }.toString()
+    val text = if (collapsesFlowSpaces()) collapseFlowSpaces(processed) else processed
     // The JVM measure sizes blank text from the segments it sends.
     if (text.isBlank()) return null
     // Minikin breaks URLs and email addresses by its own rules.
     if (text.indexOf('@') >= 0 || text.contains("://")) return null
     var complex = false
+    var maybeRtl = false
     for (c in text) {
       if (c.keepsStaticLayout()) return null
-      if (c >= FIRST_RTL_CHAR) complex = true
+      if (c >= FIRST_RTL_CHAR) {
+        complex = true
+        if (!maybeRtl && c.mayBeStrongRtl()) maybeRtl = true
+      }
     }
     if (complex) {
       if (hasFullWidthPunctuation(text)) return null
       for (c in text) {
         if (c in '\u200E'..'\u200F' || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069') return null
       }
-      if (TextDirectionHeuristics.ANYRTL_LTR.isRtl(text, 0, text.length)) return null
+      if (maybeRtl && TextDirectionHeuristics.ANYRTL_LTR.isRtl(text, 0, text.length)) return null
     }
     return text
   }
@@ -2867,12 +2908,7 @@ class TextEngine(val container: TextContainer) {
    * own: a space after another space, or at the start of a line, is dropped.
    */
   private fun collapseFlowSpaces(text: android.text.Editable) {
-    if (style.isValueInitialized) {
-      when (style.resolvedWhiteSpace) {
-        Styles.WhiteSpace.Normal, Styles.WhiteSpace.NoWrap, Styles.WhiteSpace.PreLine -> {}
-        else -> return
-      }
-    }
+    if (!collapsesFlowSpaces()) return
     var i = 0
     while (i < text.length) {
       if (text[i] == ' ' && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n')) {
@@ -2881,6 +2917,12 @@ class TextEngine(val container: TextContainer) {
         i++
       }
     }
+  }
+
+  // Only white-space modes that collapse spaces collapse them across a flow's text nodes.
+  private fun collapsesFlowSpaces(): Boolean = !style.isValueInitialized || when (style.resolvedWhiteSpace) {
+    Styles.WhiteSpace.Normal, Styles.WhiteSpace.NoWrap, Styles.WhiteSpace.PreLine -> true
+    else -> false
   }
 
   /** The inline boxes in [text], each with where it was last drawn in layout coordinates. */
