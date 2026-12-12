@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Css.h"
 #include "CssImageResult.h"
+#include "Text.h"
 #include "Css.g.cpp"
 #include "CssImageResult.g.cpp"
 #include <winrt/Windows.Data.Json.h>
@@ -651,6 +652,10 @@ namespace winrt::NativeScript::Mason::implementation
             }
         }
 
+        if (auto text = parent.try_as<winrt::NativeScript::Mason::Text>())
+        {
+            index = winrt::get_self<implementation::Text>(text)->ItemChildIndex(index);
+        }
         const uint32_t size = target.Size();
         if (index >= 0 && static_cast<uint32_t>(index) < size)
         {

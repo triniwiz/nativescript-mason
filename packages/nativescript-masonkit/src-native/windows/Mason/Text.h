@@ -80,6 +80,11 @@ namespace winrt::NativeScript::Mason::implementation
         void SetInlineBox(winrt::xaml::UIElement const& child, int32_t index);
         void RemoveInlineBox(winrt::xaml::UIElement const& child);
 
+        // As a flex or grid container its children are items, not inline boxes.
+        bool LaysOutChildren() const;
+        // Children() also holds this text's own TextBlock (and focus proxy): the position of item `index`.
+        int32_t ItemChildIndex(int32_t index);
+
         bool IsAnonymous() const { return m_isAnonymous; }
         void IsAnonymous(bool value) { m_isAnonymous = value; }
         bool IsLink() const { return m_isLink; }
@@ -176,6 +181,9 @@ namespace winrt::NativeScript::Mason::implementation
         void HookInput();
         void SetPressed(winrt::Windows::Foundation::IInspectable const& target);
         void ArrangeBoxes();
+        bool IsOwnChild(winrt::xaml::UIElement const& child) const;
+        void MeasureItems(winrt::Windows::Foundation::Size const& available);
+        void ArrangeItems();
         void CollapseFlowSpaces(std::vector<BuiltRun>& runs) const;
 
         void ApplyStyleFromBuffer();
@@ -361,6 +369,8 @@ namespace winrt::NativeScript::Mason::implementation
         void SetWhiteSpace(uint8_t value);
         std::vector<Piece> m_pieces;
         std::vector<winrt::NativeScript::Mason::Node> m_boxNodes;
+        std::vector<winrt::NativeScript::Mason::Node> m_itemNodes;
+        bool m_itemsSynced{ false };
         std::vector<winrt::Windows::Foundation::IInspectable> m_pressedChain;
 
         winrt::NativeScript::Mason::Mason m_engine{ nullptr };
