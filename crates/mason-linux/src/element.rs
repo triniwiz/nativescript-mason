@@ -165,6 +165,15 @@ impl Element {
         self.imp().kind.get()
     }
 
+    /// A text element as a flex or grid container lays its children out as items, not inline.
+    pub fn lays_out_children(&self) -> bool {
+        if self.kind() != Kind::Text {
+            return !self.kind().is_text();
+        }
+        let style = self.style();
+        matches!(style.u8(StyleKeys::DISPLAY), 1 | 2) && style.u8(StyleKeys::DISPLAY_MODE) != 1
+    }
+
     pub fn node(&self) -> NodeRef {
         self.imp()
             .node
@@ -314,12 +323,17 @@ impl Element {
 
     /// Mirrors visible GTK children into the node's children.
     pub fn sync_children(&self) {
-        if !self.imp().children_dirty.replace(false) || self.kind().is_text() {
+        if !self.imp().children_dirty.replace(false) {
             return;
         }
         let Some(node) = self.try_node() else { return };
         let mut ids = Vec::new();
-        let mut child = self.first_child();
+        // inline boxes are GTK children too, but the text lays them out
+        let mut child = if self.lays_out_children() {
+            self.first_child()
+        } else {
+            None
+        };
         while let Some(c) = child {
             if c.is_visible() && !is_internal(&c) {
                 ids.push(Element::child_node(&c).id());
@@ -515,7 +529,7 @@ impl Element {
             Kind::Input | Kind::TextArea => crate::input::allocate(self, width, height),
             _ => {}
         }
-        if self.kind().is_text() {
+        if !self.lays_out_children() {
             return;
         }
         crate::scroll::sync(self);
@@ -585,6 +599,9 @@ impl Element {
         crate::details::sync_display(self);
         if self.kind().is_text() {
             crate::text::style_changed(self, dirty);
+            if dirty & DISPLAY_KEYS != 0 {
+                self.mark_children_dirty();
+            }
         }
         if let Some(input) = self.input_state().as_ref() {
             input.style_changed(self);
@@ -631,6 +648,9 @@ pub const LAYOUT_KEYS: u128 = {
         | range(73, 75)
         | range(77, 127)
 };
+
+/// StateKeys DISPLAY and DISPLAY_MODE.
+const DISPLAY_KEYS: u128 = 1 | (1 << 34);
 
 pub fn dirty_mask(d0: i32, d1: i32, d2: i32, d3: i32) -> u128 {
     (d0 as u32 as u128)

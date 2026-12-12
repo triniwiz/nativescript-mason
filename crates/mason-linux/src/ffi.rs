@@ -206,7 +206,7 @@ pub unsafe extern "C" fn mason_gtk_remove_child(parent: W, child: W) {
     let (Some(parent), Some(child)) = (element(parent), widget(child)) else {
         return;
     };
-    if parent.kind().is_text() {
+    if parent.kind().is_text() && crate::text::has_inline_box(&parent, &child) {
         crate::text::remove_inline_box(&parent, &child);
     } else {
         parent.remove_child(&child);

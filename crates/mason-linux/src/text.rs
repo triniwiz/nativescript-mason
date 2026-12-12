@@ -317,6 +317,11 @@ pub fn set_inline_box(el: &Element, child: &gtk::Widget, index: i32) {
     request_rebuild(el);
 }
 
+pub fn has_inline_box(el: &Element, child: &gtk::Widget) -> bool {
+    with_state(el, |s| s.entries.iter().any(|e| matches!(e, Entry::Box(b) if b == child)))
+        .unwrap_or(false)
+}
+
 pub fn remove_inline_box(el: &Element, child: &gtk::Widget) {
     with_state(el, |s| {
         s.entries
