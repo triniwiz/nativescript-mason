@@ -1,8 +1,8 @@
 import { TextBase, textContentProperty, windowsMemberKind, UA_FONT_SCALE } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
-import { style_, isText_, isMasonView_, native_, runMember_, uaFontScale_ } from '../symbols';
-import { removeNativeChild } from '../panel-helpers';
+import { style_, isText_, isMasonView_, native_, runMember_, uaFontScale_, textNode_, isPlaceholder_ } from '../symbols';
+import { masonEngine, removeNativeChild } from '../panel-helpers';
 
 // crates/mason-core/src/utils/ua_defaults.rs as [font size, margin top, bottom, left, right] in CSS
 // px, a font size of 0 leaving it inherited. Android and iOS read it over FFI;
@@ -91,11 +91,14 @@ export class Text extends TextBase {
   }
 
   // Text lays out runs, not child panels: a nested inline text element renders inside this one's
-  // runs, and any other element is an inline box placed in the text.
+  // runs, and any other element is an inline box placed in the text. As a flex or grid container
+  // its children are items instead.
   // @ts-ignore
   public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
     if (child?.[isMasonView_] ? child._view : child?.nativeViewProtected) {
-      this._windowsHost(child, this._windowsNativeIndexOf(child, atIndex));
+      const index = this._windowsNativeIndexOf(child, atIndex);
+      if (this._laysOutChildren()) this._hostItem(child, index);
+      else this._windowsHost(child, index);
       this._masonAdoptForeign(child);
       return true;
     }
@@ -106,10 +109,45 @@ export class Text extends TextBase {
   public _removeViewFromNativeVisualTree(child: any): void {
     if (child?.[runMember_]) {
       this._windowsUnhost(child);
+    } else if (child?._isMasonChild && !child[isPlaceholder_]) {
+      this._unhostItem(child);
     } else {
       removeNativeChild(this._view, child);
     }
     super._removeViewFromNativeVisualTree(child);
+  }
+
+  private _laysOutChildren(): boolean {
+    const display = this._styleHelper?.display;
+    return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid';
+  }
+
+  private _hostItem(child: any, index: number) {
+    masonEngine().ReparentChild(this._view as never, child.nativeViewProtected ?? child._view, index);
+    child._isMasonChild = true;
+  }
+
+  private _unhostItem(child: any) {
+    masonEngine().RemoveChild(this._view as never, child.nativeViewProtected ?? child._view);
+    child._isMasonChild = false;
+  }
+
+  // CSS usually sets display after the children are hosted.
+  _windowsFlowTypeChanged() {
+    // @ts-ignore
+    super._windowsFlowTypeChanged();
+    const items = this._laysOutChildren();
+    for (const child of (this as any)._children as any[]) {
+      if (!child?._isMasonChild || child[textNode_] || child[isPlaceholder_]) continue;
+      const kind = child[runMember_];
+      if (items && (kind === 'text' || kind === 'box')) {
+        this._windowsUnhost(child);
+        this._hostItem(child, this._windowsNativeIndexOf(child, -1));
+      } else if (!items && !kind) {
+        this._unhostItem(child);
+        this._windowsHost(child, this._windowsNativeIndexOf(child, -1));
+      }
+    }
   }
 
   private _windowsHost(child: any, index: number) {
@@ -128,6 +166,7 @@ export class Text extends TextBase {
   }
 
   _windowsRehost(child: any) {
+    if (!child[runMember_]) return;
     const index = this._windowsNativeIndexOf(child, -1);
     this._windowsUnhost(child);
     this._windowsHost(child, index);
