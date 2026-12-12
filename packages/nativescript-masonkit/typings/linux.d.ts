@@ -14,6 +14,10 @@ declare module '@nativescript/core/ui/core/view/gtk-layout' {
   export function viewForWidget(widget: any): any;
 }
 
+declare module '@nativescript/core/application/window-helper' {
+  export function ensureGtk(): void;
+}
+
 
 declare function mason_gtk_set_pointer_events(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: number): void;
 
