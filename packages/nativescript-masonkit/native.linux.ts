@@ -116,9 +116,11 @@ for (let i = 0; i < GRID.length; i++) {
 }
 
 // nativescript-vue mounts the root before Application.run initializes GTK.
-function gtkNew(create: () => unknown): interop.Pointer {
+let gtkReady = false;
+function initGtk() {
+  if (gtkReady) return;
   ensureGtk();
-  return create() as interop.Pointer;
+  gtkReady = true;
 }
 
 export class Element extends PointerBase {
@@ -126,7 +128,8 @@ export class Element extends PointerBase {
   private _values?: ArrayBuffer;
 
   constructor(kind: number, existing?: interop.Pointer, ref = false) {
-    super(existing ?? gtkNew(() => mason_gtk_element_new(kind)));
+    if (!existing) initGtk();
+    super(existing ?? (mason_gtk_element_new(kind) as interop.Pointer));
     elements.set(adopt(this, this, ref), new WeakRef(this));
   }
 
@@ -350,7 +353,8 @@ for (const [name, which] of Object.entries(TEXT_FLAGS)) {
 /** A DOM text node's data, drawn by the Text holding it as a run. */
 export class TextNode extends PointerBase {
   constructor() {
-    super(gtkNew(() => mason_gtk_text_node_new()));
+    initGtk();
+    super(mason_gtk_text_node_new() as interop.Pointer);
     adopt(this, this, false);
   }
 
