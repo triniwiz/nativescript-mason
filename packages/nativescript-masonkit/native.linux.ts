@@ -3,6 +3,7 @@
 
 import { View as CoreView, Utils } from '@nativescript/core';
 import { viewForWidget } from '@nativescript/core/ui/core/view/gtk-layout';
+import { ensureGtk } from '@nativescript/core/application/window-helper';
 
 const enum Kind {
   View = 0,
@@ -114,12 +115,18 @@ for (let i = 0; i < GRID.length; i++) {
   });
 }
 
+// nativescript-vue mounts the root before Application.run initializes GTK.
+function gtkNew(create: () => unknown): interop.Pointer {
+  ensureGtk();
+  return create() as interop.Pointer;
+}
+
 export class Element extends PointerBase {
   private _style?: Style;
   private _values?: ArrayBuffer;
 
   constructor(kind: number, existing?: interop.Pointer, ref = false) {
-    super(existing ?? (mason_gtk_element_new(kind) as interop.Pointer));
+    super(existing ?? gtkNew(() => mason_gtk_element_new(kind)));
     elements.set(adopt(this, this, ref), new WeakRef(this));
   }
 
@@ -343,7 +350,7 @@ for (const [name, which] of Object.entries(TEXT_FLAGS)) {
 /** A DOM text node's data, drawn by the Text holding it as a run. */
 export class TextNode extends PointerBase {
   constructor() {
-    super(mason_gtk_text_node_new() as interop.Pointer);
+    super(gtkNew(() => mason_gtk_text_node_new()));
     adopt(this, this, false);
   }
 
