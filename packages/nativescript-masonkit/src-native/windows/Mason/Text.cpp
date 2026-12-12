@@ -1060,6 +1060,8 @@ namespace winrt::NativeScript::Mason::implementation
     {
         m_visual.styleDirty = true;
         const auto dirty = mason_leaf::DirtyWords(d0, d1, d2, d3);
+        constexpr auto kDisplayKeys = mason_leaf::StateFlags({ { mason_state_keys::kDisplay, mason_state_keys::kDisplay }, { mason_state_keys::kDisplayMode, mason_state_keys::kDisplayMode } });
+        if (mason_leaf::AnyDirty(dirty, kDisplayKeys)) InvalidateMeasure();
         if (m_listItem && mason_leaf::AnyDirty(dirty, mason_leaf::StateFlags({ { 47, 48 } })))
         {
             m_paragraphDirty = true;
@@ -1821,7 +1823,17 @@ namespace winrt::NativeScript::Mason::implementation
 
     Size Text::MeasureOverride(Size const& available)
     {
-        if (m_hostsBoxes)
+        if (LaysOutChildren())
+        {
+            MeasureItems(available);
+        }
+        else if (m_itemsSynced)
+        {
+            m_itemsSynced = false;
+            m_itemNodes.clear();
+            m_node.SetChildren(m_boxNodes);
+        }
+        if (m_hostsBoxes && !m_itemsSynced)
         {
             for (auto const& child : Children())
             {
@@ -2412,7 +2424,8 @@ namespace winrt::NativeScript::Mason::implementation
                 m_textTurned = vertical;
             }
         }
-        ArrangeBoxes();
+        if (m_itemsSynced) ArrangeItems();
+        else ArrangeBoxes();
 #ifdef NS_XAML_UWP
         if (m_focusProxy)
         {
@@ -2458,6 +2471,7 @@ namespace winrt::NativeScript::Mason::implementation
 
     void Text::SyncBoxNodes(std::vector<BuiltRun> const& runs)
     {
+        if (m_itemsSynced) return;
         std::vector<nsm::Node> nodes;
         for (auto const& b : runs)
         {
@@ -2592,6 +2606,130 @@ namespace winrt::NativeScript::Mason::implementation
             ++c.version;
         }
         return changed;
+    }
+
+    bool Text::IsOwnChild(mux::UIElement const& child) const
+    {
+        if (m_text && child == m_text) return true;
+#ifdef NS_XAML_UWP
+        if (m_focusProxy && child == m_focusProxy) return true;
+#endif
+        return false;
+    }
+
+    bool Text::LaysOutChildren() const
+    {
+        namespace sk = mason_style_keys;
+        if (!m_node) return false;
+        uint32_t len = 0;
+        const uint8_t* d = winrt::get_self<implementation::Node>(m_node)->StyleData(len);
+        if (!d || len <= sk::kDisplayMode) return false;
+        return (d[sk::kDisplay] == 1 || d[sk::kDisplay] == 2) && d[sk::kDisplayMode] != 1;
+    }
+
+    int32_t Text::ItemChildIndex(int32_t index)
+    {
+        if (index < 0) return index;
+        int32_t item = 0;
+        int32_t position = 0;
+        for (auto const& child : Children())
+        {
+            if (!IsOwnChild(child) && item++ == index) return position;
+            ++position;
+        }
+        return -1;
+    }
+
+    void Text::MeasureItems(Size const& available)
+    {
+        auto engine = nsm::Mason::Instance();
+        std::vector<nsm::Node> nodes;
+        std::vector<mux::UIElement> visible;
+        for (auto const& child : Children())
+        {
+            if (IsOwnChild(child) || child.Visibility() == mux::Visibility::Collapsed) continue;
+            if (auto el = child.try_as<nsm::IMasonElement>()) nodes.push_back(el.Node());
+            else if (auto content = mason_panel::ScrollContentOf(child)) nodes.push_back(content.Node());
+            else
+            {
+                auto leaf = mason_panel::ForeignLeaf(engine, child);
+                if (auto fe = child.try_as<mux::FrameworkElement>()) mason_panel::SyncForeignBox(leaf, fe);
+                nodes.push_back(leaf);
+            }
+            visible.push_back(child);
+        }
+        if (!m_itemsSynced || nodes != m_itemNodes)
+        {
+            m_itemNodes = nodes;
+            m_itemsSynced = true;
+            m_node.SetChildren(nodes);
+        }
+        for (auto const& child : visible)
+        {
+            auto content = mason_panel::ScrollContentOf(child);
+            child.Measure(content ? winrt::get_self<implementation::Node>(content.Node())->LayoutSize() : available);
+        }
+    }
+
+    // The items at the frames the layout gave them, as a panel places its children.
+    void Text::ArrangeItems()
+    {
+        auto* self = winrt::get_self<implementation::Node>(m_node);
+        std::vector<winrt::Windows::Foundation::Rect> frames;
+        self->ShallowFrames(frames);
+        const size_t count = frames.empty() ? 0 : frames.size() - 1;
+        const float scale = mason_visual::RasterScale(get_strong().as<mux::UIElement>());
+        auto snap = [scale](float absolute, float origin)
+        {
+            return scale > 0.0f ? (std::round(absolute * scale) - std::round(origin * scale)) / scale : absolute - origin;
+        };
+        auto owner = get_strong().as<mux::UIElement>();
+        auto panel = get_strong().as<muxc::Panel>();
+        size_t i = 0;
+        for (auto const& child : Children())
+        {
+            if (IsOwnChild(child) || child.Visibility() == mux::Visibility::Collapsed) continue;
+            if (i >= count)
+            {
+                child.Arrange({ 0.0f, 0.0f, 0.0f, 0.0f });
+                continue;
+            }
+            auto const& frame = frames[1 + i++];
+            const float absX = self->ArrangeX + frame.X;
+            const float absY = self->ArrangeY + frame.Y;
+            winrt::Windows::Foundation::Rect rect{ snap(absX, self->ArrangeX), snap(absY, self->ArrangeY), frame.Width, frame.Height };
+            if (auto el = child.try_as<nsm::IMasonElement>())
+            {
+                auto node = el.Node();
+                if (node)
+                {
+                    auto* impl = winrt::get_self<implementation::Node>(node);
+                    impl->ArrangeX = absX;
+                    impl->ArrangeY = absY;
+                }
+                mason_position::SyncChild(owner, child, node);
+                mason_scroll::SyncChild(panel, child, node);
+            }
+            else if (auto content = mason_panel::ScrollContentOf(child))
+            {
+                mason_scroll::SyncScroller(child.as<muxc::ScrollViewer>(), content);
+                auto* impl = winrt::get_self<implementation::Node>(content.Node());
+                impl->ArrangeX = absX;
+                impl->ArrangeY = absY;
+                if (impl->ScrollExtent() != impl->MeasuredExtent) content.as<mux::UIElement>().InvalidateMeasure();
+                child.Measure({ frame.Width, frame.Height });
+            }
+            else if (auto fe = child.try_as<mux::FrameworkElement>())
+            {
+                // The frame is the border box; XAML takes the margins off the rect it arranges in.
+                auto m = fe.Margin();
+                rect.X -= static_cast<float>(m.Left);
+                rect.Y -= static_cast<float>(m.Top);
+                rect.Width += static_cast<float>(m.Left + m.Right);
+                rect.Height += static_cast<float>(m.Top + m.Bottom);
+            }
+            child.Arrange(rect);
+        }
     }
 
     void Text::ArrangeBoxes()
