@@ -1541,6 +1541,8 @@ public struct StyleKeys {
   public static let TEXT_OVERFLOW_STATE: Swift.Int
   public static let PSEUDO_SET_MASK_LOW: Swift.Int
   public static let PSEUDO_SET_MASK_HIGH: Swift.Int
+  public static let GRID_LANES_DIRECTION: Swift.Int
+  public static let FIT_TOLERANCE_TYPE: Swift.Int
   public static let FONT_VARIANT_NUMERIC: Swift.Int
   public static let FONT_VARIANT_NUMERIC_STATE: Swift.Int
   public static let TRANSFORM_COUNT: Swift.Int
@@ -1646,6 +1648,7 @@ public struct StyleKeys {
   public static let MAX_HEIGHT_CALC_LENGTH: Swift.Int
   public static let GAP_ROW_CALC_LENGTH: Swift.Int
   public static let GAP_COLUMN_CALC_LENGTH: Swift.Int
+  public static let FIT_TOLERANCE_VALUE: Swift.Int
   public static let TRANSFORM_OP_SIZE: Swift.Int
   public static let MAX_INLINE_TRANSFORM_OPS: Swift.Int
   public static let TRANSFORM_FLAG_HAS_MATRIX: Swift.UInt8
@@ -1765,6 +1768,8 @@ public struct StateKeys : Swift.Equatable {
   public static let textCombineUpright: Mason.StateKeys
   public static let textSpacingTrim: Mason.StateKeys
   public static let visibility: Mason.StateKeys
+  public static let gridLanesDirection: Mason.StateKeys
+  public static let fitTolerance: Mason.StateKeys
   public static let pseudoText: Mason.StateKeys
   public static func == (a: Mason.StateKeys, b: Mason.StateKeys) -> Swift.Bool
 }
@@ -2328,6 +2333,14 @@ public struct StateKeys : Swift.Equatable {
     @objc set
   }
   @objc public var gridAutoColumns: Swift.String {
+    @objc get
+    @objc set
+  }
+  @objc public var gridLanesDirection: Mason.GridLanesDirection {
+    @objc get
+    @objc set
+  }
+  @objc public var fitTolerance: Swift.String {
     @objc get
     @objc set
   }
@@ -2912,6 +2925,7 @@ public enum StyleWrite {
     public static let WORD_SPACING: Swift.UInt8
     public static let FONT_STRETCH: Swift.UInt8
     public static let FONT_VARIANT_NUMERIC: Swift.UInt8
+    public static let FIT_TOLERANCE: Swift.UInt8
   }
 }
 public enum SvgBuffer {
@@ -3373,6 +3387,8 @@ public enum MasonLengthPercentageAuto : Swift.Codable, Swift.Equatable {
   case InlineBlock
   case InlineFlex
   case InlineGrid
+  case GridLanes
+  case InlineGridLanes
   public typealias RawValue = Swift.Int8
   public var rawValue: Mason.Display.RawValue {
     get
@@ -3478,6 +3494,19 @@ public enum MasonLengthPercentageAuto : Swift.Codable, Swift.Equatable {
     get
   }
   public init?(rawValue: Mason.FlexWrap.RawValue)
+}
+@objc(MasonGridLanesDirection) public enum GridLanesDirection : Swift.Int, Swift.RawRepresentable, Swift.CustomStringConvertible {
+  case Normal
+  case Row
+  case Column
+  public typealias RawValue = Swift.Int8
+  public var rawValue: Mason.GridLanesDirection.RawValue {
+    get
+  }
+  public init?(rawValue: Mason.GridLanesDirection.RawValue)
+  public var description: Swift.String {
+    get
+  }
 }
 @objc(MasonGridAutoFlowWrap) public enum GridAutoFlow : Swift.Int, Swift.RawRepresentable {
   case Row
@@ -4466,6 +4495,8 @@ extension Mason.Position : Swift.Equatable {}
 extension Mason.Position : Swift.Hashable {}
 extension Mason.FlexWrap : Swift.Equatable {}
 extension Mason.FlexWrap : Swift.Hashable {}
+extension Mason.GridLanesDirection : Swift.Equatable {}
+extension Mason.GridLanesDirection : Swift.Hashable {}
 extension Mason.GridAutoFlow : Swift.Equatable {}
 extension Mason.GridAutoFlow : Swift.Hashable {}
 extension Mason.GridPlacementCompatType : Swift.Equatable {}
