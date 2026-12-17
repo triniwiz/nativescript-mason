@@ -215,7 +215,9 @@ namespace mason_style_keys
     inline constexpr uint32_t kPseudoSetMaskLow = 398; // i64 (398-405)
     inline constexpr uint32_t kPseudoSetMaskHigh = 406; // i64 (406-413)
 
-    // 414-418 free.
+    inline constexpr uint32_t kGridLanesDirection = 414; // 0 normal, 1 row, 2 column
+    inline constexpr uint32_t kFitToleranceType = 415; // 0 normal (1em), 1 length, 2 percent, 3 infinite
+    // 416-418 free.
     inline constexpr uint32_t kFontVariantNumeric = 419; // bitmask
     inline constexpr uint32_t kFontVariantNumericState = 420;
 
@@ -333,6 +335,7 @@ namespace mason_style_keys
     inline constexpr uint32_t kMaxHeightCalcLength = 816; // f32 (816-819)
     inline constexpr uint32_t kGapRowCalcLength = 820; // f32 (820-823)
     inline constexpr uint32_t kGapColumnCalcLength = 824; // f32 (824-827)
+    inline constexpr uint32_t kFitToleranceValue = 828; // f32 (828-831)
 }
 
 // Bit numbers of the 128-bit style dirty mask.
@@ -424,4 +427,6 @@ namespace mason_state_keys
     inline constexpr uint32_t kTextCombineUpright = 83;
     inline constexpr uint32_t kTextSpacingTrim = 84;
     inline constexpr uint32_t kVisibility = 85;
+    inline constexpr uint32_t kGridLanesDirection = 86;
+    inline constexpr uint32_t kFitTolerance = 87;
 }

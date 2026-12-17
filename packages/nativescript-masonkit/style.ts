@@ -11,7 +11,7 @@ import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
 import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
-import type { DimensionLength, GridAutoFlow, Length, LengthAuto, VerticalAlign, View } from '.';
+import type { DimensionLength, GridAutoFlow, GridLanesDirection, Length, LengthAuto, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
 
@@ -260,7 +260,9 @@ enum StyleKeys {
   PSEUDO_SET_MASK_LOW = 398, // i64 (398-405)
   PSEUDO_SET_MASK_HIGH = 406, // i64 (406-413)
 
-  // 414-418 free.
+  GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
+  FIT_TOLERANCE_TYPE = 415, // 0 normal (1em), 1 length, 2 percent, 3 infinite
+  // 416-418 free.
   FONT_VARIANT_NUMERIC = 419, // bitmask
   FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -378,6 +380,7 @@ enum StyleKeys {
   MAX_HEIGHT_CALC_LENGTH = 816, // f32 (816-819)
   GAP_ROW_CALC_LENGTH = 820, // f32 (820-823)
   GAP_COLUMN_CALC_LENGTH = 824, // f32 (824-827)
+  FIT_TOLERANCE_VALUE = 828, // f32 (828-831)
   // </style-keys:offsets>
 }
 
@@ -977,6 +980,8 @@ class StateKeys {
   static readonly TEXT_COMBINE_UPRIGHT = StateKeys.flag(83);
   static readonly TEXT_SPACING_TRIM = StateKeys.flag(84);
   static readonly VISIBILITY = StateKeys.flag(85);
+  static readonly GRID_LANES_DIRECTION = StateKeys.flag(86);
+  static readonly FIT_TOLERANCE = StateKeys.flag(87);
   // </style-keys:state>
 
   static readonly DISPLAY_AND_MODE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE);
@@ -1136,6 +1141,7 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'word-spacing': StyleWriteProperty.WordSpacing,
   'font-stretch': StyleWriteProperty.FontStretch,
   'font-variant-numeric': StyleWriteProperty.FontVariantNumeric,
+  'fit-tolerance': StyleWriteProperty.FitTolerance,
 };
 
 const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
@@ -1145,6 +1151,7 @@ const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
   [StyleWriteProperty.WordSpacing]: StateKeys.WORD_SPACING,
   [StyleWriteProperty.FontStretch]: StateKeys.FONT_STRETCH,
   [StyleWriteProperty.FontVariantNumeric]: StateKeys.FONT_VARIANT_NUMERIC,
+  [StyleWriteProperty.FitTolerance]: StateKeys.FIT_TOLERANCE,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1891,6 +1898,7 @@ export class Style {
       case StyleWriteProperty.WordSpacing:
       case StyleWriteProperty.FontStretch:
       case StyleWriteProperty.FontVariantNumeric:
+      case StyleWriteProperty.FitTolerance:
         this.commitState(STYLE_WRITE_STATES[property]);
         break;
       default:
@@ -2728,12 +2736,17 @@ export class Style {
           return 'inline-block';
         }
         return 'block';
+      case 8:
+        if (mode === DisplayMode.Box) {
+          return 'inline-grid-lanes';
+        }
+        return 'grid-lanes';
       default:
         return 'none';
     }
   }
 
-  set display(value: 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid') {
+  set display(value: 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes') {
     let display = -1;
     let displayMode = 0;
     switch (value) {
@@ -2765,6 +2778,13 @@ export class Style {
         break;
       case 'inline-grid':
         display = 2;
+        displayMode = 2;
+        break;
+      case 'grid-lanes':
+        display = 8;
+        break;
+      case 'inline-grid-lanes':
+        display = 8;
         displayMode = 2;
         break;
     }
@@ -4789,6 +4809,61 @@ export class Style {
       setInt8(this.style_view, StyleKeys.GRID_AUTO_FLOW, v);
       this.commitState(StateKeys.GRID_AUTO_FLOW);
     }
+  }
+
+  get gridLanesDirection(): GridLanesDirection {
+    switch (getInt8(this.style_view, StyleKeys.GRID_LANES_DIRECTION)) {
+      case 1:
+        return 'row';
+      case 2:
+        return 'column';
+      default:
+        return 'normal';
+    }
+  }
+
+  set gridLanesDirection(value: GridLanesDirection) {
+    const v = value === 'normal' ? 0 : value === 'row' ? 1 : value === 'column' ? 2 : -1;
+    if (v === -1) return;
+    this.prepareMut();
+    setInt8(this.style_view, StyleKeys.GRID_LANES_DIRECTION, v);
+    this.commitState(StateKeys.GRID_LANES_DIRECTION);
+  }
+
+  set 'grid-lanes-direction'(value: GridLanesDirection) {
+    this.gridLanesDirection = value;
+  }
+
+  get 'grid-lanes-direction'() {
+    return this.gridLanesDirection;
+  }
+
+  /** `normal` (1em), `infinite`, a length or a percentage. */
+  get fitTolerance(): string {
+    if (!this.style_view) return 'normal';
+    const value = getFloat32(this.style_view, StyleKeys.FIT_TOLERANCE_VALUE);
+    switch (getInt8(this.style_view, StyleKeys.FIT_TOLERANCE_TYPE)) {
+      case 1:
+        return `${layout.toDeviceIndependentPixels(value)}px`;
+      case 2:
+        return `${value * 100}%`;
+      case 3:
+        return 'infinite';
+      default:
+        return 'normal';
+    }
+  }
+
+  set fitTolerance(value: string | number) {
+    this.applyStyleWrite('fit-tolerance', StyleWriteProperty.FitTolerance, value);
+  }
+
+  set 'fit-tolerance'(value: string | number) {
+    this.fitTolerance = value;
+  }
+
+  get 'fit-tolerance'() {
+    return this.fitTolerance;
   }
 
   get gridRowGap() {
@@ -7836,6 +7911,8 @@ export class Style {
       gap: this.gap,
       gridArea: this.gridArea,
       gridAutoFlow: this.gridAutoFlow,
+      gridLanesDirection: this.gridLanesDirection,
+      fitTolerance: this.fitTolerance,
       gridAutoColumns: this.gridAutoColumns,
       gridAutoRows: this.gridAutoRows,
       gridColumn: this.gridColumn,

@@ -23,7 +23,7 @@ export type SizeLength = { width: Length; height: Length };
 
 export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
-export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid';
+export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes';
 
 export type BoxSizing = 'border-box' | 'content-box';
 
@@ -50,6 +50,8 @@ export type JustifySelf = AlignSelf;
 export type JustifyContent = AlignContent;
 
 export type GridAutoFlow = 'row' | 'column' | 'row dense' | 'column dense' | 'dense';
+
+export type GridLanesDirection = 'normal' | 'row' | 'column';
 
 export type VerticalAlign = 'baseline' | 'sub' | 'super' | 'text-top' | 'text-bottom' | 'middle' | 'top' | 'bottom' | Length | number;
 
@@ -91,6 +93,8 @@ declare module '@nativescript/core/ui/styling/style' {
     gridAutoRows: string;
     gridAutoColumns: string;
     gridAutoFlow: GridAutoFlow;
+    gridLanesDirection: GridLanesDirection;
+    fitTolerance: string;
     gridRowGap: Gap;
     gridColumnGap: Gap;
     gridArea: string;
@@ -214,6 +218,8 @@ interface Style {
   gridAutoRows: string;
   gridAutoColumns: string;
   gridAutoFlow: GridAutoFlow;
+  gridLanesDirection: GridLanesDirection;
+  fitTolerance: string;
   gridRowGap: Gap;
   gridColumnGap: Gap;
   gridArea: string;
@@ -321,6 +327,8 @@ interface IViewBase {
   gridAutoRows: string;
   gridAutoColumns: string;
   gridAutoFlow: GridAutoFlow;
+  gridLanesDirection: GridLanesDirection;
+  fitTolerance: string;
   gridRowGap: Gap;
   gridColumnGap: Gap;
   gridArea: string;

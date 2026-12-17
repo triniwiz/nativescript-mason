@@ -140,7 +140,8 @@ internal data class PreparedParagraph(
     }
 
     private fun isFlexOrGridContainer(style: Style): Boolean = style.isValueInitialized && when (style.display) {
-      Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid -> true
+      Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid,
+      Display.GridLanes, Display.InlineGridLanes -> true
       else -> false
     }
   }

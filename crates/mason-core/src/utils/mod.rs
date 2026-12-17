@@ -8,7 +8,7 @@ pub use grid::*;
 use style_atoms::Atom;
 use taffy::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, BoxSizing, Clear,
-    Direction, Display, FlexDirection, FlexWrap, Float, GridAutoFlow, GridPlacement,
+    Direction, Display, FlexDirection, FlexWrap, Float, GridAutoFlow, GridLanesDirection, GridPlacement,
     GridTemplateArea, JustifyContent, Line, Position, TextAlign,
 };
 pub use ua_defaults::*;
@@ -213,6 +213,7 @@ pub const fn display_from_enum(value: i8) -> Option<Display> {
         2 => Some(Display::Grid),
         3 => Some(Display::Block),
         4 => Some(Display::FlowRoot),
+        8 => Some(Display::GridLanes),
         _ => None,
     }
 }
@@ -224,6 +225,7 @@ pub const fn display_to_enum(value: Display) -> i8 {
         Display::Grid => 2,
         Display::Block => 3,
         Display::FlowRoot => 4,
+        Display::GridLanes => 8,
     }
 }
 
@@ -334,6 +336,23 @@ pub const fn grid_auto_flow_to_enum(value: GridAutoFlow) -> i8 {
         GridAutoFlow::Column => 1,
         GridAutoFlow::RowDense => 2,
         GridAutoFlow::ColumnDense => 3,
+    }
+}
+
+pub const fn grid_lanes_direction_from_enum(value: i8) -> Option<GridLanesDirection> {
+    match value {
+        0 => Some(GridLanesDirection::Normal),
+        1 => Some(GridLanesDirection::Row),
+        2 => Some(GridLanesDirection::Column),
+        _ => None,
+    }
+}
+
+pub const fn grid_lanes_direction_to_enum(value: GridLanesDirection) -> i8 {
+    match value {
+        GridLanesDirection::Normal => 0,
+        GridLanesDirection::Row => 1,
+        GridLanesDirection::Column => 2,
     }
 }
 

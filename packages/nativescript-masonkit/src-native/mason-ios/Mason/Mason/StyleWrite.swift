@@ -30,5 +30,6 @@ public enum StyleWrite {
     public static let WORD_SPACING: UInt8 = 25
     public static let FONT_STRETCH: UInt8 = 26
     public static let FONT_VARIANT_NUMERIC: UInt8 = 27
+    public static let FIT_TOLERANCE: UInt8 = 28
   }
 }

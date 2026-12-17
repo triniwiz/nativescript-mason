@@ -1,6 +1,6 @@
 # Grid
 
-`display: grid` (or `inline-grid`) makes an element a CSS grid container, laid out by the [Taffy](https://github.com/DioxusLabs/taffy) grid algorithm.
+`display: grid` (or `inline-grid`) makes an element a CSS grid container, laid out by the [Taffy](https://github.com/DioxusLabs/taffy) grid algorithm. For masonry, see [Grid lanes](#grid-lanes).
 
 ```html
 <div class="gallery">
@@ -145,6 +145,29 @@ Items without an explicit position fill the grid in order, row by row, or column
 ```
 
 `dense` on its own means `row dense`, and the keywords can come in either order (`dense column`).
+
+## Grid lanes
+
+`display: grid-lanes` (or `inline-grid-lanes`) is the CSS Grid Level 3 masonry layout. Items stack into the shortest lane, so cards of different heights pack without gaps:
+
+```css
+.wall {
+  display: grid-lanes;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+```
+
+| Property | Values |
+|----------|--------|
+| `grid-lanes-direction` | `normal` (default), `row`, `column` |
+| `fit-tolerance` | `normal` (default, `1em`), `infinite`, a length or a percentage |
+
+With `normal`, lanes run along whichever axis has a template: column lanes from `grid-template-columns`, or row lanes when only `grid-template-rows` is set. `row` stacks items along the inline axis instead.
+
+`fit-tolerance` decides when lanes count as tied for shortest. Tied lanes go to the first one after the last placed item, which keeps nearly equal lanes in reading order. `infinite` places items strictly in order; `0px` always picks the shortest.
+
+Items can still be placed with `grid-column` (or `grid-row` for row lanes), and `dense` in `grid-auto-flow` backfills earlier space.
 
 ## Alignment
 

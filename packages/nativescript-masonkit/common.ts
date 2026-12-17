@@ -45,7 +45,7 @@ import {
   directionProperty,
   PseudoClassHandler,
 } from '@nativescript/core';
-import { Display, Gap, GridAutoFlow, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear } from '.';
+import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear } from '.';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 // The per-corner radius and per-side colour longhands core's `border-radius`
 // / `border-color` shorthands expand into. They live in the styling module
@@ -78,6 +78,8 @@ import {
   gridAreaProperty,
   gridAutoColumnsProperty,
   gridAutoFlowProperty,
+  gridLanesDirectionProperty,
+  fitToleranceProperty,
   gridAutoRowsProperty,
   gridColumnEndProperty,
   gridColumnProperty,
@@ -133,7 +135,7 @@ import type { TextRunReconcileOptions } from './text-runs';
 const TRIM_BOTH: TextRunReconcileOptions = Object.freeze({ trimLeading: true, trimTrailing: true });
 const TRIM_NONE: TextRunReconcileOptions = Object.freeze({ trimLeading: false, trimTrailing: false });
 const BLOCK_TEXT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li', 'pre']);
-const BLOCKIFYING_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-grid']);
+const BLOCKIFYING_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-grid', 'grid-lanes', 'inline-grid-lanes']);
 
 declare const kotlin: any;
 
@@ -334,6 +336,8 @@ declare module '@nativescript/core/ui/styling/style' {
     gridAutoRows: string;
     gridAutoColumns: string;
     gridAutoFlow: GridAutoFlow;
+    gridLanesDirection: GridLanesDirection;
+    fitTolerance: string;
     gridRowGap: Gap;
     gridColumnGap: Gap;
     gridArea: string;
@@ -2416,7 +2420,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!style) return false;
     const display = style.display;
     if (display === 'none') return undefined;
-    if (display !== 'inline' && display !== 'inline-block' && display !== 'inline-flex' && display !== 'inline-grid') return false;
+    if (display !== 'inline' && display !== 'inline-block' && display !== 'inline-flex' && display !== 'inline-grid' && display !== 'inline-grid-lanes') return false;
     const position = style.position;
     if (position === 'absolute' || position === 'fixed') return false;
     return style.float === 'none';
@@ -3948,6 +3952,40 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (style) {
       // @ts-ignore
       style.gridAutoFlow = value;
+    }
+  }
+
+  set gridLanesDirection(value: GridLanesDirection) {
+    this.style.gridLanesDirection = value;
+  }
+
+  get gridLanesDirection(): GridLanesDirection {
+    return this.style.gridLanesDirection;
+  }
+
+  [gridLanesDirectionProperty.setNative](value) {
+    // @ts-ignore
+    const style = this._styleHelper;
+    if (style) {
+      // @ts-ignore
+      style.gridLanesDirection = value;
+    }
+  }
+
+  set fitTolerance(value: string) {
+    this.style.fitTolerance = value;
+  }
+
+  get fitTolerance(): string {
+    return this.style.fitTolerance;
+  }
+
+  [fitToleranceProperty.setNative](value) {
+    // @ts-ignore
+    const style = this._styleHelper;
+    if (style) {
+      // @ts-ignore
+      style.fitTolerance = value;
     }
   }
 

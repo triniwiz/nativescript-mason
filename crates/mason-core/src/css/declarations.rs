@@ -161,7 +161,7 @@ fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
     table.iter().find(|(k, _)| value.eq_ignore_ascii_case(k)).map(|(_, v)| *v)
 }
 
-const DISPLAY: [(&str, (i8, i8)); 8] = [
+const DISPLAY: [(&str, (i8, i8)); 10] = [
     ("none", (0, 0)),
     ("flex", (1, 0)),
     ("grid", (2, 0)),
@@ -170,6 +170,8 @@ const DISPLAY: [(&str, (i8, i8)); 8] = [
     ("inline-block", (3, 2)),
     ("inline-flex", (1, 2)),
     ("inline-grid", (2, 2)),
+    ("grid-lanes", (8, 0)),
+    ("inline-grid-lanes", (8, 2)),
 ];
 const POSITION: [(&str, i8); 5] = [("static", 0), ("relative", 1), ("absolute", 2), ("fixed", 3), ("sticky", 4)];
 const OVERFLOW: [(&str, i8); 5] = [("visible", 0), ("hidden", 1), ("scroll", 2), ("clip", 3), ("auto", 4)];
@@ -397,6 +399,23 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             put_f32(buf, K::FLEX_SHRINK, shrink);
             put_lpa(buf, flex_basis, (K::FLEX_BASIS_TYPE, K::FLEX_BASIS_VALUE, K::FLEX_BASIS_CALC_LENGTH));
             done(StateKeys::FLEX_GROW | StateKeys::FLEX_SHRINK | StateKeys::FLEX_BASIS)
+        }
+        "grid-lanes-direction" => {
+            put_i8(buf, K::GRID_LANES_DIRECTION, or_ignore!(keyword(v, &[("normal", 0), ("row", 1), ("column", 2)])));
+            done(StateKeys::GRID_LANES_DIRECTION)
+        }
+        "fit-tolerance" => {
+            let (ty, tolerance) = if v.eq_ignore_ascii_case("normal") {
+                (0, 0.0)
+            } else if v.eq_ignore_ascii_case("infinite") {
+                (3, 0.0)
+            } else {
+                let (t, x, _) = or_ignore!(lp(v, basis).filter(|(t, x, _)| *t != CALC_TYPE && *x >= 0.0));
+                (t + 1, x)
+            };
+            put_i8(buf, K::FIT_TOLERANCE_TYPE, ty);
+            put_f32(buf, K::FIT_TOLERANCE_VALUE, tolerance);
+            done(StateKeys::FIT_TOLERANCE)
         }
         "align-items" | "align-self" | "justify-items" | "justify-self" => {
             let code = or_ignore!(keyword(v, &ALIGN_ITEMS));
@@ -789,6 +808,28 @@ mod tests {
             ("background".into(), "url(\"a;b.png\")".into()),
             ("width".into(), "10px".into()),
         ]);
+    }
+
+    #[test]
+    fn writes_grid_lanes() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let a = apply_block("display: grid-lanes; grid-lanes-direction: row; fit-tolerance: 4px", &BASIS, 0, &mut buf);
+        assert_eq!((buf[K::DISPLAY as usize], buf[K::DISPLAY_MODE as usize]), (8, 0));
+        assert_eq!(buf[K::GRID_LANES_DIRECTION as usize], 1);
+        assert_eq!((buf[K::FIT_TOLERANCE_TYPE as usize], f32_at(&buf, K::FIT_TOLERANCE_VALUE)), (1, 8.0));
+        assert_eq!(a.state, (StateKeys::DISPLAY | StateKeys::DISPLAY_MODE | StateKeys::GRID_LANES_DIRECTION | StateKeys::FIT_TOLERANCE).bits());
+
+        apply_block("display: inline-grid-lanes; fit-tolerance: 25%", &BASIS, 0, &mut buf);
+        assert_eq!((buf[K::DISPLAY as usize], buf[K::DISPLAY_MODE as usize]), (8, 2));
+        assert_eq!((buf[K::FIT_TOLERANCE_TYPE as usize], f32_at(&buf, K::FIT_TOLERANCE_VALUE)), (2, 0.25));
+        apply_block("fit-tolerance: infinite", &BASIS, 0, &mut buf);
+        assert_eq!(buf[K::FIT_TOLERANCE_TYPE as usize], 3);
+        apply_block("fit-tolerance: normal", &BASIS, 0, &mut buf);
+        assert_eq!(buf[K::FIT_TOLERANCE_TYPE as usize], 0);
+
+        let ignored = apply_block("grid-lanes-direction: diagonal; fit-tolerance: -1px", &BASIS, 0, &mut buf);
+        assert_eq!(ignored.state, 0);
+        assert_eq!(buf[K::GRID_LANES_DIRECTION as usize], 1);
     }
 
     #[test]

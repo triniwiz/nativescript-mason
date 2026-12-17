@@ -18,7 +18,8 @@ use std::sync::Arc;
 use style_atoms::Atom;
 use taffy::tree::DetailedLayoutInfo;
 use taffy::{
-    compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout,
+    compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_lanes_layout,
+    compute_grid_layout,
     compute_hidden_layout, compute_leaf_layout, compute_root_layout, round_layout, style::Clear,
     AvailableSpace, BlockContext, CacheTree, ClearState, CoreStyle, DetailedGridInfo, Display,
     Float, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
@@ -114,11 +115,14 @@ impl TreeInner {
         factor * crate::style::DEFAULT_FONT_SIZE
     }
 
-    /// The font size an `em` margin of `id` needs, or the default when it has none.
+    /// The font size an `em` margin or `fit-tolerance: normal` of `id` needs, or the default
+    /// when it has neither.
     #[inline(always)]
     pub(crate) fn margin_em_basis(&self, id: Id) -> f32 {
         match self.nodes.get(id) {
-            Some(node) if node.style().has_em_margin() => self.font_size(id),
+            Some(node) if node.style().has_em_margin() || node.style().has_em_fit_tolerance() => {
+                self.font_size(id)
+            }
             _ => crate::style::DEFAULT_FONT_SIZE,
         }
     }
@@ -3203,6 +3207,18 @@ impl LayoutBlockContainer for Tree {
                         apply_scroll_constraints(&mut computed_layout);
                         computed_layout
                     }
+                    (Display::GridLanes, true) => {
+                        let mut computed_layout = in_frame(
+                            tree,
+                            node_id,
+                            inputs,
+                            frame,
+                            &mut laid_out_in_frame,
+                            |t, i, _| compute_grid_lanes_layout(t, node_id, i),
+                        );
+                        apply_scroll_constraints(&mut computed_layout);
+                        computed_layout
+                    }
                     (_, false) => {
                         // Extract data under short locks, then drop before
                         // calling compute_leaf_layout (measure is FFI).
@@ -3502,7 +3518,8 @@ impl LayoutBlockContainer for Tree {
                     }
 
                     let mut computed_layout = if is_text_container
-                        && !(has_children && matches!(display, Display::Flex | Display::Grid))
+                        && !(has_children
+                            && matches!(display, Display::Flex | Display::Grid | Display::GridLanes))
                     {
                         // Text containers still use inline measurement for native text sizing
                         tree.compute_inline_layout(node_id, inputs, block_ctx)
@@ -3523,6 +3540,14 @@ impl LayoutBlockContainer for Tree {
                                 frame,
                                 &mut laid_out_in_frame,
                                 |t, i, _| compute_grid_layout(t, node_id, i),
+                            ),
+                            (Display::GridLanes, true) => in_frame(
+                                tree,
+                                node_id,
+                                inputs,
+                                frame,
+                                &mut laid_out_in_frame,
+                                |t, i, _| compute_grid_lanes_layout(t, node_id, i),
                             ),
                             (Display::Block | Display::FlowRoot, true) => {
                                 let analysis = tree.analyze_subtree(id);
@@ -3916,6 +3941,7 @@ impl PrintTree for Tree {
                     Display::FlowRoot => "ANONYMOUS-FLOW-ROOT",
                     Display::Flex => "ANONYMOUS-FLEX",
                     Display::Grid => "ANONYMOUS-GRID",
+                    Display::GridLanes => "ANONYMOUS-GRID-LANES",
                     Display::None => "ANONYMOUS-NONE",
                 },
                 DisplayMode::Inline => {
@@ -3929,6 +3955,7 @@ impl PrintTree for Tree {
                     Display::FlowRoot => "ANONYMOUS-INLINE-FLOW-ROOT",
                     Display::Flex => "ANONYMOUS-INLINE-FLEX",
                     Display::Grid => "ANONYMOUS-INLINE-GRID",
+                    Display::GridLanes => "ANONYMOUS-INLINE-GRID-LANES",
                     Display::None => "NONE",
                 },
                 DisplayMode::ListItem => "ANONYMOUS-LIST-ITEM",
@@ -3945,6 +3972,7 @@ impl PrintTree for Tree {
                 Display::FlowRoot => "FLOW-ROOT",
                 Display::Flex => "FLEX",
                 Display::Grid => "GRID",
+                Display::GridLanes => "GRID-LANES",
                 Display::None => "NONE",
             },
             DisplayMode::Inline => "INLINE",
@@ -3953,6 +3981,7 @@ impl PrintTree for Tree {
                 Display::FlowRoot => "INLINE-FLOW-ROOT",
                 Display::Flex => "INLINE-FLEX",
                 Display::Grid => "INLINE-GRID",
+                Display::GridLanes => "INLINE-GRID-LANES",
                 Display::None => "NONE",
             },
             DisplayMode::ListItem => "LIST-ITEM",

@@ -12,7 +12,8 @@ pub static PREFLIGHT_ENABLED: AtomicBool = AtomicBool::new(false);
 pub use taffy::geometry::{Line, Point, Rect, Size};
 pub use taffy::style::{
     AlignContent, AlignItems, AlignSelf, AvailableSpace, BoxSizing, CompactLength, Dimension,
-    Display, FlexDirection, FlexWrap, Float, GridAutoFlow, GridPlacement, GridTemplateArea,
+    Display, FitTolerance, FlexDirection, FlexWrap, Float, GridAutoFlow, GridLanesDirection,
+    GridPlacement, GridTemplateArea,
     GridTemplateComponent, GridTemplateRepetition, JustifyContent, LengthPercentage,
     LengthPercentageAuto, MaxTrackSizingFunction, MinTrackSizingFunction, Position,
     RepetitionCount, TextAlign, TrackSizingFunction,

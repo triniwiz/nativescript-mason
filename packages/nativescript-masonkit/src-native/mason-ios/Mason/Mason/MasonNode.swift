@@ -1188,7 +1188,7 @@ extension MasonNode {
     if s.position == .Absolute || s.position == .Fixed { return false }
     if s.float != .None { return false }
     switch s.display {
-    case .Inline, .InlineBlock, .InlineFlex, .InlineGrid: return true
+    case .Inline, .InlineBlock, .InlineFlex, .InlineGrid, .InlineGridLanes: return true
     case .None: return runOpen
     default: return false
     }

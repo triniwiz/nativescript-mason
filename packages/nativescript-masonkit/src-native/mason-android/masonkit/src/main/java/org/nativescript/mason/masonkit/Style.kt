@@ -27,6 +27,7 @@ import org.nativescript.mason.masonkit.enums.FlexDirection
 import org.nativescript.mason.masonkit.enums.FlexWrap
 import org.nativescript.mason.masonkit.enums.FontVariantNumeric
 import org.nativescript.mason.masonkit.enums.GridAutoFlow
+import org.nativescript.mason.masonkit.enums.GridLanesDirection
 import org.nativescript.mason.masonkit.enums.JustifyContent
 import org.nativescript.mason.masonkit.enums.JustifyItems
 import org.nativescript.mason.masonkit.enums.JustifySelf
@@ -272,7 +273,9 @@ object StyleKeys {
   const val PSEUDO_SET_MASK_LOW = 398 // i64 (398-405)
   const val PSEUDO_SET_MASK_HIGH = 406 // i64 (406-413)
 
-  // 414-418 free.
+  const val GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
+  const val FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
+  // 416-418 free.
   const val FONT_VARIANT_NUMERIC = 419 // bitmask
   const val FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -390,6 +393,7 @@ object StyleKeys {
   const val MAX_HEIGHT_CALC_LENGTH = 816 // f32 (816-819)
   const val GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
   const val GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
+  const val FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -504,6 +508,8 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val TEXT_COMBINE_UPRIGHT = flag(83)
     val TEXT_SPACING_TRIM = flag(84)
     val VISIBILITY = flag(85)
+    val GRID_LANES_DIRECTION = flag(86)
+    val FIT_TOLERANCE = flag(87)
     // </style-keys:state>
 
     /**
@@ -2094,7 +2100,8 @@ class Style internal constructor(@Transient internal var node: Node) {
           Display.Flex -> Display.InlineFlex
           Display.Grid -> Display.InlineGrid
           Display.Block -> Display.InlineBlock
-          else -> throw IllegalStateException("Display cannot be anything other than 0,1,2 when mode is set")
+          Display.GridLanes -> Display.InlineGridLanes
+          else -> throw IllegalStateException("Display cannot be anything other than 1, 2, 3 or 8 when mode is set")
         }
       }
     }
@@ -2112,7 +2119,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
       var displayMode = DisplayMode.None
       val display = when (value) {
-        Display.None, Display.Flex, Display.Grid, Display.Block -> value.value
+        Display.None, Display.Flex, Display.Grid, Display.Block, Display.GridLanes -> value.value
         Display.Inline -> {
           displayMode = DisplayMode.Inline
           Display.Block.value
@@ -2131,6 +2138,11 @@ class Style internal constructor(@Transient internal var node: Node) {
         Display.InlineGrid -> {
           displayMode = DisplayMode.Box
           Display.Grid.value
+        }
+
+        Display.InlineGridLanes -> {
+          displayMode = DisplayMode.Box
+          Display.GridLanes.value
         }
 
         Display.ListItem -> {
@@ -2952,6 +2964,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.WORD_SPACING -> decorationChanged(StateKeys.WORD_SPACING)
       StyleWrite.Property.FONT_STRETCH -> decorationChanged(StateKeys.FONT_STRETCH)
       StyleWrite.Property.FONT_VARIANT_NUMERIC -> decorationChanged(StateKeys.FONT_VARIANT_NUMERIC)
+      StyleWrite.Property.FIT_TOLERANCE -> setOrAppendState(StateKeys.FIT_TOLERANCE)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
@@ -4110,6 +4123,34 @@ class Style internal constructor(@Transient internal var node: Node) {
       gridState.gridAutoColumns = value
       _gridAutoColumns = null
       isSlowDirty = true
+    }
+
+  var gridLanesDirection: GridLanesDirection
+    get() {
+      val base = GridLanesDirection.from(values.get(StyleKeys.GRID_LANES_DIRECTION))
+      return resolvePseudo(StateKeys.GRID_LANES_DIRECTION, base) { buf ->
+        GridLanesDirection.from(buf.get(StyleKeys.GRID_LANES_DIRECTION))
+      }
+    }
+    set(value) {
+      prepareMut()
+      values.put(StyleKeys.GRID_LANES_DIRECTION, value.value)
+      setOrAppendState(StateKeys.GRID_LANES_DIRECTION)
+    }
+
+  /** CSS fit-tolerance: `normal` (1em), `infinite`, a length or a percentage. */
+  var fitTolerance: String
+    get() {
+      val value = values.getFloat(StyleKeys.FIT_TOLERANCE_VALUE)
+      return when (values.get(StyleKeys.FIT_TOLERANCE_TYPE).toInt()) {
+        1 -> "${cssNumber(value / node.mason.scale)}px"
+        2 -> "${cssNumber(value * 100)}%"
+        3 -> "infinite"
+        else -> "normal"
+      }
+    }
+    set(value) {
+      applyStyle(StyleWrite.Property.FIT_TOLERANCE, value)
     }
 
   var gridAutoFlow: GridAutoFlow

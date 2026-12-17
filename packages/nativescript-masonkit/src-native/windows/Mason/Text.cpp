@@ -244,7 +244,7 @@ namespace
             case 2: return justify(true);
             default: return align(sk::kAlignItems, 0.0f);
             }
-        case 2: return align(sk::kJustifyItems, justify(false));
+        case 2: case 8: return align(sk::kJustifyItems, justify(false)); // grid, grid-lanes
         default: return 0.0f;
         }
     }
@@ -2624,7 +2624,7 @@ namespace winrt::NativeScript::Mason::implementation
         uint32_t len = 0;
         const uint8_t* d = winrt::get_self<implementation::Node>(m_node)->StyleData(len);
         if (!d || len <= sk::kDisplayMode) return false;
-        return (d[sk::kDisplay] == 1 || d[sk::kDisplay] == 2) && d[sk::kDisplayMode] != 1;
+        return (d[sk::kDisplay] == 1 || d[sk::kDisplay] == 2 || d[sk::kDisplay] == 8) && d[sk::kDisplayMode] != 1;
     }
 
     int32_t Text::ItemChildIndex(int32_t index)

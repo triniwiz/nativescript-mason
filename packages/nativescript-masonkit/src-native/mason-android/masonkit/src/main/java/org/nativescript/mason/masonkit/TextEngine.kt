@@ -642,7 +642,8 @@ class TextEngine(val container: TextContainer) {
     val ps = parent.style
     if (!ps.isValueInitialized) return true
     return when (ps.display) {
-      Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid -> false
+      Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid,
+      Display.GridLanes, Display.InlineGridLanes -> false
       else -> true
     }
   }
@@ -2145,7 +2146,8 @@ class TextEngine(val container: TextContainer) {
 
   // Its block lays an inline text out from the segments its JVM measure sends.
   private fun inBlockLineBoxes(): Boolean = NodeUtils.isInlineLike(node) && when (node.layoutParent?.style?.display) {
-    Display.Flex, Display.Grid, Display.InlineFlex, Display.InlineGrid -> false
+    Display.Flex, Display.Grid, Display.InlineFlex, Display.InlineGrid,
+    Display.GridLanes, Display.InlineGridLanes -> false
     else -> true
   }
 

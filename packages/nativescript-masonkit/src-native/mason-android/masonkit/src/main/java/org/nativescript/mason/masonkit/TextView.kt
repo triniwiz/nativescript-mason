@@ -454,7 +454,7 @@ open class TextView @JvmOverloads constructor(
           else -> 0f
         }
       }
-      Display.Grid, Display.InlineGrid -> when (style.justifyItems) {
+      Display.Grid, Display.InlineGrid, Display.GridLanes, Display.InlineGridLanes -> when (style.justifyItems) {
         JustifyItems.Center -> 0.5f
         JustifyItems.End, JustifyItems.FlexEnd -> 1f
         else -> justifyFactor(style.justifyContent, reversed = false)

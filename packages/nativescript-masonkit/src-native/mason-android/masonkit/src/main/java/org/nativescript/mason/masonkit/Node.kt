@@ -599,7 +599,7 @@ open class Node internal constructor(
     if (s.position == Position.Absolute || s.position == Position.Fixed) return false
     if (s.float != org.nativescript.mason.masonkit.enums.Float.None) return false
     return when (s.display) {
-      Display.Inline, Display.InlineBlock, Display.InlineFlex, Display.InlineGrid -> true
+      Display.Inline, Display.InlineBlock, Display.InlineFlex, Display.InlineGrid, Display.InlineGridLanes -> true
       Display.None -> runOpen
       else -> false
     }

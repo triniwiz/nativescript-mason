@@ -34,8 +34,9 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `column-gap`, `row-gap`, `gap` | lengths, percentages; `gap` takes 1 or 2 values | no | `grid-gap`, `grid-row-gap` and `grid-column-gap` are accepted as legacy aliases | [Flexbox](/styling/flexbox), [Grid](/styling/grid) |
 | `corner-shape`, `corner-shape-top-left`, `corner-shape-top-right`, `corner-shape-bottom-right`, `corner-shape-bottom-left` | `round`, `squircle`, `square`, `bevel`, `scoop`, `notch`, `superellipse(<number>)` | no | | [Borders](/styling/backgrounds-borders#corner-shape) |
 | `direction` | `ltr`, `rtl` | yes | | [Typography](/styling/typography#writing-direction) |
-| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid` | no | | [Flow](/styling/flow) |
+| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `grid-lanes`, `inline-grid-lanes` | no | | [Flow](/styling/flow) |
 | `filter` | `blur()`, `brightness()`, `contrast()`, `drop-shadow()`, `grayscale()`, `hue-rotate()`, `invert()`, `opacity()`, `saturate()`, `sepia()` | no | | [Effects](/styling/effects#filter) |
+| `fit-tolerance` | `normal`, `infinite`, length, percentage | no | | [Grid](/styling/grid#grid-lanes) |
 | `flex` | `none`, `auto`, `<grow> [<shrink>] [<basis>]` | no | Shorthand for `flex-grow`, `flex-shrink`, `flex-basis` | [Flexbox](/styling/flexbox) |
 | `flex-basis` | `auto`, length, percentage, `content`, `min-content`, `max-content`, `fit-content` | no | | [Flexbox](/styling/flexbox) |
 | `flex-direction` | `row`, `row-reverse`, `column`, `column-reverse` | no | | [Flexbox](/styling/flexbox) |
@@ -52,6 +53,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `grid-area`, `grid-row`, `grid-row-start`, `grid-row-end`, `grid-column`, `grid-column-start`, `grid-column-end` | line numbers, line names, `span <n>`, area names, `auto` | no | | [Grid](/styling/grid) |
 | `grid-auto-columns`, `grid-auto-rows` | track size list | no | | [Grid](/styling/grid) |
 | `grid-auto-flow` | `row`, `column`, `dense`, `row dense`, `column dense` | no | | [Grid](/styling/grid) |
+| `grid-lanes-direction` | `normal`, `row`, `column` | no | | [Grid](/styling/grid#grid-lanes) |
 | `grid-template-areas` | quoted area strings | no | | [Grid](/styling/grid) |
 | `grid-template-columns`, `grid-template-rows` | track lists, `repeat()`, `minmax()`, `fr`, `auto-fill`, `auto-fit` | no | | [Grid](/styling/grid) |
 | `height`, `width` | `auto`, length, percentage, `min-content`, `max-content`, `fit-content`, `fit-content(<length>)`, `stretch` | no | | [Box model](/styling/box-model) |
