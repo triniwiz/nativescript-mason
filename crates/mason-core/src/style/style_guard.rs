@@ -8,7 +8,7 @@ use taffy::{
     AbsoluteAxis, AlignContent, AlignItems, AlignSelf, BlockContainerStyle, BlockItemStyle,
     BoxGenerationMode, BoxSizing, Clear, CoreStyle, Dimension, Direction, Display, FlexDirection,
     FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float, GenericGridTemplateComponent,
-    GridAutoFlow, GridContainerStyle, GridItemStyle, GridPlacement, GridTemplateArea,
+    FitTolerance, GridAutoFlow, GridContainerStyle, GridLanesDirection, GridItemStyle, GridPlacement, GridTemplateArea,
     GridTemplateComponent, GridTemplateRepetition, JustifyContent, LengthPercentage,
     LengthPercentageAuto, Line, Point, Position, Rect, Size, TextAlign, TrackSizingFunction,
 };
@@ -318,6 +318,18 @@ impl<'a> GridContainerStyle for StyleGuard<'a> {
     #[inline(always)]
     fn grid_auto_flow(&self) -> GridAutoFlow {
         self.get_grid_auto_flow()
+    }
+
+    #[inline(always)]
+    fn grid_lanes_direction(&self) -> GridLanesDirection {
+        self.get_grid_lanes_direction()
+    }
+
+    /// `normal` is 1em; `self.2` is the node's font size when it is a grid-lanes container.
+    #[inline(always)]
+    fn fit_tolerance(&self) -> FitTolerance {
+        self.get_fit_tolerance()
+            .unwrap_or_else(|| FitTolerance::length(self.2 * self.get_device_scale()))
     }
 
     #[inline(always)]

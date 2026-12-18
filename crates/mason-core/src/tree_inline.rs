@@ -1205,7 +1205,7 @@ impl Tree {
         // A flex or grid container takes its first item's baseline, a block its last line's.
         let inner = self.inner();
         let children = inner.children.get(id)?;
-        let first = matches!(style.get_display(), Display::Flex | Display::Grid);
+        let first = matches!(style.get_display(), Display::Flex | Display::Grid | Display::GridLanes);
         let in_flow = |&&child: &&Id| {
             let child_node = &self.nodes()[child];
             let child_style = child_node.style();
@@ -1733,7 +1733,7 @@ impl Tree {
             DisplayMode::Box
         ) && matches!(
             self.nodes()[child_id].style().get_display(),
-            Display::Flex | Display::Grid
+            Display::Flex | Display::Grid | Display::GridLanes
         ) && self
             .inner()
             .children

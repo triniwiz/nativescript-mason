@@ -64,7 +64,7 @@ describe('a Windows Text flex or grid container', () => {
     return parent;
   }
 
-  it.each(['flex', 'grid', 'inline-flex', 'inline-grid'])('hosts a %s child as an item, not an inline box', (display) => {
+  it.each(['flex', 'grid', 'inline-flex', 'inline-grid', 'grid-lanes', 'inline-grid-lanes'])('hosts a %s child as an item, not an inline box', (display) => {
     const parent = container(display);
     const child = plain();
     parent._addViewToNativeVisualTree(child, 0);

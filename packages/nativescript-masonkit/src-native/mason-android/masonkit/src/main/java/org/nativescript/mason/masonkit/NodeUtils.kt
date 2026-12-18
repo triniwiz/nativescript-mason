@@ -13,6 +13,7 @@ internal object NodeUtils {
         || node.style.display == Display.InlineBlock
         || node.style.display == Display.InlineFlex
         || node.style.display == Display.InlineGrid
+        || node.style.display == Display.InlineGridLanes
 
     }
     if (node.isAnonymous) {

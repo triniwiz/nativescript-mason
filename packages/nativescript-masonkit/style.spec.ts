@@ -449,6 +449,7 @@ describe('Windows CSS-string shorthands', () => {
     ['word-spacing', StyleWriteProperty.WordSpacing, 77n],
     ['font-stretch', StyleWriteProperty.FontStretch, 78n],
     ['font-variant-numeric', StyleWriteProperty.FontVariantNumeric, 71n],
+    ['fit-tolerance', StyleWriteProperty.FitTolerance, 87n],
   ])('routes %s to mason-core', (name, code, state) => {
     const calls = withApplyStyle(true);
     const t = styleUnderTest();

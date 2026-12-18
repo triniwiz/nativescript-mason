@@ -43,7 +43,7 @@ import {
   lineHeightProperty,
   letterSpacingProperty,
 } from '@nativescript/core';
-import { Display, Overflow, Length, Gap, LengthAuto, Position, BoxSizing, GridAutoFlow, JustifyItems, JustifySelf, AlignContent, VerticalAlign, Float, Clear } from '.';
+import { Display, Overflow, Length, Gap, LengthAuto, Position, BoxSizing, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, AlignContent, VerticalAlign, Float, Clear } from '.';
 import type { TextBase, ViewBase } from './common';
 import { elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_ } from './symbols';
 
@@ -184,6 +184,10 @@ export const displayProperty = new CssProperty<Style, Display>({
           return 'inline-flex';
         case 7:
           return 'inline-grid';
+        case 8:
+          return 'grid-lanes';
+        case 9:
+          return 'inline-grid-lanes';
       }
     }
 
@@ -196,6 +200,8 @@ export const displayProperty = new CssProperty<Style, Display>({
       case 'inline-block':
       case 'inline-flex':
       case 'inline-grid':
+      case 'grid-lanes':
+      case 'inline-grid-lanes':
         return value;
       // The legacy boxes `line-clamp` utilities ask for.
       case '-webkit-box':
@@ -1586,6 +1592,31 @@ export const gridAutoFlowProperty = new CssProperty<Style, GridAutoFlow>({
   },
 });
 
+// No defaultValue: core skips a value equal to the default.
+export const gridLanesDirectionProperty = new CssProperty<Style, GridLanesDirection>({
+  name: 'gridLanesDirection',
+  cssName: 'grid-lanes-direction',
+  valueChanged(target, oldValue, newValue) {
+    if (appliedInSetNative(target, gridLanesDirectionProperty)) return;
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.gridLanesDirection = newValue;
+    }
+  },
+});
+
+export const fitToleranceProperty = new CssProperty<Style, string>({
+  name: 'fitTolerance',
+  cssName: 'fit-tolerance',
+  valueChanged(target, oldValue, newValue) {
+    if (appliedInSetNative(target, fitToleranceProperty)) return;
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.fitTolerance = newValue;
+    }
+  },
+});
+
 export const gridAreaProperty = new CssProperty<Style, string>({
   name: 'gridArea',
   cssName: 'grid-area',
@@ -1992,6 +2023,10 @@ for (const entry of gridPlacementShorthands) {
 }
 
 gridAutoFlowProperty.register(Style);
+
+gridLanesDirectionProperty.register(Style);
+
+fitToleranceProperty.register(Style);
 
 gridAutoRowsProperty.register(Style);
 

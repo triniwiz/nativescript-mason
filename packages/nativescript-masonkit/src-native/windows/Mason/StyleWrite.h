@@ -34,5 +34,6 @@ namespace mason_style_write
         inline constexpr uint8_t kWordSpacing = 25;
         inline constexpr uint8_t kFontStretch = 26;
         inline constexpr uint8_t kFontVariantNumeric = 27;
+        inline constexpr uint8_t kFitTolerance = 28;
     }
 }

@@ -1887,7 +1887,7 @@ public class TextEngine: NSObject {
         default: return 0
         }
       }
-    case .Grid, .InlineGrid:
+    case .Grid, .InlineGrid, .GridLanes, .InlineGridLanes:
       switch style.justifyItems {
       case .Center: return 0.5
       case .End, .FlexEnd: return 1

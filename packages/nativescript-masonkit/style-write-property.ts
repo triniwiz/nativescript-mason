@@ -30,4 +30,5 @@ export const enum StyleWriteProperty {
   WordSpacing = 25,
   FontStretch = 26,
   FontVariantNumeric = 27,
+  FitTolerance = 28,
 }

@@ -491,7 +491,11 @@ declare const enum MasonDisplay {
 
 	InlineFlex = 6,
 
-	InlineGrid = 7
+	InlineGrid = 7,
+
+	GridLanes = 8,
+
+	InlineGridLanes = 9
 }
 
 declare class MasonDocument extends NSObject {
@@ -625,6 +629,15 @@ declare const enum MasonFontStyle {
 	Italic = 1,
 
 	Oblique = 2
+}
+
+declare const enum MasonGridLanesDirection {
+
+	Normal = 0,
+
+	Row = 1,
+
+	Column = 2
 }
 
 declare const enum MasonGridAutoFlowWrap {
@@ -2249,6 +2262,10 @@ declare class MasonStyle extends NSObject {
 
 	gridAutoFlow: MasonGridAutoFlowWrap;
 
+	gridLanesDirection: MasonGridLanesDirection;
+
+	fitTolerance: string;
+
 	gridAutoRows: string;
 
 	gridColumn: string;
@@ -3239,6 +3256,10 @@ declare class MasonUIView extends UIView implements MasonElementObjc {
 	gridAutoColumns: string;
 
 	gridAutoFlow: MasonGridAutoFlowWrap;
+
+	gridLanesDirection: MasonGridLanesDirection;
+
+	fitTolerance: string;
 
 	gridAutoRows: string;
 

@@ -227,7 +227,9 @@ TEXT_OVERFLOW_STATE                  u8
 PSEUDO_SET_MASK_LOW                  i64
 PSEUDO_SET_MASK_HIGH                 i64
 
-# 414-418 free.
+GRID_LANES_DIRECTION                 u8     @414  # 0 normal, 1 row, 2 column
+FIT_TOLERANCE_TYPE                   u8           # 0 normal (1em), 1 length, 2 percent, 3 infinite
+# 416-418 free.
 FONT_VARIANT_NUMERIC                 u8     @419  # bitmask
 FONT_VARIANT_NUMERIC_STATE           u8
 
@@ -345,6 +347,7 @@ MAX_WIDTH_CALC_LENGTH                f32
 MAX_HEIGHT_CALC_LENGTH               f32
 GAP_ROW_CALC_LENGTH                  f32
 GAP_COLUMN_CALC_LENGTH               f32
+FIT_TOLERANCE_VALUE                  f32
 
 [codes]
 CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
@@ -436,3 +439,5 @@ TEXT_ORIENTATION
 TEXT_COMBINE_UPRIGHT
 TEXT_SPACING_TRIM
 VISIBILITY
+GRID_LANES_DIRECTION
+FIT_TOLERANCE

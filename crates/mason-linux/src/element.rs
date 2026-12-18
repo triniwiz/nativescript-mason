@@ -165,13 +165,13 @@ impl Element {
         self.imp().kind.get()
     }
 
-    /// A text element as a flex or grid container lays its children out as items, not inline.
+    /// A text element as a flex, grid or grid-lanes container lays its children out as items, not inline.
     pub fn lays_out_children(&self) -> bool {
         if self.kind() != Kind::Text {
             return !self.kind().is_text();
         }
         let style = self.style();
-        matches!(style.u8(StyleKeys::DISPLAY), 1 | 2) && style.u8(StyleKeys::DISPLAY_MODE) != 1
+        matches!(style.u8(StyleKeys::DISPLAY), 1 | 2 | 8) && style.u8(StyleKeys::DISPLAY_MODE) != 1
     }
 
     pub fn node(&self) -> NodeRef {

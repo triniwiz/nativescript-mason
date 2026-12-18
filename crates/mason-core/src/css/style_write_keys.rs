@@ -30,4 +30,5 @@ pub mod property {
     pub const WORD_SPACING: u8 = 25;
     pub const FONT_STRETCH: u8 = 26;
     pub const FONT_VARIANT_NUMERIC: u8 = 27;
+    pub const FIT_TOLERANCE: u8 = 28;
 }

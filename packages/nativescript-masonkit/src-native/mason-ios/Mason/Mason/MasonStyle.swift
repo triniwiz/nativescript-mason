@@ -250,7 +250,9 @@ public struct StyleKeys {
   public static let PSEUDO_SET_MASK_LOW = 398 // i64 (398-405)
   public static let PSEUDO_SET_MASK_HIGH = 406 // i64 (406-413)
 
-  // 414-418 free.
+  public static let GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
+  public static let FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
+  // 416-418 free.
   public static let FONT_VARIANT_NUMERIC = 419 // bitmask
   public static let FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -368,6 +370,7 @@ public struct StyleKeys {
   public static let MAX_HEIGHT_CALC_LENGTH = 816 // f32 (816-819)
   public static let GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
   public static let GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
+  public static let FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -510,6 +513,8 @@ public struct StateKeys: Equatable {
   public static let textCombineUpright = StateKeys(83)
   public static let textSpacingTrim = StateKeys(84)
   public static let visibility = StateKeys(85)
+  public static let gridLanesDirection = StateKeys(86)
+  public static let fitTolerance = StateKeys(87)
   // </style-keys:state>
 
   /// Union of all text-relevant keys that may differ in a pseudo buffer.
@@ -2365,8 +2370,10 @@ public class MasonStyle: NSObject {
           return .InlineGrid
         case .Block:
           return .InlineBlock
+        case .GridLanes:
+          return .InlineGridLanes
         default:
-          fatalError("Display cannot be anything other than 0,1,2 when mode is set")
+          fatalError("Display cannot be anything other than 1, 2, 3 or 8 when mode is set")
         }
       }
     }
@@ -2377,7 +2384,7 @@ public class MasonStyle: NSObject {
       var displayMode = DisplayMode.None
       var value: Int8
       switch (newValue){
-      case .None, .Flex, .Grid , .Block:
+      case .None, .Flex, .Grid , .Block, .GridLanes:
         value = newValue.rawValue
       case .Inline:
         displayMode = .Inline
@@ -2391,6 +2398,9 @@ public class MasonStyle: NSObject {
       case .InlineGrid:
         displayMode = .Box
         value = Display.Grid.rawValue
+      case .InlineGridLanes:
+        displayMode = .Box
+        value = Display.GridLanes.rawValue
       }
       prepareMut()
       setInt8(StyleKeys.DISPLAY, value)
@@ -3186,6 +3196,7 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.WORD_SPACING: decorationChanged(.wordSpacing); return true
     case StyleWrite.Property.FONT_STRETCH: decorationChanged(.fontStretch); return true
     case StyleWrite.Property.FONT_VARIANT_NUMERIC: decorationChanged(.fontVariantNumeric); return true
+    case StyleWrite.Property.FIT_TOLERANCE: setOrAppendState(.fitTolerance); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius
@@ -4127,6 +4138,34 @@ public class MasonStyle: NSObject {
     }
   }
   
+  public var gridLanesDirection: GridLanesDirection {
+    get {
+      return GridLanesDirection(rawValue: getInt8(StyleKeys.GRID_LANES_DIRECTION)) ?? .Normal
+    }
+
+    set {
+      prepareMut()
+      setInt8(StyleKeys.GRID_LANES_DIRECTION, newValue.rawValue)
+      setOrAppendState(.gridLanesDirection)
+    }
+  }
+
+  /// CSS fit-tolerance: `normal` (1em), `infinite`, a length or a percentage.
+  public var fitTolerance: String {
+    get {
+      let value = getFloat(StyleKeys.FIT_TOLERANCE_VALUE)
+      switch getInt8(StyleKeys.FIT_TOLERANCE_TYPE) {
+      case 1: return "\(value / NSCMason.scale)px"
+      case 2: return "\(value * 100)%"
+      case 3: return "infinite"
+      default: return "normal"
+      }
+    }
+    set {
+      applyStyle(StyleWrite.Property.FIT_TOLERANCE, newValue)
+    }
+  }
+
   public var gridAutoFlow: GridAutoFlow {
     get {
       return GridAutoFlow(rawValue: getInt8(StyleKeys.GRID_AUTO_FLOW))!

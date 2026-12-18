@@ -1200,7 +1200,9 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
   case InlineBlock
   case InlineFlex
   case InlineGrid
-  
+  case GridLanes
+  case InlineGridLanes
+
   public typealias RawValue = Int8
   
   public var rawValue: RawValue {
@@ -1221,6 +1223,10 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
       return 6
     case .InlineGrid:
       return 7
+    case .GridLanes:
+      return 8
+    case .InlineGridLanes:
+      return 9
     }
   }
   
@@ -1243,6 +1249,10 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
       self = .InlineFlex
     case 7:
       self = .InlineGrid
+    case 8:
+      self = .GridLanes
+    case 9:
+      self = .InlineGridLanes
     default:
       return nil
     }
@@ -1267,6 +1277,10 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
       return "inline-flex"
     case .InlineGrid:
       return "inline-grid"
+    case .GridLanes:
+      return "grid-lanes"
+    case .InlineGridLanes:
+      return "inline-grid-lanes"
     }
   }
   
@@ -1803,6 +1817,50 @@ public enum FlexWrap: Int, RawRepresentable {
       return "balance"
     case .BalanceReverse:
       return "balance-reverse"
+    }
+  }
+}
+
+@objc(MasonGridLanesDirection)
+public enum GridLanesDirection: Int, RawRepresentable, CustomStringConvertible {
+  case Normal
+  case Row
+  case Column
+
+  public typealias RawValue = Int8
+
+  public var rawValue: RawValue {
+    switch self {
+    case .Normal:
+      return 0
+    case .Row:
+      return 1
+    case .Column:
+      return 2
+    }
+  }
+
+  public init?(rawValue: RawValue) {
+    switch rawValue {
+    case 0:
+      self = .Normal
+    case 1:
+      self = .Row
+    case 2:
+      self = .Column
+    default:
+      return nil
+    }
+  }
+
+  public var description: String {
+    switch self {
+    case .Normal:
+      return "normal"
+    case .Row:
+      return "row"
+    case .Column:
+      return "column"
     }
   }
 }

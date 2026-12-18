@@ -120,7 +120,7 @@ export class Text extends TextBase {
 
   private _laysOutChildren(): boolean {
     const display = this._styleHelper.display;
-    return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid';
+    return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid' || display === 'grid-lanes' || display === 'inline-grid-lanes';
   }
 
   private _hostItem(child: any, index: number) {

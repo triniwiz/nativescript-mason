@@ -363,7 +363,7 @@ All components that extend `View` support the following layout properties, setta
 | `display` | `Display` | `'flex'` | Layout mode |
 | `boxSizing` | `BoxSizing` | — | Box model calculation |
 
-**Display values:** `'none'` | `'flex'` | `'grid'` | `'block'` | `'inline'` | `'inline-block'` | `'inline-flex'` | `'inline-grid'`
+**Display values:** `'none'` | `'flex'` | `'grid'` | `'block'` | `'inline'` | `'inline-block'` | `'inline-flex'` | `'inline-grid'` | `'grid-lanes'` | `'inline-grid-lanes'`
 
 **BoxSizing values:** `'border-box'` | `'content-box'`
 
@@ -550,8 +550,12 @@ If you want transforms to be driven from the native style buffer (Rust) and casc
 | `gridRowStart` | `string` | Row start line |
 | `gridRowEnd` | `string` | Row end line |
 | `gridArea` | `string` | Shorthand for row/column start/end or named area |
+| `gridLanesDirection` | `GridLanesDirection` | Lane axis for `display: grid-lanes` |
+| `fitTolerance` | `string` | How close lanes must be to count as tied (`normal` = 1em, `infinite`, length, %) |
 
 **GridAutoFlow values:** `'row'` | `'column'` | `'row dense'` | `'column dense'` | `'dense'`
+
+**GridLanesDirection values:** `'normal'` | `'row'` | `'column'`
 
 #### Example: Grid Layout
 
@@ -865,7 +869,8 @@ type DimensionLength = LengthAuto
 
 ```typescript
 type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline'
-             | 'inline-block' | 'inline-flex' | 'inline-grid';
+             | 'inline-block' | 'inline-flex' | 'inline-grid'
+             | 'grid-lanes' | 'inline-grid-lanes';
 ```
 
 ### Position

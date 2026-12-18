@@ -31,5 +31,6 @@ object StyleWrite {
     const val WORD_SPACING = 25
     const val FONT_STRETCH = 26
     const val FONT_VARIANT_NUMERIC = 27
+    const val FIT_TOLERANCE = 28
   }
 }

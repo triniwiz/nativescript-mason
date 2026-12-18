@@ -533,6 +533,8 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonDisplay, "Display", open) {
   MasonDisplayInlineBlock = 5,
   MasonDisplayInlineFlex = 6,
   MasonDisplayInlineGrid = 7,
+  MasonDisplayGridLanes = 8,
+  MasonDisplayInlineGridLanes = 9,
 };
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonFlexDirection, "FlexDirection", open) {
@@ -561,6 +563,12 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonGridAutoFlowWrap, "GridAutoFlow", open)
   MasonGridAutoFlowWrapColumn = 1,
   MasonGridAutoFlowWrapRowDense = 2,
   MasonGridAutoFlowWrapColumnDense = 3,
+};
+
+typedef SWIFT_ENUM_NAMED(NSInteger, MasonGridLanesDirection, "GridLanesDirection", open) {
+  MasonGridLanesDirectionNormal = 0,
+  MasonGridLanesDirectionRow = 1,
+  MasonGridLanesDirectionColumn = 2,
 };
 
 SWIFT_ENUM_FWD_DECL(NSInteger, MasonGridPlacementCompatType)
@@ -1553,6 +1561,9 @@ SWIFT_CLASS_NAMED("MasonStyle")
 @property (nonatomic, copy) NSString * _Nonnull transform;
 @property (nonatomic, copy) NSString * _Nonnull gridAutoRows;
 @property (nonatomic, copy) NSString * _Nonnull gridAutoColumns;
+@property (nonatomic) enum MasonGridLanesDirection gridLanesDirection;
+/// CSS fit-tolerance: <code>normal</code> (1em), <code>infinite</code>, a length or a percentage.
+@property (nonatomic, copy) NSString * _Nonnull fitTolerance;
 @property (nonatomic) enum MasonGridAutoFlowWrap gridAutoFlow;
 @property (nonatomic, copy) NSString * _Nonnull gridColumn;
 @property (nonatomic, copy) NSString * _Nonnull gridColumnStart;
@@ -2860,6 +2871,8 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonDisplay, "Display", open) {
   MasonDisplayInlineBlock = 5,
   MasonDisplayInlineFlex = 6,
   MasonDisplayInlineGrid = 7,
+  MasonDisplayGridLanes = 8,
+  MasonDisplayInlineGridLanes = 9,
 };
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonFlexDirection, "FlexDirection", open) {
@@ -2888,6 +2901,12 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonGridAutoFlowWrap, "GridAutoFlow", open)
   MasonGridAutoFlowWrapColumn = 1,
   MasonGridAutoFlowWrapRowDense = 2,
   MasonGridAutoFlowWrapColumnDense = 3,
+};
+
+typedef SWIFT_ENUM_NAMED(NSInteger, MasonGridLanesDirection, "GridLanesDirection", open) {
+  MasonGridLanesDirectionNormal = 0,
+  MasonGridLanesDirectionRow = 1,
+  MasonGridLanesDirectionColumn = 2,
 };
 
 SWIFT_ENUM_FWD_DECL(NSInteger, MasonGridPlacementCompatType)
@@ -3880,6 +3899,9 @@ SWIFT_CLASS_NAMED("MasonStyle")
 @property (nonatomic, copy) NSString * _Nonnull transform;
 @property (nonatomic, copy) NSString * _Nonnull gridAutoRows;
 @property (nonatomic, copy) NSString * _Nonnull gridAutoColumns;
+@property (nonatomic) enum MasonGridLanesDirection gridLanesDirection;
+/// CSS fit-tolerance: <code>normal</code> (1em), <code>infinite</code>, a length or a percentage.
+@property (nonatomic, copy) NSString * _Nonnull fitTolerance;
 @property (nonatomic) enum MasonGridAutoFlowWrap gridAutoFlow;
 @property (nonatomic, copy) NSString * _Nonnull gridColumn;
 @property (nonatomic, copy) NSString * _Nonnull gridColumnStart;

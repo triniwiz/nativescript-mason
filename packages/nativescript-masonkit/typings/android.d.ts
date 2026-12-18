@@ -6563,6 +6563,8 @@ declare module org {
 						public static InlineBlock: org.nativescript.mason.masonkit.enums.Display;
 						public static InlineFlex: org.nativescript.mason.masonkit.enums.Display;
 						public static InlineGrid: org.nativescript.mason.masonkit.enums.Display;
+						public static GridLanes: org.nativescript.mason.masonkit.enums.Display;
+						public static InlineGridLanes: org.nativescript.mason.masonkit.enums.Display;
 						public static ListItem: org.nativescript.mason.masonkit.enums.Display;
 						public static valueOf(value: string): org.nativescript.mason.masonkit.enums.Display;
 						public static getEntries(): any;

@@ -12,7 +12,8 @@ use crate::utils::{
     clear_from_enum, clear_to_enum, direction_from_enum, direction_to_enum, display_from_enum,
     display_mode_from_enum, display_mode_to_enum, display_to_enum, flex_direction_from_enum,
     flex_direction_to_enum, flex_wrap_from_enum, flex_wrap_to_enum, float_from_enum, float_to_enum,
-    grid_auto_flow_from_enum, grid_auto_flow_to_enum, object_to_enum, overflow_from_enum,
+    grid_auto_flow_from_enum, grid_auto_flow_to_enum, grid_lanes_direction_from_enum,
+    grid_lanes_direction_to_enum, object_to_enum, overflow_from_enum,
     overflow_to_enum, position_from_enum, position_to_enum, text_align_from_enum,
     text_align_to_enum,
 };
@@ -30,7 +31,7 @@ use taffy::{
     AbsoluteAxis, AlignContent, AlignItems, AlignSelf, BlockContainerStyle, BlockItemStyle,
     BoxGenerationMode, BoxSizing, Clear, CompactLength, CoreStyle, Dimension, Direction, Display,
     FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
-    GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridItemStyle, GridPlacement,
+    FitTolerance, GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridLanesDirection, GridItemStyle, GridPlacement,
     GridTemplateArea, GridTemplateComponent, GridTemplateRepetition, JustifyContent, JustifyItems,
     JustifySelf, LengthPercentage, LengthPercentageAuto, Line, Point, Position, Rect, Size,
     TextAlign, TrackSizingFunction,
@@ -662,7 +663,9 @@ pub enum StyleKeys {
     PSEUDO_SET_MASK_LOW = 398,  // i64 (398-405)
     PSEUDO_SET_MASK_HIGH = 406, // i64 (406-413)
 
-    // 414-418 free.
+    GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
+    FIT_TOLERANCE_TYPE = 415,   // 0 normal (1em), 1 length, 2 percent, 3 infinite
+    // 416-418 free.
     FONT_VARIANT_NUMERIC = 419, // bitmask
     FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -780,6 +783,7 @@ pub enum StyleKeys {
     MAX_HEIGHT_CALC_LENGTH = 816,     // f32 (816-819)
     GAP_ROW_CALC_LENGTH = 820,        // f32 (820-823)
     GAP_COLUMN_CALC_LENGTH = 824,     // f32 (824-827)
+    FIT_TOLERANCE_VALUE = 828,        // f32 (828-831)
     // </style-keys:offsets>
 }
 
@@ -917,6 +921,8 @@ bitflags! {
         const TEXT_COMBINE_UPRIGHT = 1u128 << 83;
         const TEXT_SPACING_TRIM = 1u128 << 84;
         const VISIBILITY = 1u128 << 85;
+        const GRID_LANES_DIRECTION = 1u128 << 86;
+        const FIT_TOLERANCE = 1u128 << 87;
         // </style-keys:state>
     }
 }
@@ -2647,6 +2653,60 @@ impl Style {
         )
     }
 
+    pub fn get_grid_lanes_direction(&self) -> GridLanesDirection {
+        grid_lanes_direction_from_enum(get_style_data_i8(self.data(), StyleKeys::GRID_LANES_DIRECTION))
+            .unwrap_or(GridLanesDirection::Normal)
+    }
+
+    pub fn set_grid_lanes_direction(&mut self, value: GridLanesDirection) {
+        self.prepare_mut();
+        set_style_data_i8(
+            self.data_mut(),
+            StyleKeys::GRID_LANES_DIRECTION,
+            grid_lanes_direction_to_enum(value),
+        )
+    }
+
+    /// `fit-tolerance`, or `None` for `normal` (1em of the node's font size).
+    pub fn get_fit_tolerance(&self) -> Option<FitTolerance> {
+        let data = self.data();
+        let value = get_style_data_f32(data, StyleKeys::FIT_TOLERANCE_VALUE);
+        match get_style_data_i8(data, StyleKeys::FIT_TOLERANCE_TYPE) {
+            1 => Some(FitTolerance::length(value)),
+            2 => Some(FitTolerance::percent(value)),
+            3 => Some(FitTolerance::INFINITE),
+            _ => None,
+        }
+    }
+
+    /// Lengths are device px, percents a fraction; `None` is `normal`.
+    pub fn set_fit_tolerance(&mut self, value: Option<FitTolerance>) {
+        self.prepare_mut();
+        let (t, v) = match value {
+            None => (0, 0.0),
+            Some(t) if t == FitTolerance::INFINITE => (3, 0.0),
+            Some(t) => {
+                let raw = t.0.into_raw();
+                if raw.tag() == CompactLength::PERCENT_TAG {
+                    (2, raw.value())
+                } else {
+                    (1, raw.value())
+                }
+            }
+        };
+        let data = self.data_mut();
+        set_style_data_i8(data, StyleKeys::FIT_TOLERANCE_TYPE, t);
+        set_style_data_f32(data, StyleKeys::FIT_TOLERANCE_VALUE, v);
+    }
+
+    /// Whether layout needs this node's font size to resolve `fit-tolerance: normal`.
+    #[inline(always)]
+    pub fn has_em_fit_tolerance(&self) -> bool {
+        let data = self.data();
+        get_style_data_i8(data, StyleKeys::DISPLAY) == display_to_enum(Display::GridLanes)
+            && get_style_data_i8(data, StyleKeys::FIT_TOLERANCE_TYPE) == 0
+    }
+
     pub fn get_grid_name(&self) -> Option<&str> {
         self.grid().grid_area.as_deref()
     }
@@ -3350,6 +3410,18 @@ impl GridContainerStyle for Style {
     #[inline(always)]
     fn grid_auto_flow(&self) -> GridAutoFlow {
         self.get_grid_auto_flow()
+    }
+
+    #[inline(always)]
+    fn grid_lanes_direction(&self) -> GridLanesDirection {
+        self.get_grid_lanes_direction()
+    }
+
+    #[inline(always)]
+    fn fit_tolerance(&self) -> FitTolerance {
+        self.get_fit_tolerance().unwrap_or_else(|| {
+            FitTolerance::length(DEFAULT_FONT_SIZE * self.get_device_scale())
+        })
     }
 
     #[inline(always)]
