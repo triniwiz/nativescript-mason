@@ -266,6 +266,10 @@ pub unsafe extern "C" fn mason_gtk_layout(el: W) {
         s[1] = l.location.y;
         s[2] = l.size.width;
         s[3] = l.size.height;
+        s[4] = l.margin.top;
+        s[5] = l.margin.right;
+        s[6] = l.margin.bottom;
+        s[7] = l.margin.left;
     });
 }
 

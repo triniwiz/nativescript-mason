@@ -4377,6 +4377,46 @@ if (__ANDROID__ || __APPLE__) (ViewBase.prototype as any)._eagerNativeSetters = 
 // UA heading font sizes by TextType (h1 to h6), in em of the parent's font size.
 export const UA_FONT_SCALE: Record<number, number> = { 4: 2, 5: 1.5, 6: 1.17, 7: 1, 8: 0.83, 9: 0.67 };
 
+// Margins Mason resolved in its last layout, in device px: top, right, bottom, left.
+function computedMargins(view: any): number[] | null {
+  const native = view[native_] as any;
+  if (!native) return null;
+  if (__WINDOWS__ || __LINUX__) {
+    let dips: number[] | null = null;
+    if (__WINDOWS__) {
+      const l = native.Node?.GetShallowLayout?.();
+      if (l) dips = [l.MarginTop, l.MarginRight, l.MarginBottom, l.MarginLeft];
+    } else {
+      dips = native.Margins?.() ?? null;
+    }
+    // These engines lay out in DIPs.
+    return dips && dips.map((v) => Utils.layout.toDevicePixels(v));
+  }
+  if (__ANDROID__) {
+    const node = native.getNode?.();
+    return node ? [node.getComputedMarginTop(), node.getComputedMarginRight(), node.getComputedMarginBottom(), node.getComputedMarginLeft()] : null;
+  }
+  const node = native.node ?? (__IOS__ ? view.ios?.node : undefined);
+  if (!node) return null;
+  const l = node.computedLayout;
+  return l ? [l.marginTop, l.marginRight, l.marginBottom, l.marginLeft] : null;
+}
+
+// core fills effectiveMargin* only for views its layouts measure, and always before reading
+// them, so a value it set wins. The rest report Mason's margins, which is what the inspector reads.
+['effectiveMarginTop', 'effectiveMarginRight', 'effectiveMarginBottom', 'effectiveMarginLeft'].forEach((name, side) => {
+  const set = Symbol(name);
+  Object.defineProperty(ViewBase.prototype, name, {
+    configurable: true,
+    get(this: any) {
+      return this[set] ?? computedMargins(this)?.[side] ?? 0;
+    },
+    set(this: any, value: number) {
+      this[set] = value;
+    },
+  });
+});
+
 // core's ValueSource.Inherited
 const INHERITED_SOURCE = 1;
 

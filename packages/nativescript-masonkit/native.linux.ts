@@ -152,6 +152,12 @@ export class Element extends PointerBase {
     return { x: scratch[0], y: scratch[1], width: scratch[2], height: scratch[3] };
   }
 
+  /** Margins from the last layout: top, right, bottom, left. */
+  Margins(): number[] {
+    mason_gtk_layout(this);
+    return [scratch[4], scratch[5], scratch[6], scratch[7]];
+  }
+
   get ActualWidth(): number {
     mason_gtk_layout(this);
     return scratch[2];
