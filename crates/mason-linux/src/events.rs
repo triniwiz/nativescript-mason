@@ -139,7 +139,10 @@ pub(crate) fn parent(el: &Element) -> Option<Element> {
     el.text_state()
         .as_ref()
         .and_then(|s| s.host.upgrade())
-        .or_else(|| Element::mason_parent(el.upcast_ref()))
+        .or_else(|| {
+            let host = Element::mason_parent(el.upcast_ref())?;
+            crate::text::holder(&host, el.upcast_ref()).or(Some(host))
+        })
 }
 
 /// The Mason element chain from `el` up, nested texts through their hosts.
@@ -197,7 +200,7 @@ pub fn dispatch(target: &Element, init: EventInit) -> Event {
 }
 
 /// The widget a GTK controller for `el` goes on: a nested text is drawn by its host.
-fn anchor(el: &Element) -> Element {
+pub(crate) fn anchor(el: &Element) -> Element {
     if el.text_state().is_some() {
         crate::text::top_host(el)
     } else {

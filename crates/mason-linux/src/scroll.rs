@@ -166,13 +166,22 @@ pub fn into_view(el: &Element, block: i32, inline: i32) {
         3 => start + size - page,
         _ => start,
     };
-    let mut cur = el.parent();
+    let host = events::anchor(el);
+    let nested = (host != *el).then(|| {
+        let rects = crate::text::rects_of(&host, el);
+        rects.into_iter().reduce(|a, b| a.union(&b)).unwrap_or_else(graphene::Rect::zero)
+    });
+    let bounds_in = |to: &gtk::Widget| match &nested {
+        Some(r) => host.compute_transform(to).map(|m| m.transform_bounds(r)),
+        None => el.compute_bounds(to),
+    };
+    let mut cur = host.parent();
     while let Some(w) = cur {
         if let Some(scroller) = w
             .downcast_ref::<Element>()
             .filter(|e| active(e))
         {
-            if let Some(b) = el.compute_bounds(scroller) {
+            if let Some(b) = bounds_in(scroller.upcast_ref()) {
                 let (ox, oy) = offset(scroller);
                 let (cw, ch) = client_size(scroller);
                 let [bt, _, _, bl] = BoxGeometry::of(scroller).border;
@@ -196,7 +205,7 @@ pub fn into_view(el: &Element, block: i32, inline: i32) {
         } else if let Ok(s) = w.clone().downcast::<gtk::ScrolledWindow>() {
             let viewport = s.child().and_downcast::<gtk::Viewport>();
             if let Some(content) = viewport.and_then(|v| v.child()) {
-                if let Some(b) = el.compute_bounds(&content) {
+                if let Some(b) = bounds_in(&content) {
                     let (v, h) = (s.vadjustment(), s.hadjustment());
                     v.set_value(target(
                         v.value(),

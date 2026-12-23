@@ -157,6 +157,7 @@
     <ClInclude Include="Events.h" />
     <ClInclude Include="Focus.h" />
     <ClInclude Include="InlineAutomationPeer.h" />
+    <ClInclude Include="InlineStop.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -189,6 +190,7 @@
     <ClCompile Include="Events.cpp" />
     <ClCompile Include="Focus.cpp" />
     <ClCompile Include="InlineAutomationPeer.cpp" />
+    <ClCompile Include="InlineStop.cpp" />
     <ClCompile Include="exports.cpp" />
     <!-- cppwinrt generates module.g.cpp (DllGetActivationFactory / DllCanUnloadNow) under
          "Generated Files\"; a hand-authored project must compile it explicitly. NotUsing: it is
@@ -224,6 +226,7 @@
     <Midl Include="TextAutomationPeer.idl" />
     <Midl Include="SummaryAutomationPeer.idl" />
     <Midl Include="InlineAutomationPeer.idl" />
+    <Midl Include="InlineStop.idl" />
   </ItemGroup>
 
   <ItemGroup>

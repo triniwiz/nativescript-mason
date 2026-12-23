@@ -144,7 +144,7 @@ On Windows and Linux, keyboard focus works as it does on the web. Buttons, input
 
 A focused element shows a ring when the focus came from the keyboard. Styling it with `:focus` or `:focus-visible` replaces the ring, see [Pseudo-classes](/styling/#pseudo-classes).
 
-Limits: a link or `tabindex` element drawn inline inside another text can't take focus, and on Xbox only buttons and inputs can.
+Links and `tabindex` elements inside a paragraph are focused like any other, in reading order. On Xbox, only buttons, inputs and those inline elements can take focus.
 
 ## Pointer events
 

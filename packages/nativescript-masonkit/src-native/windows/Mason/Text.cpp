@@ -31,6 +31,7 @@
 #include "Css.h"
 #include "Events.h"
 #include "Focus.h"
+#include "InlineStop.h"
 #include "Node.h"
 
 using namespace winrt;
@@ -756,12 +757,7 @@ namespace winrt::NativeScript::Mason::implementation
         // over the button takes it (and draws the focus ring), arranged to the button's size.
         m_focusProxy = muxc::ContentControl();
         m_focusProxy.IsTabStop(true);
-        m_focusProxy.UseSystemFocusVisuals(true);
-        // Xbox's focus look: one white ring just outside the button (not UWP's black/white pair).
-        m_focusProxy.FocusVisualPrimaryBrush(muxm::SolidColorBrush(winrt::Windows::UI::Color{ 255, 255, 255, 255 }));
-        m_focusProxy.FocusVisualPrimaryThickness({ 2, 2, 2, 2 });
-        m_focusProxy.FocusVisualSecondaryThickness({ 0, 0, 0, 0 });
-        m_focusProxy.FocusVisualMargin({ -4, -4, -4, -4 });
+        mason_focus::StyleRing(m_focusProxy);
         m_focusProxy.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
         m_focusProxy.VerticalContentAlignment(mux::VerticalAlignment::Stretch);
         Children().Append(m_focusProxy);
@@ -807,7 +803,12 @@ namespace winrt::NativeScript::Mason::implementation
 
     mux::UIElement Text::FocusStop()
     {
-        if (m_inlineOwner) return nullptr;
+        if (m_inlineOwner)
+        {
+            auto* host = TopHost();
+            if (!m_stop || m_stop.Parent() != host->get_strong().as<mux::DependencyObject>()) host->SyncStops();
+            return m_stop;
+        }
 #ifdef NS_XAML_UWP
         return m_focusProxy;
 #else
@@ -1216,6 +1217,7 @@ namespace winrt::NativeScript::Mason::implementation
             auto* child = winrt::get_self<implementation::Text>(entry.text);
             if (child->m_inlineOwner && child->m_inlineOwner != this) child->m_inlineOwner->RemoveInlineText(entry.text);
             if (auto panel = child->Parent().try_as<muxc::Panel>()) implementation::Css::RemoveChild(panel, entry.text);
+            child->DropStops();
             child->m_inlineOwner = this;
             child->AdoptBoxes(child, host);
         }
@@ -1247,6 +1249,7 @@ namespace winrt::NativeScript::Mason::implementation
         // What it built while joined has no marker or box nodes of its own.
         child->m_builtValid = false;
         child->RequestRebuild();
+        if (mason_focus::IsFocusable(entry.text)) mason_focus::ApplyStop(entry.text);
     }
 
     bool Text::HoldsAny(std::vector<Entry> const& entries) const
@@ -1289,6 +1292,7 @@ namespace winrt::NativeScript::Mason::implementation
         if (impl == this) return;
         std::erase_if(m_runs, [&](Entry const& e) { return e.text == child; });
         m_runs.insert(m_runs.begin() + ClampIndex(index), Entry{ nullptr, child });
+        impl->DropStops();
         impl->m_inlineOwner = this;
         auto* host = TopHost();
         impl->AdoptBoxes(impl, host);
@@ -1777,7 +1781,9 @@ namespace winrt::NativeScript::Mason::implementation
                 p.text += L'\uFFFC';
                 p.boxes.push_back(box);
                 boxNodes.push_back(node);
-                m_pieces.push_back({ box.position, 1, b.box, true });
+                winrt::Windows::Foundation::IInspectable owner{ nullptr };
+                if (b.owner) owner = const_cast<Text*>(b.owner)->get_strong().as<winrt::Windows::Foundation::IInspectable>();
+                m_pieces.push_back({ box.position, 1, b.box, true, owner });
                 continue;
             }
             if (b.isBreak)
@@ -1896,6 +1902,7 @@ namespace winrt::NativeScript::Mason::implementation
         if (!m_inlinesDirty) return;
         m_inlinesDirty = false;
         RebuildInlines();
+        SyncStops();
     }
 
     void Text::InvalidateText()
@@ -1921,10 +1928,7 @@ namespace winrt::NativeScript::Mason::implementation
         {
             for (auto const& child : Children())
             {
-                if (m_text && child == m_text) continue;
-#ifdef NS_XAML_UWP
-                if (m_focusProxy && child == m_focusProxy) continue;
-#endif
+                if (IsOwnChild(child)) continue;
                 if (!child.try_as<nsm::IMasonElement>() && !mason_panel::ScrollContentOf(child))
                 {
                     if (auto fe = child.try_as<mux::FrameworkElement>()) mason_panel::SyncForeignBox(NodeOfBox(child), fe);
@@ -2548,6 +2552,7 @@ namespace winrt::NativeScript::Mason::implementation
         }
         if (m_itemsSynced) ArrangeItems();
         else ArrangeBoxes();
+        ArrangeStops();
 #ifdef NS_XAML_UWP
         if (m_focusProxy)
         {
@@ -2736,7 +2741,7 @@ namespace winrt::NativeScript::Mason::implementation
 #ifdef NS_XAML_UWP
         if (m_focusProxy && child == m_focusProxy) return true;
 #endif
-        return false;
+        return !m_stops.empty() && child.try_as<nsm::InlineStop>();
     }
 
     void Text::LaysOutChildren(bool value)
@@ -2884,10 +2889,7 @@ namespace winrt::NativeScript::Mason::implementation
         };
         for (auto const& child : children)
         {
-            if (m_text && child == m_text) continue;
-#ifdef NS_XAML_UWP
-            if (m_focusProxy && child == m_focusProxy) continue;
-#endif
+            if (IsOwnChild(child)) continue;
             auto it = std::find(boxes.begin(), boxes.end(), child);
             const size_t index = static_cast<size_t>(it - boxes.begin());
             if (it == boxes.end() || index >= rects.size())
@@ -2910,6 +2912,152 @@ namespace winrt::NativeScript::Mason::implementation
         }
     }
 
+    void Text::ConfigureDrawn(IDWriteTextLayout* layout) const
+    {
+        mason_dwrite::Configure(layout, m_drawn.wrap ? DWRITE_WORD_WRAPPING_WHOLE_WORD : DWRITE_WORD_WRAPPING_NO_WRAP, m_drawn.maxWidth, m_drawn.flow);
+    }
+
+    void Text::CollectStops(std::vector<nsm::Text>& out) const
+    {
+        for (auto const& entry : m_runs)
+        {
+            auto* child = entry.text ? winrt::get_self<implementation::Text>(entry.text) : nullptr;
+            if (!child || child->IsHidden()) continue;
+            if (mason_focus::IsFocusable(entry.text)) out.push_back(entry.text);
+            child->CollectStops(out);
+        }
+    }
+
+    void Text::CollectOrder(std::vector<mux::UIElement>& out) const
+    {
+        for (auto const& entry : m_runs)
+        {
+            if (entry.box) out.push_back(entry.box);
+            if (!entry.text) continue;
+            auto* child = winrt::get_self<implementation::Text>(entry.text);
+            if (child->m_stop) out.push_back(child->m_stop);
+            child->CollectOrder(out);
+        }
+    }
+
+    void Text::DropStop(nsm::InlineStop const& stop)
+    {
+        mason_focus::Leave(stop);
+        if (auto text = winrt::get_self<implementation::InlineStop>(stop)->Element())
+        {
+            auto* impl = winrt::get_self<implementation::Text>(text);
+            if (impl->m_stop == stop) impl->m_stop = nullptr;
+        }
+        uint32_t index = 0;
+        if (Children().IndexOf(stop, index)) Children().RemoveAt(index);
+    }
+
+    void Text::DropStops()
+    {
+        for (auto const& stop : std::exchange(m_stops, {})) DropStop(stop);
+    }
+
+    void Text::SyncStops()
+    {
+        if (m_inlineOwner) return;
+        std::vector<nsm::Text> wanted;
+        if (!m_itemized) CollectStops(wanted);
+        if (wanted.empty() && m_stops.empty()) return;
+        std::vector<nsm::InlineStop> stops;
+        std::vector<nsm::Text> added;
+        for (auto const& text : wanted)
+        {
+            auto* impl = winrt::get_self<implementation::Text>(text);
+            if (std::find(m_stops.begin(), m_stops.end(), impl->m_stop) == m_stops.end())
+            {
+                impl->m_stop = winrt::make<implementation::InlineStop>(text);
+                Children().Append(impl->m_stop);
+                added.push_back(text);
+            }
+            stops.push_back(impl->m_stop);
+        }
+        for (auto const& stop : std::exchange(m_stops, stops))
+        {
+            if (std::find(stops.begin(), stops.end(), stop) == stops.end()) DropStop(stop);
+        }
+        for (auto const& text : added) mason_focus::ApplyStop(text);
+
+        std::vector<mux::UIElement> order;
+        CollectOrder(order);
+        int64_t last = -1;
+        for (auto const& child : order)
+        {
+            uint32_t index = 0;
+            if (!Children().IndexOf(child, index)) continue;
+            if (index > last) last = index;
+            else Children().Move(index, static_cast<uint32_t>(last));
+        }
+        InvalidateArrange();
+    }
+
+    void Text::ArrangeStops()
+    {
+        for (auto const& stop : m_stops)
+        {
+            auto text = winrt::get_self<implementation::InlineStop>(stop)->Element();
+            const auto bounds = text ? InlineBounds(text) : Rect{};
+            stop.Measure({ bounds.Width, bounds.Height });
+            stop.Arrange(bounds);
+        }
+    }
+
+    Rect Text::InlineBounds(nsm::Text const& text)
+    {
+        Rect bounds{};
+        IDWriteTextLayout* layout = m_direct && m_drawnValid ? m_measureCache->layout.get() : nullptr;
+        if (!layout) return bounds;
+        auto lines = DrawnLines();
+        if (!lines) ConfigureDrawn(layout);
+        bool any = false;
+        auto add = [&](IDWriteTextLayout* from, uint32_t start, uint32_t length, float x, float y)
+        {
+            for (auto const& r : mason_atlas::RangeRects(from, start, length))
+            {
+                const Rect rect = FromLayout(x + r.left, y + r.top, r.width, r.height);
+                bounds = any ? mux::RectHelper::Union(bounds, rect) : rect;
+                any = true;
+            }
+        };
+        for (auto const& piece : m_pieces)
+        {
+            auto* inner = winrt::get_self<implementation::Text>(text);
+            auto holder = (piece.isBox ? piece.owner : piece.element).try_as<nsm::Text>();
+            auto* at = holder ? winrt::get_self<implementation::Text>(holder) : nullptr;
+            while (at && at != inner) at = at->m_inlineOwner;
+            if (!at) continue;
+            if (!lines)
+            {
+                add(layout, piece.start, piece.length, 0.0f, 0.0f);
+                continue;
+            }
+            for (auto const& line : *lines)
+            {
+                const uint32_t from = (std::max)(piece.start, line.start);
+                const uint32_t to = (std::min)(piece.start + piece.length, line.start + line.length);
+                if (line.layout && from < to) add(line.layout.get(), from - line.start, to - from, line.x, line.y);
+            }
+        }
+        return bounds;
+    }
+
+    winrt::Windows::Foundation::IInspectable Text::InlineElementOf(winrt::Windows::Foundation::IInspectable const& child) const
+    {
+        if (!m_stops.empty())
+        {
+            if (auto stop = child.try_as<nsm::InlineStop>()) return winrt::get_self<implementation::InlineStop>(stop)->Element();
+        }
+        for (auto const& piece : m_pieces)
+        {
+            if (piece.isBox && piece.element == child) return piece.owner;
+        }
+        return nullptr;
+    }
+
     winrt::Windows::Foundation::IInspectable Text::InlineElementAt(Point const& point)
     {
         if (!m_direct || m_pieces.empty() || !m_drawnValid) return nullptr;
@@ -2917,7 +3065,7 @@ namespace winrt::NativeScript::Mason::implementation
         IDWriteTextLayout* layout = c.layout.get();
         if (!layout) return nullptr;
         auto lines = DrawnLines();
-        if (!lines) mason_dwrite::Configure(layout, m_drawn.wrap ? DWRITE_WORD_WRAPPING_WHOLE_WORD : DWRITE_WORD_WRAPPING_NO_WRAP, m_drawn.maxWidth, m_drawn.flow);
+        if (!lines) ConfigureDrawn(layout);
         float x = 0.0f, y = 0.0f;
         if (!ToLayout(point, x, y)) return nullptr;
         std::vector<mason_dwrite::BoxRect> rects;
@@ -2955,7 +3103,7 @@ namespace winrt::NativeScript::Mason::implementation
         if (lines) mason_dwrite::BoxRects(*lines, c.paragraph.boxes, rects);
         else
         {
-            mason_dwrite::Configure(layout, m_drawn.wrap ? DWRITE_WORD_WRAPPING_WHOLE_WORD : DWRITE_WORD_WRAPPING_NO_WRAP, m_drawn.maxWidth, m_drawn.flow);
+            ConfigureDrawn(layout);
             mason_dwrite::BoxRects(layout, c.paragraph.boxes, rects);
         }
         std::wstring_view chars{ c.paragraph.text };
@@ -2979,7 +3127,7 @@ namespace winrt::NativeScript::Mason::implementation
             {
                 auto* impl = winrt::get_self<implementation::Text>(text);
                 if (impl == this) break;
-                if (impl->m_isLink || mason_events::HasListener(text, L"click"))
+                if (impl->m_isLink || impl->m_stop || mason_events::HasListener(text, L"click"))
                 {
                     target = text;
                     isLink = impl->m_isLink;
@@ -3035,11 +3183,8 @@ namespace winrt::NativeScript::Mason::implementation
         for (auto cur = target; cur;)
         {
             chain.push_back(cur);
-            auto text = cur.try_as<nsm::Text>();
-            auto* owner = text ? winrt::get_self<implementation::Text>(text)->m_inlineOwner : nullptr;
-            if (!owner || owner == this) break;
-            nsm::Text next = *owner;
-            cur = next;
+            cur = mason_events::ParentOf(cur);
+            if (cur == get_strong().as<winrt::Windows::Foundation::IInspectable>()) break;
         }
         auto contains = [](std::vector<winrt::Windows::Foundation::IInspectable> const& list, winrt::Windows::Foundation::IInspectable const& item)
         {

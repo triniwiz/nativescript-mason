@@ -2,11 +2,12 @@
 
 use crate::details;
 use crate::element::{is_internal, Element, Kind, ROLE_SUMMARY};
-use crate::events::{self, EventInit};
+use crate::events::{self, anchor, EventInit};
 use crate::scroll;
 use crate::text::{self, Entry};
 use gtk::gdk;
 use gtk::glib;
+use gtk::graphene;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use mason_core::style::StyleKeys;
@@ -27,6 +28,7 @@ thread_local! {
 #[derive(Default)]
 pub(crate) struct WindowFocus {
     focused: glib::WeakRef<Element>,
+    holder: glib::WeakRef<Element>,
     /// Held by Space until it's released.
     armed: glib::WeakRef<Element>,
     held: RefCell<HashSet<u32>>,
@@ -37,6 +39,8 @@ pub struct FocusState {
     tab_index: Cell<i32>,
     visible: Cell<bool>,
     ring: Cell<bool>,
+    /// The nested text this one holds GTK's focus for.
+    inline: glib::WeakRef<Element>,
 }
 
 impl Default for FocusState {
@@ -45,6 +49,7 @@ impl Default for FocusState {
             tab_index: Cell::new(UNSET),
             visible: Cell::new(false),
             ring: Cell::new(true),
+            inline: glib::WeakRef::new(),
         }
     }
 }
@@ -62,9 +67,36 @@ pub fn set_tab_index(el: &Element, value: i32) {
     sync(el);
 }
 
-pub fn sync(el: &Element) {
+fn takes_focus(el: &Element) -> bool {
     let native = el.kind() == Kind::Button || el.role() == ROLE_SUMMARY;
-    let focusable = native || (state(el).tab_index.get() != UNSET && !is_input(el));
+    native || (state(el).tab_index.get() != UNSET && !is_input(el))
+}
+
+fn host_of(el: &Element) -> Option<Element> {
+    Some(anchor(el)).filter(|host| host != el)
+}
+
+fn inline_focus(host: &Element) -> Option<Element> {
+    state(host).inline.upgrade().filter(|t| host_of(t).as_ref() == Some(host))
+}
+
+/// The focused element whose ring `el` draws over its content: the nearest that clips it, or the root.
+pub fn ring_in(el: &Element) -> Option<Element> {
+    let window = window_of(el)?;
+    let focused = window_state(&window)?.focused.upgrade().filter(draws_ring)?;
+    let above = |el: &Element| el.parent().and_downcast::<Element>();
+    let mut at = host_of(&focused).or_else(|| above(&focused)).unwrap_or_else(|| focused.clone());
+    while !at.overflow_clips() {
+        match above(&at) {
+            Some(parent) => at = parent,
+            None => break,
+        }
+    }
+    (at == *el).then_some(focused)
+}
+
+pub fn sync(el: &Element) {
+    let focusable = takes_focus(el) || state(el).inline.upgrade().is_some();
     if el.is_focusable() != focusable {
         el.set_focusable(focusable);
     }
@@ -85,13 +117,13 @@ pub fn draws_ring(el: &Element) -> bool {
 
 pub fn set_ring(el: &Element, on: bool) {
     if state(el).ring.replace(on) != on {
-        el.queue_draw();
+        anchor(el).queue_draw();
     }
 }
 
 pub fn focus(el: &Element) -> bool {
     if !is_input(el) {
-        return el.is_focusable() && take(el);
+        return takes_focus(el) && take(el, true);
     }
     crate::input::focus(el);
     let focused = el.focus_child().is_some();
@@ -101,16 +133,49 @@ pub fn focus(el: &Element) -> bool {
     focused
 }
 
-fn take(el: &Element) -> bool {
-    let focused = el.grab_focus();
-    if focused {
+fn take(el: &Element, reveal: bool) -> bool {
+    let host = anchor(el);
+    let Some(window) = window_of(&host) else {
+        return false;
+    };
+    state(&host).inline.set(Some(el).filter(|el| **el != host));
+    sync(&host);
+    let focused = host.is_focus() || host.grab_focus();
+    if !focused {
+        state(&host).inline.set(None);
+        sync(&host);
+        return false;
+    }
+    // GTK reports no change when the focus moves within one text
+    if let Some(state) = window_state(&window) {
+        focus_changed(&window, &state);
+    }
+    if reveal {
         scroll::into_view(el, 3, 3);
     }
-    focused
+    true
+}
+
+/// Follows a focused nested text to its new host, or drops the focus when it was removed.
+pub fn nested_left(host: &Element) {
+    let Some(nested) = inline_focus(host) else {
+        return;
+    };
+    let (host, nested) = (host.downgrade(), nested.downgrade());
+    glib::idle_add_local_full(glib::Priority::HIGH, move || {
+        let window = host.upgrade().filter(|h| h.is_focus()).and_then(|h| window_of(&h));
+        if let Some(window) = window.filter(|w| focused_element(w).is_none()) {
+            let moved = nested.upgrade().is_some_and(|t| takes_focus(&t) && take(&t, false));
+            if !moved {
+                RootExt::set_focus(&window, None::<&gtk::Widget>);
+            }
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 pub fn blur(el: &Element) {
-    if let Some(window) = window_of(el) {
+    if let Some(window) = window_of(&anchor(el)) {
         if focused_element(&window).as_ref() == Some(el) {
             RootExt::set_focus(&window, None::<&gtk::Widget>);
         }
@@ -123,27 +188,38 @@ pub fn press_prevented() {
 }
 
 /// Children in document order: a text's boxes follow its content, not the order they were added.
-fn tab_children(el: &Element) -> Vec<gtk::Widget> {
+fn tab_children(el: &Element) -> Vec<Stop> {
     let mut out = Vec::new();
     if !el.lays_out_children() {
-        boxes(el, &mut out);
+        inline_stops(el, &mut out);
         return out;
     }
     let mut child = el.first_child();
     while let Some(c) = child {
         child = c.next_sibling();
         if is_input(el) || !is_internal(&c) {
-            out.push(c);
+            out.push(Stop::Widget(c));
         }
     }
     out
 }
 
-fn boxes(el: &Element, out: &mut Vec<gtk::Widget>) {
+enum Stop {
+    Widget(gtk::Widget),
+    Inline(Element),
+}
+
+fn inline_stops(el: &Element, out: &mut Vec<Stop>) {
     for entry in text::entries(el) {
         match entry {
-            Entry::Box(b) => out.push(b),
-            Entry::Text(t) => boxes(&t, out),
+            Entry::Box(b) => out.push(Stop::Widget(b)),
+            Entry::Text(t) if t.style().u8(StyleKeys::DISPLAY) == 0 => {}
+            Entry::Text(t) => {
+                if takes_focus(&t) {
+                    out.push(Stop::Inline(t.clone()));
+                }
+                inline_stops(&t, out);
+            }
             Entry::Run(_) => {}
         }
     }
@@ -163,12 +239,16 @@ pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
         return false;
     }
     let hidden = el.style().u8(StyleKeys::VISIBILITY) != 0;
-    let stops = el.is_focusable() && !skips_tab(el) && !hidden;
+    let stops = takes_focus(el) && !skips_tab(el) && !hidden;
     let mut children = tab_children(el);
     if !forward {
         children.reverse();
     }
-    let at = inside.as_ref().and_then(|c| children.iter().position(|w| w == c));
+    let nested = inline_focus(el).filter(|_| el.is_focus());
+    let at = children.iter().position(|stop| match stop {
+        Stop::Widget(w) => inside.as_ref() == Some(w),
+        Stop::Inline(t) => nested.as_ref() == Some(t),
+    });
     let first = at.unwrap_or(0);
     if at.is_none() {
         if el.is_focus() {
@@ -176,16 +256,20 @@ pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
                 return false;
             }
         } else if forward && stops {
-            return take(el);
+            return take(el, true);
         }
     }
-    if children[first.min(children.len())..].iter().any(|c| c.child_focus(direction)) {
+    let moved = children[first.min(children.len())..].iter().any(|stop| match stop {
+        Stop::Widget(w) => w.child_focus(direction),
+        Stop::Inline(t) => nested.as_ref() != Some(t) && !skips_tab(t) && take(t, true),
+    });
+    if moved {
         if is_input(el) && inside.is_none() {
             scroll::into_view(el, 3, 3);
         }
         return true;
     }
-    !forward && stops && take(el)
+    !forward && stops && take(el, true)
 }
 
 fn window_of(widget: &impl IsA<gtk::Widget>) -> Option<gtk::Window> {
@@ -263,10 +347,10 @@ fn is_press(event: &gdk::Event) -> bool {
 }
 
 /// The Mason element holding the window's focus, an input for the control inside it.
-fn focused_element(window: &gtk::Window) -> Option<Element> {
+pub fn focused_element(window: &gtk::Window) -> Option<Element> {
     let widget = RootExt::focus(window)?;
     if let Some(el) = Element::from_widget(&widget) {
-        return Some(el);
+        return inline_focus(&el).or_else(|| Some(el).filter(takes_focus));
     }
     Element::mason_parent(&widget).filter(is_input)
 }
@@ -274,6 +358,9 @@ fn focused_element(window: &gtk::Window) -> Option<Element> {
 /// Where key events start: the focus, or the topmost root when nothing has it, as on `<body>`.
 fn key_target(window: &gtk::Window, state: &WindowFocus) -> Option<Element> {
     if let Some(widget) = RootExt::focus(window) {
+        if let Some(el) = focused_element(window) {
+            return Some(el);
+        }
         return Element::from_widget(&widget).or_else(|| Element::mason_parent(&widget));
     }
     let roots = state.roots.borrow();
@@ -318,7 +405,7 @@ pub(crate) fn key_pressed(
     if events::dispatch(&target, init).default_prevented() {
         return glib::Propagation::Stop;
     }
-    if chord || !target.is_focus() {
+    if chord || focused_element(window).as_ref() != Some(&target) {
         return glib::Propagation::Proceed;
     }
     let (enter, space) = activation_keys(&target);
@@ -371,7 +458,7 @@ fn set_pressed(el: &Element, on: bool) {
     if el.has_listener("mason:active") {
         events::dispatch_quiet(el, "mason:active", if on { "1" } else { "0" });
     }
-    el.queue_draw();
+    anchor(el).queue_draw();
 }
 
 /// Whether Enter and Space activate a focused element. A `tabindex` alone doesn't make either do so.
@@ -405,11 +492,19 @@ fn pressed(window: &gtk::Window, event: &gdk::Event) {
             if is_input(&el) {
                 return;
             }
-            if el.is_focusable() {
-                if !el.is_focus() {
-                    el.grab_focus();
+            let point = window
+                .compute_point(&el, &graphene::Point::new((x - sx) as f32, (y - sy) as f32))
+                .filter(|_| el.text_state().is_some());
+            let hit = point.map(|p| text::hit_text(&el, p.x() as f64, p.y() as f64));
+            let mut target = Some(hit.unwrap_or_else(|| el.clone()));
+            while let Some(t) = target {
+                if takes_focus(&t) {
+                    if focused_element(window).as_ref() != Some(&t) {
+                        take(&t, false);
+                    }
+                    return;
                 }
-                return;
+                target = events::parent(&t).filter(|_| t != el);
             }
         } else if widget.is_focusable()
             && !widget.is::<gtk::ScrolledWindow>()
@@ -427,6 +522,12 @@ fn pressed(window: &gtk::Window, event: &gdk::Event) {
 fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
     // a test's window may never be active, without a keyboard on the seat
     let active = cfg!(test) || window.is_active();
+    let widget = RootExt::focus(window).and_then(|w| Element::from_widget(&w));
+    if let Some(old) = state.holder.upgrade().filter(|h| widget.as_ref() != Some(h)) {
+        self::state(&old).inline.set(None);
+        sync(&old);
+    }
+    state.holder.set(widget.as_ref().filter(|w| inline_focus(w).is_some()));
     let new = active.then(|| focused_element(window)).flatten();
     let old = state.focused.upgrade();
     if old == new {
@@ -436,7 +537,7 @@ fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
     disarm(state);
     if let Some(old) = &old {
         self::state(old).visible.set(false);
-        old.queue_draw();
+        anchor(old).queue_draw();
         raise(old, "blur", false, new.as_ref());
         raise(old, "focusout", true, new.as_ref());
     }
@@ -444,7 +545,7 @@ fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
         return;
     };
     self::state(&new).visible.set(is_input(&new) || KEYBOARD.with(|k| k.get()));
-    new.queue_draw();
+    anchor(&new).queue_draw();
     raise(&new, "focus", false, old.as_ref());
     raise(&new, "focusin", true, old.as_ref());
 }
