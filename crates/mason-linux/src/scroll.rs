@@ -156,6 +156,80 @@ pub fn scroll_by(el: &Element, dx: f64, dy: f64) -> bool {
     scroll_to(el, x as f64 + dx, y as f64 + dy)
 }
 
+/// block / inline: 0 start, 1 center, 2 end, 3 nearest.
+pub fn into_view(el: &Element, block: i32, inline: i32) {
+    let target = |value: f64, page: f64, start: f64, size: f64, mode: i32| match mode {
+        1 => start - (page - size) / 2.0,
+        2 => start + size - page,
+        3 if start >= value && start + size <= value + page => value,
+        3 if start < value => start,
+        3 => start + size - page,
+        _ => start,
+    };
+    let mut cur = el.parent();
+    while let Some(w) = cur {
+        if let Some(scroller) = w
+            .downcast_ref::<Element>()
+            .filter(|e| active(e))
+        {
+            if let Some(b) = el.compute_bounds(scroller) {
+                let (ox, oy) = offset(scroller);
+                let (cw, ch) = client_size(scroller);
+                let [bt, _, _, bl] = BoxGeometry::of(scroller).border;
+                // bounds are in the scroller's (scrolled) coordinates
+                let y = target(
+                    oy as f64,
+                    ch,
+                    b.y() as f64 - bt as f64 + oy as f64,
+                    b.height() as f64,
+                    block,
+                );
+                let x = target(
+                    ox as f64,
+                    cw,
+                    b.x() as f64 - bl as f64 + ox as f64,
+                    b.width() as f64,
+                    inline,
+                );
+                scroll_to(scroller, x, y);
+            }
+        } else if let Ok(s) = w.clone().downcast::<gtk::ScrolledWindow>() {
+            let viewport = s.child().and_downcast::<gtk::Viewport>();
+            if let Some(content) = viewport.and_then(|v| v.child()) {
+                if let Some(b) = el.compute_bounds(&content) {
+                    let (v, h) = (s.vadjustment(), s.hadjustment());
+                    v.set_value(target(
+                        v.value(),
+                        v.page_size(),
+                        b.y() as f64,
+                        b.height() as f64,
+                        block,
+                    ));
+                    h.set_value(target(
+                        h.value(),
+                        h.page_size(),
+                        b.x() as f64,
+                        b.width() as f64,
+                        inline,
+                    ));
+                }
+            }
+        }
+        cur = w.parent();
+    }
+}
+
+/// How far a GtkScrolledWindow has scrolled the content element it holds, whose own box stays put.
+pub fn viewport_offset(el: &Element) -> (f32, f32) {
+    match el.parent().and_downcast::<gtk::Viewport>() {
+        Some(v) => {
+            let value = |a: Option<gtk::Adjustment>| a.map_or(0.0, |a| a.value() as f32);
+            (value(v.hadjustment()), value(v.vadjustment()))
+        }
+        None => (0.0, 0.0),
+    }
+}
+
 /// GtkScrolledWindow's step: the page size to the power 2/3.
 fn step(el: &Element) -> (f64, f64) {
     let (w, h) = client_size(el);

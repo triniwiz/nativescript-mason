@@ -14,8 +14,6 @@ namespace NativeScript.Mason
         // Dims a held button; off when it styles :active itself.
         Boolean DimsWhenPressed;
         // Whether a button takes keyboard/gamepad focus (HTML's tabindex="-1" turns it off): for
-        // UIs that drive their buttons from the controller themselves.
-        Boolean TabStop;
         // A button activated by Enter, Space or UI Automation's Invoke.
         event XAML_NAMESPACE.RoutedEventHandler Invoked;
         Node Node{ get; };

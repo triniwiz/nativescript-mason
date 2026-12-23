@@ -196,6 +196,12 @@ declare namespace NativeScript.Mason {
     RemoveEventListener(element: any, type: string, id: number): void;
     // CSS pointer-events: 0 auto, 1 none (the element itself takes no input, its children still can).
     SetPointerEvents(element: any, value: number): void;
+    // INT32_MIN for an element without a tabindex.
+    SetTabIndex(element: any, value: number): void;
+    Focus(element: any): boolean;
+    Blur(element: any): void;
+    IsFocusVisible(element: any): boolean;
+    SetFocusRing(element: any, on: boolean): void;
     SetPointerCapture(element: any, pointerId: number): boolean;
     ReleasePointerCapture(element: any, pointerId: number): void;
     HasPointerCapture(element: any, pointerId: number): boolean;
@@ -285,8 +291,6 @@ declare namespace NativeScript.Mason {
     // A button: laid out as a button node, focusable, and exposed with the button role.
     static CreateButton(): Text;
     readonly IsButton: boolean;
-    /** Keyboard/gamepad focus stop (on UWP, its focus proxy). */
-    TabStop: boolean;
     // Dims a held button; off when it styles :active itself.
     DimsWhenPressed: boolean;
     // A button activated by Enter, Space or UI Automation's Invoke (a RoutedEventHandler).

@@ -6,6 +6,7 @@
 #include "VisualApply.h"
 #include "BufferUtil.h"
 #include "Events.h"
+#include "Focus.h"
 #include "Text.h"
 #include "SummaryAutomationPeer.h"
 using namespace winrt;
@@ -119,6 +120,7 @@ namespace winrt::NativeScript::Mason::implementation
                 if (auto self = weak.get()) self->Activate();
             });
         }
+        mason_focus::Sync(get_strong().as<winrt::xaml::UIElement>());
         if (wasDetails || m_role == kDetails) HideClosedContent(true);
         // Its text was built before it was a summary: the marker goes in now.
         RefreshMarkers(*this);

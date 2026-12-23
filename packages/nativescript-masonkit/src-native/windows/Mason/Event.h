@@ -23,6 +23,7 @@ namespace winrt::NativeScript::Mason::implementation
             return files.empty() ? nullptr : winrt::single_threaded_vector<hstring>(std::vector<hstring>(files)).GetView();
         }
         hstring Key() const { return key; }
+        hstring Code() const { return code; }
         bool Repeat() const noexcept { return repeat; }
         bool CtrlKey() const noexcept { return ctrlKey; }
         bool ShiftKey() const noexcept { return shiftKey; }
@@ -64,6 +65,7 @@ namespace winrt::NativeScript::Mason::implementation
         hstring inputType;
         std::vector<hstring> files;
         hstring key;
+        hstring code;
         bool repeat{ false };
         bool ctrlKey{ false };
         bool shiftKey{ false };

@@ -276,6 +276,7 @@ export class A extends Text {
 
   set href(value: string) {
     this._href = value == null ? '' : String(value);
+    this._applyTabIndex();
     // The native side delivers a click only to registered listeners, so this has
     // to hold one of its own. Registering before the native view exists is fine:
     // ViewBase queues it and replays the queue on initNativeView.
@@ -284,6 +285,15 @@ export class A extends Text {
       // @ts-ignore — the renderers' event typing does not cover this.
       this.addEventListener('click', this.followHref);
     }
+  }
+
+  _defaultTabIndex(): number {
+    return this._href ? 0 : -1;
+  }
+
+  initNativeView() {
+    super.initNativeView();
+    if (this._href) this._applyTabIndex();
   }
 
   private followHref = (): void => {
@@ -491,6 +501,10 @@ export class Details extends BlockElement {
 /** `<summary>`: a tap opens or closes the `<details>` it heads. */
 @CSSType('summary')
 export class Summary extends BlockElement {
+  _defaultTabIndex(): number {
+    return 0;
+  }
+
   constructor() {
     super();
     // The native view handles the tap itself.

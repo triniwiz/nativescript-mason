@@ -40,6 +40,11 @@ namespace winrt::NativeScript::Mason::implementation
         void RemoveEventListener(winrt::xaml::UIElement const& element, hstring const& type, int64_t id);
         winrt::Windows::Foundation::IInspectable ElementFromPoint(winrt::xaml::UIElement const& element, float x, float y);
         void SetPointerEvents(winrt::xaml::UIElement const& element, int32_t value);
+        void SetTabIndex(winrt::xaml::UIElement const& element, int32_t value);
+        bool Focus(winrt::xaml::UIElement const& element);
+        void Blur(winrt::xaml::UIElement const& element);
+        bool IsFocusVisible(winrt::xaml::UIElement const& element);
+        void SetFocusRing(winrt::xaml::UIElement const& element, bool on);
         bool SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);
         void ReleasePointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);
         bool HasPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);

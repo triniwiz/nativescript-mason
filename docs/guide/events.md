@@ -57,10 +57,12 @@ In the Solid renderer, use the `on:` namespace (`on:click`, `on:input`, `on:scro
 | `click` (alias `tap`) | Any element with a listener, plus buttons and inputs | Yes |
 | `beforeinput`, `input` | `input`, `textarea` | Yes |
 | `change` | `input` (text, checkbox, radio, range, date and others) | Yes |
-| `focus`, `blur` | Text inputs | Yes |
+| `focus`, `blur` | Text inputs; on Windows and Linux any [focusable element](#keyboard-and-focus) | No |
+| `focusin`, `focusout` | Focusable elements on Windows and Linux | Yes |
 | `cancel` | Pickers dismissed without a choice (Android color input, Windows) | Yes |
 | `scroll`, `scrollend` | Scroll containers | No |
-| `keydown`, `compositionstart`, `compositionupdate`, `compositionend` | Text inputs on Windows | Yes |
+| `keydown`, `keyup` | The focused element on Windows and Linux | Yes |
+| `compositionstart`, `compositionupdate`, `compositionend` | Text inputs on Windows | Yes |
 | `toggle` | `details`, see [details and summary](/elements/details) | No |
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerover`, `pointerout`, `gotpointercapture`, `lostpointercapture` | Any element, see [Pointer events](#pointer-events) | Yes |
 | `pointerenter`, `pointerleave` | Any element | No |
@@ -108,7 +110,41 @@ zip.addEventListener('beforeinput', (e: InputEvent) => {
 });
 ```
 
-On Windows, `keydown` receives a `KeyboardEvent` (`key`, `repeat`, `ctrlKey`, `shiftKey`, `altKey`, `metaKey`) and the composition events receive a `CompositionEvent` (`data`).
+On Windows, the composition events receive a `CompositionEvent` (`data`).
+
+## Keyboard and focus
+
+On Windows and Linux, keyboard focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
+
+| `tabindex` | Focus |
+|---|---|
+| `0` or more | By <kbd>Tab</kbd>, a click or `focus()`. The order is always document order: positive values don't move an element ahead. |
+| Negative | By a click or `focus()` only |
+
+```html
+<div tabindex="0" on:keydown={onKey}>...</div>
+```
+
+`element.focus()` and `element.blur()` move focus from code. Focusing an element scrolls it into view, and a click outside every focusable element clears the focus.
+
+`keydown` and `keyup` start at the focused element, or at the topmost root when nothing has focus, and bubble. They receive a `KeyboardEvent`:
+
+| Member | Description |
+|---|---|
+| `key` | The character typed or the key's name, such as `a`, `Enter` or `ArrowLeft` |
+| `code` | The physical key whatever the layout, such as `KeyA` or `Space` |
+| `repeat` | `true` while the key is held down |
+| `ctrlKey`, `shiftKey`, `altKey`, `metaKey` | The modifiers held |
+
+`preventDefault()` on `keydown` stops what the key would do: type a character, move focus with <kbd>Tab</kbd> or activate a button.
+
+<kbd>Enter</kbd> and <kbd>Space</kbd> click a focused button or `<summary>`, and <kbd>Enter</kbd> follows a link. As in a browser, `tabindex` alone doesn't make a `<div>` clickable from the keyboard: use a `<button>`, or handle the keys yourself.
+
+`focus`, `blur`, `focusin` and `focusout` receive a `FocusEvent`, whose `relatedTarget` is the element the focus came from or goes to.
+
+A focused element shows a ring when the focus came from the keyboard. Styling it with `:focus` or `:focus-visible` replaces the ring, see [Pseudo-classes](/styling/#pseudo-classes).
+
+Limits: a link or `tabindex` element drawn inline inside another text can't take focus, and on Xbox only buttons and inputs can.
 
 ## Pointer events
 

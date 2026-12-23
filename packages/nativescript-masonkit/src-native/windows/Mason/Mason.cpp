@@ -6,6 +6,7 @@
 #include "Css.h"
 #include "PanelCore.h"
 #include "Events.h"
+#include "Focus.h"
 #include <winrt/Windows.Storage.Streams.h>
 
 using namespace winrt;
@@ -195,6 +196,31 @@ namespace winrt::NativeScript::Mason::implementation
     void Mason::SetPointerEvents(winrt::xaml::UIElement const& element, int32_t value)
     {
         mason_events::SetPointerEvents(element, value);
+    }
+
+    void Mason::SetTabIndex(winrt::xaml::UIElement const& element, int32_t value)
+    {
+        mason_focus::SetTabIndex(element, value);
+    }
+
+    bool Mason::Focus(winrt::xaml::UIElement const& element)
+    {
+        return mason_focus::Focus(element);
+    }
+
+    void Mason::Blur(winrt::xaml::UIElement const& element)
+    {
+        mason_focus::Blur(element);
+    }
+
+    bool Mason::IsFocusVisible(winrt::xaml::UIElement const& element)
+    {
+        return mason_focus::IsVisible(element);
+    }
+
+    void Mason::SetFocusRing(winrt::xaml::UIElement const& element, bool on)
+    {
+        mason_focus::SetRing(element, on);
     }
 
     bool Mason::SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId)

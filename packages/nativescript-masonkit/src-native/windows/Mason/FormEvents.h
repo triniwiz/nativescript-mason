@@ -8,6 +8,7 @@
 #include <winrt/Windows.System.h>
 #include "Event.h"
 #include "Events.h"
+#include "Focus.h"
 
 namespace mason_form
 {
@@ -41,6 +42,10 @@ namespace mason_form
         case VK_LWIN: case VK_RWIN: return L"Meta";
         case VK_CAPITAL: return L"CapsLock";
         case VK_NUMLOCK: return L"NumLock";
+        case VK_SCROLL: return L"ScrollLock";
+        case VK_PAUSE: return L"Pause";
+        case VK_SNAPSHOT: return L"PrintScreen";
+        case VK_APPS: return L"ContextMenu";
         default: break;
         }
         if (vk >= VK_F1 && vk <= VK_F24) return L"F" + winrt::to_hstring(vk - VK_F1 + 1);
@@ -51,6 +56,18 @@ namespace mason_form
         const int n = ToUnicodeEx(static_cast<UINT>(vk), scanCode, state, text, 8, 0x4, GetKeyboardLayout(0));
         if (n < 0) return L"Dead";
         return n > 0 ? winrt::hstring(text, static_cast<uint32_t>(n)) : winrt::hstring(L"Unidentified");
+    }
+
+    inline void FillKey(winrt::NativeScript::Mason::implementation::Event& e, mux::Input::KeyRoutedEventArgs const& args)
+    {
+        const auto status = args.KeyStatus();
+        e.key = KeyName(static_cast<int32_t>(args.Key()), status.ScanCode);
+        e.code = winrt::to_hstring(mason_key_code_name(status.ScanCode & 0xFF, status.IsExtendedKey));
+        e.repeat = status.WasKeyDown;
+        e.ctrlKey = Down(VK_CONTROL);
+        e.shiftKey = Down(VK_SHIFT);
+        e.altKey = Down(VK_MENU);
+        e.metaKey = Down(VK_LWIN) || Down(VK_RWIN);
     }
 
     inline void DescribeEdit(std::wstring_view before, std::wstring_view after, winrt::hstring& data, winrt::hstring& inputType)
@@ -178,12 +195,7 @@ namespace mason_form
                 if (!self) return;
                 self->AllowReveal();
                 auto e = winrt::make_self<winrt::NativeScript::Mason::implementation::Event>(L"keydown", true);
-                e->key = KeyName(static_cast<int32_t>(args.Key()), args.KeyStatus().ScanCode);
-                e->repeat = args.KeyStatus().WasKeyDown;
-                e->ctrlKey = Down(VK_CONTROL);
-                e->shiftKey = Down(VK_SHIFT);
-                e->altKey = Down(VK_MENU);
-                e->metaKey = Down(VK_LWIN) || Down(VK_RWIN);
+                FillKey(*e, args);
                 e->isComposing = self->composing;
                 if (!self->Dispatch(e, true))
                 {
@@ -204,17 +216,21 @@ namespace mason_form
                 }
                 if (!multiline && args.Key() == winrt::Windows::System::VirtualKey::Enter) self->Commit();
             });
-            hosted.GotFocus([weak](auto&&, auto&&)
-            {
-                if (auto self = weak.lock()) self->Dispatch(winrt::make_self<winrt::NativeScript::Mason::implementation::Event>(L"focus", false), false);
-            });
-            hosted.LostFocus([weak](auto&&, auto&&)
+            hosted.PreviewKeyUp([weak](auto&&, mux::Input::KeyRoutedEventArgs const& args)
             {
                 auto self = weak.lock();
                 if (!self) return;
-                self->Commit();
-                self->Dispatch(winrt::make_self<winrt::NativeScript::Mason::implementation::Event>(L"blur", false), false);
+                auto e = winrt::make_self<winrt::NativeScript::Mason::implementation::Event>(L"keyup", true);
+                FillKey(*e, args);
+                e->repeat = false;
+                e->isComposing = self->composing;
+                if (!self->Dispatch(e, true)) args.Handled(true);
             });
+            hosted.LostFocus([weak](auto&&, auto&&)
+            {
+                if (auto self = weak.lock()) self->Commit();
+            });
+            mason_focus::Watch(hosted);
 
             auto edited = [weak](winrt::hstring const& type) { if (auto self = weak.lock()) self->Edited(type); };
             auto editedAndCommitted = [weak](winrt::hstring const& type)

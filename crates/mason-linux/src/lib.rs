@@ -13,6 +13,9 @@ mod element;
 mod engine;
 mod events;
 mod ffi;
+mod focus;
+#[cfg(test)]
+mod focus_tests;
 mod fonts;
 #[cfg(test)]
 mod gtk_test;

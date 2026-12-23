@@ -466,6 +466,46 @@ class VBase extends ViewBase implements IViewBase {
   setPointerCapture(pointerId: number): void;
   releasePointerCapture(pointerId: number): void;
   hasPointerCapture(pointerId: number): boolean;
+
+  /**
+   * Desktop: 0 or more makes the element a Tab stop, in document order; a negative value leaves it
+   * to clicks and `focus()`. Buttons, inputs, `<summary>` and links with an `href` are stops already.
+   */
+  tabIndex: number;
+  /** `tabIndex` under its HTML name. */
+  tabindex: number;
+  focus(): boolean;
+  blur(): void;
+}
+
+/** DOM KeyboardEvent, raised for `keydown` and `keyup` at the focused element. */
+export interface KeyboardEvent {
+  readonly type: string;
+  readonly target: ViewBase | null;
+  readonly currentTarget: ViewBase | null;
+  /** The character typed or the key's name, such as `a`, `Enter` or `ArrowLeft`. */
+  readonly key: string;
+  /** The physical key, whatever the layout, such as `KeyA` or `Space`. */
+  readonly code: string;
+  readonly repeat: boolean;
+  readonly ctrlKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+}
+
+/** DOM FocusEvent, raised for `focus`, `blur`, `focusin` and `focusout`. */
+export interface FocusEvent {
+  readonly type: string;
+  readonly target: ViewBase | null;
+  readonly currentTarget: ViewBase | null;
+  /** The element the focus came from or goes to. */
+  readonly relatedTarget: ViewBase | null;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
 }
 
 /**

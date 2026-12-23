@@ -16,6 +16,7 @@ namespace NativeScript.Mason
         String InputType{ get; };
         Windows.Foundation.Collections.IVectorView<String> Files{ get; };
         String Key{ get; };
+        String Code{ get; };
         Boolean Repeat{ get; };
         Boolean CtrlKey{ get; };
         Boolean ShiftKey{ get; };
@@ -41,7 +42,7 @@ namespace NativeScript.Mason
         Double TiltX{ get; };
         Double TiltY{ get; };
         Double Twist{ get; };
-        // pointerover/out/enter/leave: the element the pointer came from or went to.
+        // Pointer and focus events: the element the pointer or the focus came from or went to.
         Object RelatedTarget{ get; };
         void PreventDefault();
         void StopPropagation();

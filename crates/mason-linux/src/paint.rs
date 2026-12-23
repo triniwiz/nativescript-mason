@@ -219,6 +219,18 @@ pub fn snapshot_element(el: &Element, s: &gtk::Snapshot) {
         }
         crate::mask::Plan::Mask => crate::mask::masked(el, s, &g, |s| paint_box(el, s, &g)),
     }
+    if crate::focus::draws_ring(el) {
+        paint_focus_ring(el, s, &g);
+    }
+}
+
+fn paint_focus_ring(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
+    const WIDTH: f32 = 2.0;
+    let mut ring = g.border_box();
+    ring.shrink(-WIDTH, -WIDTH, -WIDTH, -WIDTH);
+    let (sx, sy) = crate::scroll::viewport_offset(el);
+    ring.offset(sx, sy);
+    s.append_border(&ring, &[WIDTH; 4], &[rgba(0xFF005FCC); 4]);
 }
 
 pub fn push_filters(s: &gtk::Snapshot, filters: &[Filter]) -> usize {
@@ -253,6 +265,9 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let css = el.css_ref();
     let pushes = push_filters(s, &css.filters);
 
+    let (sx, sy) = crate::scroll::viewport_offset(el);
+    s.save();
+    s.translate(&graphene::Point::new(sx, sy));
     let outline = g.border_box();
     for shadow in css.shadows.iter().filter(|sh| !sh.inset) {
         s.append_outset_shadow(
@@ -308,10 +323,13 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         None => paint_border(s, &style, g),
     }
     drop(css);
+    s.restore();
 
     let clips = el.overflow_clips();
     if clips {
-        push_clip(s, &g.padding_box(), g.is_rounded());
+        let mut area = g.padding_box();
+        area.offset(sx, sy);
+        push_clip(s, &area, g.is_rounded());
     }
     match el.kind() {
         Kind::Text | Kind::Button => crate::text::snapshot(el, s, g),

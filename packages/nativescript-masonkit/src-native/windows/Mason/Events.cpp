@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Events.h"
 #include "Event.h"
+#include "Focus.h"
 #include "Text.h"
 #include "CssMask.h"
 #include "ScrollHost.h"
@@ -808,6 +809,7 @@ namespace mason_events
         if (type == L"click") HookTaps(element);
         else if (type == L"scroll" || type == L"scrollend") mason_scroll::Listen(element);
         else if (IsPointerType(type)) HookPointers(element);
+        else if (type == L"keydown" || type == L"keyup" || type == L"focus" || type == L"blur" || type == L"focusin" || type == L"focusout") mason_focus::Watch(element);
         return id;
     }
 
@@ -836,6 +838,10 @@ namespace mason_events
         if (!element) return nullptr;
         return ElementAtHost(element, element.TransformToVisual(nullptr).TransformPoint({ x, y }));
     }
+
+    IInspectable ParentOf(IInspectable const& element) { return ::ParentOf(element); }
+
+    mux::UIElement ContentOf(IInspectable const& source) { return ::ContentOf(source); }
 
     void HookTaps(mux::UIElement const& element)
     {
