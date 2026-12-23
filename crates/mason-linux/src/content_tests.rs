@@ -312,3 +312,33 @@ fn a_compute_applies_pending_children() {
         assert_eq!(shape(&host), ["\"hello\""]);
     });
 }
+
+#[test]
+fn blocks_beside_a_button_keep_their_border() {
+    on_gtk(|| {
+        let style = |el: &Element, block: &std::ffi::CStr| {
+            let widget = gtk::glib::translate::ToGlibPtr::to_glib_none(el.upcast_ref::<gtk::Widget>()).0;
+            unsafe { crate::ffi::mason_gtk_css_apply_declarations(widget, block.as_ptr(), 10.0, 20.0) };
+        };
+        let root = element(Kind::View, BLOCK);
+        let first = element(Kind::View, BLOCK);
+        append(&first, &run("first"));
+        append(&root, &first);
+        let button = element(Kind::Button, INLINE_BLOCK);
+        append(&button, &run("go"));
+        append(&root, &button);
+        let last = element(Kind::View, BLOCK);
+        append(&last, &run("last"));
+        append(&root, &last);
+        for el in [&first, &last] {
+            style(el, c"margin:6px;padding:8px;border:1px solid red");
+        }
+        for _ in 0..2 {
+            root.compute(AvailableSpace::Definite(300.0), AvailableSpace::MaxContent);
+            for el in [&first, &last] {
+                assert_eq!(engine::layout(el.node().id()).border.top, 1.0);
+            }
+            button.invalidate_layout();
+        }
+    });
+}

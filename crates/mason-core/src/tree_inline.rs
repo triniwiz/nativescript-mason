@@ -2210,9 +2210,14 @@ impl Tree {
             }
         }
 
+        let cb_width = available_width.into_option();
+        let padding = child_style.get_padding().resolve_or_zero(cb_width, resolve_calc);
+        let border = child_style.border().resolve_or_zero(cb_width, resolve_calc);
         if let Some(child) = self.nodes_mut().get_mut(child_id) {
             child.unrounded_layout.size = layout.size;
             child.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
+            child.unrounded_layout.padding = padding;
+            child.unrounded_layout.border = border;
         }
 
         // Notify platform of computed size
