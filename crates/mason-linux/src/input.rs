@@ -236,6 +236,7 @@ fn rebuild_control(el: &Element) {
         }
         control.set_parent(el);
         crate::aria::reapply(el);
+        crate::hover::reapply(el);
         wire(el, &control, kind, area);
         apply_value(el);
         if let Some(s) = el.input_state().as_ref() {

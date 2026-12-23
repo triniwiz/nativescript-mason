@@ -281,6 +281,7 @@ export class A extends Text {
     this._hasAriaDefaults = true;
     // iOS and Android know a link by its tag.
     if (__WINDOWS__ || __LINUX__) applyAria(this, 'role');
+    this._applyCursor();
     // The native side delivers a click only to registered listeners, so this has
     // to hold one of its own. Registering before the native view exists is fine:
     // ViewBase queues it and replays the queue on initNativeView.
@@ -295,13 +296,19 @@ export class A extends Text {
     return this._href ? 0 : -1;
   }
 
+  _defaultCursor(): string {
+    return this._href ? 'pointer' : '';
+  }
+
   _ariaDefault(attribute: string): string | undefined {
     return attribute === 'role' && this._href ? 'link' : undefined;
   }
 
   initNativeView() {
     super.initNativeView();
-    if (this._href) this._applyTabIndex();
+    if (!this._href) return;
+    this._applyTabIndex();
+    this._applyCursor();
   }
 
   private followHref = (): void => {

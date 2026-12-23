@@ -216,6 +216,7 @@ fn apply(el: &Element, name: &str, value: &str) {
             write(el, "label", value);
             if value.is_empty() {
                 state(el).name.borrow_mut().clear();
+                rename(el);
             }
             content_changed(el);
         }
@@ -248,8 +249,15 @@ pub fn mapped(el: &Element) {
 
 /// GTK tells assistive technology the value of its own ranges only, so it goes in the description.
 fn describe_value(el: &Element) {
-    let parts = [attr(el, "aria-valuetext").or_else(|| attr(el, "aria-valuenow")), attr(el, "aria-description")];
+    let title = crate::hover::title(el).filter(|t| *t != name(el));
+    let parts = [attr(el, "aria-valuetext").or_else(|| attr(el, "aria-valuenow")), attr(el, "aria-description").or(title)];
     write(el, "description", &parts.into_iter().flatten().collect::<Vec<_>>().join(", "));
+}
+
+/// A `title` names an element nothing else does, and describes any other.
+pub fn title_changed(el: &Element) {
+    rename(el);
+    describe_value(el);
 }
 
 /// After an input has made another control.
@@ -293,15 +301,23 @@ fn rename(el: &Element) {
         return;
     }
     let mut text = String::new();
-    text_of(el.upcast_ref(), &mut text);
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if el.kind().is_text() || named_by_content(el) {
+        text_of(el.upcast_ref(), &mut text);
+    }
+    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = crate::hover::title(el);
+    if let (true, Some(title)) = (text.is_empty(), &title) {
+        text.clone_from(title);
+    }
     if *state(el).name.borrow() != text {
         write(el, "label", &text);
         state(el).name.replace(text);
+        if title.is_some() {
+            describe_value(el);
+        }
     }
 }
 
-#[cfg(test)]
 pub fn name(el: &Element) -> String {
     attr(el, "aria-label").unwrap_or_else(|| state(el).name.borrow().clone())
 }

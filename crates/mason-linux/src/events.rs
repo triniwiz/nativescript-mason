@@ -634,5 +634,4 @@ pub fn attach_button(el: &Element) {
         }
     });
     el.add_controller(gesture);
-    el.set_cursor_from_name(Some("pointer"));
 }

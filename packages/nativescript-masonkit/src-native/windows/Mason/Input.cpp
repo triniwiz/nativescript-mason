@@ -2,6 +2,7 @@
 #include "Input.h"
 #include "Input.g.cpp"
 #include "Aria.h"
+#include "Hover.h"
 #include "Event.h"
 #include "Events.h"
 #include "LeafCommon.h"
@@ -369,6 +370,7 @@ namespace winrt::NativeScript::Mason::implementation
         m_events->Wire(m_control);
         mason_focus::Sync(get_strong().as<mux::UIElement>());
         mason_aria::Reapply(get_strong().as<mux::UIElement>());
+        mason_hover::Reapply(get_strong().as<mux::UIElement>());
     }
 
     void Input::StripChrome()

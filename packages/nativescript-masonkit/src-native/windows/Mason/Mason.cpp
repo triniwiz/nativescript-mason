@@ -8,6 +8,7 @@
 #include "PanelCore.h"
 #include "Events.h"
 #include "Focus.h"
+#include "Hover.h"
 #include <winrt/Windows.Storage.Streams.h>
 
 using namespace winrt;
@@ -227,6 +228,16 @@ namespace winrt::NativeScript::Mason::implementation
     void Mason::SetAria(winrt::xaml::UIElement const& element, hstring const& name, hstring const& value)
     {
         mason_aria::Set(element, name, value);
+    }
+
+    void Mason::SetCursor(winrt::xaml::UIElement const& element, hstring const& name)
+    {
+        mason_hover::SetCursor(element, name);
+    }
+
+    void Mason::SetTitle(winrt::xaml::UIElement const& element, hstring const& text)
+    {
+        mason_hover::SetTitle(element, text);
     }
 
     bool Mason::SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId)

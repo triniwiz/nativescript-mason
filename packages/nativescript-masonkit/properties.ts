@@ -45,7 +45,7 @@ import {
 } from '@nativescript/core';
 import { Display, Overflow, Length, Gap, LengthAuto, Position, BoxSizing, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, AlignContent, VerticalAlign, Float, Clear } from '.';
 import type { TextBase, ViewBase } from './common';
-import { elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_ } from './symbols';
+import { cursor_, elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_ } from './symbols';
 
 /** Marks a Style whose size accessors already resolve Mason's units. */
 const MASON_SIZE_UNITS = Symbol('mason:size-units');
@@ -429,6 +429,33 @@ export const pointerEventsProperty = new InheritedCssProperty<Style, string>({
     if (view && view[isMasonView_]) {
       view[pointerEvents_] = parsePointerEvents(newValue);
       (view as ViewBase)._applyPointerEvents?.();
+    }
+  },
+});
+
+const CURSORS = new Set(('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing ' + 'all-scroll col-resize row-resize n-resize e-resize s-resize w-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize nesw-resize ' + 'nwse-resize zoom-in zoom-out').split(' '));
+
+/** The keyword of a CSS `cursor`, which ends the list when there are images; empty when it's not one. */
+export function parseCursor(value: string): string {
+  const keyword = String(value ?? '')
+    .split(',')
+    .pop()
+    .trim()
+    .toLowerCase();
+  return CURSORS.has(keyword) ? keyword : '';
+}
+
+// Inherited by the native side: an element without a cursor shows its parent's.
+export const cursorProperty = new CssProperty<Style, string>({
+  name: 'cursor',
+  cssName: 'cursor',
+  defaultValue: '',
+  valueChanged(target, oldValue, newValue) {
+    const ref = target?.viewRef;
+    const view = ref ? (__ANDROID__ ? ref.get() : ref.deref()) : undefined;
+    if (view && view[isMasonView_]) {
+      view[cursor_] = parseCursor(newValue);
+      (view as ViewBase)._applyCursor?.();
     }
   },
 });
@@ -2704,6 +2731,7 @@ registerAlongsideCore(whiteSpaceProperty);
 objectFitProperty.register(Style);
 touchActionProperty.register(Style);
 pointerEventsProperty.register(Style);
+cursorProperty.register(Style);
 textJustifyProperty.register(Style);
 textDecorationThicknessProperty.register(Style);
 textDecorationLineProperty.register(Style);

@@ -404,6 +404,8 @@ interface IViewBase {
   caretColor: string | Color;
   /** `none` leaves the element itself out of hit testing; children set back to `auto` still take touches. Inherited. */
   pointerEvents: 'auto' | 'none';
+  /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */
+  cursor: string;
   elementFromPoint(x: number, y: number): ViewBase | null;
 }
 
@@ -472,6 +474,8 @@ class VBase extends ViewBase implements IViewBase {
    * to clicks and `focus()`. Buttons, inputs, `<summary>` and links with an `href` are stops already.
    */
   tabIndex: number;
+  /** The tooltip shown on hover on Windows, Linux and Mac Catalyst. Screen readers read it as the element's description. */
+  title: string;
   /** `tabIndex` under its HTML name. */
   tabindex: number;
 

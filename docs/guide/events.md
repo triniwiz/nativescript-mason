@@ -146,6 +146,16 @@ A focused element shows a ring when the focus came from the keyboard. Styling it
 
 Links and `tabindex` elements inside a paragraph are focused like any other, in reading order. On Xbox, only buttons, inputs and those inline elements can take focus.
 
+## Tooltips
+
+`title` shows a tooltip when the mouse rests on an element, on Windows, Linux and Mac Catalyst. It works on every element, including links and spans inside a paragraph:
+
+```html
+<button title="Save the draft">...</button>
+```
+
+[Screen readers](/guide/accessibility) read it as the element's description, or as its name when it has no other.
+
 ## Pointer events
 
 Every element raises the DOM pointer events for touch, mouse and pen input once something listens for them. Listeners receive a `PointerEvent`:

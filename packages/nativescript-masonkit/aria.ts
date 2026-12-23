@@ -1,6 +1,6 @@
 import { unsetValue } from '@nativescript/core';
 import { masonEngine } from './panel-helpers';
-import { aria_, native_ } from './symbols';
+import { aria_, native_, title_ } from './symbols';
 
 /** The DOM's property for each attribute. */
 export const ARIA_ATTRIBUTES: Record<string, string> = {
@@ -75,6 +75,7 @@ function effective(view: any, attribute: string): string {
   if (attribute === 'aria-valuemin' || attribute === 'aria-valuemax') {
     return RANGES.has(ownValue(view, 'role') ?? '') ? (attribute === 'aria-valuemin' ? '0' : '100') : '';
   }
+  if (attribute === 'aria-description' && !__WINDOWS__ && !__LINUX__) return view[title_] ?? '';
   // A heading's level goes with the role: `<h2 role="button">` has none.
   if (attribute === 'aria-level' && (ownValue(view, 'role') ?? 'heading') !== 'heading') return '';
   return view._ariaDefault(attribute) ?? '';

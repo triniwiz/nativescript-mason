@@ -68,7 +68,6 @@ pub fn role_changed(el: &Element) {
             }
         });
         el.add_controller(gesture);
-        el.set_cursor_from_name(Some("pointer"));
     }
     crate::focus::sync(el);
     crate::aria::apply_role(el);

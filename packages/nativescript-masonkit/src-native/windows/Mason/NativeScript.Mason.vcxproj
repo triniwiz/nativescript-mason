@@ -157,6 +157,7 @@
     <ClInclude Include="Events.h" />
     <ClInclude Include="Focus.h" />
     <ClInclude Include="Aria.h" />
+    <ClInclude Include="Hover.h" />
     <ClInclude Include="InlineAutomationPeer.h" />
     <ClInclude Include="InlineStop.h" />
   </ItemGroup>
@@ -191,6 +192,7 @@
     <ClCompile Include="Events.cpp" />
     <ClCompile Include="Focus.cpp" />
     <ClCompile Include="Aria.cpp" />
+    <ClCompile Include="Hover.cpp" />
     <ClCompile Include="InlineAutomationPeer.cpp" />
     <ClCompile Include="InlineStop.cpp" />
     <ClCompile Include="exports.cpp" />

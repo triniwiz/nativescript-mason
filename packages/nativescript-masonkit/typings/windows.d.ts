@@ -200,6 +200,10 @@ declare namespace NativeScript.Mason {
     SetTabIndex(element: any, value: number): void;
     // `role` or an `aria-*` attribute; an empty value clears it.
     SetAria(element: any, name: string, value: string): void;
+    // CSS `cursor`; empty for an element that takes its parent's.
+    SetCursor(element: any, name: string): void;
+    // The tooltip; empty for none.
+    SetTitle(element: any, text: string): void;
     Focus(element: any): boolean;
     Blur(element: any): void;
     IsFocusVisible(element: any): boolean;

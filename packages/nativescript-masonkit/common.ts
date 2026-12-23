@@ -123,7 +123,7 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_, aria_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -1102,6 +1102,41 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (node) node.pointerEvents = value;
   }
 
+  [cursor_]: string | undefined;
+
+  /** The cursor the tag has in HTML when its style sets none. */
+  _defaultCursor(): string {
+    return '';
+  }
+
+  _applyCursor() {
+    const native = this[native_] as any;
+    if (!native) return;
+    const cursor = this[cursor_] || this._defaultCursor();
+    if (__WINDOWS__ || __LINUX__) masonEngine().SetCursor?.(native, cursor);
+    else if (__APPLE__) native.mason_setCursor?.(cursor);
+  }
+
+  [title_]: string | undefined;
+
+  /** The tooltip shown on hover on the desktop, and what a screen reader adds to the element's name. */
+  get title(): string {
+    return this[title_] ?? '';
+  }
+
+  set title(value: string) {
+    this[title_] = value == null ? '' : String(value);
+    this._applyTitle();
+    if (!__WINDOWS__ && !__LINUX__) applyAria(this, 'aria-description');
+  }
+
+  _applyTitle() {
+    const native = this[native_] as any;
+    if (!native) return;
+    if (__WINDOWS__ || __LINUX__) masonEngine().SetTitle?.(native, this[title_]);
+    else if (__APPLE__) native.mason_setTitle?.(this[title_]);
+  }
+
   [aria_]: any;
   /** Whether the tag has a role or level of its own, for `_ariaDefault`. */
   _hasAriaDefaults: boolean;
@@ -1198,6 +1233,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._applyTouchAction();
     this._applyPointerEvents();
     if (this[tabIndex_] !== undefined) this._applyTabIndex();
+    if (this[cursor_]) this._applyCursor();
+    if (this[title_]) this._applyTitle();
     if (this[aria_] || this._hasAriaDefaults) applyAllAria(this);
     const scroll = this._masonPendingScroll;
     if (scroll) {

@@ -37,7 +37,7 @@ Setting an attribute to `null` removes it. On Windows and Linux, [`innerHTML`](/
 
 Attributes go to the system's accessibility API (UI Automation or AT-SPI):
 
-- Naming: `aria-label`, `aria-description`, `aria-roledescription`, `aria-keyshortcuts`
+- Naming: `aria-label`, `aria-description` (or [`title`](/guide/events#tooltips)), `aria-roledescription`, `aria-keyshortcuts`
 - State: `aria-checked`, `aria-pressed`, `aria-selected`, `aria-expanded`, `aria-disabled`, `aria-hidden`, `aria-invalid`, `aria-required`
 - Values: `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, `aria-valuetext`
 - Structure: `aria-level`, `aria-posinset`, `aria-setsize`, `aria-orientation`, `aria-modal`
@@ -52,7 +52,7 @@ They set NativeScript's own accessibility properties, so only what those can exp
 | --- | --- |
 | `role` | `accessibilityRole`, and `accessible` for a role that is a control, image or heading |
 | `aria-label` | `accessibilityLabel` |
-| `aria-description` | `accessibilityHint` |
+| `aria-description`, else `title` | `accessibilityHint` |
 | `aria-checked`, `aria-selected`, `aria-pressed`, `aria-disabled` | `accessibilityState` |
 | `aria-valuetext`, `aria-valuenow` | `accessibilityValue` |
 | `aria-live` | `accessibilityLiveRegion`, on Android |

@@ -26,6 +26,7 @@
 #include "TextAtlas.h"
 #include "PanelCore.h"
 #include "Aria.h"
+#include "Hover.h"
 #include "TextAutomationPeer.h"
 #include "Hyphenation.h"
 #include "ChildContent.h"
@@ -2895,6 +2896,14 @@ namespace winrt::NativeScript::Mason::implementation
         mason_dwrite::Configure(layout, m_drawn.wrap ? DWRITE_WORD_WRAPPING_WHOLE_WORD : DWRITE_WORD_WRAPPING_NO_WRAP, m_drawn.maxWidth, m_drawn.flow);
     }
 
+    bool Text::HoldsHover() const
+    {
+        return std::any_of(m_runs.begin(), m_runs.end(), [](Entry const& entry)
+        {
+            return entry.text && (mason_hover::HasAny(entry.text) || winrt::get_self<implementation::Text>(entry.text)->HoldsHover());
+        });
+    }
+
     void Text::CollectStops(std::vector<nsm::Text>& out) const
     {
         for (auto const& entry : m_runs)
@@ -2940,6 +2949,7 @@ namespace winrt::NativeScript::Mason::implementation
         if (m_inlineOwner) return;
         std::vector<nsm::Text> wanted;
         if (!m_itemized) CollectStops(wanted);
+        if (!m_itemized && HoldsHover()) mason_hover::Follow(get_strong().as<nsm::Text>());
         if (wanted.empty() && m_stops.empty()) return;
         std::vector<nsm::InlineStop> stops;
         std::vector<nsm::Text> added;
