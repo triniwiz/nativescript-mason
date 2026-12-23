@@ -24,6 +24,7 @@ const BOLD = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'b', 'strong']);
 
 export class Text extends TextBase {
   [style_];
+  [uaFontScale_]: any;
   _inBatch = false;
   private _type: number;
   constructor(type = 0) {
