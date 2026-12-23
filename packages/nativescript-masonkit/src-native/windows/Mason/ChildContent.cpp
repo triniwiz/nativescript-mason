@@ -159,7 +159,7 @@ namespace
     void CopyTextStyle(nsm::Node const& container, nsm::Text const& text)
     {
         uint32_t size = 0;
-        uint8_t* to = MutableStyleOf(text.Node(), size);
+        uint8_t* to = MutableStyleOf(text.as<nsm::IMasonElement>().Node(), size);
         const auto from = StyleOf(container);
         if (!to || size != from.size) return;
         if (mason_runs_copy_text_style(from.data, to, size)) text.SyncStyle(-1, -1, -1, -1);
