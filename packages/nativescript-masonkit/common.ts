@@ -1484,11 +1484,15 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   /**
    * A native removal relays out natively but runs no core layout pass, so `layoutChanged`
-   * and non-Mason descendants miss it. Ask for one; a subtree being torn down is unloaded.
+   * and non-Mason descendants miss it. Ask for one; an unloaded view is either being torn
+   * down or on a covered page, so it asks if it loads again.
    */
   _masonRequestLayoutAfterRemoval(): void {
-    if (__APPLE__ && this.isLoaded) this.requestLayout();
+    if (!__APPLE__) return;
+    if (this.isLoaded) this.requestLayout();
+    else this._masonLayoutOnLoad = true;
   }
+  private _masonLayoutOnLoad = false;
 
   /** Lay out the non-Mason views in this root's subtree from the frames Mason set. */
   _masonLayoutForeignDescendants(): void {
@@ -2396,6 +2400,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   onLoaded() {
     super.onLoaded();
+    if (this._masonLayoutOnLoad) {
+      this._masonLayoutOnLoad = false;
+      this.requestLayout();
+    }
     if ((__WINDOWS__ || __LINUX__) && (this as any)[runsSettled_] === 'load') this._windowsSettleRuns();
   }
 
