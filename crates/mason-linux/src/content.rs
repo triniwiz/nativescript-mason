@@ -26,6 +26,7 @@ pub struct Content {
     anonymous: Vec<Element>,
     font_family: String,
     queued: bool,
+    removed: bool,
     layout: (bool, Grouping),
 }
 
@@ -153,6 +154,7 @@ pub fn remove(el: &Element, object: &glib::Object) {
         let Some(at) = content.items.iter().position(|i| i.is(object)) else {
             return;
         };
+        content.removed = true;
         content.items.remove(at)
     };
     set_container(object, None);
@@ -163,6 +165,7 @@ pub fn remove(el: &Element, object: &glib::Object) {
 pub fn clear(el: &Element) {
     let (items, anonymous) = {
         let mut content = el.imp().content.borrow_mut();
+        content.removed = true;
         (
             std::mem::take(&mut content.items),
             std::mem::take(&mut content.anonymous),
@@ -385,7 +388,14 @@ fn apply(el: &Element) {
     if !hosts {
         place(el, &items, &groups, &texts);
     }
-    el.imp().content.borrow_mut().anonymous = texts;
+    let removed = {
+        let mut content = el.imp().content.borrow_mut();
+        content.anonymous = texts;
+        std::mem::take(&mut content.removed)
+    };
+    if removed {
+        crate::aria::content_changed(el);
+    }
 }
 
 /// An anonymous text per group: the one that already holds a member where there is one.

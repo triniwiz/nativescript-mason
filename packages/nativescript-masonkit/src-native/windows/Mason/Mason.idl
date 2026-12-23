@@ -76,6 +76,8 @@ namespace NativeScript.Mason
         Boolean IsFocusVisible(XAML_NAMESPACE.UIElement element);
         // The system focus ring; off for an element that styles focus itself.
         void SetFocusRing(XAML_NAMESPACE.UIElement element, Boolean on);
+        // `role` or an `aria-*` attribute; an empty value clears it.
+        void SetAria(XAML_NAMESPACE.UIElement element, String name, String value);
         // Pointer capture; SetPointerCapture is false for a pointer that isn't down.
         Boolean SetPointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
         void ReleasePointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);

@@ -5,7 +5,7 @@ namespace NativeScript.Mason
 {
     // What a TextBlock tells UI Automation, for a Text that draws its own glyphs.
     [default_interface]
-    runtimeclass TextAutomationPeer : XAML_NAMESPACE.Automation.Peers.FrameworkElementAutomationPeer, XAML_NAMESPACE.Automation.Provider.IInvokeProvider
+    runtimeclass TextAutomationPeer : XAML_NAMESPACE.Automation.Peers.FrameworkElementAutomationPeer
     {
         TextAutomationPeer(Text owner);
     }

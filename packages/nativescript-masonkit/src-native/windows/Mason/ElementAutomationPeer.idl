@@ -1,0 +1,11 @@
+#include "XamlNamespace.h"
+
+namespace NativeScript.Mason
+{
+    // A box as UI Automation sees it, by its tag, `role` and `aria-*`.
+    [default_interface]
+    runtimeclass ElementAutomationPeer : XAML_NAMESPACE.Automation.Peers.FrameworkElementAutomationPeer
+    {
+        ElementAutomationPeer(XAML_NAMESPACE.FrameworkElement owner);
+    }
+}

@@ -12,16 +12,16 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::hstring GetClassNameCore() const;
         winrt::xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
         winrt::hstring GetNameCore() const;
+        winrt::hstring GetHelpTextCore() const;
         winrt::Windows::Foundation::Rect GetBoundingRectangleCore() const;
-        bool IsControlElementCore() const { return true; }
-        bool IsContentElementCore() const { return true; }
+        bool IsControlElementCore() const;
+        bool IsContentElementCore() const { return IsControlElementCore(); }
+        bool IsEnabledCore() const;
         bool IsKeyboardFocusableCore() const;
         bool HasKeyboardFocusCore() const;
         void SetFocusCore();
         bool IsOffscreenCore() const { return false; }
         winrt::Windows::Foundation::IInspectable GetPatternCore(winrt::xaml::Automation::Peers::PatternInterface const& pattern) const;
-
-        void Invoke();
 
     private:
         winrt::weak_ref<winrt::NativeScript::Mason::Text> m_host;

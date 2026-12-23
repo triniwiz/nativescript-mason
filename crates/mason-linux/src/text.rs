@@ -1009,6 +1009,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
         state.boxes.replace(built.boxes);
         state.ranges.replace(built.ranges);
     }
+    crate::aria::text_changed(el);
     layout
 }
 
@@ -1693,6 +1694,12 @@ fn index_pos(
         ),
         None => (layout.index_to_pos(index), 0.0, 0.0),
     }
+}
+
+/// The paragraph as it was last laid out.
+pub fn laid_out(el: &Element) -> Option<String> {
+    let layout = el.text_state().as_ref()?.layout.borrow().clone();
+    layout.map(|l| l.text().to_string())
 }
 
 /// The text in or under `text` that has `child` as an inline box.

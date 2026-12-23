@@ -19,4 +19,19 @@ final class ButtonAccessibilityTests: XCTestCase {
     button.accessibilityLabel = "Log in"
     XCTAssertEqual(button.accessibilityLabel, "Log in")
   }
+
+  func testABoxMadeOneElementIsNamedByItsContent() {
+    let mason = NSCMason.shared
+    let box = MasonUIView(mason: mason)
+    box.append(text: "Save ")
+    let inner = MasonUIView(mason: mason)
+    inner.append(text: "draft")
+    box.append(inner)
+
+    XCTAssertNil(box.accessibilityLabel)
+    box.isAccessibilityElement = true
+    XCTAssertEqual(box.accessibilityLabel, "Save draft")
+    box.accessibilityLabel = "Keep"
+    XCTAssertEqual(box.accessibilityLabel, "Keep")
+  }
 }

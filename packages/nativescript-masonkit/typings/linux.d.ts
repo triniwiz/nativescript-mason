@@ -175,6 +175,8 @@ declare function mason_gtk_set_open(element: interop.Pointer | interop.Reference
 
 declare function mason_gtk_set_percent_size(widget: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, horizontal: boolean, fraction: number): void;
 
+declare function mason_gtk_set_aria(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, name: string | interop.Pointer | interop.Reference<any> | null, value: string | interop.Pointer | interop.Reference<any> | null): void;
+
 declare function mason_gtk_set_preflight(enabled: boolean): void;
 
 declare function mason_gtk_set_role(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, role: number): void;

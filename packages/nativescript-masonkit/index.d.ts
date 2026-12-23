@@ -474,6 +474,40 @@ class VBase extends ViewBase implements IViewBase {
   tabIndex: number;
   /** `tabIndex` under its HTML name. */
   tabindex: number;
+
+  /**
+   * What the element is for screen readers, as ARIA's `role`: `button`, `tab`, `alert` and so on.
+   * On the desktop tags such as `<h1>`, `<nav>`, `<ul>` and `<a href>` have theirs already.
+   */
+  role: string | null;
+  /** Each `aria-*` attribute under its DOM name; `aria-label` and so on work as well. */
+  ariaAtomic: string | null;
+  ariaBusy: string | null;
+  ariaChecked: string | null;
+  ariaDescription: string | null;
+  ariaDisabled: string | null;
+  ariaExpanded: string | null;
+  ariaHasPopup: string | null;
+  ariaHidden: string | null;
+  ariaInvalid: string | null;
+  ariaKeyShortcuts: string | null;
+  ariaLabel: string | null;
+  ariaLevel: string | null;
+  ariaLive: string | null;
+  ariaModal: string | null;
+  ariaMultiSelectable: string | null;
+  ariaOrientation: string | null;
+  ariaPosInSet: string | null;
+  ariaPressed: string | null;
+  ariaReadOnly: string | null;
+  ariaRequired: string | null;
+  ariaRoleDescription: string | null;
+  ariaSelected: string | null;
+  ariaSetSize: string | null;
+  ariaValueMax: string | null;
+  ariaValueMin: string | null;
+  ariaValueNow: string | null;
+  ariaValueText: string | null;
   focus(): boolean;
   blur(): void;
 }
@@ -583,6 +617,8 @@ export class Text extends TextBase {}
 
 export class Img extends VBase {
   src: string;
+  /** What the image shows, for screen readers; empty for one that is only decoration. */
+  alt: string;
 }
 
 export class Scroll extends VBase {}

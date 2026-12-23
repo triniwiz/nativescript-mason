@@ -235,6 +235,7 @@ fn rebuild_control(el: &Element) {
             s.control.replace(Some(control.clone()));
         }
         control.set_parent(el);
+        crate::aria::reapply(el);
         wire(el, &control, kind, area);
         apply_value(el);
         if let Some(s) = el.input_state().as_ref() {

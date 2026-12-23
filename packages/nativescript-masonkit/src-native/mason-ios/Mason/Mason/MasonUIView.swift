@@ -474,6 +474,14 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   // A <summary> reads as one button named by its text, expanded or collapsed with its details.
   private var isSummary: Bool { node.detailsRole == MasonDetails.summary }
 
+  // A box made one element, as `role="button"` does, is named by what's in it.
+  private func contentName(isElement: Bool) -> String? {
+    if isSummary { return MasonDetails.accessibleName(self) }
+    guard isElement else { return nil }
+    let text = node.descendantText
+    return text.isEmpty ? nil : text
+  }
+
 #if canImport(UIKit)
   public override var isAccessibilityElement: Bool {
     get { isSummary || super.isAccessibilityElement }
@@ -481,7 +489,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   }
 
   public override var accessibilityLabel: String? {
-    get { super.accessibilityLabel ?? (isSummary ? MasonDetails.accessibleName(self) : nil) }
+    get { super.accessibilityLabel ?? contentName(isElement: super.isAccessibilityElement) }
     set { super.accessibilityLabel = newValue }
   }
 
@@ -509,7 +517,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   }
 
   public override func accessibilityLabel() -> String? {
-    super.accessibilityLabel() ?? (isSummary ? MasonDetails.accessibleName(self) : nil)
+    super.accessibilityLabel() ?? contentName(isElement: super.isAccessibilityElement())
   }
 
   public override func accessibilityRole() -> NSAccessibility.Role? {

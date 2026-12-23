@@ -83,6 +83,7 @@ mod imp {
         pub blockified: Cell<bool>,
         pub itemized: Cell<bool>,
         pub focus: crate::focus::FocusState,
+        pub aria: crate::aria::AriaState,
     }
 
     #[glib::object_subclass]
@@ -90,6 +91,11 @@ mod imp {
         const NAME: &'static str = "MasonElement";
         type Type = super::Element;
         type ParentType = gtk::Widget;
+
+        fn class_init(class: &mut Self::Class) {
+            class.set_accessible_role(gtk::AccessibleRole::Generic);
+            class.install_action("element.click", None, |el, _, _| crate::focus::activate(el));
+        }
     }
 
     impl ObjectImpl for Element {
@@ -109,6 +115,11 @@ mod imp {
     }
 
     impl WidgetImpl for Element {
+        fn map(&self) {
+            self.parent_map();
+            crate::aria::mapped(&self.obj());
+        }
+
         fn root(&self) {
             self.parent_root();
             let obj = self.obj();
@@ -180,6 +191,9 @@ impl Element {
             _ => {}
         }
         crate::focus::sync(&obj);
+        if kind != Kind::View {
+            crate::aria::apply_role(&obj);
+        }
         obj
     }
 

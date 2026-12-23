@@ -1,4 +1,5 @@
 import { CSSType, Property, Utils, ViewBase, unsetValue } from '@nativescript/core';
+import { applyAria } from './aria';
 import { masonDelegate, masonEngine } from './panel-helpers';
 // Not from '.': the index re-exports this module, so that import is a cycle.
 import { Scroll } from './scroll';
@@ -277,6 +278,9 @@ export class A extends Text {
   set href(value: string) {
     this._href = value == null ? '' : String(value);
     this._applyTabIndex();
+    this._hasAriaDefaults = true;
+    // iOS and Android know a link by its tag.
+    if (__WINDOWS__ || __LINUX__) applyAria(this, 'role');
     // The native side delivers a click only to registered listeners, so this has
     // to hold one of its own. Registering before the native view exists is fine:
     // ViewBase queues it and replays the queue on initNativeView.
@@ -289,6 +293,10 @@ export class A extends Text {
 
   _defaultTabIndex(): number {
     return this._href ? 0 : -1;
+  }
+
+  _ariaDefault(attribute: string): string | undefined {
+    return attribute === 'role' && this._href ? 'link' : undefined;
   }
 
   initNativeView() {
@@ -764,3 +772,34 @@ export class Link extends BlockElement {
     applyUaCss(this, { display: 'none' });
   }
 }
+
+const SECTIONING = new Set(['article', 'aside', 'main', 'nav', 'section']);
+
+function insideSection(view: any): boolean {
+  for (let at = view.parent; at; at = at.parent) if (SECTIONING.has(at.cssType)) return true;
+  return false;
+}
+
+type TagRole = string | ((view: any) => string | undefined);
+
+function giveRole(Cls: any, role: TagRole, level?: number): void {
+  Cls.prototype._hasAriaDefaults = true;
+  Cls.prototype._ariaDefault = function (attribute: string): string | undefined {
+    if (attribute === 'aria-level') return level && String(level);
+    return attribute !== 'role' ? undefined : typeof role === 'string' ? role : role(this);
+  };
+}
+
+[H1, H2, H3, H4, H5, H6].forEach((Heading, i) => giveRole(Heading, 'heading', i + 1));
+giveRole(Nav, 'navigation');
+giveRole(Main, 'main');
+giveRole(Aside, 'complementary');
+giveRole(Article, 'article');
+giveRole(Ul, 'list');
+giveRole(Ol, 'list');
+giveRole(Figure, 'figure');
+giveRole(Blockquote, 'blockquote');
+// These two are landmarks only for the page, and a section only when it has a name.
+giveRole(Header, (view) => (insideSection(view) ? undefined : 'banner'));
+giveRole(Footer, (view) => (insideSection(view) ? undefined : 'contentinfo'));
+giveRole(Section, (view) => (view.ariaLabel ? 'region' : undefined));

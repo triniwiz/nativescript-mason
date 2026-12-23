@@ -45,6 +45,7 @@ namespace winrt::NativeScript::Mason::implementation
         void Blur(winrt::xaml::UIElement const& element);
         bool IsFocusVisible(winrt::xaml::UIElement const& element);
         void SetFocusRing(winrt::xaml::UIElement const& element, bool on);
+        void SetAria(winrt::xaml::UIElement const& element, hstring const& name, hstring const& value);
         bool SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);
         void ReleasePointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);
         bool HasPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);

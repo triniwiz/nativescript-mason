@@ -2,6 +2,7 @@
 #include "Mason.h"
 #include "Mason.g.cpp"
 #include "Node.h"
+#include "Aria.h"
 #include "ChildContent.h"
 #include "Css.h"
 #include "PanelCore.h"
@@ -221,6 +222,11 @@ namespace winrt::NativeScript::Mason::implementation
     void Mason::SetFocusRing(winrt::xaml::UIElement const& element, bool on)
     {
         mason_focus::SetRing(element, on);
+    }
+
+    void Mason::SetAria(winrt::xaml::UIElement const& element, hstring const& name, hstring const& value)
+    {
+        mason_aria::Set(element, name, value);
     }
 
     bool Mason::SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId)

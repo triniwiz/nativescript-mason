@@ -5,7 +5,7 @@ namespace NativeScript.Mason
 {
     // A link or clickable element a Text draws inside its own text, as UI Automation sees it.
     [default_interface]
-    runtimeclass InlineAutomationPeer : XAML_NAMESPACE.Automation.Peers.AutomationPeer, XAML_NAMESPACE.Automation.Provider.IInvokeProvider
+    runtimeclass InlineAutomationPeer : XAML_NAMESPACE.Automation.Peers.AutomationPeer
     {
     }
 }

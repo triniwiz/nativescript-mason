@@ -123,11 +123,12 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_, aria_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
 import { compile } from './pseudo';
+import { applyAllAria, applyAria, defineAria } from './aria';
 import { frameworkRegistry } from './framework-registry';
 import { reconcileTextRuns } from './text-runs';
 import type { TextRunReconcileOptions } from './text-runs';
@@ -1101,6 +1102,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (node) node.pointerEvents = value;
   }
 
+  [aria_]: any;
+  /** Whether the tag has a role or level of its own, for `_ariaDefault`. */
+  _hasAriaDefaults: boolean;
+
+  _ariaDefault(attribute: string): string | undefined {
+    return undefined;
+  }
+
   [tabIndex_]: number | undefined;
 
   /** What `tabIndex` reads without a `tabindex`: 0 for elements that take focus by themselves. */
@@ -1189,6 +1198,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._applyTouchAction();
     this._applyPointerEvents();
     if (this[tabIndex_] !== undefined) this._applyTabIndex();
+    if (this[aria_] || this._hasAriaDefaults) applyAllAria(this);
     const scroll = this._masonPendingScroll;
     if (scroll) {
       this._masonPendingScroll = undefined;
@@ -4029,6 +4039,7 @@ for (const { property, group, slot, physical } of logicalLonghands) {
 
 // Logical borders, corners and overflow: see logical-boxes.ts.
 installLogicalBoxes(ViewBase.prototype);
+defineAria(ViewBase.prototype);
 
 // Mason paints padding, borders and backgrounds itself, so core can skip deriving them (Windows still paints through core).
 if (__ANDROID__ || __APPLE__) (ViewBase.prototype as any)._appliesOwnBoxStyle = true;
@@ -4235,6 +4246,25 @@ export const srcProperty = new Property<ImageBase, string>({
 
 export class ImageBase extends ViewBase {
   src: string;
+  private _alt: string | undefined;
+
+  /** What the image shows, for screen readers; empty for one that is only decoration. */
+  get alt(): string {
+    return this._alt ?? '';
+  }
+
+  set alt(value: string) {
+    this._alt = value == null ? undefined : String(value);
+    this._hasAriaDefaults = true;
+    applyAria(this, 'aria-label');
+    applyAria(this, 'role');
+  }
+
+  _ariaDefault(attribute: string): string | undefined {
+    if (this._alt === undefined) return undefined;
+    if (attribute === 'role') return this._alt ? 'img' : 'none';
+    return attribute === 'aria-label' ? this._alt : undefined;
+  }
 }
 
 srcProperty.register(ImageBase);

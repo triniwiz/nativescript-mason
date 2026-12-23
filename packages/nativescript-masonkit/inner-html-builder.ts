@@ -120,6 +120,8 @@ function applyAttributes(view: any, el: HtmlElement) {
   if (a.height && /^\d+(\.\d+)?$/.test(a.height)) view.style.height = Number(a.height);
   if (a.style) applyInlineStyle(view, a.style);
   if (a.tabindex) view.tabIndex = a.tabindex;
+  if ('alt' in a && el.tag === 'img') view.alt = a.alt;
+  for (const name in a) if ((name === 'role' || name.startsWith('aria-')) && name in view) view[name] = a[name];
   // Boolean attributes are on whenever present, whatever their value.
   if ('disabled' in a) view.isEnabled = false;
   if ('open' in a && el.tag === 'details') view.open = true;

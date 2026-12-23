@@ -71,7 +71,9 @@ pub fn role_changed(el: &Element) {
         el.set_cursor_from_name(Some("pointer"));
     }
     crate::focus::sync(el);
+    crate::aria::apply_role(el);
     hide_closed_content(el);
+    expanded_changed(el);
 }
 
 pub fn open_changed(el: &Element) {
@@ -79,6 +81,14 @@ pub fn open_changed(el: &Element) {
     // the summary marker follows
     if let Some(summary) = summary_of(el) {
         summary.queue_draw();
+    }
+    expanded_changed(el);
+}
+
+fn expanded_changed(details: &Element) {
+    let summary = summary_of(details).and_then(|w| w.downcast::<Element>().ok());
+    if let Some(summary) = summary {
+        crate::aria::set(&summary, "aria-expanded", if details.open() { "true" } else { "false" });
     }
 }
 
@@ -117,6 +127,7 @@ pub fn activate(summary: &Element) {
 pub fn child_added(el: &Element) {
     if el.role() == ROLE_DETAILS {
         hide_closed_content(el);
+        expanded_changed(el);
     }
 }
 

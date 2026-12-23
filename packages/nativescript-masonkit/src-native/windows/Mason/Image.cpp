@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Image.h"
 #include "Image.g.cpp"
+#include "ElementAutomationPeer.h"
 #include "LeafCommon.h"
 #include "Node.h"
 #include <winrt/NativeScript.Mason.h>
@@ -276,6 +277,11 @@ namespace winrt::NativeScript::Mason::implementation
         if (!brush) return;
         m_svgVisual.Brush(brush);
         m_svgPainted = painted;
+    }
+
+    winrt::xaml::Automation::Peers::AutomationPeer Image::OnCreateAutomationPeer()
+    {
+        return winrt::make<ElementAutomationPeer>(get_strong().as<winrt::xaml::FrameworkElement>());
     }
 
     Size Image::MeasureOverride(Size const&)

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "List.h"
 #include "List.g.cpp"
+#include "ElementAutomationPeer.h"
 #include <winrt/NativeScript.Mason.h>
 #include "PanelCore.h"
 #include "VisualApply.h"
@@ -26,6 +27,11 @@ namespace winrt::NativeScript::Mason::implementation
     {
         InvalidateMeasure();
         InvalidateArrange();
+    }
+
+    winrt::xaml::Automation::Peers::AutomationPeer List::OnCreateAutomationPeer()
+    {
+        return winrt::make<ElementAutomationPeer>(get_strong().as<winrt::xaml::FrameworkElement>());
     }
 
     Size List::MeasureOverride(Size const& availableSize)

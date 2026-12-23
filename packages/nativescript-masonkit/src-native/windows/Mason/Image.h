@@ -27,6 +27,7 @@ namespace winrt::NativeScript::Mason::implementation
         hstring Source() const { return m_source; }
         void Source(hstring const& value);
 
+        winrt::xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& available);
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& finalSize);
 

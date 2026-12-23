@@ -468,7 +468,7 @@ fn activation_keys(el: &Element) -> (bool, bool) {
     (pressable || link, pressable)
 }
 
-fn activate(el: &Element) {
+pub fn activate(el: &Element) {
     if el.kind() == Kind::Button {
         events::dispatch_quiet(el, "mason:invoked", "");
     }

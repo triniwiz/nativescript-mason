@@ -1,5 +1,8 @@
 //! Mason for the NativeScript Linux runtime: GTK 4 widgets over the Mason engine.
 
+mod aria;
+#[cfg(test)]
+mod aria_tests;
 mod backdrop;
 mod background;
 mod content;

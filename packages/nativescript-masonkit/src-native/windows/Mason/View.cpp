@@ -8,7 +8,8 @@
 #include "Events.h"
 #include "Focus.h"
 #include "Text.h"
-#include "SummaryAutomationPeer.h"
+#include "Aria.h"
+#include "ElementAutomationPeer.h"
 using namespace winrt;
 using namespace winrt::Windows::Foundation;
 
@@ -185,21 +186,15 @@ namespace winrt::NativeScript::Mason::implementation
             auto view = ViewOf(child);
             if (!view || winrt::get_self<View>(view)->m_role != kSummary) continue;
             RefreshMarkers(view);
-            namespace peers = winrt::xaml::Automation::Peers;
-            if (auto peer = peers::FrameworkElementAutomationPeer::FromElement(view))
-            {
-                using winrt::xaml::Automation::ExpandCollapseState;
-                peer.RaisePropertyChangedEvent(winrt::xaml::Automation::ExpandCollapsePatternIdentifiers::ExpandCollapseStateProperty(),
-                    winrt::box_value(m_open ? ExpandCollapseState::Collapsed : ExpandCollapseState::Expanded),
-                    winrt::box_value(m_open ? ExpandCollapseState::Expanded : ExpandCollapseState::Collapsed));
-            }
+            mason_aria::ExpandedChanged(view, m_open);
             break;
         }
     }
 
     winrt::xaml::Automation::Peers::AutomationPeer View::OnCreateAutomationPeer()
     {
-        if (m_role == kSummary) return winrt::make<SummaryAutomationPeer>(*this);
-        return base_type::OnCreateAutomationPeer();
+        // A plain box has none: its children are its parent's.
+        if (!mason_aria::IsExposed(get_strong().as<winrt::xaml::UIElement>())) return base_type::OnCreateAutomationPeer();
+        return winrt::make<ElementAutomationPeer>(get_strong().as<winrt::xaml::FrameworkElement>());
     }
 }

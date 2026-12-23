@@ -32,6 +32,7 @@ export const eventType_ = Symbol('[[eventType]]');
 
 export const nativeListeners_ = Symbol('[[nativeListeners]]');
 export const tabIndex_ = Symbol('[[tabIndex]]');
+export const aria_ = Symbol('[[aria]]');
 export const touchAction_ = Symbol('[[touchAction]]');
 
 export const pointerEvents_ = Symbol('[[pointerEvents]]');
