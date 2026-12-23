@@ -62,7 +62,9 @@ namespace mason_form
     {
         const auto status = args.KeyStatus();
         e.key = KeyName(static_cast<int32_t>(args.Key()), status.ScanCode);
-        e.code = winrt::to_hstring(mason_key_code_name(status.ScanCode & 0xFF, status.IsExtendedKey));
+        // Tab comes without its scan code.
+        const uint32_t scan = status.ScanCode ? status.ScanCode : MapVirtualKeyW(static_cast<UINT>(args.Key()), MAPVK_VK_TO_VSC);
+        e.code = winrt::to_hstring(mason_key_code_name(scan & 0xFF, status.IsExtendedKey));
         e.repeat = status.WasKeyDown;
         e.ctrlKey = Down(VK_CONTROL);
         e.shiftKey = Down(VK_SHIFT);

@@ -333,6 +333,8 @@ namespace
                 if (!stop) continue;
                 const bool own = IsInput(element) && stop.IsTabStop();
                 if (!own && g_focused.get() != element) Take(stop, mux::FocusState::Pointer);
+                // XAML's root gives the focus to itself on a press nothing handled.
+                e.Handled(true);
                 return;
             }
             auto control = cur.try_as<muxc::Control>();
@@ -387,6 +389,9 @@ namespace mason_focus
         if (IsInput(element)) return;
         auto* state = Find(element);
         stop.UseSystemFocusVisuals(IsFocusable(element) && (!state || state->ring));
+#ifndef NS_XAML_UWP
+        if (auto fe = stop.try_as<mux::FrameworkElement>()) fe.FocusVisualMargin({ -3, -3, -3, -3 });
+#endif
         if (!IsFocusable(element)) return;
         // A panel is only hit, and so focused by a press, where it has a brush.
         mason_events::HookTaps(element);
