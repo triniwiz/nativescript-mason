@@ -75,6 +75,13 @@ mod imp {
         pub layout_pending: Cell<bool>,
         /// CSS `pointer-events`: 1 (`none`) leaves the element itself out of hit testing.
         pub pointer_events: Cell<i32>,
+        pub content: RefCell<crate::content::Content>,
+        /// The element this one is a child of, and what its grouping last read from this style.
+        pub container: glib::WeakRef<super::Element>,
+        pub signature: Cell<u8>,
+        /// An inline text laid out as a block because it is a flex or grid item.
+        pub blockified: Cell<bool>,
+        pub itemized: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -90,6 +97,7 @@ mod imp {
             if let Some(input) = self.input.borrow_mut().take() {
                 input.dispose();
             }
+            self.content.take();
             while let Some(child) = obj.first_child() {
                 child.unparent();
             }
@@ -167,11 +175,12 @@ impl Element {
 
     /// A text element as a flex, grid or grid-lanes container lays its children out as items, not inline.
     pub fn lays_out_children(&self) -> bool {
-        if !self.kind().is_text() {
-            return true;
-        }
-        let style = self.style();
-        matches!(style.u8(StyleKeys::DISPLAY), 1 | 2 | 8) && style.u8(StyleKeys::DISPLAY_MODE) != 1
+        !self.kind().is_text() || self.imp().itemized.get()
+    }
+
+    /// A text holding a container's own runs: part of the container, not an element.
+    pub fn is_anonymous(&self) -> bool {
+        self.text_state().as_ref().is_some_and(|t| t.is_anonymous)
     }
 
     pub fn node(&self) -> NodeRef {
@@ -362,12 +371,8 @@ impl Element {
         let target: gtk::Widget = self.clone().upcast();
         if child.parent().as_ref() == Some(&target) {
             child.unparent();
-        } else if child.parent().is_some() {
-            if let Some(old) = child.parent().and_then(|p| p.downcast::<Element>().ok()) {
-                old.remove_child(child);
-            } else {
-                child.unparent();
-            }
+        } else {
+            Element::release_widget(child);
         }
         let mut sibling = self.first_child();
         let mut i = 0;
@@ -394,7 +399,15 @@ impl Element {
             el.invalidate_layout();
         }
         self.mark_children_dirty();
-        crate::details::child_added(self, child);
+        crate::details::child_added(self);
+    }
+
+    pub fn release_widget(child: &gtk::Widget) {
+        match child.parent().map(|p| p.downcast::<Element>()) {
+            Some(Ok(parent)) => parent.remove_child(child),
+            Some(Err(_)) => child.unparent(),
+            None => {}
+        }
     }
 
     pub fn remove_child(&self, child: &gtk::Widget) {
@@ -425,6 +438,7 @@ impl Element {
 
     /// Computes the tree under this root for the given space.
     pub fn compute(&self, width: AvailableSpace, height: AvailableSpace) {
+        crate::content::flush();
         let Some(node) = self.try_node() else { return };
         Element::sync_tree(self.upcast_ref());
         mason().compute_size(node.id(), Size { width, height });
@@ -599,10 +613,8 @@ impl Element {
         crate::details::sync_display(self);
         if self.kind().is_text() {
             crate::text::style_changed(self, dirty);
-            if dirty & DISPLAY_KEYS != 0 {
-                self.mark_children_dirty();
-            }
         }
+        crate::content::style_synced(self, dirty);
         if let Some(input) = self.input_state().as_ref() {
             input.style_changed(self);
         }
@@ -648,9 +660,6 @@ pub const LAYOUT_KEYS: u128 = {
         | range(73, 75)
         | range(77, 127)
 };
-
-/// StateKeys DISPLAY and DISPLAY_MODE.
-const DISPLAY_KEYS: u128 = 1 | (1 << 34);
 
 pub fn dirty_mask(d0: i32, d1: i32, d2: i32, d3: i32) -> u128 {
     (d0 as u32 as u128)

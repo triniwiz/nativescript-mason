@@ -180,7 +180,11 @@ namespace mason_panel
     {
         const bool isRoot = !HasMasonAncestor(self);
         // Before any child is measured: changing a TextBlock's inlines mid-measure costs far more.
-        if (isRoot) mason_leaf::FlushBeforeCompute();
+        if (isRoot)
+        {
+            mason_content::Flush();
+            mason_leaf::FlushBeforeCompute();
+        }
         mux::UIElement layer{ nullptr };
         auto visible = SyncChildren(engine, node, children, layer);
         for (auto const& c : visible)

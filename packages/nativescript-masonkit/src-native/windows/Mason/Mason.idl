@@ -47,6 +47,14 @@ namespace NativeScript.Mason
         void ReparentChild(XAML_NAMESPACE.Controls.Panel parent, XAML_NAMESPACE.UIElement child, Int32 index);
         void RemoveChild(XAML_NAMESPACE.Controls.Panel parent, XAML_NAMESPACE.UIElement child);
 
+        // An element's children in author order (TextNodes, <br>s and elements; index -1 appends).
+        // Inline ones share an anonymous Text. Changes apply at FlushContent or the next layout.
+        void InsertContent(XAML_NAMESPACE.UIElement parent, XAML_NAMESPACE.UIElement item, Int32 index);
+        void RemoveContent(XAML_NAMESPACE.UIElement parent, XAML_NAMESPACE.UIElement item);
+        void ClearContent(XAML_NAMESPACE.UIElement parent);
+        void FlushContent();
+        void SetContentFont(XAML_NAMESPACE.UIElement element, String families);
+
         // Percentage width/height (a 0-1 fraction, NaN to clear) of a non-Mason child, resolved
         // against its containing block.
         void SetPercentWidth(XAML_NAMESPACE.UIElement element, Single fraction);

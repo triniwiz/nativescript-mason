@@ -35,6 +35,12 @@ void mason_gtk_sync_style(void *element, int32_t d0, int32_t d1, int32_t d2, int
 void mason_gtk_sync_foreign_style(void *widget, int32_t d0, int32_t d1, int32_t d2, int32_t d3);
 void mason_gtk_reparent_child(void *parent, void *child, int32_t index);
 void mason_gtk_remove_child(void *parent, void *child);
+/* Children in author order: `item` is a widget or a text node. Inline ones share a text; changes are
+ * applied together before the next layout, or by mason_gtk_flush_content. */
+void mason_gtk_insert_content(void *element, void *item, int32_t index);
+void mason_gtk_remove_content(void *element, void *item);
+void mason_gtk_clear_content(void *element);
+void mason_gtk_flush_content(void);
 void mason_gtk_set_percent_size(void *widget, bool horizontal, float fraction);
 void mason_gtk_invalidate(void *element);
 void mason_gtk_measure(void *element, int32_t width_spec, int32_t height_spec);

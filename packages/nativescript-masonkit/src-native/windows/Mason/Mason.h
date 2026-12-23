@@ -29,6 +29,11 @@ namespace winrt::NativeScript::Mason::implementation
         void SyncForeignStyle(winrt::xaml::UIElement const& element, int32_t d0, int32_t d1, int32_t d2, int32_t d3);
         void ReparentChild(winrt::xaml::Controls::Panel const& parent, winrt::xaml::UIElement const& child, int32_t index);
         void RemoveChild(winrt::xaml::Controls::Panel const& parent, winrt::xaml::UIElement const& child);
+        void InsertContent(winrt::xaml::UIElement const& parent, winrt::xaml::UIElement const& item, int32_t index);
+        void RemoveContent(winrt::xaml::UIElement const& parent, winrt::xaml::UIElement const& item);
+        void ClearContent(winrt::xaml::UIElement const& parent);
+        void FlushContent();
+        void SetContentFont(winrt::xaml::UIElement const& element, hstring const& families);
         void SetPercentWidth(winrt::xaml::UIElement const& element, float fraction);
         void SetPercentHeight(winrt::xaml::UIElement const& element, float fraction);
         int64_t AddEventListener(winrt::xaml::UIElement const& element, hstring const& type, winrt::NativeScript::Mason::EventListener const& listener);

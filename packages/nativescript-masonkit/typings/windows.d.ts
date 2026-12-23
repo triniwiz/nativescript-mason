@@ -181,6 +181,12 @@ declare namespace NativeScript.Mason {
     SyncForeignStyle(element: any, d0: number, d1: number, d2: number, d3: number): void;
     ReparentChild(parent: any, child: any, index: number): void;
     RemoveChild(parent: any, child: any): void;
+    /** Inserts a TextNode or element at `index` among an element's children (-1 appends); inline ones share a Text. */
+    InsertContent(parent: any, item: any, index: number): void;
+    RemoveContent(parent: any, item: any): void;
+    ClearContent(parent: any): void;
+    FlushContent(): void;
+    SetContentFont(element: any, families: string): void;
     // Percentage size (0-1, NaN clears) of a core (non-Mason) child.
     SetPercentWidth(element: any, fraction: number): void;
     SetPercentHeight(element: any, fraction: number): void;

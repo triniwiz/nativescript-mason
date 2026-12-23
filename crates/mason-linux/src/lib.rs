@@ -2,6 +2,9 @@
 
 mod backdrop;
 mod background;
+mod content;
+#[cfg(test)]
+mod content_tests;
 mod css;
 #[cfg(test)]
 mod css_ffi_tests;

@@ -186,34 +186,6 @@ fn window_point(widget: &gtk::Widget, event: &gdk::Event) -> Option<(gtk::Widget
     Some((native.upcast(), x - sx, y - sy))
 }
 
-/// The element under a point of the window: what's picked there, or the nested text drawn there.
-fn target_at(window: &gtk::Widget, x: f64, y: f64) -> Option<Element> {
-    let picked = window.pick(x, y, gtk::PickFlags::DEFAULT)?;
-    let mut cur = Some(picked);
-    let mut target = None;
-    while let Some(w) = cur {
-        if let Ok(el) = w.clone().downcast::<Element>() {
-            target = Some(el);
-            break;
-        }
-        cur = w.parent();
-    }
-    let mut target = target?;
-    if target.text_state().is_some() {
-        if let Some(p) = window.compute_point(&target, &gtk::graphene::Point::new(x as f32, y as f32)) {
-            target = crate::text::hit_text(&target, p.x() as f64, p.y() as f64);
-        }
-    }
-    let mut node = Some(target);
-    while let Some(el) = node.clone() {
-        if el.pointer_events() != 1 {
-            return Some(el);
-        }
-        node = events::parent(&el);
-    }
-    None
-}
-
 fn handle(widget: &gtk::Widget, event: &gdk::Event) {
     use gdk::EventType as T;
     let kind = event.event_type();
@@ -235,7 +207,7 @@ fn handle(widget: &gtk::Widget, event: &gdk::Event) {
     let Some((window, x, y)) = window_point(widget, event) else {
         return;
     };
-    let hit = || target_at(&window, x, y);
+    let hit = || events::element_at(&window, x, y);
     match kind {
         T::ButtonPress | T::ButtonRelease => {
             let Some(button) = event.downcast_ref::<gdk::ButtonEvent>().map(|b| b.button()) else {

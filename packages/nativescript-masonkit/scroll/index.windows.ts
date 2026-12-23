@@ -3,7 +3,6 @@ import { ViewBase } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
 import { isMasonView_, native_, style_ } from '../symbols';
-import { appendNativeChild } from '../panel-helpers';
 import { Xaml } from '../winui';
 
 @CSSType('Scroll')
@@ -60,24 +59,5 @@ export class Scroll extends ViewBase {
     this._scroller.HorizontalContentAlignment = Xaml.HorizontalAlignment.Stretch;
     this._scroller.Content = this._view as any;
     return this._scroller as any;
-  }
-
-  // Children go into the inner Mason content view, not the ScrollViewer.
-  // @ts-ignore
-  public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (this._windowsAttach(child)) return true;
-    const index = this._windowsNativeIndexOf(child, atIndex);
-    super._addViewToNativeVisualTree(child, index);
-    if (!appendNativeChild(this._view, child, index)) return false;
-    this._masonAdoptForeign(child);
-    return true;
-  }
-
-  // @ts-ignore
-  public _removeViewFromNativeVisualTree(child: any): void {
-    this._windowsDetachChild(child);
-    child._isMasonChild = false;
-    // @ts-ignore
-    super._removeViewFromNativeVisualTree(child);
   }
 }

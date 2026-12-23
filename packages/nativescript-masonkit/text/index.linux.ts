@@ -1,7 +1,7 @@
 import { TextBase, UA_FONT_SCALE } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
-import { style_, isText_, isMasonView_, native_, uaFontScale_, windowsFontSource_ } from '../symbols';
+import { style_, isText_, isMasonView_, native_, uaFontScale_ } from '../symbols';
 import type * as Native from '../native.linux';
 
 // crates/mason-core/src/utils/ua_defaults.rs as [font size, margin top, bottom, left, right] in CSS
@@ -66,7 +66,6 @@ export class Text extends TextBase {
     if (tag === 'em' || tag === 'i') style.fontStyle = 'italic';
     if (tag === 'code' || tag === 'pre') {
       this._view.SetFontFamily('monospace');
-      (this as any)[windowsFontSource_] = 'monospace';
     }
     if (tag === 'pre') style.whiteSpace = 'pre';
   }
@@ -92,18 +91,5 @@ export class Text extends TextBase {
 
   createNativeView() {
     return this._view;
-  }
-
-  // @ts-ignore
-  public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (!(child?.[isMasonView_] ? child._view : child?.nativeViewProtected)) return super._addViewToNativeVisualTree(child, atIndex);
-    this._windowsAddContent(child, atIndex);
-    return true;
-  }
-
-  // @ts-ignore
-  public _removeViewFromNativeVisualTree(child: any): void {
-    this._windowsRemoveContent(child);
-    super._removeViewFromNativeVisualTree(child);
   }
 }

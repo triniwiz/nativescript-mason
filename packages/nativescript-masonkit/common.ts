@@ -59,7 +59,7 @@ import type { EventData, TouchGestureEventData } from '@nativescript/core';
 import { originXProperty, originYProperty } from '@nativescript/core/ui/core/view';
 import { animateTransforms } from './css-keyframes';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
-import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, resolveCssMathIn } from './style';
+import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, queueContentFlush, resolveCssMathIn } from './style';
 import {
   alignContentProperty,
   aspectRatioProperty,
@@ -123,9 +123,9 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, breakRun_, anonymousText_, windowsFontSource_, hostsRuns_, needsAnonymousText_, itemizes_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, runMember_, runsInline_, runsSettled_, blockified_, touchAction_, pointerEvents_, inlineNative_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_ } from './symbols';
 import { Tree } from './tree';
-import { masonDelegate, masonEngine, removeNativeChild } from './panel-helpers';
+import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
 import { compile } from './pseudo';
 import { frameworkRegistry } from './framework-registry';
@@ -449,20 +449,8 @@ function onWindowsBlur(this: any) {
   this._removeVisualState('focus');
 }
 
-const windowsRunCounts = new WeakMap<object, number>();
-
 function windowsNativeOf(child: any) {
   return child?.nativeViewProtected ?? child?._view;
-}
-
-function windowsBreakRun(child: any) {
-  let run = child[breakRun_];
-  if (!run) {
-    run = new NativeScript.Mason.TextNode();
-    run.SetBreak(true);
-    child[breakRun_] = run;
-  }
-  return run;
 }
 
 /**
@@ -502,19 +490,6 @@ export function setRootNativeViewFrame(view: any, nativeView: any, frame: CGRect
     view._raiseLayoutChangedEvent();
   }
 }
-
-export function windowsMemberKind(child: any): 'run' | 'break' | 'text' | 'box' {
-  if (child[textNode_]) return 'run';
-  if (child[isPlaceholder_]) return 'break';
-  if (child[isText_] && !(child instanceof ButtonBase)) {
-    const style = child._styleHelper;
-    const display = style?.display;
-    if ((display === 'inline' || display === 'none') && !style.hasBoxStyle) return 'text';
-  }
-  return 'box';
-}
-
-const ITEMIZING_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-grid', 'grid-lanes', 'inline-grid-lanes']);
 
 const TEARDOWN_SLICE_MS = 8;
 // Reading the clock costs more than a teardown on some devices.
@@ -588,10 +563,22 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super._setupUI(context, atIndex, parentIsLoaded);
   }
 
-  // Core's CustomLayoutView finds the child with a WinRT call per sibling. Mason's containers remove
-  // their children natively themselves, so only core's bookkeeping is kept.
+  // Windows and Linux place children natively themselves; core's own insert and remove are skipped.
+  public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
+    if (!(__WINDOWS__ || __LINUX__)) return super._addViewToNativeVisualTree(child, atIndex);
+    const native = windowsNativeOf(child);
+    if (!native) return false;
+    const index = this._windowsNativeIndexOf(child, atIndex);
+    child._isMasonChild = true;
+    this._windowsInsertContent(native, index);
+    this._masonAdoptForeign(child);
+    return true;
+  }
+
   public _removeViewFromNativeVisualTree(child: any): void {
     if (__WINDOWS__ || __LINUX__) {
+      this._windowsRemoveContent(windowsNativeOf(child));
+      child._isMasonChild = false;
       this._masonForgetNativeChild(child);
       return;
     }
@@ -1755,27 +1742,18 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // native children list and push the insert past the end.
   private _nativeIndexFor(atIndex: number) {
     let index = 0;
-    let group;
     const max = Math.min(atIndex, this._children.length);
     for (let i = 0; i < max; i++) {
       const c: any = this._children[i];
       if (!c) {
         continue;
       }
-      const anonymous = c[anonymousText_];
-      if (anonymous) {
-        if (anonymous !== group) index++;
-        group = anonymous;
-        continue;
-      }
       if (c instanceof ProxyViewContainer) {
         index += c._getNativeViewsCount();
-        group = undefined;
         continue;
       }
       if (c[textNode_] || c instanceof TextNode || text_ in c || (c[isPlaceholder_] && c[native_]) || c._isMasonChild) {
         index++;
-        group = undefined;
       }
     }
     return index;
@@ -1878,6 +1856,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._masonSettleNativeAdds();
     this._invalidateAttachCursor();
     if (child && child[isPlaceholder_] && child._view) {
+      if (__WINDOWS__ || __LINUX__) this._windowsRemoveSlot(atIndex);
       this._children[atIndex] = child;
       if (this[isText_]) {
         child[isTextChild_] = true;
@@ -1942,8 +1921,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           this._view.mason_removeChildNode(child._view.node);
         }
         if (__WINDOWS__ || __LINUX__) {
-          this._windowsDetachPlaceholder(child);
-          this._windowsMergeAt(index);
+          this._windowsRemoveContent(child._view);
         }
         child[isTextChild_] = false;
         (this as any).requestLayout?.();
@@ -1973,9 +1951,6 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (index > -1) {
       this._children.splice(index, 1);
       this._removeView(child);
-      if (__WINDOWS__ || __LINUX__) {
-        this._windowsMergeAt(index);
-      }
     }
   }
 
@@ -1997,36 +1972,32 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       //@ts-ignore
       else view.mason_removeChildAt?.(index);
     }
-    if (__WINDOWS__ || __LINUX__) {
-      //@ts-ignore
-      if (this._windowsHostsRuns()) view.RemoveRun(node);
-      else this._windowsRemoveMember(this._children[index]);
-    }
+    if (__WINDOWS__ || __LINUX__) this._windowsRemoveContent(node);
   }
 
-  // Windows text lays out TextNode runs, not child panels, so a placeholder inside one, or inside a
-  // block's inline run, becomes a break run; any other parent hosts its native panel.
   private _windowsAttachPlaceholder(child: any, index: number) {
-    const view = (this as any)._view;
-    if (!view) return;
-    if (this._windowsHostsRuns()) {
-      view.SetRun(windowsBreakRun(child), index);
-    } else if (!this._windowsAttach(child)) {
-      const slot = this._children.indexOf(child);
-      masonEngine().ReparentChild(view, child._view, slot > -1 ? this._nativeIndexFor(slot) : index);
-    }
+    const slot = this._children.indexOf(child);
+    this._windowsInsertContent(child._view, slot > -1 ? this._nativeIndexFor(slot) : index);
   }
 
-  private _windowsDetachPlaceholder(child: any) {
+  // Children go over in author order; the native container groups the inline ones into lines.
+  private _windowsInsertContent(item: any, index: number) {
     const view = (this as any)._view;
-    if (!view) return;
-    if (child[anonymousText_]) {
-      this._windowsRemoveMember(child);
-    } else if (child[breakRun_] && this._windowsHostsRuns()) {
-      view.RemoveRun(child[breakRun_]);
-    } else {
-      masonEngine().RemoveChild(view, child._view);
-    }
+    if (!view || !item) return;
+    masonEngine().InsertContent(view, item, index);
+    queueContentFlush();
+  }
+
+  private _windowsRemoveContent(item: any) {
+    const view = (this as any)._view;
+    if (!view || !item) return;
+    masonEngine().RemoveContent(view, item);
+    queueContentFlush();
+  }
+
+  private _windowsRemoveSlot(slot: number) {
+    const old: any = this._children[slot];
+    if (old) this._windowsRemoveContent(old[textNode_] ?? windowsNativeOf(old));
   }
 
   private _masonRemoveChildren() {
@@ -2058,16 +2029,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         }
       }
     }
-    if (__WINDOWS__ || __LINUX__) {
-      this._forEachAnonymousText((anonymous) => masonEngine().RemoveChild((this as any)._view, anonymous));
-      for (const c of children) {
-        if (!c) continue;
-        c[anonymousText_] = undefined;
-        c[runMember_] = undefined;
-      }
-    }
+    if (__WINDOWS__ || __LINUX__) masonEngine().ClearContent((this as any)._view);
     children.splice(0);
-    if (__WINDOWS__ || __LINUX__) this._windowsSyncItems();
     this._invalidateAttachCursor();
     this.requestLayout();
   }
@@ -2250,12 +2213,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (__ANDROID__) this._view.addChildAt(textNode, index);
     //@ts-ignore
     if (__APPLE__) this._view.mason_addChildAtNode(textNode, index);
-    if (__WINDOWS__ || __LINUX__) {
-      const view = (this as any)._view;
-      if (!view) return;
-      if (this._windowsHostsRuns()) view.SetRun(textNode, index);
-      else masonEngine().ReparentChild(view, textNode, index);
-    }
+    if (__WINDOWS__ || __LINUX__) this._windowsInsertContent(textNode, index);
   }
 
   private _nativeReplaceChild(textNode: any, index: number) {
@@ -2265,10 +2223,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     //@ts-ignore
     if (__APPLE__) this._view.mason_replaceChildAtNode(textNode, index);
     if (__WINDOWS__ || __LINUX__) {
-      const view = (this as any)._view;
-      if (!view) return;
-      if (this._windowsHostsRuns()) view.SetRun(textNode, index);
-      else masonEngine().ReparentChild(view, textNode, index);
+      this._windowsRemoveSlot(index);
+      this._windowsInsertContent(textNode, this._nativeIndexFor(index));
     }
   }
 
@@ -2318,25 +2274,13 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
     const entry = { [text_]: text, [textNode_]: textNode, [textNodeIndex_]: operation.index ?? this._children.length };
 
-    const anonymous = this._windowsNeedsAnonymousText();
-
     switch (operation.type) {
       case 'add':
-        if (anonymous) {
-          //@ts-ignore
-          this._children.push({ ...entry, [textNodeIndex_]: this._children.length });
-          this._windowsInsertMember(this._children.length - 1, this._windowsRunsInline());
-          break;
-        }
-        this._nativeAddChild(textNode, this._children.length);
+        this._nativeAddChild(textNode, __WINDOWS__ || __LINUX__ ? -1 : this._children.length);
         //@ts-ignore
         this._children.push({ ...entry, [textNodeIndex_]: this._children.length });
         break;
       case 'replace':
-        if (anonymous) {
-          this._windowsReplaceRun(operation.index, entry);
-          break;
-        }
         if (!(__WINDOWS__ || __LINUX__) || (this._children[operation.index] as any)?.[textNode_] !== textNode) this._nativeReplaceChild(textNode, operation.index);
         this._setOrPushChild(operation.index, entry);
         break;
@@ -2345,62 +2289,11 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         // lag behind it (elements attach lazily on `loaded`), so map it the
         // same way `insertChild` does or the run lands past the end.
         const index = Math.max(0, Math.min(operation.index ?? this._children.length, this._children.length));
-        if (anonymous) {
-          this._spliceOrPushChild(index, entry);
-          this._windowsInsertMember(index, this._windowsRunsInline());
-          break;
-        }
         this._nativeAddChild(textNode, this._nativeIndexFor(index));
         this._spliceOrPushChild(index, entry);
         break;
       }
     }
-  }
-
-  // Only Text lays out runs on Windows, so any other container puts consecutive runs in one
-  // anonymous Text, as Android's getOrCreateAnonymousTextContainer does.
-  private _windowsNeedsAnonymousText(): boolean {
-    if (!(__WINDOWS__ || __LINUX__)) return false;
-    if ((this as any)[itemizes_]) return true;
-    let needs = (this as any)[needsAnonymousText_];
-    if (needs === undefined) {
-      const view = (this as any)._view;
-      if (!view) return false;
-      needs = (this as any)[needsAnonymousText_] = !this._windowsHostsRuns() && !!view.Children;
-    }
-    return needs;
-  }
-
-  // Each WinRT member lookup crosses into the runtime, and this is asked on every text change.
-  private _windowsHostsRuns(): boolean {
-    if ((this as any)[itemizes_]) return false;
-    let hosts = (this as any)[hostsRuns_];
-    if (hosts === undefined) {
-      const view = (this as any)._view;
-      if (!view) return false;
-      hosts = (this as any)[hostsRuns_] = typeof view.SetRun === 'function';
-    }
-    return hosts;
-  }
-
-  // A block container's consecutive inline-level children share one anonymous Text, CSS's anonymous
-  // block box; a flex or grid container groups only consecutive text.
-  _windowsRunsInline(): boolean {
-    if ((this as any)[runsSettled_] !== true) return false;
-    const display = (this as any)._styleHelper?.display;
-    return display === 'block' || display === 'inline-block';
-  }
-
-  // A container's display arrives with its CSS, after its children attach, so runs are grouped once
-  // the turn ends, or once it loads if it hasn't by then.
-  private _windowsScheduleSettle() {
-    if ((this as any)[runsSettled_] !== undefined) return;
-    (this as any)[runsSettled_] = false;
-    queueMicrotask(() => {
-      if ((this as any)[runsSettled_] !== false) return;
-      if (this.isLoaded) this._windowsSettleRuns();
-      else (this as any)[runsSettled_] = 'load';
-    });
   }
 
   onLoaded() {
@@ -2409,466 +2302,11 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       this._masonLayoutOnLoad = false;
       this.requestLayout();
     }
-    if ((__WINDOWS__ || __LINUX__) && (this as any)[runsSettled_] === 'load') this._windowsSettleRuns();
-  }
-
-  _windowsSettleRuns() {
-    (this as any)[runsSettled_] = true;
-    if (!this._windowsNeedsAnonymousText()) return;
-    const inline = this._windowsRunsInline();
-    const children = this._children as any[];
-    for (const c of children) if (c?._isMasonChild) this._windowsBlockify(c, inline);
-    const regroup = children.some((c, i) => c && !c[textNode_] && (c[anonymousText_] || c[runMember_] === 'solo' || ((c._isMasonChild || c[isPlaceholder_]) && this._windowsJoinsAt(i, inline))));
-    if (regroup) this._windowsReflow(0, true);
-    (this as any)[runsInline_] = inline;
-  }
-
-  // Undefined for display: none, which stays in an open run.
-  private _windowsJoins(c: any, inline: boolean): boolean | undefined {
-    if (!c) return false;
-    if (c[textNode_]) return true;
-    if (!inline) return false;
-    if (c[isPlaceholder_]) return true;
-    if (!c[isMasonView_]) return false;
-    const style = c._styleHelper;
-    if (!style) return false;
-    const display = style.display;
-    if (display === 'none') return undefined;
-    if (display !== 'inline' && display !== 'inline-block' && display !== 'inline-flex' && display !== 'inline-grid' && display !== 'inline-grid-lanes') return false;
-    const position = style.position;
-    if (position === 'absolute' || position === 'fixed') return false;
-    return style.float === 'none';
-  }
-
-  private _windowsJoinsAt(slot: number, inline: boolean): boolean {
-    const joins = this._windowsJoins((this._children as any[])[slot], inline);
-    return joins === undefined ? slot > 0 && this._windowsJoinsAt(slot - 1, inline) : joins;
-  }
-
-  // The anonymous Text or lone element holding the run on each side of `slot`, and whether either is lone.
-  private _windowsRunsAround(slot: number, inline: boolean): [any, any, boolean] {
-    const children = this._children as any[];
-    let left: any;
-    let right: any;
-    let solo = false;
-    for (let i = slot - 1; i >= 0; i--) {
-      const c = children[i];
-      left = c?.[anonymousText_] ?? (c?.[runMember_] === 'solo' ? c : undefined);
-      if (left) {
-        solo = left === c && !c[anonymousText_];
-        break;
-      }
-      if (!this._windowsJoinsAt(i, inline)) break;
-    }
-    for (let i = slot + 1; i < children.length; i++) {
-      const c = children[i];
-      right = c?.[anonymousText_] ?? (c?.[runMember_] === 'solo' ? c : undefined);
-      if (right) {
-        solo = solo || (right === c && !c[anonymousText_]);
-        break;
-      }
-      if (!this._windowsJoinsAt(i, inline)) break;
-    }
-    return [left, right, solo];
-  }
-
-  _windowsAttach(child: any): boolean {
-    if (!(__WINDOWS__ || __LINUX__) || !this._windowsNeedsAnonymousText()) return false;
-    const slot = this._children.indexOf(child);
-    if (slot < 0) return false;
-    const settled = (this as any)[runsSettled_] === true;
-    if (!settled) this._windowsScheduleSettle();
-    const inline = this._windowsRunsInline();
-    if (settled) this._windowsBlockify(child, inline);
-    if (this._windowsJoinsAt(slot, inline)) {
-      this._windowsInsertMember(slot, inline, child);
-      if (!child[anonymousText_]) return false;
-      child._isMasonChild = true;
-      return true;
-    }
-    const [left, right] = this._windowsRunsAround(slot, inline);
-    if (left && left === right) this._windowsReflow(slot);
-    return false;
-  }
-
-  // A run of one element needs no anonymous Text: the element is laid out as it is.
-  private _windowsInsertMember(slot: number, inline: boolean, attaching?: any) {
-    this._windowsScheduleSettle();
-    const children = this._children as any[];
-    const c = children[slot];
-    const [left, right, solo] = this._windowsRunsAround(slot, inline);
-    if (solo || (left && right && left !== right)) {
-      this._windowsReflow(slot, false, attaching);
-      return;
-    }
-    let anonymous = left ?? right;
-    if (!anonymous) {
-      if (c[isMasonView_] && !c[isPlaceholder_]) {
-        c[runMember_] = 'solo';
-        return;
-      }
-      anonymous = this._windowsCreateAnonymousText();
-      this._windowsPlaceAnonymous(anonymous, slot);
-    }
-    const index = right ? this._windowsMemberIndex(slot, anonymous, inline) : (windowsRunCounts.get(anonymous) ?? 0);
-    this._windowsAddMember(anonymous, c, index);
-  }
-
-  private _windowsMemberIndex(slot: number, anonymous: any, inline: boolean): number {
-    const children = this._children as any[];
-    let index = 0;
-    for (let i = slot - 1; i >= 0; i--) {
-      const owner = children[i]?.[anonymousText_];
-      if (owner === anonymous) index++;
-      else if (owner || !this._windowsJoinsAt(i, inline)) break;
-    }
-    return index;
-  }
-
-  private _windowsAddMember(anonymous: any, c: any, index: number) {
-    const kind = windowsMemberKind(c);
-    switch (kind) {
-      case 'run':
-        anonymous.SetRun(c[textNode_], index);
-        break;
-      case 'break':
-        anonymous.SetRun(windowsBreakRun(c), index);
-        break;
-      case 'text':
-        if (c._isMasonChild) masonEngine().RemoveChild((this as any)._view, c._view);
-        anonymous.SetInlineText(c._view, index);
-        break;
-      default:
-        if (c._isMasonChild) masonEngine().RemoveChild((this as any)._view, windowsNativeOf(c));
-        anonymous.SetInlineBox(windowsNativeOf(c), index);
-        break;
-    }
-    c[anonymousText_] = anonymous;
-    c[runMember_] = kind;
-    windowsRunCounts.set(anonymous, (windowsRunCounts.get(anonymous) ?? 0) + 1);
-  }
-
-  _windowsRemoveMember(c: any) {
-    const anonymous = c?.[anonymousText_];
-    if (!anonymous) return;
-    switch (c[runMember_]) {
-      case 'run':
-        anonymous.RemoveRun(c[textNode_]);
-        break;
-      case 'break':
-        anonymous.RemoveRun(c[breakRun_]);
-        break;
-      case 'text':
-        anonymous.RemoveInlineText(c._view);
-        break;
-      default:
-        anonymous.RemoveInlineBox(windowsNativeOf(c));
-        break;
-    }
-    c[anonymousText_] = undefined;
-    c[runMember_] = undefined;
-    const count = (windowsRunCounts.get(anonymous) ?? 1) - 1;
-    windowsRunCounts.set(anonymous, count);
-    if (count <= 0) masonEngine().RemoveChild((this as any)._view, anonymous);
-  }
-
-  private _windowsReplaceRun(slot: number, entry: any) {
-    const old = (this._children as any[])[slot];
-    const anonymous = old?.[anonymousText_];
-    if (anonymous && old[runMember_] === 'run') {
-      if (old[textNode_] !== entry[textNode_]) {
-        const index = this._windowsMemberIndex(slot, anonymous, this._windowsRunsInline());
-        anonymous.RemoveRun(old[textNode_]);
-        anonymous.SetRun(entry[textNode_], index);
-      }
-      entry[anonymousText_] = anonymous;
-      entry[runMember_] = 'run';
-      this._setOrPushChild(slot, entry);
-      return;
-    }
-    if (old) this._windowsRemoveMember(old);
-    this._setOrPushChild(slot, entry);
-    this._windowsInsertMember(Math.min(slot, this._children.length - 1), this._windowsRunsInline());
-  }
-
-  private _windowsCreateAnonymousText(): NativeScript.Mason.Text {
-    const anonymous = new NativeScript.Mason.Text();
-    anonymous.IsAnonymous = true;
-    // @ts-ignore
-    this._styleHelper?.copyTextStyleTo(anonymous, -1, -1, -1, -1, true);
-    const font = (this as any)[windowsFontSource_];
-    if (font) anonymous.SetFontFamily(font);
-    return anonymous;
-  }
-
-  private _windowsPlaceAnonymous(anonymous: any, slot: number) {
-    masonEngine().ReparentChild((this as any)._view, anonymous, this._nativeIndexFor(slot));
-  }
-
-  // `attaching` counts as attached; the caller adds it to the panel if it stays a direct child.
-  private _windowsReflow(slot: number, all = false, attaching?: any) {
-    const children = this._children as any[];
-    const view = (this as any)._view;
-    if (!view || children.length === 0) return;
-    const inline = this._windowsRunsInline();
-    let a = Math.max(0, Math.min(slot, children.length - 1));
-    let b = a;
-    if (all) {
-      a = 0;
-      b = children.length - 1;
-      for (const c of children) if (c?._isMasonChild) this._windowsBlockify(c, inline);
-    } else {
-      const inRegion = (i: number) => !!children[i]?.[anonymousText_] || this._windowsJoinsAt(i, inline);
-      while (a > 0 && inRegion(a - 1)) a--;
-      while (b < children.length - 1 && inRegion(b + 1)) b++;
-    }
-    // Every member of an anonymous Text being regrouped is regrouped with it.
-    const pool: any[] = [];
-    for (let grew = true; grew;) {
-      grew = false;
-      for (let i = a; i <= b; i++) {
-        const anonymous = children[i]?.[anonymousText_];
-        if (anonymous && pool.indexOf(anonymous) < 0) pool.push(anonymous);
-      }
-      for (let i = 0; i < children.length; i++) {
-        if ((i < a || i > b) && pool.indexOf(children[i]?.[anonymousText_]) > -1) {
-          a = Math.min(a, i);
-          b = Math.max(b, i);
-          grew = true;
-        }
-      }
-    }
-    const members = new Set<any>();
-    for (let i = a; i <= b; i++) if (children[i]?.[anonymousText_]) members.add(children[i]);
-    for (const anonymous of pool) {
-      anonymous.ClearRuns();
-      windowsRunCounts.set(anonymous, 0);
-    }
-    for (let i = a; i <= b; i++) {
-      const c = children[i];
-      if (!c) continue;
-      c[anonymousText_] = undefined;
-      c[runMember_] = undefined;
-    }
-    const isElement = (c: any) => !!c[isMasonView_] && !c[isPlaceholder_];
-    const groups: number[][] = [];
-    let run: number[] | null = null;
-    for (let i = a; i <= b; i++) {
-      const c = children[i];
-      if (!c) continue;
-      if (this._windowsJoinsAt(i, inline)) {
-        if (isElement(c) && c !== attaching && !c._isMasonChild) continue;
-        if (!run) groups.push((run = []));
-        run.push(i);
-      } else {
-        run = null;
-        groups.push([-1 - i]);
-      }
-    }
-    for (const group of groups) {
-      const first = group[0] < 0 ? -1 - group[0] : group[0];
-      const c = children[first];
-      if (group[0] < 0 || (group.length === 1 && isElement(c))) {
-        if (group[0] >= 0) c[runMember_] = 'solo';
-        if (c === attaching || !members.has(c)) continue;
-        if (isElement(c) && c._isMasonChild) masonEngine().ReparentChild(view, windowsNativeOf(c), this._nativeIndexFor(first));
-        else if (c[isPlaceholder_] && c._view) masonEngine().ReparentChild(view, c._view, this._nativeIndexFor(first));
-        continue;
-      }
-      const anonymous = pool.shift() ?? this._windowsCreateAnonymousText();
-      this._windowsPlaceAnonymous(anonymous, first);
-      group.forEach((i, k) => this._windowsAddMember(anonymous, children[i], k));
-    }
-    for (const anonymous of pool) masonEngine().RemoveChild(view, anonymous);
-    (this as any)[runsInline_] = inline;
-  }
-
-  private _windowsMergeAt(slot: number) {
-    if (!this._windowsNeedsAnonymousText() || this._children.length === 0) return;
-    const inline = this._windowsRunsInline();
-    const [left] = this._windowsRunsAround(slot, inline);
-    const [, right] = this._windowsRunsAround(slot - 1, inline);
-    if (left && right && left !== right) this._windowsReflow(Math.max(0, slot - 1));
-  }
-
-  /** Flex and grid text elements itemize their children; text alone stays the element's own text. */
-  _windowsSyncItems() {
-    if (!this[isText_] || !(this as any)._view) return;
-    const children = this._children as any[];
-    const itemize = ITEMIZING_DISPLAYS.has((this as any)._styleHelper?.display) && children.some((c) => c && !c[textNode_] && !c[isPlaceholder_] && !(text_ in c) && !(c instanceof TextNode));
-    if (itemize === !!(this as any)[itemizes_]) return;
-    if (itemize) this._windowsItemize();
-    else this._windowsJoinItems();
-    this._invalidateAttachCursor();
-    this.requestLayout();
-  }
-
-  private _windowsItemize() {
-    const view = (this as any)._view;
-    const children = this._children as any[];
-    const hosted = children.filter((c) => c?._isMasonChild && !c[isPlaceholder_]);
-    for (const c of hosted) this._windowsUnhost(c);
-    view.ClearRuns();
-    (this as any)[itemizes_] = true;
-    children.forEach((c, i) => {
-      if (!c) return;
-      if (c[textNode_]) this._windowsInsertMember(i, false);
-      else if (c[isPlaceholder_]) masonEngine().ReparentChild(view, c._view, this._nativeIndexFor(i));
-      else if (hosted.indexOf(c) > -1) {
-        masonEngine().ReparentChild(view, windowsNativeOf(c), this._nativeIndexFor(i));
-        c._isMasonChild = true;
-        this._windowsBlockify(c, false);
-      }
-    });
-  }
-
-  private _windowsJoinItems() {
-    const view = (this as any)._view;
-    const children = this._children as any[];
-    this._forEachAnonymousText((anonymous) => {
-      anonymous.ClearRuns();
-      masonEngine().RemoveChild(view, anonymous);
-    });
-    (this as any)[itemizes_] = false;
-    children.forEach((c, i) => {
-      if (!c) return;
-      c[anonymousText_] = undefined;
-      c[runMember_] = undefined;
-      if (c[textNode_]) view.SetRun(c[textNode_], this._nativeIndexFor(i));
-      else if (c[isPlaceholder_]) {
-        masonEngine().RemoveChild(view, c._view);
-        view.SetRun(windowsBreakRun(c), this._nativeIndexFor(i));
-      } else if (c._isMasonChild) {
-        masonEngine().RemoveChild(view, windowsNativeOf(c));
-        this._windowsBlockify(c, true);
-        this._windowsHost(c, this._nativeIndexFor(i));
-      }
-    });
-  }
-
-  _windowsAddContent(child: any, atIndex: number) {
-    this._windowsSyncItems();
-    const index = this._windowsNativeIndexOf(child, atIndex);
-    if (!(this as any)[itemizes_]) this._windowsHost(child, index);
-    else if (!this._windowsAttach(child)) {
-      masonEngine().ReparentChild((this as any)._view, windowsNativeOf(child), this._windowsNativeIndexOf(child, atIndex));
-      child._isMasonChild = true;
-    }
-    this._masonAdoptForeign(child);
-  }
-
-  _windowsRemoveContent(child: any) {
-    if ((this as any)[itemizes_]) {
-      if (child[anonymousText_]) this._windowsRemoveMember(child);
-      else masonEngine().RemoveChild((this as any)._view, windowsNativeOf(child));
-      child[runMember_] = undefined;
-      child._isMasonChild = false;
-    } else if (child?.[runMember_]) this._windowsUnhost(child);
-    else removeNativeChild((this as any)._view, child);
-  }
-
-  _windowsInlineKind(child: any) {
-    return windowsMemberKind(child);
-  }
-
-  private _windowsHost(child: any, index: number) {
-    const view = (this as any)._view;
-    const kind = this._windowsInlineKind(child);
-    if (kind === 'text') view.SetInlineText(child._view, index);
-    else view.SetInlineBox(windowsNativeOf(child), index);
-    child[runMember_] = kind;
-    child._isMasonChild = true;
-  }
-
-  private _windowsUnhost(child: any) {
-    const view = (this as any)._view;
-    if (child[runMember_] === 'text') view.RemoveInlineText(child._view);
-    else view.RemoveInlineBox(windowsNativeOf(child));
-    child[runMember_] = undefined;
-    child._isMasonChild = false;
-  }
-
-  private _windowsRehost(child: any) {
-    const index = this._windowsNativeIndexOf(child, -1);
-    this._windowsUnhost(child);
-    this._windowsHost(child, index);
-  }
-
-  _windowsFlowTypeChanged() {
-    this._windowsSyncItems();
-    if ((this as any)[runsSettled_] === true && this._windowsNeedsAnonymousText() && this._windowsRunsInline() !== (this as any)[runsInline_]) {
-      this._windowsSettleRuns();
-    }
-    (this.parent as any)?._windowsChildFlowChanged?.(this);
-  }
-
-  _windowsChildFlowChanged(child: any) {
-    if (!child?._isMasonChild) return;
-    if (!this._windowsHostsRuns() && (this as any)[runsSettled_] !== true) return;
-    if (this._windowsHostsRuns()) {
-      if (child[runMember_] && child[runMember_] !== this._windowsInlineKind(child)) this._windowsRehost(child);
-      return;
-    }
-    if (!this._windowsNeedsAnonymousText()) return;
-    const inline = this._windowsRunsInline();
-    if (child[blockified_] && child._styleHelper?.display !== 'block') child[blockified_] = false;
-    this._windowsBlockify(child, inline);
-    const member = child[runMember_];
-    let joins = this._windowsJoins(child, inline);
-    let slot = -1;
-    if (joins === undefined) {
-      slot = this._children.indexOf(child);
-      joins = slot > 0 && this._windowsJoinsAt(slot - 1, inline);
-    }
-    if (member === 'solo') {
-      if (!joins) child[runMember_] = undefined;
-      return;
-    }
-    if (joins === !!member && (!member || member === windowsMemberKind(child))) return;
-    if (slot < 0) slot = this._children.indexOf(child);
-    if (slot > -1) this._windowsReflow(slot);
-  }
-
-  // CSS blockifies flex and grid items.
-  private _windowsBlockify(child: any, inline: boolean) {
-    if (!child?.[isText_] || child instanceof ButtonBase) return;
-    const style = child._styleHelper;
-    if (!style) return;
-    if (!inline && !child[blockified_] && style.display === 'inline') {
-      child[blockified_] = true;
-      style.display = 'block';
-    } else if (inline && child[blockified_]) {
-      child[blockified_] = false;
-      if (style.display === 'block') style.display = 'inline';
-    }
-  }
-
-  _windowsDetachChild(child: any) {
-    if (child?.[anonymousText_]) this._windowsRemoveMember(child);
-    else removeNativeChild((this as any)._view, child);
-    if (child) child[runMember_] = undefined;
-  }
-
-  protected _forEachAnonymousText(fn: (anonymous: NativeScript.Mason.Text) => void) {
-    let last;
-    for (const c of this._children as any[]) {
-      const anonymous = c?.[anonymousText_];
-      if (anonymous && anonymous !== last) fn(anonymous);
-      last = anonymous;
-    }
-  }
-
-  _windowsSyncAnonymousText(d0: number, d1: number, d2: number, d3: number) {
-    // @ts-ignore
-    const style = this._styleHelper;
-    if (style) this._forEachAnonymousText((anonymous) => style.copyTextStyleTo(anonymous, d0, d1, d2, d3));
   }
 
   [fontInternalProperty.setNative](value: any) {
     if (!(__WINDOWS__ || __LINUX__)) return;
-    const source = windowsFontSource(value);
-    (this as any)[windowsFontSource_] = source;
-    this._forEachAnonymousText((anonymous) => anonymous.SetFontFamily(source));
+    masonEngine().SetContentFont((this as any)._view, windowsFontSource(value));
   }
 
   // -- Text setter: framework adapter driven --
@@ -4557,11 +3995,8 @@ export class TextBase extends ViewBase {
     // @ts-ignore
     const view = (this as any)._view;
     if (!view || typeof view.SetFontFamily !== 'function') return;
-    const source = windowsFontSource(value);
-    (this as any)[windowsFontSource_] = source;
     try {
-      view.SetFontFamily(source);
-      this._forEachAnonymousText((anonymous) => anonymous.SetFontFamily(source));
+      view.SetFontFamily(windowsFontSource(value));
     } catch (_) {}
   }
 

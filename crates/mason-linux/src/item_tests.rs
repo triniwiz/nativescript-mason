@@ -38,8 +38,8 @@ fn flex_text_elements_place_loose_text_beside_elements() {
             let run = TextNode::new();
             run.set_data("Save");
             crate::text::set_run(&label, &run, 0);
-            host.insert_child(icon.upcast_ref(), 0);
-            host.insert_child(label.upcast_ref(), 1);
+            crate::content::insert(&host, icon.upcast_ref(), 0);
+            crate::content::insert(&host, label.upcast_ref(), 1);
             host.compute(AvailableSpace::Definite(300.0), AvailableSpace::Definite(100.0));
 
             let icon = engine::layout(icon.node().id());

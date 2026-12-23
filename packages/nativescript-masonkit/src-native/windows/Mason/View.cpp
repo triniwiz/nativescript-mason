@@ -64,7 +64,11 @@ namespace winrt::NativeScript::Mason::implementation
     {
         if (!m_node) return Size{ 0, 0 };
         // Children added to a closed details since the last pass are hidden before they're synced.
-        if (m_role == 1) HideClosedContent(false);
+        if (m_role == 1)
+        {
+            if (!mason_panel::HasMasonAncestor(get_strong().as<winrt::xaml::UIElement>())) mason_content::Flush();
+            HideClosedContent(false);
+        }
         return mason_panel::Measure(m_engine, m_node, get_strong().as<winrt::xaml::UIElement>(), Children(), availableSize);
     }
 

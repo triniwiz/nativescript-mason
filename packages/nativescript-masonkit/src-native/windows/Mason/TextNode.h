@@ -27,6 +27,7 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const&) { return { 0, 0 }; }
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& f) { return f; }
 
+        implementation::Text* Owner() const { return m_owner; }
         void SetOwner(implementation::Text* owner) { m_owner = owner; }
         winrt::hstring const& RunText() const { return m_data; }
         bool HasColor() const { return m_hasColor; }

@@ -986,12 +986,6 @@ class StateKeys {
 
   static readonly DISPLAY_AND_MODE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE);
 
-  static readonly FLOW_TYPE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE).or(StateKeys.POSITION).or(StateKeys.FLOAT);
-  static readonly WINDOWS_TEXT = [StateKeys.INVALIDATE_TEXT, StateKeys.FONT_COLOR, StateKeys.DECORATION_LINE, StateKeys.DECORATION_COLOR, StateKeys.TEXT_ALIGN, StateKeys.TEXT_JUSTIFY, StateKeys.FONT_SIZE, StateKeys.TEXT_TRANSFORM, StateKeys.FONT_STYLE, StateKeys.FONT_STYLE_SLANT, StateKeys.TEXT_WRAP, StateKeys.TEXT_OVERFLOW, StateKeys.DECORATION_STYLE, StateKeys.WHITE_SPACE, StateKeys.FONT_WEIGHT, StateKeys.LINE_HEIGHT, StateKeys.VERTICAL_ALIGN, StateKeys.DECORATION_THICKNESS, StateKeys.TEXT_SHADOWS, StateKeys.FONT_FAMILY, StateKeys.LETTER_SPACING, StateKeys.FONT_VARIANT_NUMERIC, StateKeys.WRITING_MODE, StateKeys.UNICODE_BIDI, StateKeys.HYPHENS, StateKeys.WORD_SPACING, StateKeys.FONT_STRETCH, StateKeys.TEXT_INDENT, StateKeys.LINE_CLAMP, StateKeys.TEXT_ORIENTATION].reduce(
-    (mask, key) => mask.or(key),
-    StateKeys.NONE,
-  );
-
   /** The mask as one unsigned 128-bit value (tests and diagnostics). */
   get bits(): bigint {
     return wordsToBigInt(this.w0, this.w1, this.w2, this.w3);
@@ -1410,6 +1404,7 @@ function fontStretchFromValue(v: number): string {
 
 const pendingSyncs: Style[] = [];
 let syncsQueued = false;
+let contentQueued = false;
 
 /** Syncs every style changed this turn now, ahead of its queued microtask. */
 export function flushStyleSyncs() {
@@ -1424,7 +1419,21 @@ export function flushStyleSyncs() {
       failure ??= e;
     }
   }
+  // Windows and Linux regroup inline children by the styles just synced.
+  if ((__WINDOWS__ || __LINUX__) && (contentQueued || styles.length)) {
+    contentQueued = false;
+    masonEngine().FlushContent();
+  }
   if (failure !== undefined) throw failure;
+}
+
+/** Applies this turn's child changes natively once its styles are synced. */
+export function queueContentFlush() {
+  contentQueued = true;
+  if (!syncsQueued) {
+    syncsQueued = true;
+    queueMicrotask(flushStyleSyncs);
+  }
 }
 
 function queueStyleSync(style: Style) {
@@ -2178,30 +2187,7 @@ export class Style {
       // @ts-ignore
       const view = (this.view as any)?.windows ?? this.view._view;
       (view as NativeScript.Mason.IMasonElement).SyncStyle(d0, d1, d2, d3);
-      const text = StateKeys.WINDOWS_TEXT;
-      if ((d0 & text.w0) | (d1 & text.w1) | (d2 & text.w2) | (d3 & text.w3)) {
-        (this.view as any)?._windowsSyncAnonymousText?.(d0, d1, d2, d3);
-      }
-      const flow = StateKeys.FLOW_TYPE;
-      if (!this._pseudo && (d0 & flow.w0) | (d1 & flow.w1) | (d2 & flow.w2) | (d3 & flow.w3)) {
-        (this.view as any)?._windowsFlowTypeChanged?.();
-      }
     }
-  }
-
-  /** The anonymous Windows Text holding a container's own runs inherits the container's text styles. */
-  copyTextStyleTo(text: NativeScript.Mason.Text, d0 = -1, d1 = -1, d2 = -1, d3 = -1, block = false) {
-    if (!(__WINDOWS__ || __LINUX__) || !this.u8View) return;
-    //@ts-ignore
-    const target = new Uint8Array(arrayBufferOf(masonEngine().StyleValues(text)));
-    target.set(this.u8View.subarray(StyleKeys.FONT_COLOR, StyleKeys.BACKGROUND_COLOR), StyleKeys.FONT_COLOR);
-    target.set(this.u8View.subarray(StyleKeys.DECORATION_LINE, StyleKeys.PSEUDO_SET_MASK_LOW), StyleKeys.DECORATION_LINE);
-    target.set(this.u8View.subarray(StyleKeys.HYPHENS, StyleKeys.LINE_CLAMP_STATE + 1), StyleKeys.HYPHENS);
-    if (block) {
-      target[StyleKeys.DISPLAY] = 3;
-      target[StyleKeys.DISPLAY_MODE] = DisplayMode.None;
-    }
-    (text as unknown as NativeScript.Mason.IMasonElement).SyncStyle(d0, d1, d2, d3);
   }
 
   private setOrAppendState(value: StateKeys) {
@@ -2702,14 +2688,6 @@ export class Style {
 
   get styleView(): DataView {
     return this.style_view;
-  }
-
-  get hasBoxStyle(): boolean {
-    const view = this.style_view;
-    if (!view) return false;
-    if (getInt8(view, StyleKeys.WIDTH_TYPE) !== 0 || getInt8(view, StyleKeys.HEIGHT_TYPE) !== 0) return true;
-    const sides = [StyleKeys.PADDING_LEFT_VALUE, StyleKeys.PADDING_RIGHT_VALUE, StyleKeys.PADDING_TOP_VALUE, StyleKeys.PADDING_BOTTOM_VALUE, StyleKeys.BORDER_LEFT_VALUE, StyleKeys.BORDER_RIGHT_VALUE, StyleKeys.BORDER_TOP_VALUE, StyleKeys.BORDER_BOTTOM_VALUE];
-    return sides.some((offset) => getFloat32(view, offset) > 0);
   }
 
   get display() {

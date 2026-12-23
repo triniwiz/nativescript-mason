@@ -652,6 +652,26 @@ export class Mason {
     if (isElement(parent) && child) mason_gtk_remove_child(parent, child);
   }
 
+  InsertContent(parent: Element, item: any, index: number) {
+    if (isElement(parent) && item) mason_gtk_insert_content(parent, item, index);
+  }
+
+  RemoveContent(parent: Element, item: any) {
+    if (isElement(parent) && item) mason_gtk_remove_content(parent, item);
+  }
+
+  ClearContent(parent: Element) {
+    if (isElement(parent)) mason_gtk_clear_content(parent);
+  }
+
+  FlushContent() {
+    mason_gtk_flush_content();
+  }
+
+  SetContentFont(element: Element, families: string) {
+    if (isElement(element)) mason_gtk_set_font_family(element, families ?? '');
+  }
+
   SetPercentWidth(widget: any, fraction: number) {
     if (widget) mason_gtk_set_percent_size(widget, true, fraction);
   }

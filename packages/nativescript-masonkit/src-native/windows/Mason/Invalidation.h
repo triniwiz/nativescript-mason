@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <utility>
 #include <winrt/NativeScript.Mason.h>
+#include "ChildContent.h"
 #include "LeafCommon.h"
 #include "Node.h"
 #include "StyleKeys.h"
@@ -174,5 +175,6 @@ namespace mason_leaf
         SyncDisplay(element, node);
         if (AnyDirty(dirty, kLayoutKeys)) StyleChanged(element, node);
         else element.InvalidateArrange();
+        mason_content::StyleSynced(element, node);
     }
 }

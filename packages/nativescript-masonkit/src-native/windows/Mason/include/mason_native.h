@@ -629,6 +629,28 @@ struct CMasonBuffer *mason_svg_parse(const char *svg, CSvgShapeFn shape, void *c
 
 void mason_svg_buffer_release(struct CMasonBuffer *buffer);
 
+uint8_t mason_runs_flow(const uint8_t *style, uintptr_t len);
+
+bool mason_runs_joins_text(const uint8_t *style, uintptr_t len);
+
+/**
+ * Bit 0: only consecutive text shares a line box. Bit 1: a flex, grid or grid-lanes container.
+ */
+uint8_t mason_runs_layout(const uint8_t *style, uintptr_t len);
+
+/**
+ * Writes the anonymous text each of `count` children goes in to `groups`, -1 for one laid out as it is.
+ */
+void mason_runs_plan(bool items, const uint8_t *flows, uintptr_t count, int32_t *groups);
+
+bool mason_runs_blockify(uint8_t *style, uintptr_t len);
+
+bool mason_runs_unblockify(uint8_t *style, uintptr_t len);
+
+bool mason_runs_is_blockified(const uint8_t *style, uintptr_t len);
+
+bool mason_runs_copy_text_style(const uint8_t *from, uint8_t *to, uintptr_t len);
+
 #if defined(__cplusplus)
 }  // extern "C"
 #endif
