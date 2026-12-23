@@ -569,7 +569,34 @@ extension MasonElement {
       if self.autoComputeWillRun { return }
       self.isInLayout = true
       defer { self.isInLayout = false }
-      self.computeWithViewSize(layout: true)
+      self.computeKeepingHostBox()
+    }
+  }
+
+  /// Lays out a root again without giving up the position its host gave it. A container
+  /// keeps its size too; text, images and controls still resize to their content.
+  private func computeKeepingHostBox() {
+    // Nobody has placed this root yet, so it sizes itself.
+    guard _lastAutoComputeSize != .zero, uiView.bounds.size != .zero else {
+      computeWithViewSize(layout: true)
+      return
+    }
+    let view = uiView
+    let origin = view.frame.origin
+    let center = view.center
+    let size = view.bounds.size
+    let host = _hostRootSize
+    if host != .zero {
+      computeWithSize(Float(host.width), Float(host.height))
+    } else {
+      computeWithViewSize(layout: true)
+    }
+    if view is MasonUIView, view.bounds.size != size { view.bounds.size = size }
+    // `frame` is only meaningful without a transform.
+    if view.transform.isIdentity && CATransform3DIsIdentity(view.backingLayer.transform) {
+      if view.frame.origin != origin { view.frame.origin = origin }
+    } else if view.center != center {
+      view.center = center
     }
   }
 

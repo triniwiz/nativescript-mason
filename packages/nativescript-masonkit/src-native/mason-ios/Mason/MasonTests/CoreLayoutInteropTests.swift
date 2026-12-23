@@ -121,6 +121,66 @@ final class CoreLayoutInteropTests: XCTestCase {
     )
   }
 
+  /// A root its host measured and placed at y = 62, holding a flex column of two boxes.
+  private func makePlacedRoot() -> (window: UIWindow, page: UIView, root: MasonUIView, flex: MasonUIView) {
+    let scale = NSCMason.scale
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+    let page = UIView(frame: window.bounds)
+    let root = MasonUIView(mason: mason)
+    root.display = .Block
+    let flex = MasonUIView(mason: mason)
+    flex.display = .Flex
+    flex.flexDirection = .Column
+    for _ in 0..<2 {
+      let child = MasonUIView(mason: mason)
+      child.setSizeHeight(50 * scale, 1)
+      flex.addView(child)
+    }
+    root.addView(flex)
+    page.addSubview(root)
+    window.addSubview(page)
+    window.isHidden = false
+
+    _ = root.measure(spec(300 * CGFloat(scale), 1), spec(500 * CGFloat(scale), 1), root: true, viewport: false)
+    root.frame = CGRect(x: 0, y: 62, width: 300, height: 500)
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    return (window, page, root, flex)
+  }
+
+  /// The host owns a root's frame: a pass run while its page is covered must not move or shrink it.
+  func test_removingAChildOffWindowKeepsThePlacedRootsFrame() {
+    let (window, page, root, flex) = makePlacedRoot()
+    let placed = CGRect(x: 0, y: 62, width: 300, height: 500)
+    XCTAssertEqual(root.frame, placed)
+
+    page.removeFromSuperview()
+    flex.removeView(flex.subviews[1])
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    XCTAssertEqual(root.frame, placed)
+    XCTAssertEqual(flex.frame.height, 50, accuracy: 0.5, "the content still lays out")
+
+    window.addSubview(page)
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(root.frame, placed)
+    XCTAssertEqual(flex.frame.height, 50, accuracy: 0.5)
+  }
+
+  /// Same with a transform, where `frame` can't be written back.
+  func test_offWindowPassKeepsATransformedRootInPlace() {
+    let (_, page, root, flex) = makePlacedRoot()
+    root.transform = CGAffineTransform(rotationAngle: .pi / 6)
+    let center = root.center
+    let size = root.bounds.size
+
+    page.removeFromSuperview()
+    flex.removeView(flex.subviews[1])
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    XCTAssertEqual(root.center, center)
+    XCTAssertEqual(root.bounds.size, size)
+  }
+
   private func spec(_ size: CGFloat, _ mode: Int) -> Int {
     (Int(size) & 0x3FFF_FFFF) | (mode << 30)
   }
