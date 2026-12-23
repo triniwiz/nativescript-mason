@@ -114,6 +114,7 @@ internal object NodeUtils {
         }
 
         is ViewGroup -> {
+          if (parent.itemizesChildren) (view.parent as? ViewGroup)?.removeView(view)
           (parent.view as ViewGroup).addView(view)
         }
       }

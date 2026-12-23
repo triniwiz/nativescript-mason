@@ -259,7 +259,7 @@ public class TextEngine: NSObject {
   public var textContent: String {
     get {
       var result = ""
-      for child in node.children {
+      for child in node.getChildren() {
         if let textNode = child as? MasonTextNode {
           result += textNode.data
         }
@@ -268,6 +268,7 @@ public class TextEngine: NSObject {
     }
     set {
       // Remove all existing children
+      node.clearItems()
       node.children.removeAll()
       
       // Create a single text node with the new text; its attributes are built
@@ -1310,7 +1311,7 @@ public class TextEngine: NSObject {
       node.markDirty()
     }
     // A flattened parent's attributed string embeds this content: invalidate it too.
-    if let parentNode = node.layoutParent, let parentContainer = MasonViewKind.textContainer(parentNode.view) {
+    if let parentContainer = node.layoutParent?.textHost {
       parentContainer.engine.invalidateInlineSegments(markDirty)
     }
   }
@@ -1324,6 +1325,7 @@ public class TextEngine: NSObject {
   
   /// Decide whether to flatten a nested text container or treat it as inline-block
   internal func shouldFlattenTextContainer(_ container: TextContainer) -> Bool {
+    if node.itemizesChildren || container.node.itemizesChildren { return false }
     let style = container.node.style
 
     // If style is not initialized, flatten by default
@@ -2506,6 +2508,7 @@ public class TextEngine: NSObject {
   /// `nested` builds a flattened child's piece for its parent's text, without the upright
   /// glyphs of vertical text: the parent marks the whole text once.
   internal func buildAttributedString(forMeasurement: Bool = false, nested: Bool = false) -> NSAttributedString {
+    if node.itemizesChildren { return NSAttributedString() }
     // Return cached version if valid
     if let cached = cachedAttributedString, attributedStringVersion == segmentsInvalidateVersion {
       return nested ? (cachedPlainAttributedString ?? cached) : cached

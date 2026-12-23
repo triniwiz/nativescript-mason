@@ -127,7 +127,7 @@ interface Element : EventTarget {
     }
     // fast-path: skip the JNI round-trip + DFS reparse if a prior compute()
     // already left a clean, non-empty tree (same as computeAndLayout(w, h))
-    if (!node.computeCacheDirty && node.layoutTree.nodeCount > 0) {
+    if (!node.computeCacheDirty && !node.layoutStale && node.layoutTree.nodeCount > 0) {
       return node.layoutTree
     }
     var layoutSize: Int
@@ -161,6 +161,8 @@ interface Element : EventTarget {
       // and schedule a follow-up instead of trusting this skipped refill
       node.computeCacheDirty = true
       invalidateLayout()
+    } else {
+      node.layoutStale = false
     }
     return node.layoutTree
   }
@@ -177,6 +179,7 @@ interface Element : EventTarget {
     }
     node.computeCache = SizeF(-2f, -2f)
     node.computeCacheDirty = false // compute just ran — cache is clean
+    node.layoutStale = true
   }
 
   fun compute(widthArg: Float, heightArg: Float) {
@@ -202,6 +205,7 @@ interface Element : EventTarget {
     }
     node.computeCache = SizeF(width, height)
     node.computeCacheDirty = false // compute just ran — cache is clean
+    node.layoutStale = true
   }
 
   fun computeMaxContent() {
@@ -216,6 +220,7 @@ interface Element : EventTarget {
     }
     node.computeCache = SizeF(-2f, -2f)
     node.computeCacheDirty = false // compute just ran — cache is clean
+    node.layoutStale = true
   }
 
   fun computeMinContent() {
@@ -230,6 +235,7 @@ interface Element : EventTarget {
     }
     node.computeCache = SizeF(-2f, -2f)
     node.computeCacheDirty = false // compute just ran — cache is clean
+    node.layoutStale = true
   }
 
   fun computeWithViewSize() {
@@ -347,6 +353,7 @@ interface Element : EventTarget {
       mason.endCompute()
       node.computeCache = SizeF(-1f, -1f)
       node.computeCacheDirty = !applied // compute just ran — cache is clean, unless the refill was skipped (see MasonLayoutTree.reading)
+      node.layoutStale = !applied
       if (!applied) {
         invalidateLayout()
       }
@@ -421,6 +428,7 @@ interface Element : EventTarget {
       node.computeCache = SizeF(width, height)
       // clean unless the refill was skipped (see MasonLayoutTree.reading)
       node.computeCacheDirty = !applied
+      node.layoutStale = !applied
       if (!applied) {
         invalidateLayout()
       }
@@ -1132,7 +1140,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
           val fy = nv.y.orZero()
           val fw = nv.width.orZero()
           val fh = nv.height.orZero()
-          val isText = view is TextContainer
+          val isText = node.isTextHost
           val outX = isText && !(styleReady && isDefiniteSizeType(nodeStyle.values.get(StyleKeys.WIDTH_TYPE)))
           val outY = isText && !(styleReady && isDefiniteSizeType(nodeStyle.values.get(StyleKeys.HEIGHT_TYPE)))
           var x = if (outX) floor(fx).toInt() else round(fx).toInt()
@@ -1258,7 +1266,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
             view.measuredWidth == layoutWidth && view.measuredHeight == layoutHeight &&
             view.left == x && view.top == y && view.right == right && view.bottom == bottom
 
-          val textHost = view.parent as? TextView
+          val textHost = (view.parent as? TextView)?.takeIf { it.node.isTextHost }
           if (textHost != null) {
             // An inline box inside text: its text view knows where the text left room.
             textHost.layoutInlineBox(node, view, x, y, layoutWidth, layoutHeight)

@@ -30,7 +30,7 @@ class NodeUtils {
   static func addView(_ node: MasonNode, _ view: UIView?){
     guard let view = view else { return }
     guard let parent = node.view else { return }
-    if MasonViewKind.textContainer(parent) != nil {
+    if node.isTextHost {
       return
     }
     node.suppressChildOperations {
@@ -41,7 +41,7 @@ class NodeUtils {
   static func addView(_ node: MasonNode, _ view: UIView?, _ index: Int){
     guard let view = view else { return }
     guard let parent = node.view else { return }
-    if MasonViewKind.textContainer(parent) != nil {return}
+    if node.isTextHost {return}
     node.suppressChildOperations {
       parent.insertSubview(view, at: index)
     }
@@ -51,7 +51,7 @@ class NodeUtils {
   static func removeView(_ node: MasonNode, _ view: UIView?){
     guard let view = view else { return }
     guard let parent = node.view else { return }
-    if MasonViewKind.textContainer(parent) != nil {return}
+    if node.isTextHost {return}
     node.suppressChildOperations {
       // only remove if child belongs to parent
       if(parent == view.superview){

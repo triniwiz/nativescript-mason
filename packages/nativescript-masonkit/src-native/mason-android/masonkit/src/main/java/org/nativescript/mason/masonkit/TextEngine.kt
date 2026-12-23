@@ -244,6 +244,7 @@ class TextEngine(val container: TextContainer) {
       return buildString { appendText(node) }
     }
     set(value) {
+      node.clearItems()
       val only = node.children.singleOrNull() as? TextNode
       if (only != null && only.javaClass == TextNode::class.java && only.container === container) {
         if (only.data == value) invalidateInlineSegments() else only.data = value
@@ -2272,9 +2273,7 @@ class TextEngine(val container: TextContainer) {
       staleMeasures[this] = true
     }
     val parent = node.layoutParent
-    if (parent?.view is TextContainer) {
-      (parent.view as TextContainer).engine.redrawAfterVisualChange(quiet)
-    }
+    parent?.textHost?.engine?.redrawAfterVisualChange(quiet)
     if (!quiet) {
       (node.view as? View)?.invalidate()
     }
@@ -2484,6 +2483,7 @@ class TextEngine(val container: TextContainer) {
   }
 
   internal fun shouldFlattenTextContainer(container: TextContainer): Boolean {
+    if (node.itemizesChildren || container.node.itemizesChildren) return false
     if (!container.node.style.isValueInitialized) return true
     // A filter needs the element's own painted box to work on.
     if (container.node.style.resolvedFilterString.isNotEmpty()) return false
@@ -2734,6 +2734,7 @@ class TextEngine(val container: TextContainer) {
   // When building attributed string, walk tree and apply current styles
   // [nested] builds a flattened child's piece, which the outer flow collapses as a whole.
   private fun buildAttributedString(nested: Boolean = false): SpannableStringBuilder {
+    if (node.itemizesChildren) return SpannableStringBuilder()
 
     // Return cached version if valid
     if (cachedAttributedString != null && attributedStringVersion == segmentsInvalidateVersion &&
@@ -3045,9 +3046,9 @@ class TextEngine(val container: TextContainer) {
     // parent, since an inline run's anonymous container holds its elements.
     val parent = node.layoutParent
 
-    if (parent?.view is TextContainer) {
-      val parentEngine = (parent.view as TextContainer).engine
-      parentEngine.invalidateInlineSegments(requestLayout = requestLayout, redraw = requestLayout)
+    val parentText = parent?.textHost
+    if (parentText != null) {
+      parentText.engine.invalidateInlineSegments(requestLayout = requestLayout, redraw = requestLayout)
     } else {
       parent?.dirty()
       parent?.computeCacheDirty = true

@@ -14,7 +14,7 @@ This works the same on iOS, Android and Windows.
 ## Where inline flow applies
 
 - **Block containers** (`div`, `p`, `li`, `View`, `Text`, ...) collect consecutive inline children into lines. Block children (`div`, `p`, `h2`) still start their own line, as on the web.
-- **Flex and grid containers** treat every child as its own item. A `span` inside a `display: flex` row is a flex item, not part of a line of text.
+- **Flex and grid containers** treat every child as its own item. A `span` inside a `display: flex` row is a flex item, not part of a line of text. Text elements and buttons do the same: in `<p>`, `<a>` or `<button>` with `display: flex`, elements and loose text are items.
 
 ```html
 <!-- one paragraph, wraps as text -->

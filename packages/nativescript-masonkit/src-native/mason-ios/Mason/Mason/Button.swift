@@ -64,7 +64,7 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
   public func requestLayout() {
     engine.invalidateInlineSegments()
     // handle text nesting
-    if(MasonViewKind.isTextContainer(node.parent?.view)){
+    if(node.parent?.isTextHost == true){
       if(!engine.shouldFlattenTextContainer(self)){
         setNeedsDisplay()
       }
@@ -114,6 +114,7 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
   }
 
   public func removeAllViews() {
+    node.clearItems()
     if let ptr = node.nativePtr {
       mason_node_remove_children(node.mason.nativePtr, ptr)
     }
@@ -372,7 +373,8 @@ extension Button {
 
   /// The button's text, its accessible name as for <button> on the web.
   private var accessibilityText: String {
-    engine.buildAttributedString().string
+    if node.itemizesChildren { return node.descendantText }
+    return engine.buildAttributedString().string
       .replacingOccurrences(of: "\u{FFFC}", with: "")
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }

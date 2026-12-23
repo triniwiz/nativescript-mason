@@ -4491,7 +4491,9 @@ class Style internal constructor(@Transient internal var node: Node) {
       )
 
       if (zIndex != 0L) {
-        (node.parent?.view as? org.nativescript.mason.masonkit.View)?.onChildZIndexChanged()
+        node.parent?.view.let {
+          if (it is org.nativescript.mason.masonkit.View) it.onChildZIndexChanged() else (it as? TextView)?.invalidate()
+        }
       }
 
       resetState()
@@ -4513,7 +4515,9 @@ class Style internal constructor(@Transient internal var node: Node) {
         (isDirtyHigh and StateKeys.LAYOUT_MASK.high) != 0L
 
       if (zIndex != 0L) {
-        (node.parent?.view as? org.nativescript.mason.masonkit.View)?.onChildZIndexChanged()
+        node.parent?.view.let {
+          if (it is org.nativescript.mason.masonkit.View) it.onChildZIndexChanged() else (it as? TextView)?.invalidate()
+        }
       }
 
       // Rust sets its float/scroll/writing-mode tree hints only in a native mark, so this one must not dedup.

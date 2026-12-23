@@ -1268,7 +1268,7 @@ class MasonElementHelpers: NSObject {
     var hasHeightConstraint: Bool = false
     // One read each: these getters decode the style buffer every call.
     let nodeOverflow = node.style.overflow
-    if let view = view as? MasonText {
+    if let view = view as? MasonText, !view.node.itemizesChildren {
       isTextView = true
       realLayout = view.node.computedLayout
       let styleSize = view.node.style.size

@@ -40,6 +40,7 @@ enum class PseudoState(val mask: Int) {
 }
 
 
+private val WHITESPACE_RUN = Regex("\\s+")
 private val UNSET_COMPUTE_CACHE = SizeF(Float.MIN_VALUE, Float.MIN_VALUE)
 
 open class Node internal constructor(
@@ -64,6 +65,9 @@ open class Node internal constructor(
 
 
   internal var computeCacheDirty = false
+
+  /** A compute ran since [layoutTree] was last read. */
+  internal var layoutStale = false
   // A foreign leaf's pending requestLayout was handed to Taffy before the compute.
   internal var leafRequestDirtied = false
   internal var nestedComputePending = false
@@ -581,6 +585,94 @@ open class Node internal constructor(
   private var normalizingRuns = false
   private var runsEstablished = false
 
+  internal var itemizesChildren = false
+    private set
+
+  internal val textHost: TextContainer?
+    get() = if (itemizesChildren) null else view as? TextContainer
+
+  internal val isTextHost: Boolean
+    get() = !itemizesChildren && view is TextContainer
+
+  /** Flex and grid text elements itemize their children; text alone stays the element's own text. */
+  private fun shouldItemize(author: List<Node>): Boolean {
+    if (isAnonymous || view !is TextContainer) return false
+    when (style.display) {
+      Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid,
+      Display.GridLanes, Display.InlineGridLanes -> {}
+      else -> return false
+    }
+    return author.any { it !is TextNode && it.view !is Br.FakeView }
+  }
+
+  private fun updateItemization(incoming: Node? = null) {
+    if (isAnonymous || normalizingRuns || view !is TextContainer) return
+    // Adding text never changes the mode.
+    if (incoming != null && (itemizesChildren || incoming is TextNode)) return
+    val author = getChildren()
+    val itemize = shouldItemize(if (incoming == null) author else author + incoming)
+    if (itemize == itemizesChildren) return
+    (view as? TextView)?.releaseInlineBoxes()
+    if (itemize) {
+      itemizesChildren = true
+      normalizeInlineRuns(author, force = true)
+    } else {
+      joinItems(author)
+    }
+    (view as TextContainer).engine.invalidateInlineSegments()
+    for (child in author) {
+      invalidateDescendantTextViews(child, StateKeys.INVALIDATE_TEXT)
+      invalidateDescendantInlineSegments(child)
+    }
+    computeCacheDirty = true
+    getRootNode()?.computeCacheDirty = true
+    NodeUtils.invalidateLayout(this)
+  }
+
+  private fun joinItems(author: List<Node>) {
+    for (child in children) {
+      (child.view as? View)?.let { detachViewQuietly(it) }
+      if (isRunContainer(child)) dropRunContainer(child)
+    }
+    itemizesChildren = false
+    children.clear()
+    children.addAll(author)
+    val container = view as TextContainer
+    for (child in author) {
+      if (child is TextNode) {
+        child.container = container
+        child.attributes.sync(style)
+      } else {
+        child.parent = this
+      }
+    }
+    NodeUtils.syncNode(this, author)
+  }
+
+  internal fun clearItems() {
+    if (!itemizesChildren) return
+    for (child in getChildren()) removeChild(child)
+    updateItemization()
+  }
+
+  internal val descendantText: String
+    get() {
+      val out = StringBuilder()
+      collectText(out)
+      return out.trim().replace(WHITESPACE_RUN, " ")
+    }
+
+  private fun collectText(out: StringBuilder) {
+    if (style.isValueInitialized && style.display == Display.None) return
+    for (child in getChildren()) {
+      when {
+        child is TextNode -> out.append(child.data).append(' ')
+        child.view is Element -> child.collectText(out)
+        else -> (child.view as? View)?.contentDescription?.let { out.append(it).append(' ') }
+      }
+    }
+  }
+
   /** Whether this node groups its inline-level children into shared runs. */
   internal fun establishesInlineRuns(): Boolean {
     // Reads the buffer even before the first style sync: display is already right there.
@@ -616,8 +708,8 @@ open class Node internal constructor(
   }
 
   /** Re-groups this node's children, in [author] order, into runs and direct children. */
-  internal fun normalizeInlineRuns(author: List<Node> = getChildren()) {
-    if (normalizingRuns || view is TextContainer) return
+  internal fun normalizeInlineRuns(author: List<Node> = getChildren(), force: Boolean = false) {
+    if (normalizingRuns || isTextHost) return
     val inlineRuns = establishesInlineRuns()
     val plan = ArrayList<Any>(author.size)
     var run: ArrayList<Node>? = null
@@ -635,7 +727,7 @@ open class Node internal constructor(
       }
     }
     runsEstablished = inlineRuns
-    if (layoutMatches(plan, inlineRuns)) return
+    if (!force && layoutMatches(plan, inlineRuns)) return
     normalizingRuns = true
     try {
       applyRunPlan(plan, inlineRuns)
@@ -680,13 +772,8 @@ open class Node internal constructor(
       next.add(anon)
     }
     for (anon in spare) {
-      anon.children.clear()
       (anon.view as? View)?.let { detachViewQuietly(it) }
-      if (anon.nativePtr != 0L) {
-        val ref = NativeHelpers.nativeNodeRemoveChild(mason.nativePtr, nativePtr, anon.nativePtr)
-        if (ref != 0L) NativeHelpers.nativeNodeDestroy(ref)
-      }
-      anon.parent = null
+      dropRunContainer(anon)
     }
     children.clear()
     children.addAll(next)
@@ -711,6 +798,15 @@ open class Node internal constructor(
     computeCacheDirty = true
     getRootNode()?.computeCacheDirty = true
     NodeUtils.invalidateLayout(this)
+  }
+
+  private fun dropRunContainer(anon: Node) {
+    anon.children.clear()
+    if (anon.nativePtr != 0L) {
+      val ref = NativeHelpers.nativeNodeRemoveChild(mason.nativePtr, nativePtr, anon.nativePtr)
+      if (ref != 0L) NativeHelpers.nativeNodeDestroy(ref)
+    }
+    anon.parent = null
   }
 
   private fun fillRun(anon: Node, members: List<Node>, inlineRuns: Boolean) {
@@ -800,10 +896,11 @@ open class Node internal constructor(
   internal fun onFlowTypeChanged(firstSync: Boolean = false) {
     if (isAnonymous || normalizingRuns) return
     // Text holding this element as an inline piece or box must rebuild around the change.
-    if (!firstSync) (layoutParent?.view as? TextContainer)?.engine?.invalidateInlineSegments()
+    if (!firstSync) layoutParent?.textHost?.engine?.invalidateInlineSegments()
+    updateItemization()
     if (runsEstablished != establishesInlineRuns()) normalizeInlineRuns()
     val owner = parent ?: return
-    if (owner.view is TextContainer || owner.normalizingRuns) return
+    if (owner.isTextHost || owner.normalizingRuns) return
     val inRun = layoutParent?.isAnonymous == true
     val shouldJoin = if (owner.establishesInlineRuns()) owner.joinsInlineRun(this, inRun) else false
     if (inRun != shouldJoin) owner.normalizeInlineRuns()
@@ -1265,6 +1362,7 @@ open class Node internal constructor(
 
   @JvmOverloads
   open fun appendChild(child: Node, attach: Boolean = true) {
+    updateItemization(child)
     if (establishesInlineRuns()) {
       runsEstablished = true
       val last = children.lastOrNull()
@@ -1276,7 +1374,7 @@ open class Node internal constructor(
     }
     if (child is TextNode) {
       var pending = false
-      val container = if (view is TextContainer) {
+      val container = if (isTextHost) {
         this
       } else {
         pending = true
@@ -1317,7 +1415,7 @@ open class Node internal constructor(
       // The root's compute fast path only checks its own flag; without this it
       // reuses the old layout tree and the new subtree is never laid out.
       getRootNode()?.computeCacheDirty = true
-      if (view is TextContainer) {
+      if (isTextHost) {
         invalidateDescendantTextViews(this, StateKeys.INVALIDATE_TEXT)
         invalidateDescendantInlineSegments(this)
       }
@@ -1347,6 +1445,7 @@ open class Node internal constructor(
     if (reference == child) {
       return
     }
+    updateItemization(child)
     replaceAuthorChild(nodes, index, reference, child)
     TextEngine.recheckPreparedTextOnDetach(this, reference)
     TextEngine.recheckPreparedTextOnAttach(this, child)
@@ -1557,7 +1656,7 @@ open class Node internal constructor(
 
       // Swapping a non-text child changes the parent's composed text —
       // rebuild the inline segment cache when the parent renders text.
-      (view as? TextContainer)?.engine?.invalidateInlineSegments()
+      textHost?.engine?.invalidateInlineSegments()
 
       // Single invalidation pass for the newly inserted child
       invalidateOnAttach(child)
@@ -1582,6 +1681,7 @@ open class Node internal constructor(
       appendChild(child)
       return
     }
+    updateItemization(child)
     insertAuthorChild(child, index)
     TextEngine.recheckPreparedTextOnAttach(this, child)
   }
@@ -1604,7 +1704,7 @@ open class Node internal constructor(
       // A text container hosts its runs directly, as appendChild does. An
       // anonymous wrapper here would be a separate inline box, and its
       // trailing space would collapse as block-end whitespace ("a <b>" lost it).
-      val selfContainer = view as? TextContainer
+      val selfContainer = textHost
       if (selfContainer != null) {
         val pos = children.indexOf(reference).takeIf { it > -1 } ?: index.coerceIn(0, children.size)
         children.add(pos, child)
@@ -1683,6 +1783,23 @@ open class Node internal constructor(
             if (!style.inBatch) {
               (view as? Element)?.invalidateLayout()
             }
+            NodeUtils.invalidateLayout(this)
+            return
+          }
+
+          if (idxInContainer == 0) {
+            children.add(containerIndexInParent, child)
+            child.parent = this
+            (child.view as? View)?.let { childView ->
+              detachViewQuietly(childView)
+              val group = view as? ViewGroup
+              val at = group?.indexOfChild(containerNode.view as? View) ?: -1
+              if (at >= 0) NodeUtils.addView(this, childView, at) else NodeUtils.addView(this, childView)
+            }
+            invalidateOnAttach(child)
+            NodeUtils.syncNode(this, children)
+            computeCacheDirty = true
+            getRootNode()?.computeCacheDirty = true
             NodeUtils.invalidateLayout(this)
             return
           }
@@ -1806,7 +1923,7 @@ open class Node internal constructor(
 
     // A non-text child (e.g. a Br) changes the parent's composed text —
     // rebuild the inline segment cache when the parent renders text.
-    (view as? TextContainer)?.engine?.invalidateInlineSegments()
+    textHost?.engine?.invalidateInlineSegments()
 
     invalidateOnAttach(child)
 
@@ -1846,6 +1963,8 @@ open class Node internal constructor(
         NodeUtils.removeView(this, layoutParent.view as? View)
         layoutParent.parent = null
         NodeUtils.syncNode(this, children)
+        computeCacheDirty = true
+        NodeUtils.invalidateLayout(this)
       }
     } else {
       // Use `this` (the node whose children vector was updated) as the
@@ -1863,7 +1982,7 @@ open class Node internal constructor(
       (removed.view as? Element)?.onNodeDetached()
       // Removing a non-text child (e.g. a Br) changes the parent's composed
       // text — rebuild the inline segment cache when the parent renders text.
-      (view as? TextContainer)?.engine?.invalidateInlineSegments()
+      textHost?.engine?.invalidateInlineSegments()
       NodeUtils.invalidateLayout(this)
     }
     TextEngine.recheckPreparedTextOnDetach(this, removed)
@@ -1985,6 +2104,7 @@ open class Node internal constructor(
     }
 
     children.clear()
+    updateItemization()
     dirty()
   }
 

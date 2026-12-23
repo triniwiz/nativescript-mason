@@ -46,8 +46,7 @@ class Br(context: Context, mason: Mason) : Element, MeasureFunc {
     }
 
     // Check if parent is a TextContainer - if so, the text layout handles the line break
-    val parent = node.parent?.view
-    if (parent is TextContainer) {
+    if (node.parent?.isTextHost == true) {
       // BR inside TextContainer has 0 height - the \n character handles spacing
       retHeight = 0f
     } else {
