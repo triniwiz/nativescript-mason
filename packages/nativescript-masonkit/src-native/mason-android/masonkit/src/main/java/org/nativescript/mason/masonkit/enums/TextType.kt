@@ -6,6 +6,9 @@ enum class TextType(val value: Byte) {
   ),
   Pre(13), Strong(14), Em(15), I(16), A(17);
 
+  val isHeading: Boolean
+    get() = this in H1..H6
+
   val cssValue: String
     get() {
       return when (this) {
