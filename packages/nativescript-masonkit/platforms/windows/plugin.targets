@@ -5,7 +5,7 @@
     <_NSMasonHasLocal Condition="Exists('$(MSBuildThisFileDirectory)x64\NativeScript.Mason.dll') or Exists('$(MSBuildThisFileDirectory)arm64\NativeScript.Mason.dll')">true</_NSMasonHasLocal>
   </PropertyGroup>
 
-  <Target Name="CopyNativeScriptMason" AfterTargets="Build" Condition="'$(_NSMasonHasLocal)'=='true'">
+  <Target Name="ResolveNativeScriptMasonFiles" Condition="'$(_NSMasonHasLocal)'=='true'">
     <PropertyGroup>
       <_NSMasonArchDir Condition="'$(Platform)'=='ARM64' or '$(Platform)'=='arm64'">$(MSBuildThisFileDirectory)arm64\</_NSMasonArchDir>
       <_NSMasonArchDir Condition="'$(Platform)'=='x64' or '$(Platform)'=='x86_64'">$(MSBuildThisFileDirectory)x64\</_NSMasonArchDir>
@@ -16,6 +16,17 @@
       <_NSMasonFiles Include="$(_NSMasonArchDir)NativeScript.Mason.dll" Condition="Exists('$(_NSMasonArchDir)NativeScript.Mason.dll')" />
       <_NSMasonFiles Include="$(_NSMasonArchDir)NativeScript.Mason.winmd" Condition="Exists('$(_NSMasonArchDir)NativeScript.Mason.winmd')" />
     </ItemGroup>
+  </Target>
+
+  <!-- A Release build makes its .msix during Build, before the copy below, so the component has to be
+       a project item to be packaged. -->
+  <Target Name="AddNativeScriptMasonToPackage" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveNativeScriptMasonFiles" Condition="'$(_NSMasonHasLocal)'=='true'">
+    <ItemGroup>
+      <None Include="@(_NSMasonFiles)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyNativeScriptMason" AfterTargets="Build" DependsOnTargets="ResolveNativeScriptMasonFiles" Condition="'$(_NSMasonHasLocal)'=='true'">
     <Message Text="[@triniwiz/nativescript-masonkit] Copying NativeScript.Mason ($(Platform)) to $(OutDir)" Importance="normal" Condition="'@(_NSMasonFiles)' != ''" />
     <Copy SourceFiles="@(_NSMasonFiles)"
           DestinationFolder="$(OutDir)"

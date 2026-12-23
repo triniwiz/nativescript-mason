@@ -35,11 +35,22 @@
   </ItemGroup>
 
   <!-- (2) Runtime: copy the matching-arch dll (+ metadata) next to the consumer's output. -->
-  <Target Name="CopyNativeScriptMason" AfterTargets="Build">
+  <Target Name="ResolveNativeScriptMasonFiles">
     <ItemGroup>
       <_MasonFiles Include="$(_MasonDllPath)" Condition="Exists('$(_MasonDllPath)')" />
       <_MasonFiles Include="$(_MasonWinmdPath)" Condition="Exists('$(_MasonWinmdPath)')" />
     </ItemGroup>
+  </Target>
+
+  <!-- A package made during Build is finished before the copy below, so the component has to be a
+       project item to be in it. -->
+  <Target Name="AddNativeScriptMasonToPackage" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveNativeScriptMasonFiles">
+    <ItemGroup>
+      <None Include="@(_MasonFiles)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyNativeScriptMason" AfterTargets="Build" DependsOnTargets="ResolveNativeScriptMasonFiles">
     <Message Text="[NativeScript.Mason] Copying component ($(Platform) -> $(_MasonRuntime)) to $(OutDir)" Importance="normal" Condition="'@(_MasonFiles)' != ''" />
     <Copy SourceFiles="@(_MasonFiles)"
           DestinationFolder="$(OutDir)"
