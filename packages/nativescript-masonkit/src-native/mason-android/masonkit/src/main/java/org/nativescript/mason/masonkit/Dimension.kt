@@ -110,8 +110,12 @@ sealed class Dimension(val isZero: Boolean) {
   }
 
   val jsonValue: String
-    get() {
-      return Mason.gson.toJson(this)
+    get() = when (this) {
+      is Points -> Json.length(points, Constants.PX_UNIT)
+      is Percent -> Json.length(percentage, Constants.PERCENT_UNIT)
+      is FitContentPoints -> Json.length(points, "fit-content-points")
+      is FitContentPercent -> Json.length(percentage, "fit-content-percent")
+      else -> Json.string(cssValue)
     }
 
   val cssValue: String
@@ -161,9 +165,7 @@ sealed class Dimension(val isZero: Boolean) {
 }
 
 val Rect<Dimension>.jsonValue: String
-  get() {
-    return Mason.gson.toJson(this)
-  }
+  get() = Json.rect(this) { it.jsonValue }
 
 val Rect<Dimension>.cssValue: String
   get() {
@@ -172,9 +174,7 @@ val Rect<Dimension>.cssValue: String
 
 
 val Size<Dimension>.jsonValue: String
-  get() {
-    return Mason.gson.toJson(this)
-  }
+  get() = Json.size(this) { it.jsonValue }
 
 val Size<Dimension>.cssValue: String
   get() {
