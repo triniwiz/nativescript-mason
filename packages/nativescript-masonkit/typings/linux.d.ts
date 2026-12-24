@@ -66,6 +66,8 @@ declare function mason_gtk_default_style(): interop.Pointer | interop.Reference<
 declare function mason_gtk_details(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): interop.Pointer | interop.Reference<any> | null;
 
 declare function mason_gtk_element_from_point(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, x: number, y: number): interop.Pointer | interop.Reference<any> | null;
+declare function mason_gtk_client_rects(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
+declare function mason_gtk_offset_box(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, ancestor: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
 
 declare function mason_gtk_element_kind(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): number;
 

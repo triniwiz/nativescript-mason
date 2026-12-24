@@ -18,6 +18,8 @@ pub struct ScrollState {
     y: Cell<f64>,
     /// Monotonic time of the last scroll, for the indicators.
     last: Cell<i64>,
+    /// Until the content is allocated at the new offset.
+    pub moved: Cell<bool>,
     velocity: Cell<(f64, f64)>,
     ticking: Cell<bool>,
     drag_origin: Cell<(f64, f64)>,
@@ -93,6 +95,7 @@ pub fn sync(el: &Element) {
         x: Cell::new(0.0),
         y: Cell::new(0.0),
         last: Cell::new(0),
+        moved: Cell::new(false),
         velocity: Cell::new((0.0, 0.0)),
         ticking: Cell::new(false),
         drag_origin: Cell::new((0.0, 0.0)),
@@ -123,6 +126,7 @@ pub fn scroll_to(el: &Element, x: f64, y: f64) -> bool {
         s.x.set(nx);
         s.y.set(ny);
         if moved {
+            s.moved.set(true);
             s.last.set(glib::monotonic_time() / 1000);
         }
         moved

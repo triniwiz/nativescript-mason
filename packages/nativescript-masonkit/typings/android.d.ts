@@ -7421,6 +7421,12 @@ declare module org {
 	export module nativescript {
 		export module mason {
 			export module masonkit {
+				export class Geometry {
+					public static class: java.lang.Class<org.nativescript.mason.masonkit.Geometry>;
+					public static INSTANCE: org.nativescript.mason.masonkit.Geometry;
+					public static clientRects(view: globalAndroid.view.View): string;
+					public static offsetBox(view: globalAndroid.view.View, ancestor: globalAndroid.view.View | null): string;
+				}
 				export class WebScroll {
 					public static class: java.lang.Class<org.nativescript.mason.masonkit.WebScroll>;
 					public static INSTANCE: org.nativescript.mason.masonkit.WebScroll;

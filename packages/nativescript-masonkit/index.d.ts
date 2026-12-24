@@ -3,6 +3,9 @@ import { Color, CoreTypes, ItemsSource, KeyedTemplate, Template } from '@natives
 import { TextBase, ViewBase } from './common';
 import { LengthPercentage } from '@nativescript/core/css/parser';
 
+import type { DOMRect } from './dom-rect';
+import type { ValidityState } from './form-validity';
+
 export type InputType = 'text' | 'password' | 'email' | 'number' | 'tel' | 'url' | 'search' | 'date' | 'time' | 'datetime-local' | 'month' | 'week' | 'color' | 'checkbox' | 'radio' | 'button' | 'submit' | 'reset' | 'file' | 'range' | 'hidden';
 
 /**
@@ -493,6 +496,21 @@ class VBase extends ViewBase implements IViewBase {
   readonly scrollHeight: number;
   readonly clientWidth: number;
   readonly clientHeight: number;
+  /** Left and top border widths. */
+  readonly clientLeft: number;
+  readonly clientTop: number;
+  /** The border box before transforms, in whole pixels. */
+  readonly offsetWidth: number;
+  readonly offsetHeight: number;
+  /** From the padding edge of `offsetParent`, whatever is scrolled. */
+  readonly offsetLeft: number;
+  readonly offsetTop: number;
+  /** The nearest positioned ancestor, else the outermost Mason element; null for a root, a fixed or an undisplayed element. */
+  readonly offsetParent: ViewBase | null;
+  /** The smallest box around the element in its window, transforms and scrolling included: the coordinates of `clientX` and `clientY`. */
+  getBoundingClientRect(): DOMRect;
+  /** One box, or one for each line of an inline element; none while the element isn't shown. */
+  getClientRects(): DOMRect[];
   scrollTo(options?: ScrollToOptions): void;
   scrollTo(x: number, y: number): void;
   scroll(options?: ScrollToOptions): void;
@@ -791,6 +809,10 @@ export class TextArea extends TextAreaBase {
 }
 
 export * from './web';
+export { DOMRect } from './dom-rect';
+export * from './resize-observer';
+export * from './computed-style';
+export * from './intersection-observer';
 export { registerAppFontsDirectory } from './fonts';
 export type { ValidityState } from './form-validity';
 

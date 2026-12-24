@@ -215,6 +215,8 @@ declare namespace NativeScript.Mason {
     HasPointerCapture(element: any, pointerId: number): boolean;
     // Scroll offsets and sizes in DIPs; NaN keeps an axis in ScrollTo.
     ScrollLeft(element: any): number;
+    ClientRects(element: any): string;
+    OffsetBox(element: any, ancestor: any): string;
     ScrollTop(element: any): number;
     ScrollWidth(element: any): number;
     ScrollHeight(element: any): number;

@@ -162,7 +162,7 @@ object WebScroll {
    * Runs a pending layout pass now, as geometry reads do on the web. Returns false when layout
    * is still out of date (detached, never measured, or mid-layout).
    */
-  private fun flushPendingLayout(view: AndroidView): Boolean {
+  internal fun flushPendingLayout(view: AndroidView): Boolean {
     val element = view as? Element ?: return true
     val root = element.node.getRootNode() ?: element.node
     if (root.type == NodeType.Document) return true

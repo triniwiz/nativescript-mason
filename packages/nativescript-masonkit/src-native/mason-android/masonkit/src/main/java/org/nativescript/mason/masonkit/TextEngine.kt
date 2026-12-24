@@ -2999,6 +2999,29 @@ class TextEngine(val container: TextContainer) {
     return best?.node
   }
 
+  /** The boxes of [target]'s part of [layout], with the line each is on. */
+  internal fun inlineRects(layout: Layout, target: Node): List<Pair<Int, RectF>> {
+    val text = layout.text as? Spanned ?: return emptyList()
+    val span = text.getSpans(0, text.length, NodeSpan::class.java).firstOrNull { it.node === target } ?: return emptyList()
+    val start = text.getSpanStart(span)
+    val end = text.getSpanEnd(span)
+    if (end <= start) return emptyList()
+    val path = android.graphics.Path()
+    val rects = ArrayList<Pair<Int, RectF>>()
+    for (line in layout.getLineForOffset(start)..layout.getLineForOffset(end - 1)) {
+      val from = maxOf(start, layout.getLineStart(line))
+      val to = minOf(end, layout.getLineVisibleEnd(line))
+      if (from >= to) continue
+      path.rewind()
+      layout.getSelectionPath(from, to, path)
+      val box = RectF()
+      @Suppress("DEPRECATION")
+      path.computeBounds(box, true)
+      if (box.width() > 0f) rects.add(line to box)
+    }
+    return rects
+  }
+
   /** An inline element exposed to accessibility, with its bounds in layout coordinates. */
   internal class InlineItem(val node: Node, val bounds: RectF, val label: CharSequence, val isButton: Boolean, val start: Int)
 

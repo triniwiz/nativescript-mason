@@ -612,6 +612,25 @@ open class TextView @JvmOverloads constructor(
     return null
   }
 
+  /** Undoes [toLayoutPoint] for a box on one line of [layout]. */
+  private fun fromLayoutRect(layout: android.text.Layout, line: Int, box: RectF): RectF {
+    if (!engine.isVerticalWritingMode) return box.apply { offset(drawnDx, drawnDy) }
+    val top = box.left + paddingTop
+    val bottom = box.right + paddingTop
+    if (style.resolvedWritingMode.toInt() == 1) {
+      val right = width - paddingRight
+      return RectF(right - box.bottom, top, right - box.top, bottom)
+    }
+    val across = paddingLeft + layout.getLineTop(line) + layout.getLineBottom(line)
+    return RectF(across - box.bottom, top, across - box.top, bottom)
+  }
+
+  /** Where this view draws the text and boxes of [target], one box a line, in view coordinates. */
+  internal fun inlineRects(target: Node): List<RectF> {
+    val layout = resolveDrawnLayout() ?: return emptyList()
+    return engine.inlineRects(layout, target).map { (line, box) -> fromLayoutRect(layout, line, box) }
+  }
+
   /** The inline element this view draws at (x, y), in view coordinates. */
   internal fun inlineNodeAt(x: Float, y: Float): Node? {
     val layout = drawnLayout ?: return null
