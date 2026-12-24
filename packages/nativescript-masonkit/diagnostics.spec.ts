@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
-import { clearCssDiagnostics, formatCssDiagnostics, getCssDiagnostics, setCssDiagnostics } from './diagnostics';
+import { clearCssDiagnostics, formatCssDiagnostics, getCssDiagnostics, reportUnknownProperties, setCssDiagnostics } from './diagnostics';
 import { setCssUnitContext } from './units';
 
 describe('CSS diagnostics', () => {
@@ -47,6 +47,24 @@ describe('CSS diagnostics', () => {
       t.style.width = value as never;
     }
     expect(formatCssDiagnostics()).toBe('');
+  });
+
+  it('reports a property nothing reads, once', () => {
+    class View {
+      style = { color: '', 'border-width': '' };
+      set rowSpan(_: number) {}
+    }
+    const declarations: [string, unknown][] = [
+      ['color', 'red'],
+      ['border-width', '1px'],
+      ['row-span', 2],
+      ['--gap', '4px'],
+      ['animation-name', 'spin'],
+      ['scroll-snap-type', 'x'],
+    ];
+    reportUnknownProperties(new View(), declarations);
+    reportUnknownProperties(new View(), declarations);
+    expect(getCssDiagnostics()).toEqual([expect.objectContaining({ kind: 'unknown-property', name: 'scroll-snap-type', value: 'x' })]);
   });
 
   it('deduplicates a repeated problem', () => {

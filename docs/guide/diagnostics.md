@@ -62,10 +62,11 @@ interface CssDiagnostic {
 | `unsupported-unit` | `height: 50vh` before the viewport size is known | Resolves to `0`. |
 | `not-implemented` | `width: var(--w)` set from code | `var()` is only expanded in stylesheets. Resolves to `0`. |
 | `not-implemented` | `border-width: min(10%, 20px)` | A math function that mixes `%` with a length works in insets, sizes, margins, padding, gaps, `flex-basis` and grid tracks. Elsewhere it can't be resolved before layout, so it resolves to `0`. |
+| `unknown-property` | `scroll-snap-type: x` | No MasonKit element and no NativeScript property reads it, so it has no effect. Reported when an element with the rule, or with the declaration in its `style` attribute, is loaded. |
 | `unparsable-value` | A length that is not a finite number, such as `1e999px` | Treated as `0`. |
 | `unparsable-value` | `aspect-ratio: -1` or `aspect-ratio: 2 / 0` | Ignored. Use a positive number, a ratio like `16 / 9`, or `auto`. |
 
-The `CssDiagnosticKind` type also includes `unknown-property` and `unknown-tag`. They are reserved; current versions do not report them yet.
+The `CssDiagnosticKind` type also includes `unknown-tag`, which is reserved; current versions do not report it yet.
 
 ::: tip
 `var()` works in stylesheets, where NativeScript expands it before MasonKit sees the value; the diagnostic is about `var()` in values set from code. MasonKit evaluates `calc()`, `min()`, `max()` and `clamp()` itself. See [Units](/styling/units).
