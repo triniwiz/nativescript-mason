@@ -803,7 +803,7 @@ public class TextEngine: NSObject {
         measuredHeight = lineOrigins[0].y - lineOrigins[count - 1].y + paragraph.maximumLineHeight
       }
       // Lines that hold boxes taller than a fixed line-height grow to fit them.
-      if floatRects.isEmpty, let grown = grownBoxLines(Array(lines.prefix(count)), lineOrigins, text) {
+      if floatRects.isEmpty, let grown = engine.grownBoxLines(Array(lines.prefix(count)), lineOrigins, text) {
         measuredHeight = grown.y[0] + grown.above[0] - (grown.y[count - 1] - grown.below[count - 1])
       }
 
@@ -923,10 +923,10 @@ public class TextEngine: NSObject {
 
   /// CSS grows a line to hold an inline box taller than its line-height; CoreText keeps a fixed
   /// line box one line-height from the next and lets the box overlap it. Each line's baseline
-  /// (`origins` are CoreText's), how far its line box reaches above and below it, and the growth
-  /// in all; nil when no box sticks out of a fixed line box.
-  static func grownBoxLines(_ lines: [CTLine], _ origins: [CGPoint], _ text: NSAttributedString)
-    -> (y: [CGFloat], above: [CGFloat], below: [CGFloat], growth: CGFloat)?
+  /// (`origins` are CoreText's), how far its line box reaches above and below it, and how far a
+  /// line of text reaches above; nil when no box sticks out of a fixed line box.
+  func grownBoxLines(_ lines: [CTLine], _ origins: [CGPoint], _ text: NSAttributedString)
+    -> (y: [CGFloat], above: [CGFloat], below: [CGFloat], textAbove: CGFloat)?
   {
     guard lines.count > 1, origins.count >= lines.count, text.length > 0,
       let style = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
@@ -946,25 +946,37 @@ public class TextEngine: NSObject {
       boxes.append(box)
     }
     // Lines without boxes sit one line-height apart; they give the grid and the text's extents.
-    guard let plain = boxes.firstIndex(where: { $0 == nil }) else { return nil }
+    let plain = boxes.firstIndex(where: { $0 == nil })
+    let defaults = node.getDefaultAttributes()
     var textAbove: CGFloat = 0
     var textBelow: CGFloat = 0
-    CTLineGetTypographicBounds(lines[plain], &textAbove, &textBelow, nil)
-    guard boxes.contains(where: { $0.map { $0.above > textAbove + 0.5 || $0.below > textBelow + 0.5 } ?? false })
+    if let plain {
+      CTLineGetTypographicBounds(lines[plain], &textAbove, &textBelow, nil)
+    } else if let font = defaults[.font], CFGetTypeID(font as CFTypeRef) == CTFontGetTypeID() {
+      textBelow = min(CTFontGetDescent(font as! CTFont), lineHeight)
+      textAbove = lineHeight - textBelow
+    } else {
+      return nil
+    }
+    // Text and boxes are drawn this much above the line's own baseline.
+    let raise = (defaults[.baselineOffset] as? CGFloat) ?? 0
+    let roomAbove = textAbove - raise, roomBelow = textBelow + raise
+    guard boxes.contains(where: { $0.map { $0.above > roomAbove + 0.5 || $0.below > roomBelow + 0.5 } ?? false })
     else { return nil }
+    let first = plain.map { origins[$0].y + CGFloat($0) * lineHeight } ?? origins[0].y
     var y: [CGFloat] = []
     var above: [CGFloat] = []
     var below: [CGFloat] = []
     var moved: CGFloat = 0
     for i in lines.indices {
-      let up = max(0, (boxes[i]?.above ?? 0) - textAbove)
-      let down = max(0, (boxes[i]?.below ?? 0) - textBelow)
-      y.append(origins[plain].y + CGFloat(plain - i) * lineHeight - moved - up)
+      let up = max(0, (boxes[i]?.above ?? 0) - roomAbove)
+      let down = max(0, (boxes[i]?.below ?? 0) - roomBelow)
+      y.append(first - CGFloat(i) * lineHeight - moved - up)
       above.append(textAbove + up)
       below.append(textBelow + down)
       moved += up + down
     }
-    return (y, above, below, moved)
+    return (y, above, below, textAbove)
   }
 
   private static func fixedLineSpacing(_ text: NSAttributedString) -> NSAttributedString {
@@ -2027,11 +2039,13 @@ public class TextEngine: NSObject {
 
     // Lines that hold boxes taller than a fixed line-height grow to fit them.
     var grownExtents: (above: [CGFloat], below: [CGFloat])?
+    var textAbove: CGFloat = 0
     if floatRects.isEmpty, lineClamp == 0,
-      let grown = TextEngine.grownBoxLines(CTFrameGetLines(frame) as? [CTLine] ?? [], origins, text)
+      let grown = grownBoxLines(CTFrameGetLines(frame) as? [CTLine] ?? [], origins, text)
     {
       for i in origins.indices { origins[i].y = grown.y[i] }
       grownExtents = (grown.above, grown.below)
+      textAbove = grown.textAbove
     }
 
     // line-clamp: the first lines only, sitting as in a frame just that tall, the last one
@@ -2086,7 +2100,8 @@ public class TextEngine: NSObject {
       // the rest follow at the fixed pitch. CoreText's own first-line position sits higher.
       let fixedLineBox = linesCount > 1 && maxLineHeight >= naturalLineHeight
       if linesCount == 1 || fixedLineBox {
-        let baselineOffset = (text.attribute(.baselineOffset, at: 0, effectiveRange: nil) as? CGFloat) ?? 0
+        // Boxes don't carry it, and the text may start with one.
+        let baselineOffset = (node.getDefaultAttributes()[.baselineOffset] as? CGFloat) ?? 0
         // An inline box taller than the font raises the line's ascent; keep the box inside.
         // Measure the boxes' own runs: the line's ascent also grows with a line-height
         // taller than the font (minimumLineHeight), and plain text must stay centred then.
@@ -2112,6 +2127,9 @@ public class TextEngine: NSObject {
         textBaseY = bounds.height - origins[0].y - baselineFromTop
       } else if maxLineHeight > 0 && maxLineHeight < naturalLineHeight {
         textBaseY = bounds.height - drawBounds.origin.y - fontAscent - origins[0].y
+      }
+      if linesCount > 1, let above = grownExtents?.above[0], above > textAbove + 0.5 {
+        textBaseY = bounds.height - drawBounds.origin.y - above - origins[0].y
       }
     }
 
