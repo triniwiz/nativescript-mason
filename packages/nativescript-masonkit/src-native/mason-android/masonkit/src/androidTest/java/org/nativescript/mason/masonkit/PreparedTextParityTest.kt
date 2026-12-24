@@ -240,6 +240,22 @@ class PreparedTextParityTest {
   }
 
   @Test
+  fun aResizedTextDrawsTheLinesItsBoxWasMeasuredFor() = withPreparedText(false) {
+    val mason = Mason()
+    val root = column(mason)
+    val view = text(mason, ALIGNED_SAMPLES.last(), 16f).also { root.addView(it) }
+    val mismatches = mutableListOf<String>()
+    for (step in 0..60) {
+      drawnAt(root, 240.5f)
+      val width = 110f + step * 0.37f
+      drawnAt(root, width)
+      val drawn = view.cachedStaticLayout!!.height
+      if (drawn != view.node.computedHeight.toInt()) mismatches += "at $width, $drawn in ${view.node.computedHeight}"
+    }
+    assertEquals(emptyList<String>(), mismatches)
+  }
+
+  @Test
   fun indentedTextIsDrawnAsWithStaticLayoutAtEveryWidth() = assertSceneMatches(ODD_WIDTHS) { mason ->
     val root = column(mason)
     for (indent in INDENTS_CSS_PX) {

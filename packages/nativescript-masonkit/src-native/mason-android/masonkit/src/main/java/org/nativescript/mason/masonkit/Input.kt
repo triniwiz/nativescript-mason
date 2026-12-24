@@ -46,6 +46,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @SuppressLint("DiscouragedPrivateApi")
 class Input @JvmOverloads constructor(
@@ -1395,7 +1396,8 @@ class Input @JvmOverloads constructor(
     } else {
       ch?.let {
         val fm = style.paint.fontMetrics
-        sizeHeight = (fm.descent - fm.ascent) * fontScale
+        // The field draws with its ascent and descent each rounded to whole pixels.
+        sizeHeight = ((fm.descent * fontScale).roundToInt() + (-fm.ascent * fontScale).roundToInt()).toFloat()
       }
     }
 

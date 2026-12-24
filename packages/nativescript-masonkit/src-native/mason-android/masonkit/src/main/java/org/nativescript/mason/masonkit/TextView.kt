@@ -381,7 +381,8 @@ open class TextView @JvmOverloads constructor(
     // runs instead of falling back to the platform's top-aligned TextView.
     val contentWidth = width - paddingLeft - paddingRight
     if (floatAwareStaticLayout == null &&
-      (cachedStaticLayout == null || (contentWidth > 0 && !cachedStaticLayoutFits(contentWidth)))
+      (cachedStaticLayout == null || (contentWidth > 0 &&
+        (!cachedStaticLayoutFits(contentWidth) || engine.wrapsNarrowerThanBox(cachedStaticLayout!!, contentWidth))))
     ) {
       engine.rebuildCachedStaticLayout(textPaint, contentWidth)
     }

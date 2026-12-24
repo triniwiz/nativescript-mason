@@ -462,11 +462,15 @@ pub(crate) fn key_available(space: AvailableSpace, key: fn(f32) -> f32) -> Avail
     }
 }
 
+/// Half the 1/64 px step that text widths round up to, so a box a step over a whole pixel wraps at
+/// the next one.
+pub(crate) const WRAP_WIDTH_TOLERANCE: f32 = 1.0 / 128.0;
+
 /// See `ceilConstraint` in TextEngine.kt.
 pub(crate) fn ceil_constraint(w: f32) -> f32 {
-    let kotlin_wraps_at_w = w > 1.0 / 64.0;
+    let kotlin_wraps_at_w = w > WRAP_WIDTH_TOLERANCE;
     if kotlin_wraps_at_w {
-        (w - 1.0 / 64.0).ceil()
+        (w - WRAP_WIDTH_TOLERANCE).ceil()
     } else {
         w
     }
@@ -4488,12 +4492,12 @@ mod wrap_width_key_tests {
     };
 
     fn kotlin_ceil_constraint(w: f32) -> f32 {
-        (w - 1.0 / 64.0).ceil()
+        (w - 1.0 / 128.0).ceil()
     }
 
     #[test]
     fn a_width_keys_on_the_whole_pixel_kotlin_wraps_at() {
-        let edge: f32 = 100.0 + 1.0 / 64.0;
+        let edge: f32 = 100.0 + 1.0 / 128.0;
         let cases = [
             (99.5, 100.0),
             (99.99, 100.0),
@@ -4501,6 +4505,7 @@ mod wrap_width_key_tests {
             (100.001, 100.0),
             (edge, 100.0),
             (f32::from_bits(edge.to_bits() + 1), 101.0),
+            (100.0 + 1.0 / 64.0, 101.0),
             (100.25, 101.0),
             (100.5, 101.0),
             (100.999, 101.0),
@@ -4523,7 +4528,6 @@ mod wrap_width_key_tests {
             0.0,
             -0.0,
             1.0 / 128.0,
-            1.0 / 64.0,
             -0.5,
             MIN_CONTENT_QUERY,
             MAX_CONTENT_QUERY,

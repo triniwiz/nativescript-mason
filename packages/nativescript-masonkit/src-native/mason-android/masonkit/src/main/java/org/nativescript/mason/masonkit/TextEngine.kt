@@ -192,8 +192,9 @@ private fun isLineEndSpace(ch: Char): Boolean =
 // Text widths round up to 1/64 px, not a whole pixel, so fractional densities don't drift.
 private fun ceilFine(v: Float): Float = ceil(v * 64f - 0.01f) / 64f
 
-// A wrap width that a fractional box width fits in; flooring it re-wraps the last word.
-internal fun ceilConstraint(v: Float): Int = ceil(v - 1f / 64f).toInt()
+// The wrap width for a fractional box width. The tolerance is half of ceilFine's step: a box one
+// step over a whole pixel wraps at the next one, where its text was measured.
+internal fun ceilConstraint(v: Float): Int = ceil(v - 1f / 128f).toInt()
 
 private fun widestPiece(
   text: CharSequence,
@@ -1375,6 +1376,16 @@ class TextEngine(val container: TextContainer) {
     return layout
   }
 
+  // The whole pixel the box's text was measured to wrap at.
+  private fun measuredWrapWidth(): Int = ceilConstraint(
+    node.computedWidth - node.computedPaddingLeft - node.computedPaddingRight -
+      node.computedBorderLeft - node.computedBorderRight
+  )
+
+  // The last measure can be for a narrower width than the box's, with more lines than it has room for.
+  internal fun wrapsNarrowerThanBox(layout: Layout, viewWidth: Int): Boolean =
+    layout.lineCount > 1 && layout.width < minOf(measuredWrapWidth(), viewWidth)
+
   /**
    * Rebuild and cache a plain StaticLayout at the given content width. Used by
    * onDraw after rotation, when Taffy reuses cached measure results so measure()
@@ -1410,7 +1421,7 @@ class TextEngine(val container: TextContainer) {
     val maxLines = lineClamp
     val cached = findCachedStaticLayout(
       text.length, if (allowWrap) contentWidth else Int.MAX_VALUE, alignment, heuristic, justified,
-      indent, maxLines, DRAW_WIDTH_SLACK
+      indent, maxLines, (contentWidth - measuredWrapWidth()).coerceIn(0, DRAW_WIDTH_SLACK)
     )
     // text-overflow: ellipsis cuts an unwrapped line that overflows the box.
     val ellipsize = !allowWrap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
