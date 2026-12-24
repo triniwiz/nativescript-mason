@@ -259,7 +259,7 @@ impl Element {
 
     /// `display: contents`: no box, so nothing of its own is drawn or hit.
     pub fn is_contents(&self) -> bool {
-        !self.is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
+        !self.kind().is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
     }
 
     pub fn set_pointer_events(&self, value: i32) {

@@ -570,7 +570,7 @@ pub(crate) fn pango_weight(weight: i32) -> pango::Weight {
     }
 }
 
-fn font_desc(style: &TextStyle) -> pango::FontDescription {
+pub(crate) fn font_desc(style: &TextStyle) -> pango::FontDescription {
     let mut desc = pango::FontDescription::new();
     desc.set_family(&crate::fonts::resolve(
         &style.family,

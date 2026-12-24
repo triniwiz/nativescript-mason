@@ -46,7 +46,12 @@ impl<'a> CoreStyle for StyleGuard<'a> {
     }
     #[inline(always)]
     fn is_block(&self) -> bool {
+        // An inline-level element isn't one from outside: as a root it shrinks to fit.
         matches!(self.get_display(), Display::Block)
+            && !matches!(
+                self.display_mode(),
+                crate::style::DisplayMode::Box | crate::style::DisplayMode::Inline
+            )
     }
 
     #[inline(always)]

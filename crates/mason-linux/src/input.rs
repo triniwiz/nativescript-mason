@@ -663,7 +663,9 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, 
     let style = resolve_style(&el);
     let (_, nat_w, ..) = control.measure(gtk::Orientation::Horizontal, -1);
     let char_w = style.size * 0.5;
-    let line_h = (style.size * 1.2).ceil();
+    let line = control.create_pango_layout(Some("0"));
+    line.set_font_description(Some(&crate::text::font_desc(&style)));
+    let line_h = line.pixel_size().1 as f32;
     let (w, h) = if s.area {
         (s.cols.get() as f32 * char_w, s.rows.get() as f32 * line_h)
     } else {

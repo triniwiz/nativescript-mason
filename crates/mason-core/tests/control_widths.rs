@@ -2,7 +2,7 @@ use mason_core::style::DisplayMode;
 use mason_core::{Mason, NodeRef};
 use std::ffi::{c_float, c_longlong, c_void};
 use taffy::geometry::{Rect, Size};
-use taffy::style::{Dimension, Display, FlexDirection, LengthPercentageAuto, Position};
+use taffy::style::{AvailableSpace, Dimension, Display, FlexDirection, LengthPercentageAuto, Position};
 
 extern "C" fn measure_60x20(
     _: *const c_void,
@@ -97,4 +97,33 @@ fn a_shrink_to_fit_block_counts_its_childs_margins() {
     mason.compute_wh(root.id(), 400.0, 200.0);
     assert_eq!(mason.layout(item.id())[1..5], [0.0, 0.0, 140.0, 100.0]);
     assert_eq!(mason.layout(text.id())[1..5], [40.0, 40.0, 60.0, 20.0]);
+}
+
+#[test]
+fn an_inline_level_root_shrinks_to_its_content() {
+    let width = |mode: DisplayMode| {
+        let mut mason = Mason::new();
+        let root = mason.create_node();
+        mason.with_style_mut(root.id(), |s| {
+            s.set_display(Display::Block);
+            s.set_display_mode(mode);
+        });
+        let child = mason.create_node();
+        mason.with_style_mut(child.id(), |s| {
+            s.set_size(Size {
+                width: Dimension::length(50.0),
+                height: Dimension::length(20.0),
+            })
+        });
+        mason.append(root.id(), child.id());
+        let space = Size {
+            width: AvailableSpace::Definite(400.0),
+            height: AvailableSpace::MaxContent,
+        };
+        mason.compute_size(root.id(), space);
+        mason.layout(root.id())[3]
+    };
+    assert_eq!(width(DisplayMode::Box), 50.0);
+    assert_eq!(width(DisplayMode::Inline), 50.0);
+    assert_eq!(width(DisplayMode::None), 400.0);
 }
