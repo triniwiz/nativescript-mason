@@ -1952,7 +1952,7 @@ namespace winrt::NativeScript::Mason::implementation
         FlushRebuild();
         if (computes)
         {
-            mason_leaf::t_invalidated.clear();
+            mason_leaf::EndPass();
             mason_visual::g_computeScale = mason_visual::RasterScale(get_strong().as<mux::UIElement>());
             auto type = [](float length) { return std::isfinite(length) ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent; };
             mason_panel::SyncStretch(get_strong().as<mux::UIElement>(), m_node);
@@ -2380,6 +2380,31 @@ namespace winrt::NativeScript::Mason::implementation
             : m_lineHeightMultiplier > 0.0 ? static_cast<float>(m_lineHeightMultiplier) * fontSize : fontSize * 1.33f;
     }
 
+    int32_t Text::NumberOf(mux::UIElement const& item, muxc::Panel const& list)
+    {
+        if (const int32_t position = mason_viewport::ListPosition(item)) return position;
+        auto key = [](auto const& element) { return winrt::get_abi(element.as<winrt::Windows::Foundation::IUnknown>()); };
+        auto children = list.Children();
+        const uint32_t count = children.Size();
+        auto& last = mason_leaf::t_numbered;
+        const bool follows = last.list == key(list) && last.at < count && key(children.GetAt(last.at)) == last.item;
+        for (const uint32_t from : { follows ? last.at : 0u, 0u })
+        {
+            int32_t number = from ? last.number - 1 : 0;
+            for (uint32_t i = from; i < count; ++i)
+            {
+                auto child = children.GetAt(i);
+                auto text = child.try_as<nsm::Text>();
+                if (text ? !winrt::get_self<Text>(text)->m_listItem : child.try_as<nsm::Li>() == nullptr) continue;
+                ++number;
+                if (child != item) continue;
+                last = { key(list), key(item), i, number };
+                return number;
+            }
+        }
+        return 1;
+    }
+
     bool Text::MarkerOf(uint8_t& type, int32_t& index, bool& inside) const
     {
         type = 0;
@@ -2388,13 +2413,6 @@ namespace winrt::NativeScript::Mason::implementation
         auto item = MarkedItem();
         auto parent = item ? item.as<mux::FrameworkElement>().Parent().try_as<muxc::Panel>() : nullptr;
         if (!parent) return false;
-        if (const int32_t position = mason_viewport::ListPosition(item)) index = position;
-        else for (auto const& child : parent.Children())
-        {
-            if (child == item) break;
-            auto text = child.try_as<nsm::Text>();
-            if (text ? winrt::get_self<Text>(text)->m_listItem : child.try_as<nsm::Li>() != nullptr) ++index;
-        }
         auto itemNode = item.as<nsm::IMasonElement>().Node();
         auto byteOf = [](nsm::Node const& node, uint32_t value, uint32_t state, bool& set) -> uint8_t
         {
@@ -2422,6 +2440,7 @@ namespace winrt::NativeScript::Mason::implementation
         const uint8_t* style = winrt::get_self<implementation::Node>(itemNode)->StyleData(size);
         const uint8_t display = style && size > 0 ? style[0] : 0;
         if (inside && (display == 1 || display == 2)) type = 0;
+        if (type == 5) index = NumberOf(item, parent);
         return true;
     }
 

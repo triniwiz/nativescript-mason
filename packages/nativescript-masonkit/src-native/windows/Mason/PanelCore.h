@@ -210,7 +210,7 @@ namespace mason_panel
 
         if (isRoot)
         {
-            mason_leaf::t_invalidated.clear();
+            mason_leaf::EndPass();
             mason_visual::g_computeScale = mason_visual::RasterScale(self);
             const bool wf = std::isfinite(available.Width);
             const bool hf = std::isfinite(available.Height);
@@ -324,7 +324,7 @@ namespace mason_panel
         }
         if (isRoot)
         {
-            mason_leaf::t_invalidated.clear();
+            mason_leaf::EndPass();
             // Every text arranged in this pass is drawn in one go.
             mason_atlas::Flush();
         }

@@ -425,6 +425,7 @@ namespace winrt::NativeScript::Mason::implementation
         bool m_listItem{ false };
         winrt::weak_ref<winrt::xaml::UIElement> m_marked;
         winrt::xaml::UIElement MarkedItem() const;
+        static int32_t NumberOf(winrt::xaml::UIElement const& item, winrt::xaml::Controls::Panel const& list);
         float FirstLineHeight() const;
         winrt::xaml_composition::SpriteVisual m_marker{ nullptr };
         std::string m_markerKey;
