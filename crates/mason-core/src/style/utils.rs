@@ -29,6 +29,8 @@ pub const SCROLL_SNAP_INLINE: i8 = 5;
 pub const SCROLL_SNAP_MANDATORY: i8 = 16;
 pub const STACKING_Z_INDEX: i8 = 1; // a z-index other than auto
 pub const STACKING_ISOLATE: i8 = 2; // isolation: isolate
+pub const CONTAIN_INLINE_SIZE: i8 = 1; // its content doesn't set its width
+pub const CONTAIN_BLOCK_SIZE: i8 = 2; // nor its height
 // </style-keys:codes>
 
 /// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so

@@ -142,6 +142,7 @@ import { applyAllAria, applyAria, defineAria, type AriaAttributes } from './aria
 import { frameworkRegistry } from './framework-registry';
 import { reconcileTextRuns } from './text-runs';
 import './generated-content';
+import './container-queries';
 import type { TextRunReconcileOptions } from './text-runs';
 
 const TRIM_BOTH: TextRunReconcileOptions = Object.freeze({ trimLeading: true, trimTrailing: true });

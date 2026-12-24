@@ -45,6 +45,8 @@ const INITIAL: Record<string, string> = {
   cursor: 'auto',
   userSelect: 'auto',
   isolation: 'auto',
+  containerType: 'normal',
+  containerName: 'none',
 };
 
 const BLACK = 0xff000000;

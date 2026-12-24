@@ -66,6 +66,8 @@ enum StyleKeys {
   SCROLL_SNAP_MANDATORY = 16,
   STACKING_Z_INDEX = 1, // a z-index other than auto
   STACKING_ISOLATE = 2, // isolation: isolate
+  CONTAIN_INLINE_SIZE = 1, // its content doesn't set its width
+  CONTAIN_BLOCK_SIZE = 2, // nor its height
 
   DISPLAY = 0,
   POSITION = 1,
@@ -276,7 +278,8 @@ enum StyleKeys {
   GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
   FIT_TOLERANCE_TYPE = 415, // 0 normal (1em), 1 length, 2 percent, 3 infinite
   STACKING = 416, // STACKING_* bits
-  // 417-418 free.
+  CONTAIN = 417, // CONTAIN_* bits
+  // 418 free.
   FONT_VARIANT_NUMERIC = 419, // bitmask
   FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -602,6 +605,20 @@ function fontSizeMath(value: string) {
 function evaluateLengthMath(value: string, emBasis?: number) {
   return evaluateCssMath(value, (n, unit) => unitToCssPx(n, unit, emBasis));
 }
+
+const NUMBER_AND_UNIT = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*)$/i;
+
+/** The length in a container query in CSS px, or undefined when it isn't one. */
+export function resolveContainerLength(value: string, emBasis?: number): number | undefined {
+  const math = evaluateLengthMath(value, emBasis);
+  if (math) return math.kind === 'length' ? math.px : undefined;
+  const [, number, unit] = NUMBER_AND_UNIT.exec(value.trim()) ?? [];
+  if (number === undefined) return undefined;
+  if (!unit) return Number(number) === 0 ? 0 : undefined;
+  return unitToCssPx(Number(number), unit.toLowerCase(), emBasis);
+}
+
+export const isVerticalMode = (writingMode: unknown): boolean => typeof writingMode === 'string' && writingMode.startsWith('vertical');
 
 /** `value` with every resolvable math function replaced by its result, for the native parsers. */
 export function resolveCssMathIn(value: string, emBasis?: number): string {
@@ -6713,6 +6730,15 @@ export class Style {
 
   set isolation(value: 'auto' | 'isolate') {
     if (this.setStacking(StyleKeys.STACKING_ISOLATE, value === 'isolate')) this.commitState(StateKeys.Z_INDEX);
+  }
+
+  /** The axes its content has no say in, for `container-type`. */
+  set sizeContainment(axes: 'none' | 'inline' | 'both') {
+    const bits = axes === 'both' ? StyleKeys.CONTAIN_INLINE_SIZE | StyleKeys.CONTAIN_BLOCK_SIZE : axes === 'inline' ? StyleKeys.CONTAIN_INLINE_SIZE : 0;
+    if (getUint8(this.style_view, StyleKeys.CONTAIN) === bits) return;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.CONTAIN, bits);
+    this.commitState(StateKeys.SIZE);
   }
 
   private setStacking(bit: number, on: boolean): boolean {

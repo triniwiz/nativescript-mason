@@ -54,6 +54,8 @@ public struct StyleKeys {
   public static let SCROLL_SNAP_MANDATORY: Int8 = 16
   public static let STACKING_Z_INDEX: Int8 = 1 // a z-index other than auto
   public static let STACKING_ISOLATE: Int8 = 2 // isolation: isolate
+  public static let CONTAIN_INLINE_SIZE: Int8 = 1 // its content doesn't set its width
+  public static let CONTAIN_BLOCK_SIZE: Int8 = 2 // nor its height
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -264,7 +266,8 @@ public struct StyleKeys {
   public static let GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
   public static let FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
   public static let STACKING = 416 // STACKING_* bits
-  // 417-418 free.
+  public static let CONTAIN = 417 // CONTAIN_* bits
+  // 418 free.
   public static let FONT_VARIANT_NUMERIC = 419 // bitmask
   public static let FONT_VARIANT_NUMERIC_STATE = 420
 

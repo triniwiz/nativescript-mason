@@ -2,11 +2,11 @@ use crate::node::{
     drain_deferred_cleanup, InlineMeasureCache, Node, NodeData, NodeRef, NodeType, SubtreeAnalysis,
     DETAILS_ROLE_DETAILS, DETAILS_ROLE_SUMMARY,
 };
-use crate::{CompactLength, Dimension};
+use crate::{BoxSizing, CompactLength, Dimension, LengthPercentage, LengthPercentageAuto};
 use crate::pass_lock::{PassGuard, RawRwLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::style::arena::{StyleArena, StyleHandle, STYLE_BUFFER_SIZE};
 use crate::style::style_guard::StyleGuard;
-use crate::style::utils::resolve_calc;
+use crate::style::utils::{resolve_calc, CONTAIN_BLOCK_SIZE, CONTAIN_INLINE_SIZE};
 use crate::style::{DisplayMode, Style};
 use crate::writing_mode::LayoutFrame;
 use parking_lot::lock_api::{MappedRwLockReadGuard, MappedRwLockWriteGuard};
@@ -1650,6 +1650,52 @@ impl Tree {
 
     pub fn children_id(&self, node_id: Id) -> MappedRwLockReadGuard<'_, RawRwLock, Vec<Id>> {
         RwLockReadGuard::map(self.0.read(), |v| v.children.get(node_id).unwrap())
+    }
+
+    /// Sizes a box with size containment as if it were empty, where its content would set its size.
+    fn contain_size(&self, id: Id, contain: u8, inputs: &mut LayoutInput) {
+        let inner = self.0.read();
+        let Some(node) = inner.nodes.get(id) else {
+            return;
+        };
+        let style = node.style();
+        if LayoutFrame::from_writing_mode(node.cached_writing_mode).is_vertical() {
+            return;
+        }
+        let basis = inputs.parent_size.width;
+        let sum = |a: LengthPercentage, b: LengthPercentage| {
+            a.resolve_or_zero(basis, resolve_calc) + b.resolve_or_zero(basis, resolve_calc)
+        };
+        let (padding, border) = (style.padding(), style.border());
+        let edges = Size {
+            width: sum(padding.left, padding.right) + sum(border.left, border.right),
+            height: sum(padding.top, padding.bottom) + sum(border.top, border.bottom),
+        };
+        let extra = match style.box_sizing() {
+            BoxSizing::ContentBox => edges,
+            BoxSizing::BorderBox => Size::ZERO,
+        };
+        let (size, min, max) = (style.size(), style.min_size(), style.max_size());
+        let empty = |edges: f32, extra: f32, min: LengthPercentageAuto, max: LengthPercentageAuto, basis: Option<f32>| {
+            let limit = |v: LengthPercentageAuto| v.maybe_resolve(basis, resolve_calc).map(|v| v + extra);
+            let at_most = limit(max).map_or(edges, |max| edges.min(max));
+            limit(min).map_or(at_most, |min| at_most.max(min)).max(edges)
+        };
+        if contain & CONTAIN_INLINE_SIZE as u8 != 0
+            && size.width.is_auto()
+            && inputs.known_dimensions.width.is_none()
+        {
+            inputs.known_dimensions.width =
+                Some(empty(edges.width, extra.width, min.width, max.width, basis));
+        }
+        if contain & CONTAIN_BLOCK_SIZE as u8 != 0
+            && size.height.is_auto()
+            && inputs.known_dimensions.height.is_none()
+        {
+            let basis = inputs.parent_size.height;
+            inputs.known_dimensions.height =
+                Some(empty(edges.height, extra.height, min.height, max.height, basis));
+        }
     }
 
     /// Whether a box is a no-wrap flex row, or a block of nothing but such rows.
@@ -3561,7 +3607,7 @@ impl LayoutBlockContainer for Tree {
             let id: Id = node_id.into();
             let frame = crate::writing_mode::container_frame(tree, id);
             let mut laid_out_in_frame = false;
-            let (has_children, display_mode, display, size, is_text_container, overflow) = {
+            let (has_children, display_mode, display, size, is_text_container, overflow, contain) = {
                 let inner = tree.0.read();
                 let node = inner.nodes.get(id).unwrap();
                 let style = node.style();
@@ -3578,6 +3624,7 @@ impl LayoutBlockContainer for Tree {
                     style.size(),
                     node.is_text_container(),
                     style.get_overflow(),
+                    style.size_containment(),
                 )
             };
 
@@ -3587,6 +3634,11 @@ impl LayoutBlockContainer for Tree {
 
             if has_children && !tree.inner().keyword_limited.is_empty() {
                 tree.resolve_keyword_limits(id, &inputs);
+            }
+
+            let mut inputs = inputs;
+            if contain != 0 {
+                tree.contain_size(id, contain, &mut inputs);
             }
 
             // For scroll/auto overflow containers, we need the layout engine
@@ -3605,7 +3657,6 @@ impl LayoutBlockContainer for Tree {
                 definite: bool,
             }
 
-            let mut inputs = inputs;
             let is_scroll_container_y = matches!(
                 overflow.y,
                 crate::style::Overflow::Scroll | crate::style::Overflow::Auto

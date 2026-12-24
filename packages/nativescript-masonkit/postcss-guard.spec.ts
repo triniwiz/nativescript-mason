@@ -41,7 +41,7 @@ describe('postcss-guard', () => {
 describe('nativescript.webpack.js and @nativescript/tailwind', () => {
   function postcssPlugins(plugins: unknown[]) {
     let options: any = { postcssOptions: { plugins } };
-    const rule = { uses: { has: () => true }, use: () => ({ tap: (fn: (o: unknown) => unknown) => (options = fn(options)) }) };
+    const rule = { uses: { has: (name: string) => name === 'postcss-loader' }, use: () => ({ tap: (fn: (o: unknown) => unknown) => (options = fn(options)) }) };
     const config = {
       entry: () => ({ values: () => [], clear() {}, add() {} }),
       plugins: { has: () => false },

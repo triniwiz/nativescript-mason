@@ -77,6 +77,8 @@ object StyleKeys {
   const val SCROLL_SNAP_MANDATORY: Byte = 16
   const val STACKING_Z_INDEX: Byte = 1 // a z-index other than auto
   const val STACKING_ISOLATE: Byte = 2 // isolation: isolate
+  const val CONTAIN_INLINE_SIZE: Byte = 1 // its content doesn't set its width
+  const val CONTAIN_BLOCK_SIZE: Byte = 2 // nor its height
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -287,7 +289,8 @@ object StyleKeys {
   const val GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
   const val FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
   const val STACKING = 416 // STACKING_* bits
-  // 417-418 free.
+  const val CONTAIN = 417 // CONTAIN_* bits
+  // 418 free.
   const val FONT_VARIANT_NUMERIC = 419 // bitmask
   const val FONT_VARIANT_NUMERIC_STATE = 420
 

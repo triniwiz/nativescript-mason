@@ -25,9 +25,10 @@ MasonKit's units mean what they mean in a browser. CSS you copy from the web kee
 | `pt` | A point, 96/72 CSS px. |
 | `vw`, `vh` | 1% of the viewport width / height. |
 | `vmin`, `vmax` | 1% of the smaller / larger viewport side. |
+| `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax` | 1% of a side of the [container](/styling/container-queries#units), in stylesheets. |
 | `dppx` | A literal device pixel, unscaled. |
 
-Other units (`ch`, `ex`, `cm`, `mm`, `in`, container units, ...) aren't supported. An unknown unit is read as CSS px and reported in [CSS diagnostics](/guide/diagnostics), so `1ch` quietly becomes `1px` unless you look.
+Other units (`ch`, `ex`, `cm`, `mm`, `in`, ...) aren't supported. An unknown unit is read as CSS px and reported in [CSS diagnostics](/guide/diagnostics), so `1ch` quietly becomes `1px` unless you look.
 
 ::: warning `px` differs from NativeScript core
 In `@nativescript/core`, `px` means a device pixel. In MasonKit it's a CSS pixel, because MasonKit's elements are styled with web CSS. The two coexist: a plain NativeScript view (`Label`, `StackLayout`, ...) in the same app keeps core's meaning of `px`.

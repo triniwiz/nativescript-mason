@@ -530,6 +530,12 @@ interface IViewBase {
   userSelect: 'auto' | 'none' | 'text' | 'all' | 'contain';
   /** `isolate` keeps the `z-index` of everything inside within this element. */
   isolation: 'auto' | 'isolate';
+  /** Whether `@container` rules inside can ask for its size: `inline-size` for its width, `size` for both. */
+  containerType: 'normal' | 'inline-size' | 'size';
+  /** The names `@container` rules find it by, separated by spaces. */
+  containerName: string;
+  /** `name / type`. */
+  container: string;
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */
   cursor: string;
   elementFromPoint(x: number, y: number): ViewBase | null;

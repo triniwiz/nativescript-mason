@@ -19,6 +19,8 @@ namespace mason_style_keys
     inline constexpr int8_t kScrollSnapMandatory = 16;
     inline constexpr int8_t kStackingZIndex = 1; // a z-index other than auto
     inline constexpr int8_t kStackingIsolate = 2; // isolation: isolate
+    inline constexpr int8_t kContainInlineSize = 1; // its content doesn't set its width
+    inline constexpr int8_t kContainBlockSize = 2; // nor its height
 
     inline constexpr uint32_t kDisplay = 0;
     inline constexpr uint32_t kPosition = 1;
@@ -229,7 +231,8 @@ namespace mason_style_keys
     inline constexpr uint32_t kGridLanesDirection = 414; // 0 normal, 1 row, 2 column
     inline constexpr uint32_t kFitToleranceType = 415; // 0 normal (1em), 1 length, 2 percent, 3 infinite
     inline constexpr uint32_t kStacking = 416; // STACKING_* bits
-    // 417-418 free.
+    inline constexpr uint32_t kContain = 417; // CONTAIN_* bits
+    // 418 free.
     inline constexpr uint32_t kFontVariantNumeric = 419; // bitmask
     inline constexpr uint32_t kFontVariantNumericState = 420;
 

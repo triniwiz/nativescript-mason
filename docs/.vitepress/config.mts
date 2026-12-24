@@ -72,6 +72,7 @@ export default defineConfig({
           { text: 'Grid', link: '/styling/grid' },
           { text: 'Block, inline and float', link: '/styling/flow' },
           { text: 'Positioning', link: '/styling/positioning' },
+          { text: 'Container queries', link: '/styling/container-queries' },
           { text: 'Typography', link: '/styling/typography' },
           { text: 'Backgrounds and borders', link: '/styling/backgrounds-borders' },
           { text: 'Effects and transforms', link: '/styling/effects' },

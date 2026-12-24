@@ -679,7 +679,8 @@ pub enum StyleKeys {
     GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
     FIT_TOLERANCE_TYPE = 415,   // 0 normal (1em), 1 length, 2 percent, 3 infinite
     STACKING = 416, // STACKING_* bits
-    // 417-418 free.
+    CONTAIN = 417, // CONTAIN_* bits
+    // 418 free.
     FONT_VARIANT_NUMERIC = 419, // bitmask
     FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -1749,6 +1750,11 @@ impl Style {
             StyleKeys::ITEM_IS_REPLACED,
             if value { 1 } else { 0 },
         );
+    }
+
+    /// `CONTAIN_*` bits.
+    pub fn size_containment(&self) -> u8 {
+        self.data()[StyleKeys::CONTAIN as usize]
     }
 
     pub fn get_box_sizing(&self) -> BoxSizing {
