@@ -164,7 +164,7 @@ describe('margin, padding, border-width and border-color', () => {
     const mason = setNativeSpies(margins);
     applyAsCore91Stylesheet(masonHost(mason.members).style, 'margin', '10% 2rem');
     expect(mason.spies['margin-top']).toHaveBeenLastCalledWith({ value: 0.1, unit: '%', css: '10%' });
-    expect(mason.spies['margin-right']).toHaveBeenLastCalledWith({ value: 2, unit: 'dip', css: '2rem' });
+    expect(mason.spies['margin-right']).toHaveBeenLastCalledWith({ value: 32, unit: 'dip', css: '2rem' });
 
     const core = setNativeSpies(margins);
     applyAsCore91Stylesheet(coreHost(core.members).style, 'margin', '10% 20');
@@ -177,7 +177,7 @@ describe('margin, padding, border-width and border-color', () => {
     const { style } = masonHost();
     applyAsCore91Stylesheet(style, 'margin', '10% 2rem');
     expect(CorePercentLength.toDevicePixels((style as any).marginTop, 0, 400)).toBe(40);
-    expect(CorePercentLength.toDevicePixels((style as any).marginLeft, 0, 400)).toBe(2);
+    expect(CorePercentLength.toDevicePixels((style as any).marginLeft, 0, 400)).toBe(32);
   });
 
   it("padding reaches a Mason view carrying the CSS text, through core's valueChanged", () => {
@@ -188,7 +188,7 @@ describe('margin, padding, border-width and border-color', () => {
     expect(mason.spies['padding-top'].mock.lastCall?.[0].css).toBe('5%');
     expect(mason.spies['padding-left'].mock.lastCall?.[0].css).toBe('2rem');
     expect(view.effectivePaddingTop).toBe(10);
-    expect(view.effectivePaddingLeft).toBe(4);
+    expect(view.effectivePaddingLeft).toBe(64);
   });
 
   it("padding reaches a core view parsed, with core's effective padding", () => {

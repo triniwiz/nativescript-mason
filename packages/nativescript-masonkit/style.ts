@@ -1530,16 +1530,21 @@ function cssInitialIfReset(value: string, initial: string): string {
   return v === '' || v === 'initial' || v === 'unset' ? initial : value;
 }
 
+/** Relative color syntax, which mason-core does not read yet. */
+const RELATIVE_COLOR = /\(\s*from\s/i;
+
 /**
  * One CSS colour (`oklch(60% 0.2 240)`, `color-mix(...)`, `rgb(0 0 0 / 15%)`)
  * as `rgba(...)`, or null. Core's `Color` resolves `color-mix()` through
  * @csstools' parser; any other function is handed over as an identity mix.
  */
-/** Relative color syntax, which mason-core does not read yet. */
-const RELATIVE_COLOR = /\(\s*from\s/i;
-
 export function cssColorToRgba(color: string): string | null {
-  const color_ = new Color(/^color-mix\(/i.test(color) ? color : `color-mix(in srgb, ${color} 100%, transparent)`);
+  let color_: Color;
+  try {
+    color_ = new Color(/^color-mix\(/i.test(color) ? color : `color-mix(in srgb, ${color} 100%, transparent)`);
+  } catch {
+    return null;
+  }
   if (color_.argb === -1) {
     return null;
   }
