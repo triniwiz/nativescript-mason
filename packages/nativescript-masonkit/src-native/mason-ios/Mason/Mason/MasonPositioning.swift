@@ -61,7 +61,7 @@ enum MasonPositioning {
     return size
   }
 
-  /// `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset adds its length to the percentage.
+  /// `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset is resolved by mason-core.
   private static func resolvedInset(_ style: MasonStyle, _ side: Int, _ v: MasonLengthPercentageAuto, relativeTo dimension: CGFloat) -> CGFloat? {
     switch v {
     case .Auto: return nil
@@ -69,12 +69,12 @@ enum MasonPositioning {
     // Lengths are device pixels; the scroller works in points.
     case .Points(let p): return CGFloat(p) / CGFloat(NSCMason.scale)
     case .Percent(let p):
-      var calc: CGFloat = 0
       if style.getInt8(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE {
-        calc = CGFloat(style.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)) / CGFloat(NSCMason.scale)
+        let length = style.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)
+        return CGFloat(mason_css_resolve_calc(p, length, Float(dimension) * NSCMason.scale) / NSCMason.scale)
       }
       // A percentage is stored as a fraction.
-      return dimension * CGFloat(p) + calc
+      return dimension * CGFloat(p)
     }
   }
 

@@ -58,7 +58,7 @@ import { FontWeight } from '@nativescript/core/ui/styling/font-common';
 import { installKeyframes, interpolatePositionList, interpolateSizeList, registerKeyframeProperty } from './css-keyframes';
 import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
 import { transformConverter } from '@nativescript/core/ui/styling/css-transform';
-import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitMargin, splitOverflow, splitPadding } from './css-shorthands';
+import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGrid, splitGridTemplate, splitGap, splitMargin, splitOverflow, splitPadding } from './css-shorthands';
 import { cssLength, isCssLength, toCamelCase } from './css-shorthands';
 import type { CssLength, LonghandValue } from './css-shorthands';
 import { splitListStyle, splitPlace } from './css-shorthands';
@@ -188,6 +188,8 @@ export const displayProperty = new CssProperty<Style, Display>({
           return 'grid-lanes';
         case 9:
           return 'inline-grid-lanes';
+        case 11:
+          return 'contents';
       }
     }
 
@@ -202,6 +204,7 @@ export const displayProperty = new CssProperty<Style, Display>({
       case 'inline-grid':
       case 'grid-lanes':
       case 'inline-grid-lanes':
+      case 'contents':
         return value;
       // The legacy boxes `line-clamp` utilities ask for.
       case '-webkit-box':
@@ -646,6 +649,20 @@ function registerAlongsideCore(property: { name: string; cssName?: string; cssLo
 
 registerAlongsideCore(paddingProperty);
 
+// Core's own `order` starts at 1, CSS's at 0.
+export const orderProperty = new CssProperty<Style, number>({
+  name: 'order',
+  cssName: 'order',
+  defaultValue: 0,
+  valueConverter: (value) => (/^\s*[+-]?\d+\s*$/.test(value) ? parseInt(value, 10) : undefined),
+  valueChanged(target, oldValue, newValue) {
+    if (appliedInSetNative(target, orderProperty)) return;
+    const view = getViewStyle(target.viewRef);
+    if (view) view.order = newValue ?? 0;
+  },
+});
+registerAlongsideCore(orderProperty);
+
 export const marginProperty = new CssProperty<Style, string>({
   name: 'margin',
   cssName: 'margin',
@@ -1013,7 +1030,7 @@ function masonLengthEquals(a: unknown, b: unknown): boolean {
 
 /** As `masonSizeConverter`, for Mason's own max-* properties (core has none). */
 function masonMaxSizeConverter(value: string) {
-  const resolved = masonSizeValue(value);
+  const resolved = masonSizeValue(value) ?? sizingKeywordLength(value);
   return (resolved ?? masonLengthPercentParse(value)) as never;
 }
 
@@ -1077,7 +1094,7 @@ function masonSizeValue(value: string): { value: number; unit: 'dip' } | undefin
 
 function masonMinSizeConverter(this: Style, value: string) {
   if (isMasonView(this)) {
-    const resolved = masonSizeValue(value);
+    const resolved = masonSizeValue(value) ?? sizingKeywordLength(value);
     if (resolved) {
       return resolved as never;
     }
@@ -1795,6 +1812,18 @@ const flexFlowProperty = masonShorthandProperty(flexFlowShorthand, function (thi
   return `${this.flexDirection} ${this.flexWrap}`;
 });
 
+const gridTemplateShorthand: MasonShorthand = { cssName: 'grid-template', longhands: [gridTemplateRowsProperty, gridTemplateColumnsProperty, gridTemplateAreasProperty], split: splitGridTemplate };
+
+export const gridTemplateProperty = masonShorthandProperty(gridTemplateShorthand, function (this: Style) {
+  return `${this.gridTemplateRows ?? 'none'} / ${this.gridTemplateColumns ?? 'none'}`;
+});
+
+const gridShorthand: MasonShorthand = { cssName: 'grid', longhands: [...gridTemplateShorthand.longhands, gridAutoFlowProperty, gridAutoRowsProperty, gridAutoColumnsProperty], split: splitGrid };
+
+export const gridProperty = masonShorthandProperty(gridShorthand, function (this: Style) {
+  return `${this.gridTemplateRows ?? 'none'} / ${this.gridTemplateColumns ?? 'none'}`;
+});
+
 const flexShorthand: MasonShorthand = { cssName: 'flex', longhands: [flexGrowProperty, flexShrinkProperty, flexBasisProperty], split: splitFlex };
 
 const flexProperty = masonShorthandProperty(flexShorthand, function (this: Style) {
@@ -1989,6 +2018,10 @@ registerAlongsideCore(flexFlowProperty);
 textWrapProperty.register(Style);
 
 gridTemplateColumnsProperty.register(Style);
+
+gridTemplateProperty.register(Style);
+
+gridProperty.register(Style);
 
 gridTemplateRowsProperty.register(Style);
 
@@ -3072,4 +3105,4 @@ for (const entry of logicalShorthands) {
   }).register(Style);
 }
 
-export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, flexFlowShorthand, flexShorthand];
+export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, gridTemplateShorthand, gridShorthand, flexFlowShorthand, flexShorthand];

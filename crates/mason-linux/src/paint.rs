@@ -206,6 +206,10 @@ pub fn snapshot_element(el: &Element, s: &gtk::Snapshot) {
         snapshot_children(el, s);
         return;
     }
+    if el.is_contents() {
+        snapshot_children(el, s);
+        return;
+    }
     let g = BoxGeometry::of(el);
     if el.is_layout_root() {
         crate::backdrop::record(el, &g);

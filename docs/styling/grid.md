@@ -62,7 +62,7 @@ A track list is a space-separated list of track sizes. Each size can be:
 
 `auto-fill` keeps empty tracks when there are fewer items than columns; `auto-fit` collapses them so the items stretch, as in CSS.
 
-Track sizes take every length unit (`px`, `rem`, `em`, `pt`, `vw`, `vh`, ...), percentages, `fr` and `calc()`/`min()`/`max()`/`clamp()`. A math function that mixes `%` with a length can't be resolved before layout, so it is dropped with a [diagnostic](/guide/diagnostics).
+Track sizes take every length unit (`px`, `rem`, `em`, `pt`, `vw`, `vh`, ...), percentages, `fr` and `calc()`/`min()`/`max()`/`clamp()`. Mixing `%` with a length works too, as in `repeat(auto-fit, minmax(min(100%, 300px), 1fr))`.
 
 `subgrid` and `masonry` aren't supported.
 

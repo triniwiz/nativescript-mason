@@ -14,6 +14,7 @@ pub mod filter;
 pub mod filter_keys;
 pub mod length;
 pub mod mask;
+pub mod math;
 pub mod nine_slice;
 pub mod nine_slice_keys;
 pub mod path;

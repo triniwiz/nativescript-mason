@@ -1101,8 +1101,7 @@ impl Tree {
         // Check if it has inline children
         let has_inline_children = self
             .inner()
-            .children
-            .get(child_id)
+            .boxes(child_id)
             .map(|children| children.iter().any(|&c| self.is_inline_level(c)))
             .unwrap_or(false);
 
@@ -1146,17 +1145,8 @@ impl Tree {
     fn box_baseline(&self, id: Id) -> Option<f32> {
         let node = &self.nodes()[id];
         let style = node.style();
-        // Replaced elements and boxes that clip their overflow sit on their bottom edge.
-        if style.get_item_is_replaced() {
-            return None;
-        }
-        let overflow = style.overflow();
-        if overflow.x != taffy::Overflow::Visible || overflow.y != taffy::Overflow::Visible {
-            return None;
-        }
         let layout = &node.unrounded_layout;
-
-        if node.has_measure && node.is_text_container() {
+        let leaf_baseline = || {
             let top = layout.padding.top + layout.border.top;
             let content = taffy::Size {
                 width: layout.size.width
@@ -1166,12 +1156,24 @@ impl Tree {
                     - layout.border.right,
                 height: layout.size.height - top - layout.padding.bottom - layout.border.bottom,
             };
-            let from_content_top = self
-                .node_data()
-                .get(id)
-                .and_then(|data| data.copy_measure().baseline(content));
-            if let Some(from_content_top) = from_content_top {
-                return Some(layout.size.height - top - from_content_top);
+            let from_content_top = self.node_data().get(id)?.copy_measure().baseline(content)?;
+            Some(layout.size.height - top - from_content_top)
+        };
+        // Replaced elements sit on their bottom edge, apart from controls that show text, and so
+        // do boxes that clip their overflow.
+        if style.get_item_is_replaced() {
+            return if node.has_measure { leaf_baseline() } else { None };
+        }
+        let overflow = style.overflow();
+        if overflow.x != taffy::Overflow::Visible || overflow.y != taffy::Overflow::Visible {
+            return None;
+        }
+
+        // Text, or a control that knows its text's baseline.
+        let leaf = || self.inner().boxes(id).map_or(true, Vec::is_empty);
+        if node.has_measure && (node.is_text_container() || leaf()) {
+            if let Some(baseline) = leaf_baseline() {
+                return Some(baseline);
             }
         }
 
@@ -1204,7 +1206,7 @@ impl Tree {
 
         // A flex or grid container takes its first item's baseline, a block its last line's.
         let inner = self.inner();
-        let children = inner.children.get(id)?;
+        let children = inner.boxes(id)?;
         let first = matches!(style.get_display(), Display::Flex | Display::Grid | Display::GridLanes);
         let in_flow = |&&child: &&Id| {
             let child_node = &self.nodes()[child];
@@ -1736,16 +1738,14 @@ impl Tree {
             Display::Flex | Display::Grid | Display::GridLanes
         ) && self
             .inner()
-            .children
-            .get(child_id)
+            .boxes(child_id)
             .is_some_and(|c| !c.is_empty());
 
         if is_text_container && has_measure && !is_flex_or_grid_box {
             // First, measure all children of this text container
             let grandchild_ids: Vec<Id> = self
                 .inner()
-                .children
-                .get(child_id)
+                .boxes(child_id)
                 .cloned()
                 .unwrap_or_default();
 
@@ -2466,7 +2466,7 @@ impl Tree {
             inputs
         };
         let mut child_ids: ScratchVec<Id> = ScratchVec::take();
-        if let Some(children) = self.inner().children.get(id) {
+        if let Some(children) = self.inner().boxes(id) {
             child_ids.extend_from_slice(children);
         }
 
@@ -2754,7 +2754,7 @@ impl Tree {
                                 self.measure_inline_child(cur, child_inputs);
                             }
                         }
-                        if let Some(children) = self.inner().children.get(cur) {
+                        if let Some(children) = self.inner().boxes(cur) {
                             for &gc in children.iter() {
                                 stack.push(gc);
                             }

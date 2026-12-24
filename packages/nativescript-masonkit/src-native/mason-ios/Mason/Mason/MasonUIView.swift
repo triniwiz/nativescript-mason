@@ -45,12 +45,16 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     let opaqueBackground = style.mBackground.map { bg in
       (style.resolvedBackgroundColor >> 24) == 0xFF && bg.layers.isEmpty
     } ?? false
-    isOpaque = opaqueBackground && !style.mBorderRender.hasRadii() && style.boxShadows.isEmpty
+    isOpaque = opaqueBackground && !style.isContents && !style.mBorderRender.hasRadii() && style.boxShadows.isEmpty
   }
   
   private func updateDrawFlagsIfNeeded() {
     guard _drawFlagsDirty else { return }
     _drawFlagsDirty = false
+    guard !style.isContents else {
+      (_cachedHasBackground, _cachedHasBoxShadow, _cachedHasBorder, _cachedHasFilter) = (false, false, false, false)
+      return
+    }
     _cachedHasBackground = !style.mBackground.layers.isEmpty || style.resolvedBackgroundColor != 0
     _cachedHasBoxShadow = !style.boxShadows.isEmpty
     _cachedHasBorder = style.hasBorderImage || style.mBorderRender.hasVisibleBorder

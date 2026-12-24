@@ -1246,6 +1246,11 @@ impl Node {
                 copy_keys!(Z_INDEX, ITEM_IS_LIST);
             }
 
+            if is_pseudo_set!(SK::ORDER) {
+                let order = src.get_order();
+                dst.set_order(order);
+            }
+
             // List style
             if is_pseudo_set!(SK::LIST_STYLE_POSITION) {
                 copy_keys!(LIST_STYLE_POSITION, LIST_STYLE_TYPE);

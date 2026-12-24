@@ -89,14 +89,15 @@ MasonKit evaluates math functions itself, using the units above, so `rem`, `em` 
 
 Math functions work in plain lengths and inside compound values that MasonKit parses, such as `box-shadow`, `border-radius` and `transform`.
 
-A `calc()` that mixes `%` with a length keeps both parts and resolves at layout against the containing block, as in a browser. This works for `top`/`right`/`bottom`/`left`, `width`/`height` and their `min-`/`max-` forms, `margin`, `padding`, `gap` and `flex-basis`:
+A math function that mixes `%` with a length resolves at layout against the containing block, as in a browser. This works for `top`/`right`/`bottom`/`left`, `width`/`height` and their `min-`/`max-` forms, `margin`, `padding`, `gap`, `flex-basis` and grid tracks:
 
 ```css
 .dot    { position: absolute; left: calc(50% - 8px); top: calc(25% + 2px); }
-.column { width: calc(100% - 2rem); padding: calc(5% + 4px); }
+.column { width: min(100% - 2rem, 60rem); padding: clamp(1rem, 5%, 3rem); }
+.cards  { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 ```
 
-Elsewhere the result has to be known before layout. `min()`, `max()` and `clamp()` that mix `%` with a length, and mixed `calc()` in other properties such as grid tracks, don't resolve. See [diagnostics](/guide/diagnostics).
+Elsewhere the result has to be known before layout, so mixing `%` with a length doesn't resolve. See [diagnostics](/guide/diagnostics).
 
 ## `var()`
 

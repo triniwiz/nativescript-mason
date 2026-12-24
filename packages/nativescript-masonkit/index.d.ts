@@ -15,6 +15,9 @@ export type Length = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthP
 
 export type LengthAuto = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthPxUnit | CoreTypes.LengthPercentUnit | 'auto' | `${number}px` | `${number}%` | `${number}dip` | `${number}dppx`;
 
+/** `min-` and `max-` sizes also take the sizing keywords. */
+export type SizeLimit = LengthAuto | 'min-content' | 'max-content' | 'fit-content' | `fit-content(${string})` | 'stretch';
+
 export type DimensionKeyword = 'min-content' | 'max-content' | 'fit-content' | 'stretch' | 'content' | `fit-content(${string})`;
 
 export type DimensionLength = LengthAuto | DimensionKeyword;
@@ -23,7 +26,7 @@ export type SizeLength = { width: Length; height: Length };
 
 export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
-export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes';
+export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents';
 
 export type BoxSizing = 'border-box' | 'content-box';
 
@@ -68,12 +71,12 @@ declare module '@nativescript/core/ui/styling/style' {
     flexWrap: FlexWrap;
     flex: string | 'auto' | 'none' | number | 'initial';
     flexFlow: string;
-    minWidth: LengthAuto;
-    minHeight: LengthAuto;
+    minWidth: SizeLimit;
+    minHeight: SizeLimit;
     width: DimensionLength;
     height: DimensionLength;
-    maxWidth: LengthAuto;
-    maxHeight: LengthAuto;
+    maxWidth: SizeLimit;
+    maxHeight: SizeLimit;
     left: LengthAuto;
     right: LengthAuto;
     top: LengthAuto;
@@ -182,12 +185,12 @@ interface Style {
   flexWrap: FlexWrap;
   flex: string | 'auto' | 'none' | number | 'initial';
   flexFlow: string;
-  minWidth: LengthAuto;
-  minHeight: LengthAuto;
+  minWidth: SizeLimit;
+  minHeight: SizeLimit;
   width: DimensionLength;
   height: DimensionLength;
-  maxWidth: LengthAuto;
-  maxHeight: LengthAuto;
+  maxWidth: SizeLimit;
+  maxHeight: SizeLimit;
   left: LengthAuto;
   right: LengthAuto;
   top: LengthAuto;
@@ -306,8 +309,8 @@ interface IViewBase {
   flexFlow: string;
   width: DimensionLength;
   height: DimensionLength;
-  maxWidth: LengthAuto;
-  maxHeight: LengthAuto;
+  maxWidth: SizeLimit;
+  maxHeight: SizeLimit;
   left: Length;
   right: Length;
   top: Length;

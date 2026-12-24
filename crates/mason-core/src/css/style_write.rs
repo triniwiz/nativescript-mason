@@ -15,7 +15,7 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
     }
     match prop {
         property::TEXT_DECORATION..=property::TEXT_DECORATION_THICKNESS => decoration::apply(prop, css, basis, buf),
-        property::TRANSFORM_ORIGIN..=property::FIT_TOLERANCE => {
+        property::TRANSFORM_ORIGIN..=property::FLEX_BASIS => {
             let name = match prop {
                 property::TRANSFORM_ORIGIN => "transform-origin",
                 property::OBJECT_POSITION => "object-position",
@@ -23,6 +23,27 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
                 property::WORD_SPACING => "word-spacing",
                 property::FONT_STRETCH => "font-stretch",
                 property::FIT_TOLERANCE => "fit-tolerance",
+                property::WIDTH => "width",
+                property::HEIGHT => "height",
+                property::MIN_WIDTH => "min-width",
+                property::MIN_HEIGHT => "min-height",
+                property::MAX_WIDTH => "max-width",
+                property::MAX_HEIGHT => "max-height",
+                property::TOP => "top",
+                property::RIGHT => "right",
+                property::BOTTOM => "bottom",
+                property::LEFT => "left",
+                property::MARGIN_TOP => "margin-top",
+                property::MARGIN_RIGHT => "margin-right",
+                property::MARGIN_BOTTOM => "margin-bottom",
+                property::MARGIN_LEFT => "margin-left",
+                property::PADDING_TOP => "padding-top",
+                property::PADDING_RIGHT => "padding-right",
+                property::PADDING_BOTTOM => "padding-bottom",
+                property::PADDING_LEFT => "padding-left",
+                property::ROW_GAP => "row-gap",
+                property::COLUMN_GAP => "column-gap",
+                property::FLEX_BASIS => "flex-basis",
                 _ => "font-variant-numeric",
             };
             super::declarations::apply_property(name, css, basis, current_argb, buf)

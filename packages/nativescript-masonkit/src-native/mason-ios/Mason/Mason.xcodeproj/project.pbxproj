@@ -29,6 +29,7 @@
 		F1A0B0C42F20000100ABCDEF /* PointerEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0C32F20000100ABCDEF /* PointerEventsTests.swift */; };
 		F1A0B0D42F20000100ABCDEF /* KeyboardFocusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0D32F20000100ABCDEF /* KeyboardFocusTests.swift */; };
 		F1A0B0D62F20000100ABCDEF /* TextScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0D52F20000100ABCDEF /* TextScaleTests.swift */; };
+		0DC0B0D62F20000100ABCDEF /* OrderContentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC0B0D52F20000100ABCDEF /* OrderContentsTests.swift */; };
 		F1A0B0F14F20000100ABCDEF /* ListRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */; };
 		F1A0B0F04F20000100ABCDEF /* ListStaticItemsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */; };
 		F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */; };
@@ -201,6 +202,7 @@
 		F1A0B0C32F20000100ABCDEF /* PointerEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointerEventsTests.swift; sourceTree = "<group>"; };
 		F1A0B0D32F20000100ABCDEF /* KeyboardFocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardFocusTests.swift; sourceTree = "<group>"; };
 		F1A0B0D52F20000100ABCDEF /* TextScaleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextScaleTests.swift; sourceTree = "<group>"; };
+		0DC0B0D52F20000100ABCDEF /* OrderContentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderContentsTests.swift; sourceTree = "<group>"; };
 		F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListRenderingTests.swift; sourceTree = "<group>"; };
 		F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListStaticItemsTests.swift; sourceTree = "<group>"; };
 		F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputEventsTests.swift; sourceTree = "<group>"; };
@@ -498,6 +500,7 @@
 				F1A0B0C32F20000100ABCDEF /* PointerEventsTests.swift */,
 				F1A0B0D32F20000100ABCDEF /* KeyboardFocusTests.swift */,
 				F1A0B0D52F20000100ABCDEF /* TextScaleTests.swift */,
+				0DC0B0D52F20000100ABCDEF /* OrderContentsTests.swift */,
 				F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */,
 				F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */,
 				F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */,
@@ -881,6 +884,7 @@
 				F1A0B0C42F20000100ABCDEF /* PointerEventsTests.swift in Sources */,
 				F1A0B0D42F20000100ABCDEF /* KeyboardFocusTests.swift in Sources */,
 				F1A0B0D62F20000100ABCDEF /* TextScaleTests.swift in Sources */,
+				0DC0B0D62F20000100ABCDEF /* OrderContentsTests.swift in Sources */,
 				F1A0B0F14F20000100ABCDEF /* ListRenderingTests.swift in Sources */,
 				F1A0B0F04F20000100ABCDEF /* ListStaticItemsTests.swift in Sources */,
 				F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */,

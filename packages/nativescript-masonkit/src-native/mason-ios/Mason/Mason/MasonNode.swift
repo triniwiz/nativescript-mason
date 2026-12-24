@@ -304,6 +304,10 @@ public class MasonNode: NSObject {
   @objc public var touchAction: Int = 7
   /// CSS `pointer-events`: 1 (`none`) leaves the element itself out of hit testing.
   @objc public var pointerEvents: Int = 0
+
+  internal var takesPointer: Bool {
+    pointerEvents != MasonPointerEventsValue.none && !style.isContents
+  }
   /// `Int32.min` without a `tabindex`.
   internal var tabIndex = Int(Int32.min)
   internal var drawsFocusRing = true

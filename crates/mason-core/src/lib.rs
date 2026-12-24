@@ -1827,6 +1827,174 @@ mod tests {
     }
 
     #[test]
+    fn a_control_answers_its_own_baseline_or_sits_on_its_bottom_edge() {
+        extern "C" fn no_baseline(_: *const std::ffi::c_void, _: f32, _: f32, _: f32, _: f32) -> i64 {
+            MeasureOutput::make(40.0, 20.0)
+        }
+        let mut mason = Mason::new();
+        for (measure, expected) in [(text_leaf_40x20 as extern "C" fn(_, _, _, _, _) -> _, 5.0), (no_baseline, 0.0)] {
+            for replaced in [true, false] {
+                let leaf = mason.create_node();
+                mason.set_measure(leaf.id(), Some(measure), std::ptr::null_mut());
+                mason.with_style_mut(leaf.id(), |s| {
+                    s.set_display_mode(crate::style::DisplayMode::Box);
+                    s.set_item_is_replaced(replaced);
+                });
+                mason.compute(leaf.id());
+                assert_eq!(mason.0.get_child_baseline(leaf.id()), expected);
+            }
+        }
+    }
+
+    fn sized(mason: &mut Mason, width: f32, height: f32) -> NodeRef {
+        let node = mason.create_node();
+        mason.with_style_mut(node.id(), |s| s.set_size(Size::from_lengths(width, height)));
+        node
+    }
+
+    fn location(mason: &Mason, node: &NodeRef) -> (f32, f32) {
+        let layout = mason.0.inner().nodes[node.id()].unrounded_layout;
+        (layout.location.x, layout.location.y)
+    }
+
+    #[test]
+    fn order_moves_flex_items_and_not_blocks() {
+        for (display, expected) in [
+            (Display::Flex, [(20.0, 0.0), (30.0, 0.0), (0.0, 0.0)]),
+            (Display::Block, [(0.0, 0.0), (0.0, 10.0), (0.0, 20.0)]),
+        ] {
+            let mut mason = Mason::new();
+            let root = mason.create_node();
+            let items = [10.0, 20.0, 20.0].map(|w| sized(&mut mason, w, 10.0));
+            mason.with_style_mut(root.id(), |s| s.set_display(display));
+            mason.append_node(root.id(), &items.each_ref().map(|n| n.id()));
+            mason.with_style_mut(items[2].id(), |s| s.set_order(-1));
+            mason.compute(root.id());
+            assert_eq!(items.each_ref().map(|n| location(&mason, n)), expected, "{display:?}");
+
+            mason.with_style_mut(items[2].id(), |s| s.set_order(0));
+            mason.compute(root.id());
+            let x = if display == Display::Flex { 30.0 } else { 0.0 };
+            assert_eq!(location(&mason, &items[2]).0, x);
+        }
+    }
+
+    #[test]
+    fn contents_lays_its_children_out_in_its_parent() {
+        let mut mason = Mason::new();
+        let root = mason.create_node();
+        let (outer, inner) = (mason.create_node(), mason.create_node());
+        let [a, b, c] = [10.0, 20.0, 40.0].map(|w| sized(&mut mason, w, 10.0));
+        for node in [&outer, &inner] {
+            mason.with_style_mut(node.id(), |s| {
+                s.set_contents();
+                s.set_padding(Rect::length(5.0));
+            });
+        }
+        mason.with_style_mut(root.id(), |s| {
+            s.set_display(Display::Flex);
+            s.set_size(Size::from_lengths(200.0, 50.0));
+        });
+        mason.append_node(inner.id(), &[b.id()]);
+        mason.append_node(outer.id(), &[a.id(), inner.id()]);
+        mason.append_node(root.id(), &[outer.id(), c.id()]);
+        mason.compute(root.id());
+        assert_eq!([&a, &b, &c].map(|n| location(&mason, n).0), [0.0, 10.0, 30.0]);
+        for node in [&outer, &inner] {
+            assert_eq!(mason.0.inner().nodes[node.id()].unrounded_layout.size, Size { width: 200.0, height: 50.0 });
+        }
+
+        // A change under the unwrapped nodes reaches the container.
+        mason.with_style_mut(b.id(), |s| s.set_size(Size::from_lengths(60.0, 10.0)));
+        mason.compute(root.id());
+        assert_eq!(location(&mason, &c).0, 70.0);
+
+        mason.with_style_mut(a.id(), |s| s.set_order(1));
+        mason.compute(root.id());
+        assert_eq!([&a, &b, &c].map(|n| location(&mason, n).0), [100.0, 0.0, 60.0]);
+
+        mason.with_style_mut(outer.id(), |s| s.set_display_mode(crate::style::DisplayMode::None));
+        mason.compute(root.id());
+        assert_eq!(location(&mason, &a), (5.0, 5.0));
+        assert_eq!(location(&mason, &c).0, 70.0);
+    }
+
+    // Text that wraps: 30 wide at least, 90 on one line, 10 high per line.
+    extern "C" fn wrapping_text(_: *const std::ffi::c_void, w: f32, _: f32, avail_w: f32, _: f32) -> i64 {
+        let line: f32 = if w >= 0.0 { w } else { avail_w };
+        let width = if line == -1.0 { 30.0 } else if line == -2.0 { 90.0 } else { line.clamp(30.0, 90.0) };
+        MeasureOutput::make(width, 10.0 * (90.0 / width).ceil())
+    }
+
+    #[test]
+    fn min_and_max_sizes_take_sizing_keywords() {
+        use crate::Dimension as D;
+        // (display, width, min-width, max-width) in a 60 wide container => width.
+        let cases = [
+            (Display::Block, D::auto(), D::auto(), D::max_content(), 60.0),
+            (Display::Block, D::length(200.0), D::auto(), D::max_content(), 90.0),
+            (Display::Block, D::length(200.0), D::auto(), D::min_content(), 30.0),
+            (Display::Block, D::length(200.0), D::auto(), D::fit_content(), 60.0),
+            (Display::Block, D::length(200.0), D::auto(), D::fit_content_px(40.0), 40.0),
+            (Display::Block, D::length(200.0), D::auto(), D::stretch(), 60.0),
+            (Display::Block, D::length(10.0), D::min_content(), D::auto(), 30.0),
+            (Display::Block, D::length(10.0), D::max_content(), D::auto(), 90.0),
+            (Display::Flex, D::length(200.0), D::length(0.0), D::max_content(), 60.0),
+            (Display::Flex, D::length(200.0), D::max_content(), D::auto(), 90.0),
+            (Display::Grid, D::length(200.0), D::auto(), D::fit_content(), 60.0),
+        ];
+        for (index, (display, width, min, max, expected)) in cases.into_iter().enumerate() {
+            let mut mason = Mason::new();
+            let root = mason.create_node();
+            let item = mason.create_node();
+            let text = mason.create_text_node();
+            mason.set_measure(text.id(), Some(wrapping_text), std::ptr::null_mut());
+            mason.with_style_mut(root.id(), |s| {
+                s.set_display(display);
+                s.set_size(Size::from_lengths(60.0, 100.0));
+            });
+            mason.with_style_mut(item.id(), |s| {
+                s.set_width(width);
+                s.set_min_size(Size { width: min, height: D::auto() });
+                s.set_max_size(Size { width: max, height: D::auto() });
+            });
+            mason.append_node(item.id(), &[text.id()]);
+            mason.append_node(root.id(), &[item.id()]);
+            mason.compute(root.id());
+            let layout = mason.0.inner().nodes[item.id()].unrounded_layout;
+            assert_eq!(layout.size.width, expected, "case {index}");
+        }
+    }
+
+    #[test]
+    fn content_heights_limit_a_box_and_follow_its_content() {
+        use crate::Dimension as D;
+        let mut mason = Mason::new();
+        let root = mason.create_node();
+        let item = mason.create_node();
+        let text = mason.create_text_node();
+        mason.set_measure(text.id(), Some(wrapping_text), std::ptr::null_mut());
+        mason.with_style_mut(root.id(), |s| s.set_size(Size::from_lengths(100.0, 100.0)));
+        mason.with_style_mut(item.id(), |s| {
+            s.set_size(Size { width: D::length(45.0), height: D::length(5.0) });
+            s.set_min_size(Size { width: D::auto(), height: D::min_content() });
+        });
+        mason.append_node(item.id(), &[text.id()]);
+        mason.append_node(root.id(), &[item.id()]);
+        mason.compute(root.id());
+        let height = |mason: &Mason| mason.0.inner().nodes[item.id()].unrounded_layout.size.height;
+        assert_eq!(height(&mason), 20.0);
+
+        mason.with_style_mut(item.id(), |s| s.set_width(D::length(30.0)));
+        mason.compute(root.id());
+        assert_eq!(height(&mason), 30.0);
+
+        mason.with_style_mut(item.id(), |s| s.set_min_size(Size::auto()));
+        mason.compute(root.id());
+        assert_eq!(height(&mason), 5.0);
+    }
+
+    #[test]
     fn inline_block_baseline_simple() {
         let mut mason = Mason::new();
 

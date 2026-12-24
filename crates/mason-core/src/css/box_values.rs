@@ -6,6 +6,7 @@ use super::color::{parse_color, CssColor};
 use super::filter::LengthBasis;
 use super::style_write_keys::property;
 use super::length::{len_from_dimension, Len, LenUnit};
+use super::math::{evaluate, intern, Op};
 use super::style_write::{put_f32, put_i8, put_u32, put_u8};
 use crate::style::utils::CALC_TYPE;
 use crate::style::StyleKeys;
@@ -34,17 +35,27 @@ pub const LPA_PERCENT: i8 = 2;
 pub type EncodedCalc = (i8, f32, f32);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Value {
+pub(crate) enum Value {
     Auto,
     Len(Len),
 }
 
-/// A [`Value`] or a `calc()` sum: each unit's coefficient, indexed by [`LenUnit`]. Kept apart
-/// from `Value` so the common parse stays small.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum CalcValue {
+/// A [`Value`] or a math function. Kept apart from `Value` so the common parse stays small.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CalcValue {
     Plain(Value),
+    Math(Expr),
+}
+
+/// A math expression: a plain number (in the first slot) or a sum of units (each unit's
+/// coefficient, indexed by [`LenUnit`]), and what can't be folded into one before layout.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Expr {
+    Number(f32),
     Sum([f32; UNITS]),
+    Pick(bool, Vec<Expr>),
+    Add(Box<(Expr, Expr)>),
+    Scale(f32, Box<Expr>),
 }
 
 const UNITS: usize = LenUnit::Dppx as usize + 1;
@@ -62,29 +73,131 @@ pub(super) fn value<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, V
     .ok_or_else(|| location.new_custom_error(()))
 }
 
-/// A length-percentage that may also be a `calc()` sum of lengths and percentages. Only sums
-/// and products by numbers are taken; `min()`, `max()` and `clamp()` are not.
+/// A length-percentage that may also be a `calc()`, `min()`, `max()` or `clamp()`.
 pub(super) fn value_calc<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<'i, CalcValue> {
     if let Ok(v) = input.try_parse(|i| value(i, auto)) {
         return Ok(CalcValue::Plain(v));
     }
-    let location = input.current_source_location();
+    math_value(input)
+}
+
+/// A `calc()`, `min()`, `max()` or `clamp()`.
+pub(crate) fn math_value<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, CalcValue> {
     let name = input.expect_function()?.clone();
-    if !name.eq_ignore_ascii_case("calc") {
-        return Err(location.new_custom_error(()));
+    Ok(match math_function(&name, input)? {
+        Expr::Number(n) => CalcValue::Plain(Value::Len(Len::px(n))),
+        expr => CalcValue::Math(expr),
+    })
+}
+
+/// The arguments of a function whose name was just read.
+fn math_function<'i>(name: &str, i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
+    let location = i.current_source_location();
+    let error = || location.new_custom_error(());
+    if name.eq_ignore_ascii_case("calc") {
+        return i.parse_nested_block(calc_sum);
     }
-    let sum = input.parse_nested_block(calc_sum)?;
-    Ok(if sum.number { CalcValue::Plain(Value::Len(Len::px(sum.c[0]))) } else { CalcValue::Sum(sum.c) })
+    let max = name.eq_ignore_ascii_case("max");
+    let clamp = name.eq_ignore_ascii_case("clamp");
+    if !max && !clamp && !name.eq_ignore_ascii_case("min") {
+        return Err(error());
+    }
+    let mut args = i.parse_nested_block(|i| i.parse_comma_separated(calc_sum))?;
+    let numbers = args.iter().filter(|a| a.is_number()).count();
+    if (clamp && args.len() != 3) || (numbers != 0 && numbers != args.len()) {
+        return Err(error());
+    }
+    if !clamp {
+        return Ok(pick(max, args));
+    }
+    let upper = pick(false, args.split_off(1));
+    args.push(upper);
+    Ok(pick(true, args))
 }
 
-/// A calc() term: a plain number (in `c[0]`) or a sum of units.
-#[derive(Clone, Copy)]
-struct Lin {
-    number: bool,
-    c: [f32; UNITS],
+fn pick(max: bool, args: Vec<Expr>) -> Expr {
+    let choose = if max { f32::max } else { f32::min };
+    let numbers = args.iter().map(|a| if let Expr::Number(n) = a { Some(*n) } else { None });
+    match numbers.collect::<Option<Vec<_>>>().and_then(|n| n.into_iter().reduce(choose)) {
+        Some(n) => Expr::Number(n),
+        None => Expr::Pick(max, args),
+    }
 }
 
-fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
+impl Expr {
+    fn is_number(&self) -> bool {
+        matches!(self, Expr::Number(_))
+    }
+
+    fn scaled(self, by: f32) -> Expr {
+        match self {
+            Expr::Number(n) => Expr::Number(n * by),
+            Expr::Sum(c) => Expr::Sum(c.map(|x| x * by)),
+            other => Expr::Scale(by, Box::new(other)),
+        }
+    }
+
+    fn plus(self, other: Expr) -> Expr {
+        match (self, other) {
+            (Expr::Number(a), Expr::Number(b)) => Expr::Number(a + b),
+            (Expr::Sum(a), Expr::Sum(b)) => Expr::Sum(std::array::from_fn(|k| a[k] + b[k])),
+            pair => Expr::Add(Box::new(pair)),
+        }
+    }
+
+    /// Postfix steps with every length in platform pixels.
+    fn steps(&self, basis: &BoxBasis, out: &mut Vec<Op>) {
+        match self {
+            Expr::Number(n) => out.push(Op::Linear(0.0, *n)),
+            Expr::Sum(c) => {
+                let (percent, length) = percent_and_length(c, basis);
+                out.push(Op::Linear(percent, length));
+            }
+            Expr::Pick(max, args) => {
+                let from = out.len();
+                for arg in args {
+                    arg.steps(basis, out);
+                }
+                // Lengths compare now; so do percentages, whose basis isn't negative.
+                let alike = out[from..].iter().all(|op| matches!(op, Op::Linear(p, _) if *p == 0.0))
+                    || out[from..].iter().all(|op| matches!(op, Op::Linear(_, l) if *l == 0.0));
+                let n = args.len() as u32;
+                out.push(if *max { Op::Max(n) } else { Op::Min(n) });
+                if alike {
+                    let picked = Op::Linear(evaluate(&percents(&out[from..]), 0.0), evaluate(&out[from..], 0.0));
+                    out.truncate(from);
+                    out.push(picked);
+                }
+            }
+            Expr::Add(pair) => {
+                pair.0.steps(basis, out);
+                pair.1.steps(basis, out);
+                if let [.., Op::Linear(p, l), Op::Linear(q, m)] = out[..] {
+                    out.truncate(out.len() - 2);
+                    out.push(Op::Linear(p + q, l + m));
+                } else {
+                    out.push(Op::Add);
+                }
+            }
+            Expr::Scale(by, inner) => {
+                inner.steps(basis, out);
+                if let Some(Op::Linear(p, l)) = out.last_mut() {
+                    *p *= by;
+                    *l *= by;
+                } else {
+                    out.push(Op::Scale(*by));
+                }
+            }
+        }
+    }
+}
+
+/// The same steps over the percentages alone.
+fn percents(steps: &[Op]) -> Vec<Op> {
+    steps.iter().map(|op| if let Op::Linear(p, _) = op { Op::Linear(0.0, *p) } else { *op }).collect()
+}
+
+fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
     let mut acc = calc_product(i)?;
     loop {
         let sign = i.try_parse(|i| {
@@ -98,17 +211,15 @@ fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
         let Ok(sign) = sign else { break };
         let location = i.current_source_location();
         let rhs = calc_product(i)?;
-        if rhs.number != acc.number {
+        if rhs.is_number() != acc.is_number() {
             return Err(location.new_custom_error(()));
         }
-        for k in 0..UNITS {
-            acc.c[k] += sign * rhs.c[k];
-        }
+        acc = acc.plus(if sign < 0.0 { rhs.scaled(-1.0) } else { rhs });
     }
     Ok(acc)
 }
 
-fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
+fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
     let mut acc = calc_operand(i)?;
     loop {
         let op = i.try_parse(|i| {
@@ -121,38 +232,38 @@ fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
         });
         let Ok(multiply) = op else { break };
         let location = i.current_source_location();
-        let rhs = calc_operand(i)?;
-        let (lin, by) = match (multiply, acc.number, rhs.number) {
-            (true, true, _) => (rhs, acc.c[0]),
-            (_, _, true) => (acc, if multiply { rhs.c[0] } else { 1.0 / rhs.c[0] }),
+        let (expr, by) = match (multiply, acc, calc_operand(i)?) {
+            (true, Expr::Number(by), rhs) => (rhs, by),
+            (true, lhs, Expr::Number(by)) => (lhs, by),
+            (false, lhs, Expr::Number(by)) => (lhs, 1.0 / by),
             _ => return Err(location.new_custom_error(())),
         };
         if !by.is_finite() {
             return Err(location.new_custom_error(()));
         }
-        acc = Lin { number: lin.number, c: lin.c.map(|x| x * by) };
+        acc = expr.scaled(by);
     }
     Ok(acc)
 }
 
-fn calc_operand<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Lin> {
+fn calc_operand<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
     let location = i.current_source_location();
     let mut c = [0.0; UNITS];
     match *i.next()? {
-        Token::Number { value, .. } => {
-            c[0] = value;
-            return Ok(Lin { number: true, c });
-        }
+        Token::Number { value, .. } => return Ok(Expr::Number(value)),
         Token::Percentage { unit_value, .. } => c[LenUnit::Percent as usize] = unit_value,
         Token::Dimension { value, ref unit, .. } => {
             let l = len_from_dimension(value, unit).ok_or_else(|| location.new_custom_error(()))?;
             c[l.unit as usize] = l.value;
         }
         Token::ParenthesisBlock => return i.parse_nested_block(calc_sum),
-        Token::Function(ref name) if name.eq_ignore_ascii_case("calc") => return i.parse_nested_block(calc_sum),
+        Token::Function(ref name) => {
+            let name = name.clone();
+            return math_function(&name, i);
+        }
         _ => return Err(location.new_custom_error(())),
     }
-    Ok(Lin { number: false, c })
+    Ok(Expr::Sum(c))
 }
 
 /// Lengths past this many CSS px are clamped (`calc(infinity * 1px)` arrives as f32::MAX).
@@ -167,16 +278,8 @@ pub(super) fn encode(v: Value, basis: &BoxBasis) -> Encoded {
     }
 }
 
-/// As [`encode`], keeping a calc() sum of a percentage and a length as both.
-pub(super) fn encode_calc(v: CalcValue, basis: &BoxBasis) -> EncodedCalc {
-    let c = match v {
-        CalcValue::Plain(v) => {
-            let (t, value) = encode(v, basis);
-            return (t, value, 0.0);
-        }
-        CalcValue::Sum(c) => c,
-    };
-    let percent = c[LenUnit::Percent as usize];
+/// A sum's percentage and its lengths in platform pixels.
+fn percent_and_length(c: &[f32; UNITS], basis: &BoxBasis) -> (f32, f32) {
     let mut length = c[LenUnit::Dppx as usize];
     for (k, coefficient) in c.iter().enumerate() {
         if coefficient.abs() > 0.0 && k != LenUnit::Percent as usize && k != LenUnit::Dppx as usize {
@@ -184,7 +287,32 @@ pub(super) fn encode_calc(v: CalcValue, basis: &BoxBasis) -> EncodedCalc {
             length += basis.lengths.px(Len { unit, value: *coefficient }) * basis.scale;
         }
     }
-    let length = length.clamp(-MAX_PX * basis.scale, MAX_PX * basis.scale);
+    (c[LenUnit::Percent as usize], length.clamp(-MAX_PX * basis.scale, MAX_PX * basis.scale))
+}
+
+/// As [`encode`], keeping a calc() of a percentage and a length as both. A `min()` or `max()`
+/// layout has to decide is a number in the math table, with NaN for the length.
+pub(crate) fn encode_calc(v: CalcValue, basis: &BoxBasis) -> EncodedCalc {
+    let (percent, length) = match v {
+        CalcValue::Plain(v) => {
+            let (t, value) = encode(v, basis);
+            return (t, value, 0.0);
+        }
+        CalcValue::Math(Expr::Sum(c)) => percent_and_length(&c, basis),
+        CalcValue::Math(expr) => {
+            let mut steps = Vec::new();
+            expr.steps(basis, &mut steps);
+            let constant = steps.iter().all(|op| !matches!(op, Op::Linear(p, _) if *p != 0.0));
+            match steps[..] {
+                [Op::Linear(p, l)] => (p, l),
+                _ if constant => (0.0, evaluate(&steps, 0.0)),
+                _ => match intern(&steps) {
+                    Some(id) => return (CALC_TYPE, id as f32, f32::NAN),
+                    None => return (LPA_LENGTH, 0.0, 0.0),
+                },
+            }
+        }
+    };
     if !percent.is_finite() || !length.is_finite() {
         return (LPA_LENGTH, 0.0, 0.0);
     }
@@ -223,17 +351,18 @@ pub fn lp_codes(v: Encoded) -> Encoded {
     (if v.0 == LPA_PERCENT { 1 } else { 0 }, v.1)
 }
 
-fn expand<T: Copy>(list: &[T]) -> Option<[T; 4]> {
-    Some(match *list {
+fn expand<T: Clone>(list: Vec<T>) -> Option<[T; 4]> {
+    Some(match list.as_slice() {
         [a] => [a, a, a, a],
         [a, b] => [a, b, a, b],
         [a, b, c] => [a, b, c, b],
         [a, b, c, d] => [a, b, c, d],
         _ => return None,
-    })
+    }
+    .map(T::clone))
 }
 
-fn list<'i, T: Copy>(input: &mut Parser<'i, '_>, f: impl Fn(&mut Parser<'i, '_>) -> PResult<'i, T>) -> PResult<'i, [T; 4]> {
+fn list<'i, T: Clone>(input: &mut Parser<'i, '_>, f: impl Fn(&mut Parser<'i, '_>) -> PResult<'i, T>) -> PResult<'i, [T; 4]> {
     let mut out = vec![f(input)?];
     while out.len() < 4 {
         match input.try_parse(|i| f(i)) {
@@ -241,7 +370,7 @@ fn list<'i, T: Copy>(input: &mut Parser<'i, '_>, f: impl Fn(&mut Parser<'i, '_>)
             Err(_) => break,
         }
     }
-    expand(&out).ok_or_else(|| input.new_custom_error(()))
+    expand(out).ok_or_else(|| input.new_custom_error(()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,7 +389,7 @@ pub fn sides(css: &str, kind: SidesKind, basis: &BoxBasis) -> Option<[EncodedCal
         Some(plain) => plain.map(CalcValue::Plain),
         None => parse_with(css, |i| list(i, |i| value_calc(i, auto)))?,
     };
-    if kind == SidesKind::Padding && [t, r, b, l].iter().any(|v| matches!(v, CalcValue::Plain(Value::Len(l)) if l.value < 0.0)) {
+    if kind == SidesKind::Padding && [&t, &r, &b, &l].iter().any(|v| matches!(v, CalcValue::Plain(Value::Len(l)) if l.value < 0.0)) {
         return None;
     }
     let e = |v: CalcValue| encode_calc(v, basis);
@@ -644,11 +773,35 @@ mod tests {
         assert_eq!(one("calc(10vw - calc(10% + 1px))"), Some((CALC_TYPE, -0.1, 78.0)));
         assert!(one("calc(50% * 2px)").is_none());
         assert!(one("calc(1px + 2)").is_none());
-        assert!(one("min(50%, 10px)").is_none());
+        assert!(one("min(50%, 10)").is_none());
+        assert!(one("clamp(1px, 50%)").is_none());
+        assert!(one("max()").is_none());
+        assert_eq!(one("min(4px, 1rem)"), Some((LPA_LENGTH, 8.0, 0.0)));
+        assert_eq!(one("max(40%, 60%)"), Some((LPA_PERCENT, 0.6, 0.0)));
+        assert_eq!(one("calc(min(4px, 1rem) + 50%)"), one("calc(4px + 50%)"));
         assert_eq!(
             sides("calc(10% + 1px) 0", SidesKind::Padding, &BASIS).map(|s| lp_codes_calc(s[2])),
             Some((CALC_TYPE, 0.1, 2.0))
         );
+    }
+
+    #[test]
+    fn math_functions_resolve_against_the_basis() {
+        use crate::style::utils::{calc_handle, resolve_calc};
+        let at = |css: &str, basis: f32| {
+            let (ty, value, length) = sides(css, SidesKind::Inset, &BASIS).unwrap()[0];
+            assert_eq!(ty, CALC_TYPE, "{css}");
+            assert!(length.is_nan(), "{css}");
+            resolve_calc(calc_handle(value, length), basis)
+        };
+        assert_eq!(at("min(100% - 32px, 600px)", 500.0), 436.0);
+        assert_eq!(at("min(100% - 32px, 600px)", 5000.0), 1200.0);
+        assert_eq!([100.0, 1000.0, 9000.0].map(|b| at("clamp(1rem, 5%, 64px)", b)), [32.0, 50.0, 128.0]);
+        assert_eq!(at("calc(max(10%, 20px) * -2 + 1px)", 1000.0), -198.0);
+        assert_eq!(at("calc(100% - min(50%, 10px))", 100.0), 80.0);
+        assert_eq!(at("MAX(50%, min(10px, 1em), 1vw)", 100.0), 50.0);
+        let sides = sides("0 min(50%, 10px)", SidesKind::Padding, &BASIS).unwrap();
+        assert_eq!(sides[0].1, sides[1].1, "the same expression is stored once");
     }
 
     #[test]

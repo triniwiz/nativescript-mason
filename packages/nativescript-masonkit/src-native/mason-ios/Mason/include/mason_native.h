@@ -552,6 +552,11 @@ void mason_style_set_with_values(struct CMason *mason,
                                  const char *grid_template_areas);
 
 /**
+ * A calc slot's value and `*_CALC_LENGTH` against `basis`.
+ */
+float mason_css_resolve_calc(float value, float length, float basis);
+
+/**
  * Sets only a node's size, min/max size and margins; the rest of its style is left as is.
  * Types as in `mason_style_set_with_values`: 0 auto, 1 length, 2 percent (a 0-1 fraction).
  */

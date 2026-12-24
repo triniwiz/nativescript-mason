@@ -18,10 +18,12 @@
 #include "RootScale.h"
 #include "VisualState.h"
 #include "Node.h"
+#include "StyleKeys.h"
 
 namespace mason_events
 {
     bool IsPointerNone(winrt::Windows::Foundation::IInspectable const& element);
+    void SyncHitBrush(winrt::xaml::UIElement const& element);
 }
 
 namespace mason_visual
@@ -452,6 +454,13 @@ namespace mason_visual
         uint32_t size = 0;
         const uint8_t* data = StyleBytes(node, size);
         if (!data) return;
+        // display: contents has no box: every style below reads as unset.
+        const bool contents = size > mason_style_keys::kDisplayMode && data[mason_style_keys::kDisplayMode] == mason_style_keys::kDisplayModeContents;
+        if (contents)
+        {
+            size = 0;
+            mason_events::SyncHitBrush(element);
+        }
 
         auto readU32 = [&](uint32_t off) -> uint32_t {
             uint32_t v = 0;
@@ -502,7 +511,7 @@ namespace mason_visual
         const bool roundGradient = round && gradient && state.gradient;
         const bool roundSolid = round && !gradient && AlphaOf(bg) > 0;
         // url() backgrounds are painted with their colour underneath (CssMask.h).
-        const bool imageBackground = panel && comp != nullptr && sized && mason_cssmask::HasBackground(element);
+        const bool imageBackground = !contents && panel && comp != nullptr && sized && mason_cssmask::HasBackground(element);
         const bool hasBackground = panel && (gradient || imageBackground || AlphaOf(bg) > 0);
         // Masked backgrounds are already rounded; anything else rounds with a clip.
         const bool needsClip = hasBackground && rounded && sized && !roundGradient && !roundSolid && !imageBackground;

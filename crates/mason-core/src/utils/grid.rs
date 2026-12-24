@@ -1,3 +1,6 @@
+use crate::css::box_values::{encode_calc, math_value, BoxBasis, LPA_PERCENT};
+use crate::css::filter::LengthBasis;
+use crate::style::utils::{calc_handle, CALC_TYPE};
 use cssparser::{ParseError, Parser, ParserInput, Token};
 use std::collections::HashMap;
 use style_atoms::Atom;
@@ -90,12 +93,34 @@ fn parse_repeat_inner<'i, 't, S: CheapCloneStr>(
     })
 }
 
+/// A `calc()`, `min()`, `max()` or `clamp()` track size; relative units arrive resolved to px.
+fn parse_math<'i, 't>(
+    parser: &mut Parser<'i, 't>,
+    device_scale: f32,
+) -> Result<LengthPercentage, ParseError<'i, ()>> {
+    parser.skip_whitespace();
+    let basis = BoxBasis {
+        lengths: LengthBasis { em: 0.0, rem: 0.0, viewport: (0.0, 0.0) },
+        scale: device_scale,
+    };
+    let (kind, value, length) = encode_calc(math_value(parser)?, &basis);
+    Ok(match kind {
+        CALC_TYPE => LengthPercentage::calc(calc_handle(value, length)),
+        LPA_PERCENT => LengthPercentage::percent(value),
+        _ => LengthPercentage::length(value),
+    })
+}
+
 pub fn parse_track_size<'i, 't>(
     parser: &mut Parser<'i, 't>,
     device_scale: f32,
 ) -> Result<TrackSizingFunction, ParseError<'i, ()>> {
     // Skip any leading whitespace
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size.into());
+    }
 
     // Try auto keyword
     if parser
@@ -163,6 +188,10 @@ fn parse_length_percentage<'i, 't>(
     device_scale: f32,
 ) -> Result<LengthPercentage, ParseError<'i, ()>> {
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size);
+    }
     let token = parser.next()?;
     match token {
         Token::Dimension {
@@ -184,6 +213,10 @@ fn parse_min_track_size<'i, 't>(
     device_scale: f32,
 ) -> Result<MinTrackSizingFunction, ParseError<'i, ()>> {
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size.into());
+    }
 
     // Try auto keyword
     if parser
@@ -225,6 +258,10 @@ fn parse_max_track_size<'i, 't>(
     device_scale: f32,
 ) -> Result<MaxTrackSizingFunction, ParseError<'i, ()>> {
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size.into());
+    }
 
     // Try auto keyword
     if parser
@@ -616,4 +653,26 @@ pub fn parse_grid_area(input: &str) -> Result<GridAreaPosition, ParseError<'_, (
         row_end,
         column_end,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::utils::resolve_calc;
+
+    fn min_of(css: &str, basis: f32) -> f32 {
+        let mut input = ParserInput::new(css);
+        let size = parse_track_size(&mut Parser::new(&mut input), 2.0).unwrap();
+        size.min.definite_value(Some(basis), resolve_calc).unwrap()
+    }
+
+    #[test]
+    fn math_functions_size_tracks() {
+        let track = "minmax(min(100%, 300px), 1fr)";
+        assert_eq!([400.0, 1000.0].map(|w| min_of(track, w)), [400.0, 600.0]);
+        assert_eq!(min_of("calc(50% - 10px)", 100.0), 30.0);
+        assert_eq!(min_of("max(10px, 20px)", 100.0), 40.0);
+        let list = parse_grid_template::<Atom>("repeat(auto-fit, minmax(min(100%, 300px), 1fr)) clamp(10px, 5%, 40px)", 2.0);
+        assert_eq!(list.unwrap().0.len(), 2);
+    }
 }

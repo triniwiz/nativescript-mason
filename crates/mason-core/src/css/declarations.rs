@@ -4,7 +4,7 @@
 
 use super::background::parse_with;
 use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
-use crate::style::utils::CALC_TYPE;
+use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS};
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
@@ -161,7 +161,7 @@ fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
     table.iter().find(|(k, _)| value.eq_ignore_ascii_case(k)).map(|(_, v)| *v)
 }
 
-const DISPLAY: [(&str, (i8, i8)); 10] = [
+const DISPLAY: [(&str, (i8, i8)); 11] = [
     ("none", (0, 0)),
     ("flex", (1, 0)),
     ("grid", (2, 0)),
@@ -172,6 +172,7 @@ const DISPLAY: [(&str, (i8, i8)); 10] = [
     ("inline-grid", (2, 2)),
     ("grid-lanes", (8, 0)),
     ("inline-grid-lanes", (8, 2)),
+    ("contents", (3, DISPLAY_MODE_CONTENTS)),
 ];
 const POSITION: [(&str, i8); 5] = [("static", 0), ("relative", 1), ("absolute", 2), ("fixed", 3), ("sticky", 4)];
 const OVERFLOW: [(&str, i8); 5] = [("visible", 0), ("hidden", 1), ("scroll", 2), ("clip", 3), ("auto", 4)];
@@ -519,6 +520,11 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             let z = or_ignore!(v.parse::<i32>().ok());
             put_u32(buf, K::Z_INDEX, z as u32);
             done(StateKeys::Z_INDEX)
+        }
+        "order" => {
+            let order = or_ignore!(v.parse::<i32>().ok());
+            put_u32(buf, K::ORDER, order as u32);
+            done(StateKeys::ORDER)
         }
         "color" => {
             match or_ignore!(parse_with(v, parse_color)) {

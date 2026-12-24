@@ -37,4 +37,30 @@ class CalcLengthInstrumentedTest {
       assertEquals(LengthPercentageAuto.Percent(0.5f), dot.style.inset.left)
     }
   }
+
+  @Test
+  fun mathFunctionsMixPercentAndLength() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val mason = Mason.shared
+    val scale = mason.scale
+    instrumentation.runOnMainSync {
+      for ((width, box, cell) in listOf(Triple(200f, 168f, 200f), Triple(1000f, 600f, 500f))) {
+        val root = mason.createView(instrumentation.targetContext)
+        root.innerHTML = "<div style=\"width: min(100% - 32px, 600px); height: 10px\"></div><div></div><div></div>"
+        val children = root.node.getChildren()
+        val narrow = children[1]
+        narrow.style.applyStyle(StyleWrite.Property.WIDTH, "clamp(10px, 50%, 300px)")
+        val grid = children[2]
+        grid.style.display = org.nativescript.mason.masonkit.enums.Display.Grid
+        grid.style.gridTemplateColumns = "repeat(auto-fit, minmax(min(100%, 300px), 1fr))"
+        val cells = List(2) { mason.createView(instrumentation.targetContext) }
+        cells.forEach { (grid.view as View).append(it) }
+        val tree = root.computeAndLayout(width * scale, -1f)
+        if (tree.nodeCount > 0) root.applyLayoutFlat(root.node, tree)
+        assertEquals(box, children[0].computedWidth / scale, 0.5f)
+        assertEquals(minOf(width / 2, 300f), narrow.computedWidth / scale, 0.5f)
+        assertEquals(cell, cells[0].node.computedWidth / scale, 0.5f)
+      }
+    }
+  }
 }

@@ -402,6 +402,23 @@ pub extern "system" fn nativePrepareStyleSlotNormal(
     prepare_style_slot(mason, node)
 }
 
+/// A calc slot's value and `*_CALC_LENGTH` against `basis`.
+#[no_mangle]
+pub extern "system" fn nativeResolveCalc(value: jfloat, length: jfloat, basis: jfloat) -> jfloat {
+    mason_core::style::utils::resolve_calc_slot(value, length, basis)
+}
+
+#[no_mangle]
+pub extern "system" fn nativeResolveCalcNormal(
+    _: JNIEnv,
+    _: JClass,
+    value: jfloat,
+    length: jfloat,
+    basis: jfloat,
+) -> jfloat {
+    mason_core::style::utils::resolve_calc_slot(value, length, basis)
+}
+
 fn style_slot(mason: jlong, node: jlong) -> jint {
     if mason == 0 || node == 0 {
         return -1;

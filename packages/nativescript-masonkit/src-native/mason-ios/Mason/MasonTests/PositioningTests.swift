@@ -87,6 +87,36 @@ final class PositioningTests: XCTestCase {
     }, 1404, accuracy: 0.5)
   }
 
+  func testMathFunctionsMixPercentagesAndLengths() {
+    XCTAssertEqual(stickyTop(at: 1200) { $0.applyStyle(StyleWrite.Property.TOP, "min(10%, 30px)") }, 1230, accuracy: 0.5)
+    XCTAssertEqual(stickyTop(at: 1200) { $0.applyStyle(StyleWrite.Property.TOP, "max(10%, 30px)") }, 1400, accuracy: 0.5)
+
+    let root = MasonUIView(mason: mason)
+    let box = MasonUIView(mason: mason)
+    box.style.applyStyle(StyleWrite.Property.WIDTH, "min(100% - 32px, 600px)")
+    box.style.applyStyle(StyleWrite.Property.PADDING, "0 clamp(1rem, 5%, 40px)")
+    let inner = MasonUIView(mason: mason)
+    box.addView(inner)
+    root.addView(box)
+    for (width, expected, padding) in [(400, 368, 20), (1000, 600, 40), (200, 168, 16)] as [(Float, CGFloat, CGFloat)] {
+      root.setSize(px(width), px(100))
+      root.computeWithSize(-2, -2)
+      XCTAssertEqual(box.frame.width, expected, accuracy: 0.5)
+      XCTAssertEqual(inner.frame.minX, padding, accuracy: 0.5)
+    }
+
+    let grid = MasonUIView(mason: mason)
+    grid.configure { $0.display = .Grid }
+    grid.style.gridTemplateColumns = "repeat(auto-fit, minmax(min(100%, 300px), 1fr))"
+    let cells = (0..<2).map { _ in MasonUIView(mason: mason) }
+    cells.forEach { grid.addView($0) }
+    for (width, expected) in [(200, 200), (800, 400)] as [(Float, CGFloat)] {
+      grid.setSize(px(width), px(100))
+      grid.computeWithSize(-2, -2)
+      XCTAssertEqual(cells[0].frame.width, expected, accuracy: 0.5)
+    }
+  }
+
   // MARK: - Fixed
 
   /// container > fixed box at top: 0, in a root under a plain view at y = 116.

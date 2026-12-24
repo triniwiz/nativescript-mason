@@ -155,6 +155,7 @@ mod imp {
         // children are still hit.
         fn contains(&self, x: f64, y: f64) -> bool {
             self.pointer_events.get() != 1
+                && !self.obj().is_contents()
                 && self.parent_contains(x, y)
                 && crate::mask::clip_contains(&self.obj(), x, y)
         }
@@ -253,6 +254,11 @@ impl Element {
     /// The nearest Mason element above this widget.
     pub fn pointer_events(&self) -> i32 {
         self.imp().pointer_events.get()
+    }
+
+    /// `display: contents`: no box, so nothing of its own is drawn or hit.
+    pub fn is_contents(&self) -> bool {
+        !self.is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
     }
 
     pub fn set_pointer_events(&self, value: i32) {

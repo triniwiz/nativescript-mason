@@ -1,5 +1,5 @@
 import { widthProperty, heightProperty, minWidthProperty, minHeightProperty, maxWidthProperty, maxHeightProperty, marginTopProperty, marginRightProperty, marginBottomProperty, marginLeftProperty, visibilityProperty } from '@nativescript/core/ui/styling/style-properties';
-import { alignSelfProperty, flexGrowProperty, flexShrinkProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
+import { alignSelfProperty, flexGrowProperty, flexShrinkProperty, orderProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 import { aspectRatioProperty, bottomProperty, displayProperty, flexBasisProperty, gridColumnEndProperty, gridColumnStartProperty, gridRowEndProperty, gridRowStartProperty, justifySelfProperty, leftProperty, positionProperty, rightProperty, topProperty } from './properties';
 import { Style } from './style';
 import { isMasonView_ } from './symbols';
@@ -89,6 +89,8 @@ add([widthProperty, heightProperty, maxWidthProperty, maxHeightProperty, marginT
 // Core's 0 default would disable Mason's automatic minimum size.
 add([minWidthProperty, minHeightProperty], (p) => (__WINDOWS__ ? skip : scalar(p, 'auto')));
 add([flexGrowProperty, flexShrinkProperty, flexBasisProperty, aspectRatioProperty, positionProperty, leftProperty, rightProperty, topProperty, bottomProperty], scalar);
+// Core's default is 1, CSS's is 0.
+add([orderProperty], (p) => scalar(p, 0));
 add([alignSelfProperty, justifySelfProperty], selfAlign);
 add(gridEdges, () => writeGrid);
 // WinUI's panel already skips XAML children whose Visibility is Collapsed.

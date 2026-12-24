@@ -274,7 +274,7 @@ final class MasonPointerDispatch {
     if view === hitView, let text = view as? MasonText, let inline = text.engine.inlineNode(at: point), inline !== text.node {
       node = inline
     }
-    while let n = node, n.pointerEvents == MasonPointerEventsValue.none { node = n.parent }
+    while let n = node, !n.takesPointer { node = n.parent }
     return node
   }
 
@@ -703,7 +703,7 @@ extension MasonEventTarget {
 extension UIView {
   /// The hit view for `pointer-events`: an element set to none isn't hit itself, its children still can be.
   internal func masonPointerHit(_ hit: UIView?) -> UIView? {
-    if hit === self, let element = self as? MasonElement, element.node.pointerEvents == MasonPointerEventsValue.none {
+    if hit === self, let element = self as? MasonElement, !element.node.takesPointer {
       return nil
     }
     return hit

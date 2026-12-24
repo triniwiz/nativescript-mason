@@ -261,6 +261,11 @@ bool mason_css_apply_style(uint8_t property,
                            uintptr_t len);
 
 /**
+ * A calc slot's value and `*_CALC_LENGTH` against `basis`.
+ */
+float mason_css_resolve_calc(float value, float length, float basis);
+
+/**
  * A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
  */
 uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);

@@ -19,6 +19,8 @@ namespace mason_events
     void TakeHits(winrt::xaml::UIElement const& element);
 
     // CSS pointer-events: 0 auto, 1 none.
+    // Gives a tappable panel its transparent hit brush, or takes it from one that isn't hit.
+    void SyncHitBrush(winrt::xaml::UIElement const& element);
     void SetPointerEvents(winrt::xaml::UIElement const& element, int32_t value);
     bool IsPointerNone(winrt::Windows::Foundation::IInspectable const& element);
     // A child was attached under parent or removed from it: none ancestors recheck their hit testing.

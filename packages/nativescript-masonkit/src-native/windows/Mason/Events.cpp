@@ -110,9 +110,20 @@ namespace
         return *set;
     }
 
+    bool IsContents(IInspectable const& element)
+    {
+        auto view = element.try_as<nsm::View>();
+        if (!view) return false;
+        uint32_t size = 0;
+        const uint8_t* data = mason_visual::StyleBytes(view.Node(), size);
+        return data && size > mason_style_keys::kDisplayMode && data[mason_style_keys::kDisplayMode] == mason_style_keys::kDisplayModeContents;
+    }
+
+    // Not hit itself: pointer-events: none, or display: contents.
     bool IsNone(IInspectable const& element)
     {
         if (!element) return false;
+        if (IsContents(element)) return true;
         auto& set = PointerNone();
         auto it = set.find(KeyOf(element));
         if (it == set.end()) return false;
@@ -782,6 +793,11 @@ namespace
             element.IsHitTestVisible(true);
         }
     }
+}
+
+namespace mason_events
+{
+    using winrt::Windows::Foundation::IInspectable;
 
     // A panel only hit-tests its own area with a brush. Tappable elements get a transparent one;
     // a none element gets none, so input there reaches native controls beneath while its
@@ -804,12 +820,6 @@ namespace
             panel.Background(mux::Media::SolidColorBrush(winrt::Windows::UI::Color{ 0, 0, 0, 0 }));
         }
     }
-
-}
-
-namespace mason_events
-{
-    using winrt::Windows::Foundation::IInspectable;
 
     int64_t Add(mux::UIElement const& element, winrt::hstring const& type, nsm::EventListener const& listener)
     {

@@ -1186,7 +1186,7 @@ class MasonElementHelpers: NSObject {
       }
     }
 
-    let skipped = (view as? MasonElement)?.node.pointerEvents == MasonPointerEventsValue.none
+    let skipped = (view as? MasonElement)?.node.takesPointer == false
     return contains(view, point) && !skipped ? view : nil
   }
   
@@ -1267,7 +1267,7 @@ class MasonElementHelpers: NSObject {
     var hasWidthConstraint: Bool = false
     var hasHeightConstraint: Bool = false
     // One read each: these getters decode the style buffer every call.
-    let nodeOverflow = node.style.overflow
+    let nodeOverflow = node.style.isContents ? MasonPoint(.Visible, .Visible) : node.style.overflow
     if let view = view as? MasonText, !view.node.itemizesChildren {
       isTextView = true
       realLayout = view.node.computedLayout

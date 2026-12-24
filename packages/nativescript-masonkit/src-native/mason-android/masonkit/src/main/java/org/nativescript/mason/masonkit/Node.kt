@@ -99,6 +99,18 @@ open class Node internal constructor(
   @JvmField
   var pointerEvents: Int = PointerEvents.AUTO
 
+  internal val takesPointer: Boolean
+    get() = pointerEvents != PointerEvents.NONE && !style.isContents
+
+  /** The nearest ancestor with a box: `display: contents` elements have none. */
+  internal val boxParent: Node?
+    get() {
+      var node = layoutParent ?: parent
+      while (node != null && node.style.isContents) node = node.layoutParent ?: node.parent
+      return node
+    }
+
+
   // Sticky (only ever set true, never cleared) hint that this node's own
   // view is a TextContainer or some descendant's is, maintained by
   // appendChild. Lets invalidateDescendantTextViews skip walking subtrees

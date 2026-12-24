@@ -81,6 +81,7 @@ import {
   gridAutoFlowProperty,
   gridLanesDirectionProperty,
   fitToleranceProperty,
+  orderProperty,
   gridAutoRowsProperty,
   gridColumnEndProperty,
   gridColumnProperty,
@@ -3034,7 +3035,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   [displayProperty.setNative](value) {
     // @ts-ignore
     const style = this._styleHelper;
-    if (style) applyDisplay(style, value);
+    // Text draws in its own element: without a box it lays out as inline.
+    if (style) applyDisplay(style, value === 'contents' && this instanceof TextBase ? 'inline' : value);
   }
 
   get overflow() {
@@ -3156,6 +3158,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (style) {
       style.flexDirection = value;
     }
+  }
+
+  [orderProperty.setNative](value) {
+    // @ts-ignore
+    const style = this._styleHelper;
+    if (style) style.order = value ?? 0;
   }
 
   [flexGrowProperty.setNative](value) {
@@ -4237,6 +4245,7 @@ if (__WINDOWS__ || __LINUX__) {
     directionProperty,
     flexDirectionProperty,
     flexWrapProperty,
+    orderProperty,
     flexGrowProperty,
     flexShrinkProperty,
     flexBasisProperty,

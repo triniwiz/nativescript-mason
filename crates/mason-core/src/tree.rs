@@ -2,6 +2,7 @@ use crate::node::{
     drain_deferred_cleanup, InlineMeasureCache, Node, NodeData, NodeRef, NodeType, SubtreeAnalysis,
     DETAILS_ROLE_DETAILS, DETAILS_ROLE_SUMMARY,
 };
+use crate::{CompactLength, Dimension};
 use crate::pass_lock::{PassGuard, RawRwLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::style::arena::{StyleArena, StyleHandle, STYLE_BUFFER_SIZE};
 use crate::style::style_guard::StyleGuard;
@@ -81,6 +82,12 @@ pub(crate) struct TreeInner {
     pub(crate) has_scroll_containers: bool,
     // Skips writing-mode syncs until some node declares a writing mode.
     pub(crate) has_writing_modes: bool,
+    // Nodes that declared `order` or `display: contents`. Sticky, like the hints above.
+    pub(crate) reordered: SecondaryMap<Id, ()>,
+    // Nodes that declared a sizing keyword in a min or max size. Sticky too.
+    pub(crate) keyword_limited: SecondaryMap<Id, ()>,
+    // Boxes laid out in each container whose list differs from its tree children, during a pass.
+    pub(crate) box_children: SecondaryMap<Id, Vec<Id>>,
     // Set when a node is removed from `nodes`; tells compute_layout's
     // sanitize pass it needs to scrub stale ids from `children`.
     pub(crate) structure_dirty: bool,
@@ -97,6 +104,76 @@ pub(crate) struct TreeInner {
 }
 
 impl TreeInner {
+    /// The boxes `id` lays out: its children in `order`, with `display: contents` unwrapped.
+    #[inline(always)]
+    pub(crate) fn boxes(&self, id: Id) -> Option<&Vec<Id>> {
+        if !self.box_children.is_empty() {
+            if let Some(boxes) = self.box_children.get(id) {
+                return Some(boxes);
+            }
+        }
+        self.children.get(id)
+    }
+
+    fn is_contents(&self, id: Id) -> bool {
+        self.nodes.get(id).is_some_and(|n| n.style().is_contents() && !n.is_text_container())
+    }
+
+    /// The nearest ancestor of `id` that has a box.
+    pub(crate) fn box_parent(&self, id: Id) -> Option<Id> {
+        let mut current = self.parents.get(id).copied().flatten();
+        if self.reordered.is_empty() {
+            return current;
+        }
+        while let Some(parent) = current.filter(|p| self.is_contents(*p)) {
+            current = self.parents.get(parent).copied().flatten();
+        }
+        current
+    }
+
+    fn collect_boxes(&self, id: Id, boxes: &mut Vec<Id>) {
+        for &child in self.children.get(id).into_iter().flatten() {
+            if self.is_contents(child) {
+                self.collect_boxes(child, boxes);
+            } else if self.nodes.contains_key(child) {
+                boxes.push(child);
+            }
+        }
+    }
+
+    fn update_box_children(&mut self) {
+        self.box_children.clear();
+        if self.reordered.is_empty() {
+            return;
+        }
+        let mut reordered = std::mem::take(&mut self.reordered);
+        reordered.retain(|id, _| {
+            self.nodes
+                .get(id)
+                .is_some_and(|n| n.style().is_contents() || n.style().get_order() != 0)
+        });
+        self.reordered = reordered;
+        let containers: Vec<Id> = self
+            .reordered
+            .keys()
+            .filter_map(|id| self.box_parent(id))
+            .collect();
+        for container in containers {
+            if self.box_children.contains_key(container) {
+                continue;
+            }
+            let mut boxes = Vec::new();
+            self.collect_boxes(container, &mut boxes);
+            if matches!(
+                self.nodes[container].style().get_display(),
+                Display::Flex | Display::Grid | Display::GridLanes
+            ) {
+                boxes.sort_by_key(|id| self.nodes[*id].style().get_order());
+            }
+            self.box_children.insert(container, boxes);
+        }
+    }
+
     /// The font size (CSS px) `em` resolves against for `id`: its own, a percentage of its
     /// parent's, or the inherited one, as the platforms resolve text.
     pub(crate) fn font_size(&self, id: Id) -> f32 {
@@ -140,6 +217,9 @@ impl TreeInner {
             style_arena: Box::default(),
             float_context: Default::default(),
             has_floats: false,
+            reordered: Default::default(),
+            keyword_limited: Default::default(),
+            box_children: Default::default(),
             has_scroll_containers: false,
             has_writing_modes: false,
             structure_dirty: false,
@@ -165,6 +245,9 @@ impl TreeInner {
             density: Arc::new(AtomicU32::new(1f32.to_bits())),
             style_arena: Box::new(StyleArena::with_capacity(&[0u8; STYLE_BUFFER_SIZE], value)),
             has_floats: false,
+            reordered: Default::default(),
+            keyword_limited: Default::default(),
+            box_children: Default::default(),
             has_scroll_containers: false,
             has_writing_modes: false,
             structure_dirty: false,
@@ -731,9 +814,10 @@ impl Tree {
             // Iterate containers and their children, record floated children.
             for (container_id, children) in inner.children.iter() {
                 // Skip empty lists
-                if children.is_empty() {
+                if children.is_empty() || inner.is_contents(container_id) {
                     continue;
                 }
+                let children = inner.boxes(container_id).unwrap_or(children);
 
                 let mut floats: Vec<FloatRect> = Vec::new();
 
@@ -1327,7 +1411,7 @@ impl Tree {
         let mut has_inline = false;
         let mut has_non_inline = false;
 
-        if let Some(children) = inner.children.get(id) {
+        if let Some(children) = inner.boxes(id) {
             has_children = !children.is_empty();
 
             for child_id in children {
@@ -1409,6 +1493,7 @@ impl Tree {
         // Clear and collect floats for the upcoming layout pass. We record
         // floated children per container first; then measure them against the
         // root available space so inline layout can consult approximate sizes.
+        self.inner_mut().update_box_children();
         let has_floats = self.inner().has_floats;
         let previous_floats = if has_floats {
             self.snapshot_float_context()
@@ -1462,6 +1547,40 @@ impl Tree {
 
         if use_rounding {
             round_layout(self, root);
+        }
+        self.place_contents(root.into());
+    }
+
+    /// A `display: contents` node covers its container's box, so its children's locations
+    /// hold inside its native view too.
+    fn place_contents(&mut self, root: Id) {
+        let mut tree = self.0.write();
+        let tree = &mut *tree;
+        if tree.box_children.is_empty() {
+            return;
+        }
+        tree.box_children.clear();
+        let contents: Vec<Id> = tree.reordered.keys().filter(|id| *id != root).collect();
+        for id in contents {
+            if !tree.is_contents(id) {
+                continue;
+            }
+            let Some(container) = tree.box_parent(id) else {
+                continue;
+            };
+            let cover = |layout: Layout| {
+                let mut covering = Layout::new();
+                covering.size = Size {
+                    width: layout.size.width.max(layout.scrollable_overflow_rect.right()),
+                    height: layout.size.height.max(layout.scrollable_overflow_rect.bottom()),
+                };
+                covering
+            };
+            let unrounded = cover(tree.nodes[container].unrounded_layout);
+            let rounded = cover(tree.nodes[container].final_layout);
+            let node = &mut tree.nodes[id];
+            node.unrounded_layout = unrounded;
+            node.final_layout = rounded;
         }
     }
 
@@ -1544,7 +1663,7 @@ impl Tree {
             }
             let node = node.unwrap();
             let style = node.style();
-            let children = inner.children.get(id).cloned().unwrap_or_default();
+            let children = inner.boxes(id).cloned().unwrap_or_default();
             (
                 node.unrounded_layout,
                 style.get_padding(),
@@ -2278,6 +2397,8 @@ impl Tree {
                 overflow.y,
                 crate::style::Overflow::Scroll | crate::style::Overflow::Auto
             );
+            let reordered = style.is_contents() || style.get_order() != 0;
+            let keyword_limited = style.has_keyword_limits();
             if floats {
                 tree.has_floats = true;
             }
@@ -2286,6 +2407,12 @@ impl Tree {
             }
             if writing_mode {
                 tree.has_writing_modes = true;
+            }
+            if reordered {
+                tree.reordered.insert(node, ());
+            }
+            if keyword_limited {
+                tree.keyword_limited.insert(node, ());
             }
         }
         Self::mark_dirty_inner(&mut tree, node);
@@ -2304,7 +2431,7 @@ impl Tree {
         let mut side = None;
         while let Some(id) = current {
             match tree.nodes[id].mark_dirty() {
-                ClearState::AlreadyEmpty if !first_step => break,
+                ClearState::AlreadyEmpty if !first_step && !tree.is_contents(id) => break,
                 _ => {
                     side.get_or_insert_with(block_measure_cache)
                         .remove(&block_key(tree.uid, id));
@@ -2471,6 +2598,8 @@ impl Tree {
         let mut sets_float = false;
         let mut sets_scroll_container = false;
         let mut sets_writing_mode = false;
+        let mut reordered = false;
+        let mut keyword_limited = false;
         let mut changed = true;
         if let Some(node) = tree.nodes.get_mut(node_id) {
             let style = node.style_mut();
@@ -2489,6 +2618,8 @@ impl Tree {
                 || style.non_buffer_snapshot() != non_buffer_before;
 
             sets_float = style.get_float() != Float::None;
+            reordered = style.is_contents() || style.get_order() != 0;
+            keyword_limited = style.has_keyword_limits();
             sets_writing_mode = style.get_writing_mode().is_some()
                 || style.get_text_orientation().is_some()
                 || style.get_text_combine_upright().is_some();
@@ -2509,6 +2640,12 @@ impl Tree {
         }
         if sets_writing_mode {
             tree.has_writing_modes = true;
+        }
+        if reordered {
+            tree.reordered.insert(node_id, ());
+        }
+        if keyword_limited {
+            tree.keyword_limited.insert(node_id, ());
         }
         if changed {
             // A style change can affect this node's contribution to its
@@ -2546,21 +2683,18 @@ impl TraversePartialTree for Tree {
 
     fn child_ids(&self, node_id: NodeId) -> Self::ChildIter<'_> {
         let guard = RwLockReadGuard::map(self.0.read(), |v| {
-            return v.children.get(node_id.into()).unwrap();
+            return v.boxes(node_id.into()).unwrap();
         });
         ChildIter { guard, position: 0 }
     }
 
     fn child_count(&self, node_id: NodeId) -> usize {
-        self.inner()
-            .children
-            .get(node_id.into())
-            .map_or(0, Vec::len)
+        self.inner().boxes(node_id.into()).map_or(0, Vec::len)
     }
 
     fn get_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
         let tree = self.0.read();
-        let children = tree.children.get(node_id.into()).unwrap();
+        let children = tree.boxes(node_id.into()).unwrap();
         let child: Id = children[index];
         <Id as Into<NodeId>>::into(child)
     }
@@ -2614,6 +2748,151 @@ impl LayoutPartialTree for Tree {
     }
 }
 
+impl Tree {
+    /// Resolves the sizing keywords in the children's min and max sizes against `id`, which is
+    /// about to lay them out: the layout algorithms only take lengths there.
+    fn resolve_keyword_limits(&mut self, id: Id, inputs: &LayoutInput) {
+        let children: Vec<Id> = {
+            let inner = self.inner();
+            inner
+                .boxes(id)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|c| inner.keyword_limited.contains_key(*c))
+                .collect()
+        };
+        if children.is_empty() {
+            return;
+        }
+        let edges_of = |style: &crate::style::Style, basis: Option<f32>| {
+            style.get_padding().resolve_or_zero(basis, resolve_calc)
+                + style.get_border().resolve_or_zero(basis, resolve_calc)
+        };
+        let (width, height) = {
+            let inner = self.inner();
+            let style = inner.nodes[id].style();
+            let edges = edges_of(style, inputs.parent_size.width);
+            let outer = |known: Option<f32>, own: Dimension, basis: Option<f32>, edges: f32| {
+                known.or_else(|| {
+                    let own = own.maybe_resolve(basis, resolve_calc)?;
+                    let content = style.get_box_sizing() == taffy::BoxSizing::ContentBox;
+                    Some(if content { own + edges } else { own })
+                })
+            };
+            let own = style.get_size();
+            let (known, parent) = (inputs.known_dimensions, inputs.parent_size);
+            let (across, along) = (edges.left + edges.right, edges.top + edges.bottom);
+            let width = match outer(known.width, own.width, parent.width, across) {
+                Some(width) => AvailableSpace::Definite(width),
+                None => inputs.available_space.width,
+            };
+            let inset = |space: AvailableSpace, edges: f32| match space {
+                AvailableSpace::Definite(length) => AvailableSpace::Definite((length - edges).max(0.0)),
+                other => other,
+            };
+            let height = outer(known.height, own.height, parent.height, along);
+            (inset(width, across), height.map(|h| (h - along).max(0.0)))
+        };
+        for child in children {
+            self.resolve_child_limits(child, width, height);
+        }
+    }
+
+    fn resolve_child_limits(&mut self, child: Id, width: AvailableSpace, height: Option<f32>) {
+        let basis = width.into_option();
+        let (values, margin, own_width, edges) = {
+            let inner = self.inner();
+            let style = inner.nodes[child].style();
+            if style.get_display() == Display::None {
+                return;
+            }
+            let margin = style
+                .get_margin_em(inner.margin_em_basis(child))
+                .resolve_or_zero(basis, resolve_calc);
+            let edges = if style.get_box_sizing() == taffy::BoxSizing::ContentBox {
+                style.get_padding().resolve_or_zero(basis, resolve_calc)
+                    + style.get_border().resolve_or_zero(basis, resolve_calc)
+            } else {
+                Rect::ZERO
+            };
+            let own_width = style.get_size().width.maybe_resolve(basis, resolve_calc);
+            (style.keyword_limit_values(), margin, own_width, edges)
+        };
+        let across = edges.left + edges.right;
+        let measure = |tree: &mut Self, known: Option<f32>, available: AvailableSpace| {
+            tree.compute_block_child_layout(
+                child.into(),
+                LayoutInput {
+                    run_mode: taffy::RunMode::ComputeSize,
+                    sizing_mode: SizingMode::ContentSize,
+                    axis: taffy::RequestedAxis::Both,
+                    known_dimensions: Size { width: known, height: None },
+                    known_dimensions_are_definite: Size { width: true, height: true },
+                    parent_size: Size { width: basis, height },
+                    available_space: Size { width: available, height: AvailableSpace::MaxContent },
+                    vertical_margins_are_collapsible: taffy::Line::FALSE,
+                },
+                None,
+            )
+            .size
+        };
+        let stretched = basis.map(|w| (w - margin.left - margin.right).max(0.0));
+        let mut content: Option<(f32, f32)> = None;
+        let mut limits = [None; 4];
+        for slot in [0, 2] {
+            let Some(value) = values[slot] else { continue };
+            let raw = value.into_raw();
+            if raw.tag() == CompactLength::STRETCH_TAG {
+                limits[slot] = stretched.map(|w| (w - across).max(0.0));
+                continue;
+            }
+            let (min, max) = *content.get_or_insert_with(|| {
+                (
+                    measure(self, None, AvailableSpace::MinContent).width,
+                    measure(self, None, AvailableSpace::MaxContent).width,
+                )
+            });
+            let fit = |limit: Option<f32>| match (limit, width) {
+                (Some(limit), _) => max.min(min.max(limit)),
+                (None, AvailableSpace::MinContent) => min,
+                (None, _) => max,
+            };
+            let length = match raw.tag() {
+                CompactLength::MIN_CONTENT_TAG => min,
+                CompactLength::FIT_CONTENT_KEYWORD_TAG => fit(stretched),
+                CompactLength::FIT_CONTENT_PX_TAG => fit(Some(raw.value() + across)),
+                CompactLength::FIT_CONTENT_PERCENT_TAG => fit(basis.map(|b| b * raw.value() + across)),
+                _ => max,
+            };
+            limits[slot] = Some((length - across).max(0.0));
+        }
+        let along = edges.top + edges.bottom;
+        let mut content_height = None;
+        for slot in [1, 3] {
+            let Some(value) = values[slot] else { continue };
+            limits[slot] = if value.into_raw().tag() == CompactLength::STRETCH_TAG {
+                height.map(|h| (h - margin.top - margin.bottom - along).max(0.0))
+            } else {
+                // Along the block axis every content keyword is the content's height.
+                let known = own_width.map(|w| w + across);
+                let available = stretched.map_or(width, AvailableSpace::Definite);
+                let height = *content_height.get_or_insert_with(|| measure(self, known, available).height);
+                Some((height - along).max(0.0))
+            };
+        }
+        let changed = {
+            let mut inner = self.inner_mut();
+            let style = inner.nodes[child].style_mut();
+            std::mem::replace(&mut style.keyword_limits, limits) != limits
+        };
+        if changed {
+            self.inner_mut().nodes[child].inline_measure_cache.clear();
+            self.cache_clear(child.into());
+        }
+    }
+}
+
 fn mark_ignores_offered_height(tree: &mut TreeInner, root: Id) {
     let mut order = Vec::new();
     let mut stack = vec![root];
@@ -2622,7 +2901,7 @@ fn mark_ignores_offered_height(tree: &mut TreeInner, root: Id) {
             continue;
         }
         order.push(id);
-        if let Some(children) = tree.children.get(id) {
+        if let Some(children) = tree.boxes(id) {
             stack.extend(children.iter().copied());
         }
     }
@@ -2644,7 +2923,7 @@ fn mark_ignores_offered_height(tree: &mut TreeInner, root: Id) {
         let free = !scrolls_y
             && !wraps_column
             && !is_vertical_writing_mode(tree, id)
-            && tree.children.get(id).map_or(true, |children| {
+            && tree.boxes(id).map_or(true, |children| {
                 children.iter().all(|c| {
                     tree.nodes
                         .get(*c)
@@ -2776,7 +3055,7 @@ pub(crate) fn with_viewport_line_length(
 /// The definite content height of `id`'s parent, from its own style. Intrinsic sizing passes
 /// don't offer it, but it is the line length of vertical text the parent holds.
 pub(crate) fn containing_block_height(tree: &TreeInner, id: Id) -> Option<f32> {
-    let parent = tree.parents.get(id).copied().flatten()?;
+    let parent = tree.box_parent(id)?;
     let style = tree.nodes.get(parent)?.style();
     let height = style.get_size().height.maybe_resolve(None, resolve_calc)?;
     if style.get_box_sizing() == taffy::BoxSizing::ContentBox {
@@ -2978,8 +3257,7 @@ impl LayoutBlockContainer for Tree {
                 let style = node.style();
 
                 let has_children = inner
-                    .children
-                    .get(id)
+                    .boxes(id)
                     .map(|children| !children.is_empty())
                     .unwrap_or(false);
 
@@ -2995,6 +3273,10 @@ impl LayoutBlockContainer for Tree {
 
             if display == Display::None {
                 return LayoutOutput::HIDDEN;
+            }
+
+            if has_children && !tree.inner().keyword_limited.is_empty() {
+                tree.resolve_keyword_limits(id, &inputs);
             }
 
             // For scroll/auto overflow containers, we need the layout engine
@@ -3120,7 +3402,7 @@ impl LayoutBlockContainer for Tree {
                             tree.compute_inline_layout(node_id, inputs, block_ctx)
                         } else if analysis.has_mixed_content {
                             let children =
-                                tree.inner().children.get(id).cloned().unwrap_or_default();
+                                tree.inner().boxes(id).cloned().unwrap_or_default();
                             tree.compute_mixed_layout(id, children.as_slice(), inputs, block_ctx)
                         } else {
                             in_frame(
@@ -3145,7 +3427,7 @@ impl LayoutBlockContainer for Tree {
                         // layout path as a fallback so inline flows are handled.
                         if (computed_layout.size.height <= 1e-6) && analysis.has_children {
                             let children =
-                                tree.inner().children.get(id).cloned().unwrap_or_default();
+                                tree.inner().boxes(id).cloned().unwrap_or_default();
                             let mixed_out =
                                 tree.compute_mixed_layout(id, children.as_slice(), inputs, None);
                             if mixed_out.size.height > 1e-6 {
@@ -3555,7 +3837,7 @@ impl LayoutBlockContainer for Tree {
                                     tree.compute_inline_layout(node_id, inputs, block_ctx)
                                 } else if analysis.has_mixed_content {
                                     let children =
-                                        tree.inner().children.get(id).cloned().unwrap_or_default();
+                                        tree.inner().boxes(id).cloned().unwrap_or_default();
                                     tree.compute_mixed_layout(
                                         id,
                                         children.as_slice(),
@@ -3664,7 +3946,7 @@ impl LayoutBlockContainer for Tree {
                     let mut computed_layout = if analysis.all_inline {
                         tree.compute_inline_layout(node_id, adjusted_inputs, block_ctx)
                     } else if analysis.has_mixed_content {
-                        let children = tree.inner().children.get(id).cloned().unwrap_or_default();
+                        let children = tree.inner().boxes(id).cloned().unwrap_or_default();
                         tree.compute_mixed_layout(
                             id,
                             children.as_slice(),

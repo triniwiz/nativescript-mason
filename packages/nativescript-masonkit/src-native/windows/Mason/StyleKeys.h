@@ -5,9 +5,10 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 832;
+    inline constexpr uint32_t kStyleBufferSize = 840;
 
     inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+    inline constexpr int8_t kDisplayModeContents = 4; // display: contents
 
     inline constexpr uint32_t kDisplay = 0;
     inline constexpr uint32_t kPosition = 1;
@@ -336,6 +337,7 @@ namespace mason_style_keys
     inline constexpr uint32_t kGapRowCalcLength = 820; // f32 (820-823)
     inline constexpr uint32_t kGapColumnCalcLength = 824; // f32 (824-827)
     inline constexpr uint32_t kFitToleranceValue = 828; // f32 (828-831)
+    inline constexpr uint32_t kOrder = 832; // i32 (832-835)
 }
 
 // Bit numbers of the 128-bit style dirty mask.
@@ -429,4 +431,5 @@ namespace mason_state_keys
     inline constexpr uint32_t kVisibility = 85;
     inline constexpr uint32_t kGridLanesDirection = 86;
     inline constexpr uint32_t kFitTolerance = 87;
+    inline constexpr uint32_t kOrder = 88;
 }

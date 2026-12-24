@@ -4,7 +4,7 @@ import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottom
 import { PercentLength as CorePercentLength } from '@nativescript/core/ui/styling/length-shared';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { coreHost, masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
-import { toCamelCase, borderRadiusCorners, composeBorderRadius, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitMargin, splitOverflow, splitPadding, tokenizeCss, splitPlace, splitMarginPair, splitPaddingPair, splitSize, splitListStyle } from './css-shorthands';
+import { toCamelCase, borderRadiusCorners, composeBorderRadius, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitGrid, splitGridTemplate, splitMargin, splitOverflow, splitPadding, tokenizeCss, splitPlace, splitMarginPair, splitPaddingPair, splitSize, splitListStyle } from './css-shorthands';
 import { backgroundAttachmentProperty, backgroundClipProperty, backgroundOriginProperty, backgroundImageProperty, backgroundPositionProperty, backgroundRepeatProperty, backgroundSizeProperty, masonShorthands, placeShorthands, shorthandConverter } from './properties';
 
 function entry(cssName: string) {
@@ -419,6 +419,29 @@ describe('MasonKit-owned shorthands', () => {
     ['nowrap row-reverse', ['row-reverse', 'nowrap']],
   ])('flex-flow: %s', (value, parts) => {
     expect(splitFlexFlow(value)).toEqual(parts);
+  });
+
+  it.each([
+    ['none', ['none', 'none', 'none']],
+    ['100px 1fr / repeat(2, minmax(0, 1fr))', ['100px 1fr', 'repeat(2, minmax(0, 1fr))', 'none']],
+    ['"a a" 40px "b c" / 1fr 2fr', ['40px auto', '1fr 2fr', '"a a" "b c"']],
+    ['[top] "a" 1fr [mid end] [start] "b" auto [bottom] / auto', ['[top] 1fr [mid end start] auto [bottom]', 'auto', '"a" "b"']],
+    ['"a" [x] "b"', ['auto [x] auto', 'none', '"a" "b"']],
+  ])('grid-template: %s', (value, parts) => {
+    expect(splitGridTemplate(value)).toEqual(parts);
+  });
+
+  it.each([
+    ['100px / auto', ['100px', 'auto', 'none', 'row', 'auto', 'auto']],
+    ['auto-flow dense 40px / 1fr 1fr', ['none', '1fr 1fr', 'none', 'row dense', '40px', 'auto']],
+    ['repeat(3, 80px) / auto-flow', ['repeat(3, 80px)', 'none', 'none', 'column', 'auto', 'auto']],
+    ['none', ['none', 'none', 'none', 'row', 'auto', 'auto']],
+  ])('grid: %s', (value, parts) => {
+    expect(splitGrid(value)).toEqual(parts);
+  });
+
+  it.each(['100px', '/ 1fr', '1fr /', 'auto-flow', 'auto-flow / auto-flow', '10px "a" / 1fr', '[a 10px / 1fr'])('grid rejects "%s"', (value) => {
+    expect(() => splitGrid(value)).toThrow();
   });
 
   it.each(['row column', 'wrap nowrap', 'diagonal', 'row wrap column'])('flex-flow rejects "%s"', (value) => {

@@ -1202,6 +1202,7 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
   case InlineGrid
   case GridLanes
   case InlineGridLanes
+  case Contents
 
   public typealias RawValue = Int8
   
@@ -1227,6 +1228,8 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
       return 8
     case .InlineGridLanes:
       return 9
+    case .Contents:
+      return 11
     }
   }
   
@@ -1253,6 +1256,8 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
       self = .GridLanes
     case 9:
       self = .InlineGridLanes
+    case 11:
+      self = .Contents
     default:
       return nil
     }
@@ -1281,6 +1286,8 @@ public enum Display: Int, RawRepresentable, CustomStringConvertible {
       return "grid-lanes"
     case .InlineGridLanes:
       return "inline-grid-lanes"
+    case .Contents:
+      return "contents"
     }
   }
   
@@ -1665,6 +1672,7 @@ internal enum DisplayMode: Int, RawRepresentable {
   case Box
   /// A list item node's mode, set by the core; its display is the stored inner one.
   case ListItem
+  case Contents
   
   public typealias RawValue = Int8
   
@@ -1678,6 +1686,8 @@ internal enum DisplayMode: Int, RawRepresentable {
       return 2
     case .ListItem:
       return 3
+    case .Contents:
+      return StyleKeys.DISPLAY_MODE_CONTENTS
     }
   }
   
@@ -1692,6 +1702,8 @@ internal enum DisplayMode: Int, RawRepresentable {
       self = .Box
     case 3:
       self = .ListItem
+    case StyleKeys.DISPLAY_MODE_CONTENTS:
+      self = .Contents
     default:
       return nil
     }
