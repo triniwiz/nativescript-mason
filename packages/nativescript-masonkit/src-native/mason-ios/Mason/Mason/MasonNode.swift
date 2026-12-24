@@ -838,9 +838,20 @@ public class MasonNode: NSObject {
     isLayoutValid = false
   }
 
+  private var isStretchRoot = false
+  private var stretchedByHost = false
+
   /// As a layout root, fill the offered width like a block-level box (a list row).
   public func setStretchRoot(_ value: Bool) {
+    isStretchRoot = value
     mason_node_set_stretch_root(mason.nativePtr, nativePtr, value)
+  }
+
+  /// A root whose host settles its width fills it, whatever its display is. A list row always does.
+  internal func stretchToHost(_ fills: Bool) {
+    if mason.inCompute || fills == stretchedByHost || (fills && isStretchRoot) { return }
+    setStretchRoot(fills)
+    stretchedByHost = fills
   }
   
   public func getRoot() -> UIView? {

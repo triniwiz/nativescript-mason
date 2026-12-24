@@ -616,7 +616,9 @@ class PreparedTextParityTest {
         return Measured(n.computedWidth, n.computedHeight, IntArray(lines.lineCount) { lines.lineStart(it) })
       }
       val text = view.engine.applyTextIfNeeded()
-      val layout = StaticLayout.Builder.obtain(text, 0, text.length, view.paint, ceilConstraint(contentWidth)).build()
+      val wraps = view.style.whiteSpace != Styles.WhiteSpace.NoWrap && view.style.whiteSpace != Styles.WhiteSpace.Pre
+      val width = if (wraps) ceilConstraint(contentWidth) else UNWRAPPED_WIDTH
+      val layout = StaticLayout.Builder.obtain(text, 0, text.length, view.paint, width).build()
       return Measured(n.computedWidth, n.computedHeight, IntArray(layout.lineCount) { layout.getLineStart(it) })
     }
 
@@ -660,6 +662,7 @@ class PreparedTextParityTest {
   companion object {
     const val TAG = "PreparedTextParity"
     const val CARDS = 200
+    private const val UNWRAPPED_WIDTH = 1 shl 20
     val WIDTHS = floatArrayOf(1080f, 936f, 808f, 680f, 552f, 424f, 360f, 240f, 120f)
     val ODD_WIDTHS = floatArrayOf(1080f, 937f, 808.5f, 681.25f, 551f, 424.75f, 361f, 240.5f, 121.3f)
 

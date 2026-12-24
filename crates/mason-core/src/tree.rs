@@ -1851,7 +1851,8 @@ impl Tree {
     }
 
     /// Lays `node` out, when it's a layout root, as a block-level box in a block container
-    /// as wide as the offered width: an auto width fills it less the margins, as a list row.
+    /// as wide as the offered width: an auto width fills it less the margins. Inline-level boxes
+    /// stay as wide as their content.
     pub fn set_stretch_root(&mut self, node: Id, value: bool) {
         let changed = {
             let mut inner = self.inner_mut();
@@ -1878,7 +1879,10 @@ impl Tree {
         let style = inner.nodes.get(root)?.style();
         if !style.get_size().width.is_auto()
             || style.get_display() == Display::None
-            || style.display_mode() == crate::style::DisplayMode::Inline
+            || matches!(
+                style.display_mode(),
+                crate::style::DisplayMode::Inline | crate::style::DisplayMode::Box
+            )
         {
             return None;
         }

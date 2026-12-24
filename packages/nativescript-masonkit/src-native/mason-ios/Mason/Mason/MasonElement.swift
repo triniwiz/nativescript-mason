@@ -876,6 +876,7 @@ extension MasonElement {
       let (height, heightMode) = MasonElementHelpers.decodeMeasureSpec(heightSpec)
       let w: Float = widthMode == .unspecified || (widthMode == .atMost && width == 0) ? -2 : Float(width)
       let h: Float = heightMode == .unspecified || (heightMode == .atMost && height == 0) ? -2 : Float(height)
+      if self is MasonUIView { node.stretchToHost(widthMode == .exactly && width > 0) }
       size = node.mason.inCompute ? deferredRootSize(w, h) : computeRoot(w, h)
       if viewport {
         if w != -2 { size.width = widthMode == .exactly ? CGFloat(width) : min(size.width, CGFloat(width)) }

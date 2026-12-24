@@ -2086,6 +2086,16 @@ open class Node internal constructor(
       computeCacheDirty = true
     }
 
+  private var stretchedByHost = false
+
+  /** A root whose host settles its width fills it, whatever its display is. A list row always does. */
+  internal fun stretchToHost(widthMode: Int, width: Int) {
+    val fills = widthMode == MeasureSpec.EXACTLY && width > 0
+    if (fills == stretchedByHost || fills && stretchRoot) return
+    stretchRoot = fills
+    stretchedByHost = stretchRoot
+  }
+
   @JvmOverloads
   fun dirty(force: Boolean = false) {
     // During compute Rust holds the lock — skip JNI to avoid deadlock

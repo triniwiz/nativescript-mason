@@ -333,6 +333,7 @@ open class View @JvmOverloads constructor(
         // comes through as EXACTLY 0, which would force a zero-height layout
         // despite children having intrinsic size. Treat EXACTLY/0 as MaxContent
         // when acting as the root.
+        node.stretchToHost(specWidthMode, specWidth)
         val widthArg = mapMeasureSpec(specWidthMode, specWidth).value
         val heightArg = mapHeightSpecArg(specHeightMode, specHeight)
         node.lastRootWidthArg = widthArg
