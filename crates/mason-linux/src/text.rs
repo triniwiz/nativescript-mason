@@ -1868,8 +1868,8 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let marker = match kind {
         3 => "◦".to_string(),
         4 => "▪".to_string(),
-        5 => format!("{}.", list_index(el)),
-        _ => "•".to_string(),
+        _ => mason_core::css::list_marker::text(kind, list_index(el))
+            .unwrap_or_else(|| "•".to_string()),
     };
     let layout = el.create_pango_layout(Some(&marker));
     layout.set_font_description(Some(&font_desc(&text_style)));

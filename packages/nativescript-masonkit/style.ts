@@ -11,7 +11,7 @@ import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
 import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
-import type { DimensionLength, GridAutoFlow, GridLanesDirection, Length, LengthAuto, SizeLimit, VerticalAlign, View } from '.';
+import type { DimensionLength, GridAutoFlow, GridLanesDirection, Length, LengthAuto, ListStyleType, SizeLimit, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
 
@@ -1403,6 +1403,9 @@ function logicalTypeValue(value: unknown, kind: LogicalKind, emBasis: number | u
 
 // text-spacing-trim keywords, in their buffer order.
 const TEXT_SPACING_TRIM_VALUES = ['normal', 'space-all', 'space-first', 'trim-start', 'trim-both', 'trim-all', 'auto'];
+// By their code in the style buffer.
+const LIST_STYLE_TYPES: ReadonlyArray<ListStyleType> = ['none', 'custom', 'disc', 'circle', 'square', 'decimal', 'decimal-leading-zero', 'lower-alpha', 'upper-alpha', 'lower-roman', 'upper-roman', 'lower-greek'];
+const LIST_STYLE_ALIASES: Partial<Record<ListStyleType, ListStyleType>> = { 'lower-latin': 'lower-alpha', 'upper-latin': 'upper-alpha' };
 const VISIBILITY_VALUES = ['visible', 'hidden', 'collapse'] as const;
 
 const i8Buffer = new Int8Array(4);
@@ -1693,6 +1696,112 @@ const INHERITED_TEXT_STATE = {
 } as const;
 
 export type InheritedTextProperty = keyof typeof INHERITED_TEXT_STATE;
+
+type DefaultSlot = readonly [state: StateKeys, ...ranges: ReadonlyArray<readonly [offset: number, length: number]>];
+const SIDE_TYPES = ['Left', 'Right', 'Top', 'Bottom'];
+const SIDE_ORDER = ['Top', 'Right', 'Bottom', 'Left'];
+const LOGICAL_NAMES = ['BlockStart', 'InlineEnd', 'BlockEnd', 'InlineStart'];
+const SIZE_NAMES = ['width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight'];
+const LOGICAL_SIZE_NAMES = ['inlineSize', 'blockSize', 'minInlineSize', 'minBlockSize', 'maxInlineSize', 'maxBlockSize'];
+
+// Where each property lives in the style buffer, to copy an element's default back.
+const DEFAULT_SLOTS: Record<string, DefaultSlot> = {
+  display: [StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE), [StyleKeys.DISPLAY, 1], [StyleKeys.DISPLAY_MODE, 2]],
+  position: [StateKeys.POSITION, [StyleKeys.POSITION, 1]],
+  flexDirection: [StateKeys.FLEX_DIRECTION, [StyleKeys.FLEX_DIRECTION, 1]],
+  flexWrap: [StateKeys.FLEX_WRAP, [StyleKeys.FLEX_WRAP, 1]],
+  overflowX: [StateKeys.OVERFLOW_X, [StyleKeys.OVERFLOW_X, 1]],
+  overflowY: [StateKeys.OVERFLOW_Y, [StyleKeys.OVERFLOW_Y, 1]],
+  alignItems: [StateKeys.ALIGN_ITEMS, [StyleKeys.ALIGN_ITEMS, 1]],
+  alignSelf: [StateKeys.ALIGN_SELF, [StyleKeys.ALIGN_SELF, 1]],
+  alignContent: [StateKeys.ALIGN_CONTENT, [StyleKeys.ALIGN_CONTENT, 1]],
+  justifyItems: [StateKeys.JUSTIFY_ITEMS, [StyleKeys.JUSTIFY_ITEMS, 1]],
+  justifySelf: [StateKeys.JUSTIFY_SELF, [StyleKeys.JUSTIFY_SELF, 1]],
+  justifyContent: [StateKeys.JUSTIFY_CONTENT, [StyleKeys.JUSTIFY_CONTENT, 1]],
+  flexGrow: [StateKeys.FLEX_GROW, [StyleKeys.FLEX_GROW, 4]],
+  flexShrink: [StateKeys.FLEX_SHRINK, [StyleKeys.FLEX_SHRINK, 4]],
+  flexBasis: [StateKeys.FLEX_BASIS, [StyleKeys.FLEX_BASIS_TYPE, 1], [StyleKeys.FLEX_BASIS_VALUE, 4], [StyleKeys.FLEX_BASIS_CALC_LENGTH, 4]],
+  rowGap: [StateKeys.GAP, [StyleKeys.GAP_ROW_TYPE, 1], [StyleKeys.GAP_ROW_VALUE, 4], [StyleKeys.GAP_ROW_CALC_LENGTH, 4]],
+  columnGap: [StateKeys.GAP, [StyleKeys.GAP_COLUMN_TYPE, 1], [StyleKeys.GAP_COLUMN_VALUE, 4], [StyleKeys.GAP_COLUMN_CALC_LENGTH, 4]],
+  aspectRatio: [StateKeys.ASPECT_RATIO, [StyleKeys.ASPECT_RATIO, 4]],
+  boxSizing: [StateKeys.BOX_SIZING, [StyleKeys.BOX_SIZING, 1]],
+  float: [StateKeys.FLOAT, [StyleKeys.FLOAT, 1]],
+  clear: [StateKeys.CLEAR, [StyleKeys.CLEAR, 1]],
+  objectFit: [StateKeys.OBJECT_FIT, [StyleKeys.OBJECT_FIT, 1]],
+  verticalAlignment: [StateKeys.VERTICAL_ALIGN, [StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 4], [StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 1], [StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 4]],
+  listStylePosition: [StateKeys.LIST_STYLE_POSITION, [StyleKeys.LIST_STYLE_POSITION, 1], [StyleKeys.LIST_STYLE_POSITION_STATE, 1]],
+  listStyleType: [StateKeys.LIST_STYLE_TYPE, [StyleKeys.LIST_STYLE_TYPE, 1], [StyleKeys.LIST_STYLE_TYPE_STATE, 1]],
+  backgroundColor: [StateKeys.BACKGROUND_COLOR, [StyleKeys.BACKGROUND_COLOR, 4], [StyleKeys.BACKGROUND_COLOR_STATE, 1], [StyleKeys.BACKGROUND_COLOR_TYPE, 1]],
+  visibility: [StateKeys.VISIBILITY, [StyleKeys.VISIBILITY, 1]],
+  color: [StateKeys.FONT_COLOR, [StyleKeys.FONT_COLOR, 4], [StyleKeys.FONT_COLOR_STATE, 1]],
+  fontSize: [StateKeys.FONT_SIZE, [StyleKeys.FONT_SIZE, 4], [StyleKeys.FONT_SIZE_TYPE, 1], [StyleKeys.FONT_SIZE_STATE, 1]],
+  fontWeight: [StateKeys.FONT_WEIGHT, [StyleKeys.FONT_WEIGHT, 4], [StyleKeys.FONT_WEIGHT_STATE, 1]],
+  fontStyle: [StateKeys.FONT_STYLE.or(StateKeys.FONT_STYLE_SLANT), [StyleKeys.FONT_STYLE_SLANT, 4], [StyleKeys.FONT_STYLE_TYPE, 1], [StyleKeys.FONT_STYLE_STATE, 1]],
+  fontFamily: [StateKeys.FONT_FAMILY, [StyleKeys.FONT_FAMILY_STATE, 1]],
+  fontStretch: [StateKeys.FONT_STRETCH, [StyleKeys.FONT_STRETCH, 4], [StyleKeys.FONT_STRETCH_STATE, 1]],
+  fontVariantNumeric: [StateKeys.FONT_VARIANT_NUMERIC, [StyleKeys.FONT_VARIANT_NUMERIC, 1], [StyleKeys.FONT_VARIANT_NUMERIC_STATE, 1]],
+  textAlignment: [StateKeys.TEXT_ALIGN, [StyleKeys.TEXT_ALIGN, 1], [StyleKeys.TEXT_ALIGN_STATE, 1]],
+  textJustify: [StateKeys.TEXT_JUSTIFY, [StyleKeys.TEXT_JUSTIFY, 1], [StyleKeys.TEXT_JUSTIFY_STATE, 1]],
+  textIndent: [StateKeys.TEXT_INDENT, [StyleKeys.TEXT_INDENT, 4], [StyleKeys.TEXT_INDENT_TYPE, 1], [StyleKeys.TEXT_INDENT_STATE, 1]],
+  textTransform: [StateKeys.TEXT_TRANSFORM, [StyleKeys.TEXT_TRANSFORM, 1], [StyleKeys.TEXT_TRANSFORM_STATE, 1]],
+  textWrap: [StateKeys.TEXT_WRAP, [StyleKeys.TEXT_WRAP, 1], [StyleKeys.TEXT_WRAP_STATE, 1]],
+  textOverflow: [StateKeys.TEXT_OVERFLOW, [StyleKeys.TEXT_OVERFLOW, 1], [StyleKeys.TEXT_OVERFLOW_STATE, 1]],
+  whiteSpace: [StateKeys.WHITE_SPACE, [StyleKeys.WHITE_SPACE, 1], [StyleKeys.WHITE_SPACE_STATE, 1]],
+  lineHeight: [StateKeys.LINE_HEIGHT, [StyleKeys.LINE_HEIGHT, 4], [StyleKeys.LINE_HEIGHT_STATE, 1], [StyleKeys.LINE_HEIGHT_TYPE, 1]],
+  letterSpacing: [StateKeys.LETTER_SPACING, [StyleKeys.LETTER_SPACING, 4], [StyleKeys.LETTER_SPACING_STATE, 1]],
+  wordSpacing: [StateKeys.WORD_SPACING, [StyleKeys.WORD_SPACING, 4], [StyleKeys.WORD_SPACING_TYPE, 1], [StyleKeys.WORD_SPACING_STATE, 1]],
+  lineClamp: [StateKeys.LINE_CLAMP, [StyleKeys.LINE_CLAMP, 4], [StyleKeys.LINE_CLAMP_STATE, 1]],
+  hyphens: [StateKeys.HYPHENS, [StyleKeys.HYPHENS, 1], [StyleKeys.HYPHENS_STATE, 1]],
+  direction: [StateKeys.DIRECTION, [StyleKeys.DIRECTION, 1]],
+  writingMode: [StateKeys.WRITING_MODE, [StyleKeys.WRITING_MODE, 1], [StyleKeys.WRITING_MODE_STATE, 1]],
+  textOrientation: [StateKeys.TEXT_ORIENTATION, [StyleKeys.TEXT_ORIENTATION, 1], [StyleKeys.TEXT_ORIENTATION_STATE, 1]],
+  textDecoration: [
+    StateKeys.DECORATION_LINE.or(StateKeys.DECORATION_COLOR).or(StateKeys.DECORATION_STYLE).or(StateKeys.DECORATION_THICKNESS),
+    [StyleKeys.DECORATION_LINE, 1],
+    [StyleKeys.DECORATION_LINE_STATE, 1],
+    [StyleKeys.DECORATION_COLOR, 4],
+    [StyleKeys.DECORATION_COLOR_STATE, 1],
+    [StyleKeys.DECORATION_STYLE, 1],
+    [StyleKeys.DECORATION_STYLE_STATE, 1],
+    [StyleKeys.DECORATION_THICKNESS, 4],
+    [StyleKeys.DECORATION_THICKNESS_STATE, 1],
+  ],
+};
+
+DEFAULT_SLOTS.verticalAlign = DEFAULT_SLOTS.verticalAlignment;
+SIDE_TYPES.forEach((side, i) => {
+  const order = SIDE_ORDER.indexOf(side);
+  DEFAULT_SLOTS[`margin${side}`] = [StateKeys.MARGIN, [StyleKeys.MARGIN_LEFT_TYPE + i, 1], [StyleKeys.MARGIN_LEFT_VALUE + i * 4, 4], [StyleKeys.MARGIN_LEFT_CALC_LENGTH + i * 4, 4], [StyleKeys.MARGIN_ORDER + order, 1]];
+  DEFAULT_SLOTS[`padding${side}`] = [StateKeys.PADDING, [StyleKeys.PADDING_LEFT_TYPE + i, 1], [StyleKeys.PADDING_LEFT_VALUE + i * 4, 4], [StyleKeys.PADDING_LEFT_CALC_LENGTH + i * 4, 4], [StyleKeys.PADDING_ORDER + order, 1]];
+  DEFAULT_SLOTS[side.toLowerCase()] = [StateKeys.INSET, [StyleKeys.INSET_LEFT_TYPE + i, 1], [StyleKeys.INSET_LEFT_VALUE + i * 4, 4], [StyleKeys.INSET_LEFT_CALC_LENGTH + i * 4, 4], [StyleKeys.INSET_ORDER + order, 1]];
+  DEFAULT_SLOTS[`border${side}Width`] = [StateKeys.BORDER, [StyleKeys.BORDER_LEFT_TYPE + i, 1], [StyleKeys.BORDER_LEFT_VALUE + i * 4, 4]];
+  DEFAULT_SLOTS[`border${side}Style`] = [StateKeys.BORDER_STYLE, [StyleKeys.BORDER_LEFT_STYLE + i, 1]];
+  DEFAULT_SLOTS[`border${side}Color`] = [StateKeys.BORDER_COLOR, [StyleKeys.BORDER_LEFT_COLOR + i * 4, 4]];
+});
+DEFAULT_SLOTS.cornerShape = [StateKeys.BORDER_RADIUS, [StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT, 16]];
+['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].forEach((corner, i) => {
+  DEFAULT_SLOTS[`cornerShape${corner}`] = [StateKeys.BORDER_RADIUS, [StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT + i * 4, 4]];
+  DEFAULT_SLOTS[`border${corner}Radius`] = [StateKeys.BORDER_RADIUS, [StyleKeys.BORDER_RADIUS_TOP_LEFT_X_TYPE + i * 2, 2], [StyleKeys.BORDER_RADIUS_TOP_LEFT_X_VALUE + i * 8, 8]];
+});
+LOGICAL_NAMES.forEach((side, i) => {
+  DEFAULT_SLOTS[`margin${side}`] = [StateKeys.MARGIN, [StyleKeys.MARGIN_BLOCK_START_TYPE + i, 1], [StyleKeys.MARGIN_BLOCK_START_VALUE + i * 4, 4], [StyleKeys.MARGIN_ORDER + 4 + i, 1]];
+  DEFAULT_SLOTS[`padding${side}`] = [StateKeys.PADDING, [StyleKeys.PADDING_BLOCK_START_TYPE + i, 1], [StyleKeys.PADDING_BLOCK_START_VALUE + i * 4, 4], [StyleKeys.PADDING_ORDER + 4 + i, 1]];
+  DEFAULT_SLOTS[`inset${side}`] = [StateKeys.INSET, [StyleKeys.INSET_BLOCK_START_TYPE + i, 1], [StyleKeys.INSET_BLOCK_START_VALUE + i * 4, 4], [StyleKeys.INSET_ORDER + 4 + i, 1]];
+});
+[StateKeys.SIZE, StateKeys.MIN_SIZE, StateKeys.MAX_SIZE].forEach((state, group) => {
+  const types = [StyleKeys.WIDTH_TYPE, StyleKeys.MIN_WIDTH_TYPE, StyleKeys.MAX_WIDTH_TYPE][group];
+  const values = [StyleKeys.WIDTH_VALUE, StyleKeys.MIN_WIDTH_VALUE, StyleKeys.MAX_WIDTH_VALUE][group];
+  for (let axis = 0; axis < 2; axis++) {
+    const i = group * 2 + axis;
+    DEFAULT_SLOTS[SIZE_NAMES[i]] = [state, [types + axis, 1], [values + axis * 4, 4], [StyleKeys.WIDTH_CALC_LENGTH + i * 4, 4], [StyleKeys.SIZE_ORDER + i, 1]];
+    DEFAULT_SLOTS[LOGICAL_SIZE_NAMES[i]] = [state, [StyleKeys.INLINE_SIZE_TYPE + i, 1], [StyleKeys.INLINE_SIZE_VALUE + i * 4, 4], [StyleKeys.SIZE_ORDER + 6 + i, 1]];
+  }
+});
+
+/** Whether `Style.restoreDefault` can put `name` back. */
+export function hasStyleDefault(name: string): boolean {
+  return name in DEFAULT_SLOTS;
+}
 
 export class Style {
   private view_: View;
@@ -2424,29 +2533,15 @@ export class Style {
     this.commitState(StateKeys.DIRECTION);
   }
 
-  get listStyleType(): 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal' {
-    switch (getUint8(this.style_view, StyleKeys.LIST_STYLE_TYPE)) {
-      case 1:
-        return 'custom';
-      case 2:
-        return 'disc';
-      case 3:
-        return 'circle';
-      case 4:
-        return 'square';
-      case 5:
-        return 'decimal';
-      default:
-        return 'none';
-    }
+  get listStyleType(): ListStyleType {
+    return LIST_STYLE_TYPES[getUint8(this.style_view, StyleKeys.LIST_STYLE_TYPE)] ?? 'none';
   }
 
   // Draw-time only (`View.kt`/`MasonUIView.swift`'s `drawListItemMarkers`),
   // not wired into Taffy layout.
-  set listStyleType(value: 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal') {
-    const map = { none: 0, custom: 1, disc: 2, circle: 3, square: 4, decimal: 5 } as const;
-    const mapped = map[value];
-    if (mapped === undefined) {
+  set listStyleType(value: ListStyleType) {
+    const mapped = LIST_STYLE_TYPES.indexOf(LIST_STYLE_ALIASES[value] ?? value);
+    if (mapped < 0) {
       return;
     }
     this.prepareMut();

@@ -590,7 +590,8 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
       if view === item { break }
       if view.type == .Li { index += 1 }
     }
-    switch listStyleType(list: list.style, item: item, preflight: list.mason.preflight) {
+    let type = listStyleType(list: list.style, item: item, preflight: list.mason.preflight)
+    switch type {
     case .Disc, .Custom: return "\u{2022} "
     case .Circle: return "\u{25E6} "
     case .Square: return "\u{25AA} "

@@ -45,7 +45,7 @@ import {
   directionProperty,
   PseudoClassHandler,
 } from '@nativescript/core';
-import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear } from '.';
+import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear, ListStyleType } from '.';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 // The per-corner radius and per-side colour longhands core's `border-radius`
 // / `border-color` shorthands expand into. They live in the styling module
@@ -2980,8 +2980,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       (this.nativeView as any).style.applyListStyleType(String(value));
     } else if (__WINDOWS__ || __LINUX__) {
       const style = (this as any)._styleHelper;
-      const type = String(value).trim().toLowerCase();
-      if (style && (type === 'none' || type === 'disc' || type === 'circle' || type === 'square' || type === 'decimal')) style.listStyleType = type;
+      if (style) style.listStyleType = String(value).trim().toLowerCase() as ListStyleType;
     }
   }
 

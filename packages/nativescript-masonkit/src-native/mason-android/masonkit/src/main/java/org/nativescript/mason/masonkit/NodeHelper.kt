@@ -1481,6 +1481,12 @@ class NodeHelper(val mason: Mason) {
         "circle" -> ListStyleType.Circle
         "square" -> ListStyleType.Square
         "decimal" -> ListStyleType.Decimal
+        "decimal-leading-zero" -> ListStyleType.DecimalLeadingZero
+        "lower-alpha", "lower-latin" -> ListStyleType.LowerAlpha
+        "upper-alpha", "upper-latin" -> ListStyleType.UpperAlpha
+        "lower-roman" -> ListStyleType.LowerRoman
+        "upper-roman" -> ListStyleType.UpperRoman
+        "lower-greek" -> ListStyleType.LowerGreek
         else -> return
       }
       node.style.listStyleType = type

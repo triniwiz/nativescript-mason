@@ -1916,6 +1916,12 @@ public class MasonStyle: NSObject {
     case "circle": type = .Circle
     case "square": type = .Square
     case "decimal": type = .Decimal
+    case "decimal-leading-zero": type = .DecimalLeadingZero
+    case "lower-alpha", "lower-latin": type = .LowerAlpha
+    case "upper-alpha", "upper-latin": type = .UpperAlpha
+    case "lower-roman": type = .LowerRoman
+    case "upper-roman": type = .UpperRoman
+    case "lower-greek": type = .LowerGreek
     default: return
     }
     listStyleType = type

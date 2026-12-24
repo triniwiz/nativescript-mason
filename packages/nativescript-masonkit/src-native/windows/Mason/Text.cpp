@@ -2405,6 +2405,16 @@ namespace winrt::NativeScript::Mason::implementation
         return 1;
     }
 
+    // A numbered marker's text; a bullet for any other type.
+    static std::wstring MarkerText(uint8_t type, int32_t index)
+    {
+        char* text = mason_list_marker_text(type, index);
+        if (!text) return L"\u2022";
+        const winrt::hstring wide = winrt::to_hstring(text);
+        mason_util_destroy_string(text);
+        return std::wstring{ wide };
+    }
+
     bool Text::MarkerOf(uint8_t& type, int32_t& index, bool& inside) const
     {
         type = 0;

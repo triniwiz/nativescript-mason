@@ -14,6 +14,7 @@ use std::ffi::c_void;
 mod background;
 mod svg;
 mod icu_breaks;
+mod list_marker;
 mod node;
 mod prepared_text;
 pub mod style;

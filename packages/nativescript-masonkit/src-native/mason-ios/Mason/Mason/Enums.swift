@@ -3259,6 +3259,12 @@ public enum ListStyleType: Int, RawRepresentable, CustomStringConvertible {
   case Circle
   case Square
   case Decimal
+  case DecimalLeadingZero
+  case LowerAlpha
+  case UpperAlpha
+  case LowerRoman
+  case UpperRoman
+  case LowerGreek
   
   public typealias RawValue = Int8
   
@@ -3276,6 +3282,18 @@ public enum ListStyleType: Int, RawRepresentable, CustomStringConvertible {
       return 4
     case .Decimal:
       return 5
+    case .DecimalLeadingZero:
+      return 6
+    case .LowerAlpha:
+      return 7
+    case .UpperAlpha:
+      return 8
+    case .LowerRoman:
+      return 9
+    case .UpperRoman:
+      return 10
+    case .LowerGreek:
+      return 11
     }
   }
   
@@ -3294,6 +3312,18 @@ public enum ListStyleType: Int, RawRepresentable, CustomStringConvertible {
       self = .Square
     case 5:
       self = .Decimal
+    case 6:
+      self = .DecimalLeadingZero
+    case 7:
+      self = .LowerAlpha
+    case 8:
+      self = .UpperAlpha
+    case 9:
+      self = .LowerRoman
+    case 10:
+      self = .UpperRoman
+    case 11:
+      self = .LowerGreek
     default:
       return nil
     }
@@ -3313,11 +3343,32 @@ public enum ListStyleType: Int, RawRepresentable, CustomStringConvertible {
       return "sqquare"
     case .Decimal:
       return "decimal"
+    case .DecimalLeadingZero:
+      return "decimal-leading-zero"
+    case .LowerAlpha:
+      return "lower-alpha"
+    case .UpperAlpha:
+      return "upper-alpha"
+    case .LowerRoman:
+      return "lower-roman"
+    case .UpperRoman:
+      return "upper-roman"
+    case .LowerGreek:
+      return "lower-greek"
     }
   }
 
   public var description: String {
     return cssValue
+  }
+
+  /// The text of item `index`'s numbered marker, or "" for a type drawn as a shape.
+  func markerText(_ index: Int) -> String {
+    if self == .Decimal { return "\(index)." }
+    guard rawValue > ListStyleType.Decimal.rawValue,
+          let text = mason_list_marker_text(UInt8(rawValue), Int32(index)) else { return "" }
+    defer { mason_util_destroy_string(text) }
+    return String(cString: text)
   }
 }
 

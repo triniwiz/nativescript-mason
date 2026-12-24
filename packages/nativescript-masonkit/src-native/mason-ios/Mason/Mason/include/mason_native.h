@@ -294,6 +294,12 @@ void mason_background_buffer_release(struct CMasonBuffer *buffer);
  */
 const char *mason_key_code_name(uint32_t scan, bool extended);
 
+/**
+ * The text of a numbered list marker, null for the types drawn as a shape. Freed with
+ * `mason_util_destroy_string`.
+ */
+char *mason_list_marker_text(uint8_t kind, int32_t index);
+
 void mason_node_set_segments(CMason *mason,
                              CMasonNode *node,
                              struct CMasonSegment *segments,

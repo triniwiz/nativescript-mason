@@ -16,6 +16,8 @@ export type Length = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthP
 export type LengthAuto = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthPxUnit | CoreTypes.LengthPercentUnit | 'auto' | `${number}px` | `${number}%` | `${number}dip` | `${number}dppx`;
 
 /** `min-` and `max-` sizes also take the sizing keywords. */
+export type ListStyleType = 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal' | 'decimal-leading-zero' | 'lower-alpha' | 'lower-latin' | 'upper-alpha' | 'upper-latin' | 'lower-roman' | 'upper-roman' | 'lower-greek';
+
 export type SizeLimit = LengthAuto | 'min-content' | 'max-content' | 'fit-content' | `fit-content(${string})` | 'stretch';
 
 export type DimensionKeyword = 'min-content' | 'max-content' | 'fit-content' | 'stretch' | 'content' | `fit-content(${string})`;
@@ -211,7 +213,7 @@ interface Style {
   paddingRight: Length;
   paddingTop: Length;
   paddingBottom: Length;
-  listStyleType: 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal';
+  listStyleType: ListStyleType;
   gridGap: Gap;
   gap: Gap;
   rowGap: Length;

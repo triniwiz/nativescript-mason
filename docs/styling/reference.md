@@ -68,7 +68,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `letter-spacing` | `normal`, length | yes | | [Typography](/styling/typography#letter-spacing-and-word-spacing) |
 | `line-clamp`, `-webkit-line-clamp` | `none`, a number of lines | no | | [Typography](/styling/typography#line-clamp) |
 | `line-height` | `normal`, number (multiplier), length | yes | A bare number set from code below 4 is a multiplier, otherwise CSS px | [Typography](/styling/typography#line-height) |
-| `list-style`, `list-style-type`, `list-style-position` | `none`, `disc`, `circle`, `square`, `decimal`; `inside`, `outside` | yes | | [Lists](/elements/lists) |
+| `list-style`, `list-style-type`, `list-style-position` | `none`, `disc`, `circle`, `square`, `decimal`, `decimal-leading-zero`, `lower-alpha`, `upper-alpha`, `lower-roman`, `upper-roman`, `lower-greek`; `inside`, `outside` | yes | | [Lists](/elements/lists) |
 | `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left` | length, percentage, `auto` | no | | [Box model](/styling/box-model) |
 | `margin-block`, `margin-inline`, `margin-block-start`, `margin-block-end`, `margin-inline-start`, `margin-inline-end` | as `margin` | no | Logical | [Box model](/styling/box-model) |
 | `mask`, `mask-image`, `mask-mode`, `mask-position`, `mask-size`, `mask-repeat`, `mask-origin`, `mask-clip`, `mask-composite` | CSS masking syntax | no | `-webkit-mask*` forms accepted | [Effects](/styling/effects#masks) |

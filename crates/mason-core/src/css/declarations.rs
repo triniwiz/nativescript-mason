@@ -222,7 +222,6 @@ const TEXT_TRANSFORM: [(&str, i8); 7] = [
 const TEXT_WRAP: [(&str, u8); 5] = [("wrap", 0), ("stable", 0), ("nowrap", 1), ("balance", 2), ("pretty", 3)];
 const TEXT_JUSTIFY: [(&str, i8); 5] = [("none", -1), ("auto", 0), ("inter-word", 1), ("inter-character", 2), ("distribute", 3)];
 const TEXT_ALIGN: [(&str, i8); 6] = [("left", 1), ("right", 2), ("center", 3), ("justify", 4), ("start", 5), ("end", 6)];
-const LIST_STYLE_TYPE: [(&str, u8); 5] = [("none", 0), ("disc", 2), ("circle", 3), ("square", 4), ("decimal", 5)];
 const OBJECT_FIT: [(&str, u8); 5] = [("contain", 0), ("cover", 1), ("fill", 2), ("none", 3), ("scale-down", 4)];
 const FONT_WEIGHT: [(&str, i32); 2] = [("normal", 400), ("bold", 700)];
 const FONT_STYLE: [(&str, i8); 3] = [("normal", 0), ("italic", 1), ("oblique", 2)];
@@ -622,7 +621,7 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::TEXT_ALIGN)
         }
         "list-style-type" => {
-            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &LIST_STYLE_TYPE)));
+            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &super::list_marker::TYPES)));
             put_i8(buf, K::LIST_STYLE_TYPE_STATE, 1);
             done(StateKeys::LIST_STYLE_TYPE)
         }

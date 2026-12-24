@@ -712,6 +712,8 @@ char *mason_style_get_grid_template_columns_css(struct CMason *mason, struct CMa
 struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int32_t track_type,
                                                                             float track_value);
 
+char *mason_list_marker_text(uint8_t kind, int32_t index);
+
 void mason_util_destroy_string(char *string);
 
 /**
