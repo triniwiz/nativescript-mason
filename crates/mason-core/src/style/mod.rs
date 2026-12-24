@@ -7,6 +7,10 @@ use crate::style::utils::{
     set_style_data_i8, set_style_data_u32, set_style_data_u8,
 };
 pub use crate::style::utils::{DISPLAY_MODE_CONTENTS, OUTLINE_STYLE_AUTO, OUTLINE_STYLE_NONE};
+pub use crate::style::utils::{
+    SCROLL_SNAP_BLOCK, SCROLL_SNAP_BOTH, SCROLL_SNAP_INLINE, SCROLL_SNAP_MANDATORY, SCROLL_SNAP_X,
+    SCROLL_SNAP_Y,
+};
 use crate::utils::{
     align_content_from_enum, align_content_to_enum, align_items_from_enum, align_items_to_enum,
     align_self_from_enum, align_self_to_enum, boxing_size_from_enum, boxing_size_to_enum,
@@ -798,6 +802,17 @@ pub enum StyleKeys {
     OUTLINE_COLOR = 840,              // u32 (840-843), the unset color follows the text
     OUTLINE_OFFSET = 844,             // f32 (844-847)
     OUTLINE_STYLE = 848,              // as BORDER_*_STYLE and OUTLINE_STYLE_*
+    SCROLL_SNAP_TYPE = 849,           // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+    SCROLL_SNAP_ALIGN = 850,          // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+    SCROLL_PADDING_PERCENT = 851,     // bit per side (top, right, bottom, left): its value is a fraction
+    SCROLL_PADDING_TOP = 852,         // f32 (852-855)
+    SCROLL_PADDING_RIGHT = 856,       // f32 (856-859)
+    SCROLL_PADDING_BOTTOM = 860,      // f32 (860-863)
+    SCROLL_PADDING_LEFT = 864,        // f32 (864-867)
+    SCROLL_MARGIN_TOP = 868,          // f32 (868-871)
+    SCROLL_MARGIN_RIGHT = 872,        // f32 (872-875)
+    SCROLL_MARGIN_BOTTOM = 876,       // f32 (876-879)
+    SCROLL_MARGIN_LEFT = 880,         // f32 (880-883)
     // </style-keys:offsets>
 }
 
@@ -939,6 +954,7 @@ bitflags! {
         const FIT_TOLERANCE = 1u128 << 87;
         const ORDER = 1u128 << 88;
         const OUTLINE = 1u128 << 89;
+        const SCROLL_SNAP = 1u128 << 90;
         // </style-keys:state>
     }
 }

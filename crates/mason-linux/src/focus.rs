@@ -135,7 +135,7 @@ pub fn focus(el: &Element) -> bool {
     crate::input::focus(el);
     let focused = el.focus_child().is_some();
     if focused {
-        scroll::into_view(el, 3, 3);
+        scroll::into_view(el, 3, 3, false);
     }
     focused
 }
@@ -158,7 +158,7 @@ fn take(el: &Element, reveal: bool) -> bool {
         focus_changed(&window, &state);
     }
     if reveal {
-        scroll::into_view(el, 3, 3);
+        scroll::into_view(el, 3, 3, false);
     }
     true
 }
@@ -272,7 +272,7 @@ pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
     });
     if moved {
         if is_input(el) && inside.is_none() {
-            scroll::into_view(el, 3, 3);
+            scroll::into_view(el, 3, 3, false);
         }
         return true;
     }

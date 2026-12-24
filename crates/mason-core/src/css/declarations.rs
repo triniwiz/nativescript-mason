@@ -7,6 +7,7 @@ use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, B
 use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS};
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
+use super::scroll_snap;
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
 use super::style_write_keys::property;
 use crate::style::{stamp_physical, StateKeys, StyleKeys as K};
@@ -158,7 +159,7 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "outline-style" => (property::OUTLINE_STYLE, StateKeys::OUTLINE),
         "outline-color" => (property::OUTLINE_COLOR, StateKeys::OUTLINE),
         "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
-        _ => return None,
+        _ => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
     })
 }
 

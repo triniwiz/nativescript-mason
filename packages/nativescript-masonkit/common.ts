@@ -87,6 +87,7 @@ import {
   gridLanesDirectionProperty,
   fitToleranceProperty,
   orderProperty,
+  scrollSnapLonghands,
   gridAutoRowsProperty,
   gridColumnEndProperty,
   gridColumnProperty,
@@ -246,10 +247,11 @@ type ScrollMetric = 'scrollWidth' | 'scrollHeight' | 'clientWidth' | 'clientHeig
 
 const SCROLL_POSITIONS: Record<ScrollLogicalPosition, number> = { start: 0, center: 1, end: 2, nearest: 3 };
 
-// Scroll offsets and sizes are read from the native view on demand, in CSS pixels.
+// Scroll offsets and sizes are read from the native view on demand, after a pending layout, in CSS pixels.
 function nativeScrollOffset(view: any, vertical: boolean): number {
   const native = view[native_];
   if (!native) return 0;
+  flushStyleSyncs();
   if (__ANDROID__) {
     const scroll = org.nativescript.mason.masonkit.WebScroll;
     return masonLayout.toDeviceIndependentPixels(vertical ? scroll.scrollTop(native) : scroll.scrollLeft(native));
@@ -279,8 +281,8 @@ function nativeScrollMetric(view: any, metric: ScrollMetric): number {
   return Math.round(value || 0);
 }
 
-/** NaN keeps an axis. Before the native view exists, the request is kept for `initNativeView`. */
-function nativeScrollTo(view: any, left: number, top: number, smooth: boolean) {
+/** NaN keeps an axis; `relative` is a scrollBy, which snaps in its own direction. Before the native view exists, the request is kept for `initNativeView`. */
+function nativeScrollTo(view: any, left: number, top: number, smooth: boolean, relative = false) {
   const native = view[native_];
   if (!native) {
     const pending = (view._masonPendingScroll ??= { left: NaN, top: NaN, smooth });
@@ -290,11 +292,15 @@ function nativeScrollTo(view: any, left: number, top: number, smooth: boolean) {
     return;
   }
   if (__ANDROID__) {
-    org.nativescript.mason.masonkit.WebScroll.scrollTo(native, isNaN(left) ? NaN : masonLayout.toDevicePixels(left), isNaN(top) ? NaN : masonLayout.toDevicePixels(top), smooth);
+    const { WebScroll } = org.nativescript.mason.masonkit;
+    const [x, y] = [left, top].map((v) => (isNaN(v) ? NaN : masonLayout.toDevicePixels(v)));
+    if (relative) WebScroll.scrollRelative(native, x, y, smooth);
+    else WebScroll.scrollTo(native, x, y, smooth);
   } else if (__APPLE__) {
-    native.mason_scrollTo(left, top, smooth);
+    if (relative) native.mason_scrollRelative(left, top, smooth);
+    else native.mason_scrollTo(left, top, smooth);
   } else if (__WINDOWS__ || __LINUX__) {
-    masonEngine().ScrollTo(native, left, top, smooth);
+    masonEngine()[relative ? 'ScrollRelative' : 'ScrollTo'](native, left, top, smooth);
   }
 }
 
@@ -970,7 +976,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const pending = this._masonPendingScroll;
     const left = !dx ? NaN : (pending && !isNaN(pending.left) ? pending.left : this.scrollLeft) + dx;
     const top = !dy ? NaN : (pending && !isNaN(pending.top) ? pending.top : this.scrollTop) + dy;
-    nativeScrollTo(this, left, top, smooth);
+    nativeScrollTo(this, left, top, smooth, true);
   }
 
   /** Scrolls the scroll containers above this element so it's visible. */
@@ -4243,6 +4249,12 @@ for (const { property, group, slot, physical } of logicalLonghands) {
 }
 
 // Logical borders, corners and overflow: see logical-boxes.ts.
+for (const property of scrollSnapLonghands) {
+  (ViewBase.prototype as any)[property.setNative] = function (this: any, value: unknown) {
+    const style = this._styleHelper;
+    if (style) style[property.name] = value;
+  };
+}
 installLogicalBoxes(ViewBase.prototype);
 defineAria(ViewBase.prototype);
 

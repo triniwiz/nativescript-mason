@@ -185,6 +185,32 @@ declare module '@nativescript/core/ui/styling/style' {
     outlineStyle: string;
     outlineColor: string | Color;
     outlineOffset: string | number;
+    /** `none`, or an axis (`x`, `y`, `both`, `block`, `inline`) and `mandatory` or `proximity`. */
+    scrollSnapType: string;
+    scrollSnapAlign: string;
+    scrollSnapStop: 'normal' | 'always';
+    scrollPadding: string | number;
+    scrollPaddingTop: string | number;
+    scrollPaddingRight: string | number;
+    scrollPaddingBottom: string | number;
+    scrollPaddingLeft: string | number;
+    scrollPaddingInline: string | number;
+    scrollPaddingInlineStart: string | number;
+    scrollPaddingInlineEnd: string | number;
+    scrollPaddingBlock: string | number;
+    scrollPaddingBlockStart: string | number;
+    scrollPaddingBlockEnd: string | number;
+    scrollMargin: string | number;
+    scrollMarginTop: string | number;
+    scrollMarginRight: string | number;
+    scrollMarginBottom: string | number;
+    scrollMarginLeft: string | number;
+    scrollMarginInline: string | number;
+    scrollMarginInlineStart: string | number;
+    scrollMarginInlineEnd: string | number;
+    scrollMarginBlock: string | number;
+    scrollMarginBlockStart: string | number;
+    scrollMarginBlockEnd: string | number;
     /** `<property> <duration> <timing function> <delay>`, comma separated. */
     transition: string;
     transitionProperty: string;
@@ -319,6 +345,32 @@ interface Style {
   outlineStyle: string;
   outlineColor: string | Color;
   outlineOffset: string | number;
+  /** `none`, or an axis (`x`, `y`, `both`, `block`, `inline`) and `mandatory` or `proximity`. */
+  scrollSnapType: string;
+  scrollSnapAlign: string;
+  scrollSnapStop: 'normal' | 'always';
+  scrollPadding: string | number;
+  scrollPaddingTop: string | number;
+  scrollPaddingRight: string | number;
+  scrollPaddingBottom: string | number;
+  scrollPaddingLeft: string | number;
+  scrollPaddingInline: string | number;
+  scrollPaddingInlineStart: string | number;
+  scrollPaddingInlineEnd: string | number;
+  scrollPaddingBlock: string | number;
+  scrollPaddingBlockStart: string | number;
+  scrollPaddingBlockEnd: string | number;
+  scrollMargin: string | number;
+  scrollMarginTop: string | number;
+  scrollMarginRight: string | number;
+  scrollMarginBottom: string | number;
+  scrollMarginLeft: string | number;
+  scrollMarginInline: string | number;
+  scrollMarginInlineStart: string | number;
+  scrollMarginInlineEnd: string | number;
+  scrollMarginBlock: string | number;
+  scrollMarginBlockStart: string | number;
+  scrollMarginBlockEnd: string | number;
   /** `<property> <duration> <timing function> <delay>`, comma separated. */
   transition: string;
   transitionProperty: string;
@@ -440,6 +492,32 @@ interface IViewBase {
   outlineStyle: string;
   outlineColor: string | Color;
   outlineOffset: string | number;
+  /** `none`, or an axis (`x`, `y`, `both`, `block`, `inline`) and `mandatory` or `proximity`. */
+  scrollSnapType: string;
+  scrollSnapAlign: string;
+  scrollSnapStop: 'normal' | 'always';
+  scrollPadding: string | number;
+  scrollPaddingTop: string | number;
+  scrollPaddingRight: string | number;
+  scrollPaddingBottom: string | number;
+  scrollPaddingLeft: string | number;
+  scrollPaddingInline: string | number;
+  scrollPaddingInlineStart: string | number;
+  scrollPaddingInlineEnd: string | number;
+  scrollPaddingBlock: string | number;
+  scrollPaddingBlockStart: string | number;
+  scrollPaddingBlockEnd: string | number;
+  scrollMargin: string | number;
+  scrollMarginTop: string | number;
+  scrollMarginRight: string | number;
+  scrollMarginBottom: string | number;
+  scrollMarginLeft: string | number;
+  scrollMarginInline: string | number;
+  scrollMarginInlineStart: string | number;
+  scrollMarginInlineEnd: string | number;
+  scrollMarginBlock: string | number;
+  scrollMarginBlockStart: string | number;
+  scrollMarginBlockEnd: string | number;
   /** `<property> <duration> <timing function> <delay>`, comma separated. */
   transition: string;
   transitionProperty: string;

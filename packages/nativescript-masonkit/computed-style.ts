@@ -107,6 +107,8 @@ const SHORTHANDS: Record<string, (part: (name: string) => string) => string> = {
   overflow: (part) => (part('overflowX') === part('overflowY') ? part('overflowX') : `${part('overflowX')} ${part('overflowY')}`),
   padding: (part) => sides(SIDES.map((s) => part(`padding${s}`))),
   margin: (part) => sides(SIDES.map((s) => part(`margin${s}`))),
+  scrollPadding: (part) => sides(SIDES.map((s) => part(`scrollPadding${s}`))),
+  scrollMargin: (part) => sides(SIDES.map((s) => part(`scrollMargin${s}`))),
   borderWidth: (part) => sides(SIDES.map((s) => part(`border${s}Width`))),
 };
 

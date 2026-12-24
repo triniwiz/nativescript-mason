@@ -60,11 +60,11 @@ describe('CSS diagnostics', () => {
       ['row-span', 2],
       ['--gap', '4px'],
       ['animation-name', 'spin'],
-      ['scroll-snap-type', 'x'],
+      ['scrollbar-width', 'thin'],
     ];
     reportUnknownProperties(new View(), declarations);
     reportUnknownProperties(new View(), declarations);
-    expect(getCssDiagnostics()).toEqual([expect.objectContaining({ kind: 'unknown-property', name: 'scroll-snap-type', value: 'x' })]);
+    expect(getCssDiagnostics()).toEqual([expect.objectContaining({ kind: 'unknown-property', name: 'scrollbar-width', value: 'thin' })]);
   });
 
   it('deduplicates a repeated problem', () => {

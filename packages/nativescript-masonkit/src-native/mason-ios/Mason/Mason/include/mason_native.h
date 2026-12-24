@@ -587,6 +587,44 @@ void mason_node_remove_context(CMason *mason, CMasonNode *node);
 
 void mason_node_set_apple_node(CMason *mason, CMasonNode *node, void *apple_node);
 
+/**
+ * Where the scroll container `node` comes to rest for a scroll from `from` to `to`, written to
+ * `out` (x, y). False when it doesn't snap. `directional` is a fling or a relative scroll; `port`
+ * is the scrollport's width and height when another view scrolls the container, else null.
+ */
+bool mason_node_snap_scroll(CMason *mason,
+                            CMasonNode *node,
+                            float from_x,
+                            float from_y,
+                            float to_x,
+                            float to_y,
+                            float max_x,
+                            float max_y,
+                            bool directional,
+                            const float *port,
+                            float *out);
+
+/**
+ * The offset of the scroll container `node` after a layout: what it snapped to stays snapped.
+ */
+bool mason_node_resnap_scroll(CMason *mason,
+                              CMasonNode *node,
+                              float x,
+                              float y,
+                              float max_x,
+                              float max_y,
+                              const float *port,
+                              float *out);
+
+/**
+ * `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
+ */
+void mason_node_scroll_edges(CMason *mason,
+                             CMasonNode *node,
+                             bool margin,
+                             const float *port,
+                             float *out);
+
 uint8_t mason_runs_flow(const uint8_t *style, uintptr_t len);
 
 bool mason_runs_joins_text(const uint8_t *style, uintptr_t len);

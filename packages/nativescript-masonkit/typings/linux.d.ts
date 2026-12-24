@@ -168,6 +168,7 @@ declare function mason_gtk_scroll_metric(element: interop.Pointer | interop.Refe
 declare function mason_gtk_scroll_new(content: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): interop.Pointer | interop.Reference<any> | null;
 
 declare function mason_gtk_scroll_to(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, left: number, top: number, smooth: boolean): void;
+declare function mason_gtk_scroll_relative(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, left: number, top: number, smooth: boolean): void;
 
 declare function mason_gtk_set_event_dispatcher(callback: interop.FunctionReference<(p1: number, p2: interop.Pointer | interop.Reference<any> | null) => void>): void;
 

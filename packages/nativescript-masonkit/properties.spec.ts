@@ -451,6 +451,13 @@ describe('every CSS name mason claims is actually registered', () => {
     'outline-style',
     'outline-color',
     'outline-offset',
+    'scroll-snap-type',
+    'scroll-snap-align',
+    'scroll-snap-stop',
+    'scroll-padding',
+    'scroll-padding-inline',
+    'scroll-margin-top',
+    'scroll-margin-block-end',
   ];
 
   it.each(EXPECTED)('%s', (cssName) => {

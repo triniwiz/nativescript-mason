@@ -38,6 +38,8 @@ pub use node::{DETAILS_ROLE_DETAILS, DETAILS_ROLE_NONE, DETAILS_ROLE_SUMMARY};
 
 pub mod css;
 pub mod runs;
+mod scroll_snap;
+pub use scroll_snap::SnapScroll;
 pub mod svg;
 pub mod style;
 mod tree;

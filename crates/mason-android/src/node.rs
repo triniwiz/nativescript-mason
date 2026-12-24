@@ -9,7 +9,7 @@ use jni::sys::{
     JNI_TRUE,
 };
 use jni::JNIEnv;
-use mason_core::{AvailableSpace, Id, InlineSegment, Mason, NodeRef, Size};
+use mason_core::{AvailableSpace, Id, InlineSegment, Mason, NodeRef, Size, SnapScroll};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -1810,4 +1810,154 @@ pub extern "system" fn NodeNativeSetDetailsNormal(
     open: jboolean,
 ) {
     native_set_details(mason, node, role, open)
+}
+
+/// An offset packed as its x and y float bits; NaN when the container doesn't snap.
+fn packed_offset(at: Option<(f32, f32)>) -> jlong {
+    let (x, y) = at.unwrap_or((f32::NAN, f32::NAN));
+    ((x.to_bits() as u64) << 32 | y.to_bits() as u64) as jlong
+}
+
+#[allow(clippy::too_many_arguments)]
+fn native_snap_scroll(
+    mason: jlong,
+    node: jlong,
+    from_x: jfloat,
+    from_y: jfloat,
+    to_x: jfloat,
+    to_y: jfloat,
+    max_x: jfloat,
+    max_y: jfloat,
+    directional: jboolean,
+) -> jlong {
+    if mason == 0 || node == 0 {
+        return packed_offset(None);
+    }
+    unsafe {
+        let mason = &mut *(mason as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        packed_offset(mason.snap_scroll(
+            node.id(),
+            SnapScroll {
+                from: (from_x, from_y),
+                to: (to_x, to_y),
+                max: (max_x, max_y),
+                directional: directional != 0,
+                port: None,
+            },
+        ))
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeSnapScroll(
+    mason: jlong,
+    node: jlong,
+    from_x: jfloat,
+    from_y: jfloat,
+    to_x: jfloat,
+    to_y: jfloat,
+    max_x: jfloat,
+    max_y: jfloat,
+    directional: jboolean,
+) -> jlong {
+    native_snap_scroll(
+        mason, node, from_x, from_y, to_x, to_y, max_x, max_y, directional,
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeSnapScrollNormal(
+    _: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    from_x: jfloat,
+    from_y: jfloat,
+    to_x: jfloat,
+    to_y: jfloat,
+    max_x: jfloat,
+    max_y: jfloat,
+    directional: jboolean,
+) -> jlong {
+    native_snap_scroll(
+        mason, node, from_x, from_y, to_x, to_y, max_x, max_y, directional,
+    )
+}
+
+fn native_resnap_scroll(
+    mason: jlong,
+    node: jlong,
+    x: jfloat,
+    y: jfloat,
+    max_x: jfloat,
+    max_y: jfloat,
+) -> jlong {
+    if mason == 0 || node == 0 {
+        return packed_offset(None);
+    }
+    unsafe {
+        let mason = &mut *(mason as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        packed_offset(mason.resnap_scroll(node.id(), (x, y), (max_x, max_y), None))
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeResnapScroll(
+    mason: jlong,
+    node: jlong,
+    x: jfloat,
+    y: jfloat,
+    max_x: jfloat,
+    max_y: jfloat,
+) -> jlong {
+    native_resnap_scroll(mason, node, x, y, max_x, max_y)
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeResnapScrollNormal(
+    _: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    x: jfloat,
+    y: jfloat,
+    max_x: jfloat,
+    max_y: jfloat,
+) -> jlong {
+    native_resnap_scroll(mason, node, x, y, max_x, max_y)
+}
+
+/// `scroll-padding` for edges 0 to 3 (top, right, bottom, left), `scroll-margin` for 4 to 7.
+fn native_scroll_edge(mason: jlong, node: jlong, edge: jint) -> jfloat {
+    if mason == 0 || node == 0 {
+        return 0.0;
+    }
+    unsafe {
+        let mason = &*(mason as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        let edges = if edge < 4 {
+            mason.scroll_padding(node.id(), None)
+        } else {
+            mason.scroll_margin(node.id())
+        };
+        edges[(edge & 3) as usize]
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeScrollEdge(mason: jlong, node: jlong, edge: jint) -> jfloat {
+    native_scroll_edge(mason, node, edge)
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeScrollEdgeNormal(
+    _: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    edge: jint,
+) -> jfloat {
+    native_scroll_edge(mason, node, edge)
 }

@@ -10,6 +10,7 @@ const engine = {
   ClientWidth: vi.fn(() => 0),
   ClientHeight: vi.fn(() => 0),
   ScrollTo: vi.fn(),
+  ScrollRelative: vi.fn(),
   ScrollIntoView: vi.fn(),
   AddEventListener: vi.fn(() => 1),
   RemoveEventListener: vi.fn(),
@@ -111,8 +112,8 @@ describe('scrollTo / scrollBy', () => {
     view.scrollBy({ top: 10, behavior: 'smooth' });
     view.scrollBy(0, -5);
     engine.ScrollTop.mockReturnValue(0);
-    expect(engine.ScrollTo).toHaveBeenNthCalledWith(1, view[native_], NaN, 40, true);
-    expect(engine.ScrollTo).toHaveBeenNthCalledWith(2, view[native_], NaN, 25, false);
+    expect(engine.ScrollRelative).toHaveBeenNthCalledWith(1, view[native_], NaN, 40, true);
+    expect(engine.ScrollRelative).toHaveBeenNthCalledWith(2, view[native_], NaN, 25, false);
     expect(engine.ScrollLeft).not.toHaveBeenCalled();
   });
 });

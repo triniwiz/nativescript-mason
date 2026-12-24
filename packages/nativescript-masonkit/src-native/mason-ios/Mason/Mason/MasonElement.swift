@@ -1225,7 +1225,11 @@ class MasonElementHelpers: NSObject {
       applyToChildren(node, layout)
     }
 
-    if node.hasPendingScroll { (node.view as? MasonUIView)?.applyPendingScroll() }
+    if node.hasPendingScroll {
+      (node.view as? MasonUIView)?.applyPendingScroll()
+    } else if layout.tree.childCount[layout.index] > 0, let view = node.view as? MasonUIView {
+      view.snapAfterLayout()
+    }
   }
   
   

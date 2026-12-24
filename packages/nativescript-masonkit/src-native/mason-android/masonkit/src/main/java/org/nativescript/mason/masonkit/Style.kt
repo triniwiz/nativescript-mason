@@ -63,12 +63,18 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 856
+  const val STYLE_BUFFER_SIZE = 888
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents
   const val OUTLINE_STYLE_AUTO: Byte = 1
   const val OUTLINE_STYLE_NONE: Byte = 10 // written by the author; 0 is unset and keeps the focus ring
+  const val SCROLL_SNAP_X: Byte = 1
+  const val SCROLL_SNAP_Y: Byte = 2
+  const val SCROLL_SNAP_BOTH: Byte = 3
+  const val SCROLL_SNAP_BLOCK: Byte = 4
+  const val SCROLL_SNAP_INLINE: Byte = 5
+  const val SCROLL_SNAP_MANDATORY: Byte = 16
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -402,6 +408,17 @@ object StyleKeys {
   const val OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
   const val OUTLINE_OFFSET = 844 // f32 (844-847)
   const val OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
+  const val SCROLL_SNAP_TYPE = 849 // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+  const val SCROLL_SNAP_ALIGN = 850 // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+  const val SCROLL_PADDING_PERCENT = 851 // bit per side (top, right, bottom, left): its value is a fraction
+  const val SCROLL_PADDING_TOP = 852 // f32 (852-855)
+  const val SCROLL_PADDING_RIGHT = 856 // f32 (856-859)
+  const val SCROLL_PADDING_BOTTOM = 860 // f32 (860-863)
+  const val SCROLL_PADDING_LEFT = 864 // f32 (864-867)
+  const val SCROLL_MARGIN_TOP = 868 // f32 (868-871)
+  const val SCROLL_MARGIN_RIGHT = 872 // f32 (872-875)
+  const val SCROLL_MARGIN_BOTTOM = 876 // f32 (876-879)
+  const val SCROLL_MARGIN_LEFT = 880 // f32 (880-883)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -520,6 +537,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val FIT_TOLERANCE = flag(87)
     val ORDER = flag(88)
     val OUTLINE = flag(89)
+    val SCROLL_SNAP = flag(90)
     // </style-keys:state>
 
     /**
@@ -570,7 +588,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       ALIGN or BOX_SIZING or OVERFLOW or ITEM_IS_TABLE or ITEM_IS_REPLACED or DISPLAY_MODE or
       FORCE_INLINE or MIN_CONTENT_WIDTH or MIN_CONTENT_HEIGHT or MAX_CONTENT_WIDTH or
       MAX_CONTENT_HEIGHT or ORDER or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
-      TEXT_LAYOUT
+      SCROLL_SNAP or TEXT_LAYOUT
 
     val TREE_HINTS: StateKeys = FLOAT or DISPLAY_MODE or ORDER or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT
@@ -3004,6 +3022,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP -> setOrAppendState(StateKeys.GAP)
       StyleWrite.Property.FLEX_BASIS -> setOrAppendState(StateKeys.FLEX_BASIS)
       in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET -> outlineChanged()
+      in StyleWrite.Property.SCROLL_SNAP_TYPE..StyleWrite.Property.SCROLL_MARGIN_LEFT -> setOrAppendState(StateKeys.SCROLL_SNAP)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()

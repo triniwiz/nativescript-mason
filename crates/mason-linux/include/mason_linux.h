@@ -72,6 +72,7 @@ const char *mason_gtk_client_rects(void *element);
 const char *mason_gtk_offset_box(void *element, void *ancestor);
 double mason_gtk_scroll_metric(void *element, int32_t which);
 void mason_gtk_scroll_to(void *element, double left, double top, bool smooth);
+void mason_gtk_scroll_relative(void *element, double left, double top, bool smooth);
 void mason_gtk_scroll_into_view(void *element, int32_t block, int32_t inline_mode, bool smooth);
 
 void mason_gtk_set_role(void *element, int32_t role);
