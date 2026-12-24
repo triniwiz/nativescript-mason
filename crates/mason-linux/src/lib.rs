@@ -40,6 +40,9 @@ mod mask;
 mod paint;
 mod pointer;
 mod scroll;
+mod selection;
+#[cfg(test)]
+mod selection_tests;
 mod svg;
 mod text;
 mod textnode;

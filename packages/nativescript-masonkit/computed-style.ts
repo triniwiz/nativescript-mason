@@ -43,6 +43,7 @@ const INITIAL: Record<string, string> = {
   transitionTimingFunction: 'ease',
   pointerEvents: 'auto',
   cursor: 'auto',
+  userSelect: 'auto',
 };
 
 const BLACK = 0xff000000;

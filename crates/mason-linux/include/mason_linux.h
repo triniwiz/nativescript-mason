@@ -68,6 +68,10 @@ double mason_gtk_event_number(void *event, int32_t which);
 void *mason_gtk_event_target(void *event, int32_t which);
 void mason_gtk_event_call(void *event, int32_t which);
 
+void mason_gtk_set_user_select(void *element, int32_t value);
+const char *mason_gtk_selection_text(void);
+const char *mason_gtk_selection_rects(void);
+void mason_gtk_select(void *element);
 const char *mason_gtk_client_rects(void *element);
 const char *mason_gtk_offset_box(void *element, void *ancestor);
 double mason_gtk_scroll_metric(void *element, int32_t which);

@@ -34,6 +34,7 @@
 		0DC0B0D62F20000100ABCDEF /* OrderContentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC0B0D52F20000100ABCDEF /* OrderContentsTests.swift */; };
 		0DC0B0D62F20000100ABCDE0 /* OutlineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC0B0D52F20000100ABCDE0 /* OutlineTests.swift */; };
 		0DC0B0E62F20000100ABCDE0 /* ScrollSnapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC0B0E52F20000100ABCDE0 /* ScrollSnapTests.swift */; };
+		0DC0B0E62F20000100ABCDF0 /* TextSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC0B0E52F20000100ABCDF0 /* TextSelectionTests.swift */; };
 		F1A0B0F14F20000100ABCDEF /* ListRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */; };
 		F1A0B0F04F20000100ABCDEF /* ListStaticItemsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */; };
 		F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */; };
@@ -56,6 +57,7 @@
 		F12BE0252F544160008C6B6B /* MasonShadowLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */; };
 		F12BE0252F544161008C6B6B /* MasonOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0242F544161008C6B6B /* MasonOutline.swift */; };
 		F12BE0352F544161008C6B6B /* MasonScrollSnap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0342F544161008C6B6B /* MasonScrollSnap.swift */; };
+		F12BE0352F544161008C6C01 /* MasonTextSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0342F544161008C6C01 /* MasonTextSelection.swift */; };
 		F12BE0352F544161008C6B7D /* MasonGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0342F544161008C6B7C /* MasonGeometry.swift */; };
 		F134016D2ECE04CE00D6CFD9 /* Background.swift in Sources */ = {isa = PBXBuildFile; fileRef = F134016C2ECE04CB00D6CFD9 /* Background.swift */; };
 		F134016F2ECE04DD00D6CFD9 /* Border.swift in Sources */ = {isa = PBXBuildFile; fileRef = F134016E2ECE04DC00D6CFD9 /* Border.swift */; };
@@ -216,6 +218,7 @@
 		0DC0B0D52F20000100ABCDEF /* OrderContentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderContentsTests.swift; sourceTree = "<group>"; };
 		0DC0B0D52F20000100ABCDE0 /* OutlineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineTests.swift; sourceTree = "<group>"; };
 		0DC0B0E52F20000100ABCDE0 /* ScrollSnapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollSnapTests.swift; sourceTree = "<group>"; };
+		0DC0B0E52F20000100ABCDF0 /* TextSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextSelectionTests.swift; sourceTree = "<group>"; };
 		F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListRenderingTests.swift; sourceTree = "<group>"; };
 		F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListStaticItemsTests.swift; sourceTree = "<group>"; };
 		F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputEventsTests.swift; sourceTree = "<group>"; };
@@ -238,6 +241,7 @@
 		F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonShadowLayer.swift; sourceTree = "<group>"; };
 		F12BE0242F544161008C6B6B /* MasonOutline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonOutline.swift; sourceTree = "<group>"; };
 		F12BE0342F544161008C6B6B /* MasonScrollSnap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonScrollSnap.swift; sourceTree = "<group>"; };
+		F12BE0342F544161008C6C01 /* MasonTextSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonTextSelection.swift; sourceTree = "<group>"; };
 		F12BE0342F544161008C6B7C /* MasonGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonGeometry.swift; sourceTree = "<group>"; };
 		F134016C2ECE04CB00D6CFD9 /* Background.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Background.swift; sourceTree = "<group>"; };
 		F134016E2ECE04DC00D6CFD9 /* Border.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Border.swift; sourceTree = "<group>"; };
@@ -439,6 +443,7 @@
 				F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */,
 				F12BE0242F544161008C6B6B /* MasonOutline.swift */,
 				F12BE0342F544161008C6B6B /* MasonScrollSnap.swift */,
+				F12BE0342F544161008C6C01 /* MasonTextSelection.swift */,
 				F12BE0342F544161008C6B7C /* MasonGeometry.swift */,
 				F12BE0222F5425D0008C6B6B /* BoxShadowRenderer.swift */,
 				F1903AC22F22115D00917254 /* MasonLi.swift */,
@@ -526,6 +531,7 @@
 				0DC0B0D52F20000100ABCDEF /* OrderContentsTests.swift */,
 				0DC0B0D52F20000100ABCDE0 /* OutlineTests.swift */,
 				0DC0B0E52F20000100ABCDE0 /* ScrollSnapTests.swift */,
+				0DC0B0E52F20000100ABCDF0 /* TextSelectionTests.swift */,
 				F1A0B0F13F20000100ABCDEF /* ListRenderingTests.swift */,
 				F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */,
 				F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */,
@@ -883,6 +889,7 @@
 				F12BE0252F544160008C6B6B /* MasonShadowLayer.swift in Sources */,
 				F12BE0252F544161008C6B6B /* MasonOutline.swift in Sources */,
 				F12BE0352F544161008C6B6B /* MasonScrollSnap.swift in Sources */,
+				F12BE0352F544161008C6C01 /* MasonTextSelection.swift in Sources */,
 				F12BE0352F544161008C6B7D /* MasonGeometry.swift in Sources */,
 				F134016D2ECE04CE00D6CFD9 /* Background.swift in Sources */,
 				5A7E0C1DB0A15F6E00C0FE01 /* SvgParser.swift in Sources */,
@@ -919,6 +926,7 @@
 				0DC0B0D62F20000100ABCDEF /* OrderContentsTests.swift in Sources */,
 				0DC0B0D62F20000100ABCDE0 /* OutlineTests.swift in Sources */,
 				0DC0B0E62F20000100ABCDE0 /* ScrollSnapTests.swift in Sources */,
+				0DC0B0E62F20000100ABCDF0 /* TextSelectionTests.swift in Sources */,
 				F1A0B0F14F20000100ABCDEF /* ListRenderingTests.swift in Sources */,
 				F1A0B0F04F20000100ABCDEF /* ListStaticItemsTests.swift in Sources */,
 				F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */,

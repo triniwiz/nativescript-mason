@@ -309,6 +309,10 @@ public class MasonNode: NSObject {
   @objc public var touchAction: Int = 7
   /// CSS `pointer-events`: 1 (`none`) leaves the element itself out of hit testing.
   @objc public var pointerEvents: Int = 0
+  /// CSS `user-select`, one of `MasonUserSelect`.
+  @objc public var userSelect: Int = 0 {
+    didSet { if userSelect != oldValue { MasonTextSelection.userSelectChanged(self) } }
+  }
 
   internal var takesPointer: Bool {
     pointerEvents != MasonPointerEventsValue.none && !style.isContents

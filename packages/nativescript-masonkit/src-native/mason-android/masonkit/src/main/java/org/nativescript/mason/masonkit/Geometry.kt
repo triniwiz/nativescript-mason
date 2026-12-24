@@ -15,20 +15,31 @@ object Geometry {
     if (!host.isShown || (view as? Element)?.node?.style?.isContents == true) return ""
     val rects = localRects(view, host)
     if (rects.isEmpty()) return ""
-    val toWindow = Matrix()
-    var at: AndroidView = host
-    while (true) {
-      toWindow.postConcat(at.matrix)
-      toWindow.postTranslate(at.left.toFloat(), at.top.toFloat())
-      val parent = at.parent as? AndroidView ?: break
-      toWindow.postTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
-      at = parent
-    }
-    val scale = view.resources.displayMetrics.density
+    return inWindow(host, rects)
+  }
+
+  /** Rectangles of [host] in the window, as space separated CSS px. */
+  internal fun inWindow(host: AndroidView, rects: List<RectF>): String {
+    val toRoot = toRoot(host)
+    val scale = host.resources.displayMetrics.density
     return rects.joinToString(" ") { rect ->
-      toWindow.mapRect(rect)
+      toRoot.mapRect(rect)
       join(scale, rect.left, rect.top, rect.width(), rect.height())
     }
+  }
+
+  /** From a view's own coordinates to its root view's. */
+  internal fun toRoot(view: AndroidView): Matrix {
+    val matrix = Matrix()
+    var at = view
+    while (true) {
+      matrix.postConcat(at.matrix)
+      matrix.postTranslate(at.left.toFloat(), at.top.toFloat())
+      val parent = at.parent as? AndroidView ?: break
+      matrix.postTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
+      at = parent
+    }
+    return matrix
   }
 
   /**
@@ -68,7 +79,7 @@ object Geometry {
   private fun join(scale: Float, vararg values: Float): String = values.joinToString(" ") { (it.known() / scale).toString() }
 
   /** The view that draws [view]: itself, or the text it is a part of. */
-  private fun hostOf(view: AndroidView): AndroidView {
+  internal fun hostOf(view: AndroidView): AndroidView {
     if (view.parent != null) return view
     var node = (view as? Element)?.node?.layoutParent
     while (node != null) {

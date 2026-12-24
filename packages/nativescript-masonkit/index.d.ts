@@ -526,6 +526,8 @@ interface IViewBase {
   transitionDelay: string;
   /** `none` leaves the element itself out of hit testing; children set back to `auto` still take touches. Inherited. */
   pointerEvents: 'auto' | 'none';
+  /** Whether the user can select the text inside. `auto` takes the parent's value, and is `none` when no ancestor sets one. */
+  userSelect: 'auto' | 'none' | 'text' | 'all' | 'contain';
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */
   cursor: string;
   elementFromPoint(x: number, y: number): ViewBase | null;
@@ -888,6 +890,7 @@ export class TextArea extends TextAreaBase {
 
 export * from './web';
 export { DOMRect } from './dom-rect';
+export * from './selection';
 export * from './resize-observer';
 export * from './computed-style';
 export * from './intersection-observer';

@@ -26,6 +26,10 @@ fn cursor(el: &Element) -> Option<String> {
     state(el).cursor.borrow().clone()
 }
 
+pub fn has_cursor(el: &Element) -> bool {
+    state(el).cursor.borrow().is_some()
+}
+
 pub fn title(el: &Element) -> Option<String> {
     state(el).title.borrow().clone()
 }
@@ -109,7 +113,8 @@ fn follow(host: &Element) {
     let motion = gtk::EventControllerMotion::new();
     let show = |motion: &gtk::EventControllerMotion, x: f64, y: f64| {
         if let Some(host) = motion.widget().and_downcast::<Element>() {
-            host.set_cursor_from_name(nearest(&host, x, y, cursor).as_deref());
+            let beam = || crate::selection::selectable(&text::hit_text(&host, x, y)).then(|| "text".to_string());
+            host.set_cursor_from_name(nearest(&host, x, y, cursor).or_else(beam).as_deref());
         }
     };
     motion.connect_enter(show);
@@ -148,7 +153,6 @@ pub fn at(host: &Element, x: f64, y: f64) -> (Option<String>, Option<String>) {
     (nearest(host, x, y, cursor), nearest(host, x, y, title))
 }
 
-#[cfg(test)]
 pub fn follows(host: &Element) -> bool {
     state(host).follows.get()
 }

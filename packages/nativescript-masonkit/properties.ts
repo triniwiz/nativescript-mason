@@ -45,7 +45,7 @@ import {
 } from '@nativescript/core';
 import { Display, Overflow, Length, Gap, LengthAuto, Position, BoxSizing, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, AlignContent, VerticalAlign, Float, Clear } from '.';
 import type { TextBase, ViewBase } from './common';
-import { cursor_, elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_ } from './symbols';
+import { cursor_, elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_, userSelect_ } from './symbols';
 
 /** Marks a Style whose size accessors already resolve Mason's units. */
 const MASON_SIZE_UNITS = Symbol('mason:size-units');
@@ -456,6 +456,29 @@ export const pointerEventsProperty = new InheritedCssProperty<Style, string>({
     }
   },
 });
+
+const USER_SELECT = ['auto', 'none', 'text', 'all'];
+
+/** CSS `user-select` as the native value; `contain` acts like `text`. */
+export function parseUserSelect(value: string): number {
+  const keyword = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return keyword === 'contain' ? 2 : Math.max(USER_SELECT.indexOf(keyword), 0);
+}
+
+function userSelectChanged(target: Style, oldValue: string, newValue: string) {
+  const ref = target?.viewRef;
+  const view = ref ? (__ANDROID__ ? ref.get() : ref.deref()) : undefined;
+  if (view && view[isMasonView_]) {
+    view[userSelect_] = parseUserSelect(newValue);
+    (view as ViewBase)._applyUserSelect?.();
+  }
+}
+
+// `auto` takes the parent's value, which the native side looks up.
+export const userSelectProperty = new CssProperty<Style, string>({ name: 'userSelect', cssName: 'user-select', defaultValue: 'auto', valueChanged: userSelectChanged });
+export const webkitUserSelectProperty = new CssProperty<Style, string>({ name: 'webkitUserSelect', cssName: '-webkit-user-select', defaultValue: 'auto', valueChanged: userSelectChanged });
 
 const CURSORS = new Set(('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing ' + 'all-scroll col-resize row-resize n-resize e-resize s-resize w-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize nesw-resize ' + 'nwse-resize zoom-in zoom-out').split(' '));
 
@@ -2873,6 +2896,8 @@ objectFitProperty.register(Style);
 touchActionProperty.register(Style);
 pointerEventsProperty.register(Style);
 cursorProperty.register(Style);
+userSelectProperty.register(Style);
+webkitUserSelectProperty.register(Style);
 textJustifyProperty.register(Style);
 textDecorationThicknessProperty.register(Style);
 textDecorationLineProperty.register(Style);

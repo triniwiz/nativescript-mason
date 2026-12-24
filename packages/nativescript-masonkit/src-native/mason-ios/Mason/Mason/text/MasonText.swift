@@ -445,6 +445,36 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
 
   private var inkLayer: MasonInkLayer?
 
+  internal private(set) var selectedRange = NSRange()
+
+  @discardableResult
+  internal func setSelected(_ range: NSRange) -> Bool {
+    guard range != selectedRange else { return false }
+    selectedRange = range
+    textLayer.setNeedsDisplay()
+    return true
+  }
+
+  internal var selectionColor: UIColor {
+#if canImport(UIKit)
+    return tintColor.withAlphaComponent(0.25)
+#else
+    var color = NSColor.selectedTextBackgroundColor
+    effectiveAppearance.performAsCurrentDrawingAppearance { color = NSColor(cgColor: color.cgColor) ?? color }
+    return color
+#endif
+  }
+
+  /// The lines are known once drawn.
+  internal func displayTextIfNeeded() {
+#if canImport(UIKit)
+    textLayer.displayIfNeeded()
+#else
+    displayIfNeeded()
+#endif
+    if let inkLayer, !inkLayer.isHidden { inkLayer.displayIfNeeded() }
+  }
+
   /// Shows the ink layer for glyph and shadow ink reaching `inset` past the box, or hides it at zero.
   /// `lines` is the part the lines themselves overflow by.
   func updateInkLayer(_ inset: CGSize, lines: CGSize) {
@@ -537,7 +567,8 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
     // backing store; CoreAnimation does not replay the last draw. Ask for one
     // explicitly, and clear any stale `.pending` left by a display that never
     // ran, so the text cannot come back blank.
-    guard window != nil else { return }
+    guard window != nil else { return MasonTextSelection.removed(self) }
+    if MasonTextSelection.used { MasonTextSelection.shown(self) }
     engine.drawState = .idle
     textLayer.setNeedsDisplay()
   }

@@ -102,6 +102,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `text-transform` | `none`, `capitalize`, `uppercase`, `lowercase` | yes | | [Typography](/styling/typography#text-transform) |
 | `text-wrap` | `wrap`, `nowrap`, `balance`, `pretty`, `stable` | yes | `balance`, `pretty` and `stable` lay out as `wrap` | [Typography](/styling/typography#text-wrap) |
 | `touch-action` | `auto`, `none`, `manipulation`, `pan-x`, `pan-y`, `pinch-zoom` | no | | [Events](/guide/events) |
+| `user-select`, `-webkit-user-select` | `auto`, `none`, `text`, `contain`, `all` | through `auto` | `auto` takes the parent's value, and text is not selectable until an ancestor sets `text` or `all`. `contain` acts as `text` | [Selecting text](/guide/events#selecting-text) |
 | `transform` | transform functions | no | 3D functions are flattened to 2D; platform differences in the linked table | [Effects](/styling/effects#transform) |
 | `transform-origin` | keywords, lengths, percentages | no | | [Effects](/styling/effects#transform-origin) |
 | `transition`, `transition-property`, `transition-duration`, `transition-timing-function`, `transition-delay` | CSS transition syntax | no | | [Transitions](/styling/#transitions) |

@@ -7427,6 +7427,13 @@ declare module org {
 					public static clientRects(view: globalAndroid.view.View): string;
 					public static offsetBox(view: globalAndroid.view.View, ancestor: globalAndroid.view.View | null): string;
 				}
+				export class TextSelection {
+					public static class: java.lang.Class<org.nativescript.mason.masonkit.TextSelection>;
+					public static INSTANCE: org.nativescript.mason.masonkit.TextSelection;
+					public static text(): string;
+					public static rects(): string;
+					public static select(view: globalAndroid.view.View | null): void;
+				}
 				export class WebScroll {
 					public static class: java.lang.Class<org.nativescript.mason.masonkit.WebScroll>;
 					public static INSTANCE: org.nativescript.mason.masonkit.WebScroll;

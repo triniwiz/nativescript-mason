@@ -216,6 +216,10 @@ declare namespace NativeScript.Mason {
     // Scroll offsets and sizes in DIPs; NaN keeps an axis in ScrollTo.
     ScrollLeft(element: any): number;
     ClientRects(element: any): string;
+    SetUserSelect(element: any, value: number): void;
+    SelectionText(): string;
+    SelectionRects(): string;
+    Select(element: any): void;
     OffsetBox(element: any, ancestor: any): string;
     ScrollTop(element: any): number;
     ScrollWidth(element: any): number;

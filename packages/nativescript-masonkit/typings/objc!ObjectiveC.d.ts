@@ -1670,3 +1670,15 @@ declare function sel_isMapped(sel: string): boolean;
  * @since 2.0
  */
 declare function sel_registerName(str: string | interop.Pointer | interop.Reference<any>): string;
+
+declare class MasonTextSelection extends NSObject {
+	static alloc(): MasonTextSelection; // inherited from NSObject
+
+	static new(): MasonTextSelection; // inherited from NSObject
+
+	static readonly text: string;
+
+	static readonly rects: string;
+
+	static select(view: UIView | null): void;
+}

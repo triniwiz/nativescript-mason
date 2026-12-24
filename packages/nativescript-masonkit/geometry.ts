@@ -32,6 +32,10 @@ export function clientRects(view: AnyView): DOMRect[] {
   if (__ANDROID__) text = org.nativescript.mason.masonkit.Geometry.clientRects(native);
   else if (__APPLE__) text = native.mason_clientRects;
   else if (__WINDOWS__ || __LINUX__) text = masonEngine().ClientRects(native);
+  return rectsFrom(text);
+}
+
+export function rectsFrom(text: unknown): DOMRect[] {
   const values = numbers(text);
   const rects: DOMRect[] = [];
   for (let i = 0; i + 3 < values.length; i += 4) rects.push(new DOMRect(values[i], values[i + 1], values[i + 2], values[i + 3]));

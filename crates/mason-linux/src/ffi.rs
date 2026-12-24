@@ -358,6 +358,34 @@ pub unsafe extern "C" fn mason_gtk_set_pointer_events(el: W, value: i32) {
     }
 }
 
+/// CSS `user-select`: 0 auto, 1 none, 2 text, 3 all.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_set_user_select(el: W, value: i32) {
+    if let Some(el) = element(el) {
+        crate::selection::set_user_select(&el, value);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn mason_gtk_selection_text() -> *const c_char {
+    ret(crate::selection::selected_text())
+}
+
+/// x, y, width and height of each box of the selection in its window, space separated.
+#[no_mangle]
+pub extern "C" fn mason_gtk_selection_rects() -> *const c_char {
+    joined(crate::selection::rects().iter().flat_map(|r| [r.x(), r.y(), r.width(), r.height()]))
+}
+
+/// Selects everything in an element; null drops the selection.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_select(el: W) {
+    match widget(el) {
+        Some(el) => crate::selection::select_element(&el),
+        None => crate::selection::clear(),
+    }
+}
+
 /// `tabindex`; INT32_MIN for an element without one.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_set_tab_index(el: W, value: i32) {

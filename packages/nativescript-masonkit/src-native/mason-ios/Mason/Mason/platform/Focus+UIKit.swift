@@ -370,6 +370,8 @@ final class MasonFocus: NSObject {
     }
     if key.keyCode == .keyboardTab, !chord { return moveFocus(from: view, backwards: key.modifierFlags.contains(.shift)) }
     if field { return false }
+    let modifiers = key.modifierFlags.intersection([.command, .control, .alternate, .shift])
+    if modifiers == .command || modifiers == .control, MasonTextSelection.keyDown(key.keyCode, in: view) { return true }
     if !chord, focused === node, actsOn(key.keyCode, node, repeats: repeats) { return true }
     if !chord, scrolls(key, from: view, repeats: repeats) { return true }
     // UIKit cancels a key it has no use for, so the keyup would come too early: a listener's keys
@@ -669,7 +671,7 @@ final class MasonFocusRing {
     }
   }
 
-  private static func clips(_ view: UIView) -> Bool {
+  static func clips(_ view: UIView) -> Bool {
     view.clipsToBounds || view.layer.masksToBounds || view.layer.mask != nil || view is UIScrollView
       || (view as? MasonUIView).map { $0._canScrollH || $0._canScrollV } == true
   }
