@@ -568,39 +568,23 @@ public class TextEngine: NSObject {
     return CGFloat(indentValue) / CGFloat(NSCMason.scale)
   }
 
-  /// The rect lines wrap in. A negative indent hangs the first line past the start edge,
-  /// so the rect grows by it there and the other lines take it back as head indent.
-  /// The margin boxes of floats beside this text, in its content box (points, y down). Positions
-  /// come from the last layout pass, so text not yet placed starts at the container's origin.
-  /// Vertical text gets them in its sideways frame, which is the one a vertical container's
-  /// exclusions are in: x along the lines, y across them from the block-start side.
+  /// The margin boxes of floats beside this text, in its content box (points, y down). Vertical
+  /// text gets them in its sideways frame: x along the lines, y across them from the block-start side.
   internal func floatExclusionRects() -> [CGRect] {
-    guard let parent = node.parent else { return [] }
-    let raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason, parent)
-    guard raw.count >= 5 else { return [] }
+    let raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason, node)
     let scale = CGFloat(NSCMason.scale)
-    let own = node.computedLayout
-    let box = parent.computedLayout
-    var offX = CGFloat(own.x - box.paddingLeft - box.borderLeft + own.paddingLeft + own.borderLeft)
-    var offY = CGFloat(own.y - box.paddingTop - box.borderTop + own.paddingTop + own.borderTop)
-    if verticalWritingMode != 0 {
-      let blockStart = verticalWritingMode == 1
-        ? (box.width - box.paddingRight - box.borderRight) - (own.x + own.width) + own.paddingRight + own.borderRight
-        : own.x - box.paddingLeft - box.borderLeft + own.paddingLeft + own.borderLeft
-      offX = CGFloat(own.y - box.paddingTop - box.borderTop + own.paddingTop + own.borderTop)
-      offY = CGFloat(blockStart)
-    }
     var rects: [CGRect] = []
-    rects.reserveCapacity(raw.count / 5)
     var i = 0
     while i + 4 < raw.count {
-      rects.append(CGRect(x: (CGFloat(raw[i]) - offX) / scale, y: (CGFloat(raw[i + 1]) - offY) / scale,
+      rects.append(CGRect(x: CGFloat(raw[i]) / scale, y: CGFloat(raw[i + 1]) / scale,
                           width: CGFloat(raw[i + 2]) / scale, height: CGFloat(raw[i + 3]) / scale))
       i += 5
     }
     return rects
   }
 
+  /// The rect lines wrap in. A negative indent hangs the first line past the start edge,
+  /// so the rect grows by it there and the other lines take it back as head indent.
   internal func wrapRect(width: CGFloat, height: CGFloat, indent: CGFloat) -> CGRect {
     // Upright glyphs are runs of their own, and CoreText misses a line they exactly fill.
     let width = hasUprightGlyphs && width.isFinite ? width + 1 / 64 : width

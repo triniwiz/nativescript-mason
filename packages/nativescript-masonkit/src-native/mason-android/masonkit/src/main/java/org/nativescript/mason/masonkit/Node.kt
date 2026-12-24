@@ -597,7 +597,7 @@ open class Node internal constructor(
   // Out-of-flow boxes don't break a line. The ones met inside a run are laid out right after it:
   // on the run container, where each sat among the run's children.
   internal var runGaps: IntArray? = null
-  private var plannedOutOfFlow = false
+  private var plannedBesideLine = false
 
   private class Run {
     val members = ArrayList<Node>()
@@ -609,6 +609,12 @@ open class Node internal constructor(
     if (child is TextNode || child.view is Br.FakeView) return false
     val position = child.style.position
     return position == Position.Absolute || position == Position.Fixed
+  }
+
+  /** Out-of-flow boxes and floats sit in no line, and the text around them stays one text. */
+  private fun leavesLine(child: Node): Boolean {
+    if (isOutOfFlow(child)) return true
+    return child !is TextNode && child.view !is Br.FakeView && child.style.float != org.nativescript.mason.masonkit.enums.Float.None
   }
 
   internal val isOutOfFlowBox: Boolean
@@ -724,8 +730,7 @@ open class Node internal constructor(
   private fun joinsInlineRun(child: Node, runOpen: Boolean): Boolean {
     if (child is TextNode || child.view is Br.FakeView) return true
     val s = child.style
-    if (isOutOfFlow(child)) return false
-    if (s.float != org.nativescript.mason.masonkit.enums.Float.None) return false
+    if (leavesLine(child)) return false
     return when (s.display) {
       Display.Inline, Display.InlineBlock, Display.InlineFlex, Display.InlineGrid, Display.InlineGridLanes -> true
       Display.None -> runOpen
@@ -762,9 +767,9 @@ open class Node internal constructor(
         }
         open.members.add(child)
       } else {
-        val outOfFlow = inlineRuns && isOutOfFlow(child)
-        child.plannedOutOfFlow = outOfFlow
-        if (outOfFlow) run?.let { it.pending++ } else run = null
+        val besideLine = inlineRuns && leavesLine(child)
+        child.plannedBesideLine = besideLine
+        if (besideLine) run?.let { it.pending++ } else run = null
         plan.add(child)
       }
     }
@@ -882,10 +887,10 @@ open class Node internal constructor(
     container.engine.invalidateInlineSegments()
   }
 
-  /** The index of the run at the end of the children, looking past out-of-flow boxes; -1 for none. */
+  /** The index of the run at the end of the children, looking past boxes beside it; -1 for none. */
   private fun openRunIndex(): Int {
     var index = children.size - 1
-    while (index >= 0 && !children[index].isAnonymous && isOutOfFlow(children[index])) index--
+    while (index >= 0 && !children[index].isAnonymous && leavesLine(children[index])) index--
     return if (index >= 0 && isRunContainer(children[index])) index else -1
   }
 
@@ -964,7 +969,7 @@ open class Node internal constructor(
     if (owner.isTextHost || owner.normalizingRuns) return
     val inRun = layoutParent?.isAnonymous == true
     val shouldJoin = if (owner.establishesInlineRuns()) owner.joinsInlineRun(this, inRun) else false
-    val moved = !shouldJoin && owner.children.mayHaveAnonymous && owner.runsEstablished && plannedOutOfFlow != owner.isOutOfFlow(this)
+    val moved = !shouldJoin && owner.children.mayHaveAnonymous && owner.runsEstablished && plannedBesideLine != owner.leavesLine(this)
     if (inRun != shouldJoin || moved) owner.normalizeInlineRuns()
   }
 
@@ -1437,7 +1442,7 @@ open class Node internal constructor(
         TextEngine.recheckPreparedTextOnAttach(this, child)
         return
       }
-      child.plannedOutOfFlow = isOutOfFlow(child)
+      child.plannedBesideLine = leavesLine(child)
     }
     if (child is TextNode) {
       var pending = false

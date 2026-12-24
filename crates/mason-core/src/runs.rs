@@ -13,6 +13,8 @@ pub enum Flow {
     Block = 4,
     /// Absolute and fixed boxes: placed on their own, the text around them stays one text.
     OutOfFlow = 5,
+    /// Floats: beside the lines, so the text around them stays one text too.
+    Float = 6,
 }
 
 impl Flow {
@@ -23,6 +25,7 @@ impl Flow {
             2 => Flow::Inline,
             3 => Flow::Hidden,
             5 => Flow::OutOfFlow,
+            6 => Flow::Float,
             _ => Flow::Block,
         }
     }
@@ -100,7 +103,9 @@ pub fn flow_of(style: &[u8]) -> Flow {
     ) {
         return Flow::OutOfFlow;
     }
-    if byte(style, StyleKeys::FLOAT) == 0 && matches!(mode, MODE_INLINE | MODE_BOX) {
+    if byte(style, StyleKeys::FLOAT) != 0 {
+        Flow::Float
+    } else if matches!(mode, MODE_INLINE | MODE_BOX) {
         Flow::Inline
     } else {
         Flow::Block
@@ -149,8 +154,8 @@ pub fn plan(grouping: Grouping, flows: &[Flow], groups: &mut Vec<i32>) {
             Flow::Run => true,
             Flow::Break | Flow::Inline => lines,
             Flow::Hidden => lines && open.is_some(),
-            Flow::OutOfFlow if lines => continue,
-            Flow::Block | Flow::OutOfFlow => false,
+            Flow::OutOfFlow | Flow::Float if lines => continue,
+            Flow::Block | Flow::OutOfFlow | Flow::Float => false,
         };
         if joins {
             groups[index] = next;
@@ -166,9 +171,9 @@ pub fn plan(grouping: Grouping, flows: &[Flow], groups: &mut Vec<i32>) {
     }
 }
 
-/// An element with nothing beside it needs no text.
+/// An element with nothing beside it needs no text; beside a float it is a line.
 fn close(flows: &[Flow], groups: &mut [i32], first: usize, members: usize, next: &mut i32) {
-    if members == 1 && flows[first] == Flow::Inline {
+    if members == 1 && flows[first] == Flow::Inline && !flows.contains(&Flow::Float) {
         groups[first] = -1;
     } else {
         *next += 1;
@@ -266,6 +271,8 @@ mod tests {
         assert_eq!(lines(&[Inline, OutOfFlow]), [-1, -1]);
         assert_eq!(lines(&[OutOfFlow, Hidden, Run]), [-1, -1, 0]);
         assert_eq!(planned(Grouping::Items, &[Run, OutOfFlow, Run]), [0, -1, 1]);
+        assert_eq!(lines(&[Run, Float, Run]), [0, -1, 0]);
+        assert_eq!(lines(&[Inline, Float]), [0, -1]);
     }
 
     #[test]
@@ -289,7 +296,7 @@ mod tests {
         }
         let mut floated = style(DISPLAY_FLEX, MODE_INLINE);
         floated[StyleKeys::FLOAT as usize] = 1;
-        assert_eq!(flow_of(&floated), Block);
+        assert_eq!(flow_of(&floated), Float);
     }
 
     #[test]

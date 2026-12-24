@@ -842,6 +842,18 @@ impl Mason {
             .unwrap_or_default()
     }
 
+    /// Marks a node as a line of its parent's inline content, made by the platform.
+    pub fn set_anonymous(&mut self, id: Id, value: bool) {
+        if let Some(node) = self.0.inner_mut().nodes.get_mut(id) {
+            node.is_anonymous = value;
+        }
+    }
+
+    /// The floats beside a text; see `TreeInner::floats_beside`.
+    pub fn get_floats_beside(&self, text: Id) -> Vec<f32> {
+        self.0.inner().floats_beside(text)
+    }
+
     /// Return float rects including the `node` id for each rect so callers
     /// can correlate rects with author nodes. Each entry is a tuple
     /// `(Id, left, top, right, bottom)` in engine logical units.

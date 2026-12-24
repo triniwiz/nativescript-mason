@@ -231,9 +231,14 @@ struct CMasonBuffer *mason_node_get_float_rects_buffer(struct CMason *mason,
                                                        struct CMasonNode *node);
 
 /**
- * Writes up to `capacity` floats of the container's float exclusions
- * (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
- * into `out` and returns how many there are in total.
+ * Marks a node as a line of its parent's inline content, for one not created anonymous.
+ */
+void mason_node_set_anonymous(struct CMason *mason, struct CMasonNode *node, bool value);
+
+/**
+ * Writes up to `capacity` values of the floats beside the text `node` into `out` and returns
+ * how many there are in total: `[left, top, width, height, side]` margin boxes in its content
+ * box, side 1 for left and 2 for right.
  */
 uintptr_t mason_node_get_float_exclusions(struct CMason *mason,
                                           struct CMasonNode *node,

@@ -115,8 +115,6 @@ namespace winrt::NativeScript::Mason::implementation
         void ChildBoxes(std::vector<std::array<float, 4>>& out);
         // Border plus padding on each side of this node's content box.
         void ContentInsets(float& left, float& top, float& right, float& bottom);
-        // Where this node's content box starts in its parent's border box.
-        void ContentOrigin(float& x, float& y);
         // An inline-level box's baseline from its bottom edge, set by the engine with its line.
         float InlineBaseline() const noexcept
         {

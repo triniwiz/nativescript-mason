@@ -65,6 +65,37 @@ final class InlineBoxAfterTextTests: XCTestCase {
     XCTAssertEqual(cover.convert(cover.bounds, to: card), CGRect(x: 0, y: 0, width: 200, height: 100))
   }
 
+  func testFloatSitsBesideItsLineAndTheTextWraps() {
+    let div = mason.createView(), heading = mason.createView(), pin = mason.createView()
+    kept += [div, heading, pin]
+    div.style.display = .Block
+    div.style.size = MasonSize(.Points(300), .Auto)
+    heading.style.display = .Block
+    heading.style.size = MasonSize(.Points(300), .Points(30))
+    pin.style.display = .Block
+    pin.style.float = .Right
+    pin.style.size = MasonSize(.Points(80), .Points(12))
+    let node = div.node
+    node.appendChild(heading.node)
+    node.appendChild(MasonTextNode(mason: mason, data: "one "))
+    node.appendChild(pin.node)
+    node.appendChild(MasonTextNode(mason: mason, data: "two"))
+    XCTAssertEqual(node.children.count, 3)
+    div.computeWithSize(300, 1000)
+    let line = node.children[1]
+    XCTAssertEqual(pin.node.computedLayout.x, 220)
+    XCTAssertEqual(pin.node.computedLayout.y, 30)
+    XCTAssertEqual(line.computedLayout.y, 30)
+    let floats = MasonViewKind.textContainer(line.view)!.engine.floatExclusionRects()
+    let scale = CGFloat(NSCMason.scale)
+    XCTAssertEqual(floats, [CGRect(x: 220 / scale, y: 0, width: 80 / scale, height: 12 / scale)])
+
+    pin.style.float = .None
+    XCTAssertEqual(node.children.count, 4)
+    pin.style.float = .Left
+    XCTAssertEqual(node.children.count, 3)
+  }
+
   func testOutOfFlowChildStaysInTheLine() {
     let div = mason.createView(), pin = mason.createView(), end = mason.createTextView(type: .B)
     kept += [div, pin, end]

@@ -415,9 +415,8 @@ void *mason_node_get_float_rects(CMason *mason, CMasonNode *node, void *(*callba
 struct CMasonBuffer *mason_node_get_float_rects_buffer(CMason *mason, CMasonNode *node);
 
 /**
- * Writes up to `capacity` floats of the container's float exclusions
- * (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
- * into `out` and returns how many there are in total.
+ * Writes up to `capacity` values of the floats beside the text `node`
+ * (`[left, top, width, height, side]` margin boxes in its content box, side 1 left, 2 right) into `out` and returns how many there are in total.
  */
 uintptr_t mason_node_get_float_exclusions(CMason *mason,
                                           CMasonNode *node,

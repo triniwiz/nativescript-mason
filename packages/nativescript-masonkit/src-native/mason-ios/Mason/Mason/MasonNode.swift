@@ -120,7 +120,7 @@ public class MasonNode: NSObject {
   /// Out-of-flow boxes don't break a line. The ones met inside a run are laid out right after it:
   /// on the run container, where each sat among the run's children.
   private var runGaps: [Int] = []
-  private var plannedOutOfFlow = false
+  private var plannedBesideLine = false
   // Inline-run bookkeeping, see normalizeInlineRuns.
   fileprivate var normalizingRuns = false
   // Radians an inline box is turned to follow vertical text, on top of its own transform.
@@ -1193,7 +1193,7 @@ extension MasonNode {
         appendToRun(child)
         return
       }
-      child.plannedOutOfFlow = isOutOfFlow(child)
+      child.plannedBesideLine = leavesLine(child)
     }
     if (child is MasonTextNode) {
       let container = if isTextHost {
@@ -1329,6 +1329,12 @@ extension MasonNode {
     return position == .Absolute || position == .Fixed
   }
 
+  /// Out-of-flow boxes and floats sit in no line, and the text around them stays one text.
+  private func leavesLine(_ child: MasonNode) -> Bool {
+    if isOutOfFlow(child) { return true }
+    return !(child is MasonTextNode || child.view is MasonBr.FakeView) && child.style.float != .None
+  }
+
   internal var isOutOfFlowBox: Bool { style.isValueInitialized && isOutOfFlow(self) }
 
   /// Whether out-of-flow children are placed in this box.
@@ -1339,8 +1345,7 @@ extension MasonNode {
   private func joinsInlineRun(_ child: MasonNode, runOpen: Bool) -> Bool {
     if child is MasonTextNode || child.view is MasonBr.FakeView { return true }
     let s = child.style
-    if isOutOfFlow(child) { return false }
-    if s.float != .None { return false }
+    if leavesLine(child) { return false }
     switch s.display {
     case .Inline, .InlineBlock, .InlineFlex, .InlineGrid, .InlineGridLanes: return true
     case .None: return runOpen
@@ -1394,9 +1399,9 @@ extension MasonNode {
         run!.append(child)
         continue
       }
-      let outOfFlow = inlineRuns && isOutOfFlow(child)
-      child.plannedOutOfFlow = outOfFlow
-      if outOfFlow && run != nil {
+      let besideLine = inlineRuns && leavesLine(child)
+      child.plannedBesideLine = besideLine
+      if besideLine && run != nil {
         passed.append(child)
       } else {
         closeRun()
@@ -1496,9 +1501,9 @@ extension MasonNode {
     container.engine.invalidateInlineSegments()
   }
 
-  /// The run at the end of the children, looking past out-of-flow boxes.
+  /// The run at the end of the children, looking past out-of-flow boxes and floats.
   private func openRunIndex() -> Int? {
-    guard let index = children.lastIndex(where: { $0.isAnonymous || !isOutOfFlow($0) }) else { return nil }
+    guard let index = children.lastIndex(where: { $0.isAnonymous || !leavesLine($0) }) else { return nil }
     return isRunContainer(children[index]) ? index : nil
   }
 
@@ -1572,7 +1577,7 @@ extension MasonNode {
     let inRun = layoutParent?.isAnonymous == true
     let shouldJoin = owner.establishesInlineRuns() && owner.joinsInlineRun(self, runOpen: inRun)
     let moved = !shouldJoin && owner.hasAnonymousChild && owner.runsEstablished
-      && plannedOutOfFlow != owner.isOutOfFlow(self)
+      && plannedBesideLine != owner.leavesLine(self)
     if inRun != shouldJoin || moved { owner.normalizeInlineRuns() }
   }
 

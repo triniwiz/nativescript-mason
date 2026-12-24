@@ -1669,6 +1669,11 @@ impl Style {
             && self.get_display() != Display::None
     }
 
+    /// Whether this box can be laid out in another place than its tree position.
+    pub(crate) fn reorders_boxes(&self) -> bool {
+        self.is_contents() || self.get_order() != 0 || self.get_float() != Float::None
+    }
+
     pub fn set_contents(&mut self) {
         self.set_display(Display::Block);
         set_style_data_i8(self.data_mut(), StyleKeys::DISPLAY_MODE, DISPLAY_MODE_CONTENTS);

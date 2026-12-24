@@ -177,6 +177,8 @@ namespace
     {
         nsm::Text text;
         text.IsAnonymous(true);
+        auto* node = winrt::get_self<native::Node>(text.Node());
+        mason_node_set_anonymous(node->MasonPtr(), node->NodePtr(), true);
         if (!state.fontFamily.empty()) text.SetFontFamily(state.fontFamily);
         CopyTextStyle(container, text);
         return text;

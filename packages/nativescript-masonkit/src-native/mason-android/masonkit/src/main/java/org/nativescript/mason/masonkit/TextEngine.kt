@@ -1235,41 +1235,31 @@ class TextEngine(val container: TextContainer) {
   internal var measuredExclusions: FloatArray? = null
     private set
 
-  private fun hasFloatedSibling(): Boolean = node.parent?.hasFloatedChildBesides(node) ?: false
+  // A float beside this text or beside a block it is in.
+  private fun hasFloatBeside(): Boolean {
+    var child = node
+    var parent = child.parent
+    while (parent != null) {
+      if (parent.hasFloatedChildBesides(child)) return true
+      if (parent.style.isValueInitialized && parent.style.display != Display.Block) return false
+      child = parent
+      parent = child.parent
+    }
+    return false
+  }
 
   /**
    * The margin boxes of floats beside this text, as `[left, top, right, bottom, side]` runs in
-   * its content box (side 1 left, 2 right), or null when there are none. Positions come from
-   * the last layout pass, so text that hasn't been placed yet starts at the container's origin.
+   * its content box (side 1 left, 2 right), or null when there are none. Vertical text gets
+   * them in its sideways frame.
    */
   internal fun floatExclusions(): FloatArray? {
-    if (!hasFloatedSibling()) return null
-    val parent = node.parent ?: return null
-    val raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason.nativePtr, parent.nativePtr)
-    if (raw.isEmpty()) return null
-    var offX = node.computedX - parent.computedPaddingLeft - parent.computedBorderLeft +
-      node.computedPaddingLeft + node.computedBorderLeft
-    var offY = node.computedY - parent.computedPaddingTop - parent.computedBorderTop +
-      node.computedPaddingTop + node.computedBorderTop
-    // Vertical text gets them in its sideways frame, which is the one a vertical container's
-    // exclusions are in: x along the lines, y across them from the block-start side.
-    if (isVerticalWritingMode) {
-      offX = offY
-      offY = if (style.resolvedWritingMode.toInt() == 1) {
-        (parent.computedWidth - parent.computedPaddingRight - parent.computedBorderRight) -
-          (node.computedX + node.computedWidth) + node.computedPaddingRight + node.computedBorderRight
-      } else {
-        node.computedX - parent.computedPaddingLeft - parent.computedBorderLeft +
-          node.computedPaddingLeft + node.computedBorderLeft
-      }
-    }
-    val out = FloatArray(raw.size / 5 * 5)
+    if (!hasFloatBeside()) return null
+    val out = NativeHelpers.nativeNodeGetFloatExclusions(node.mason.nativePtr, node.nativePtr)
+    if (out.isEmpty()) return null
     for (b in out.indices step 5) {
-      out[b] = raw[b] - offX
-      out[b + 1] = raw[b + 1] - offY
-      out[b + 2] = raw[b] + raw[b + 2] - offX
-      out[b + 3] = raw[b + 1] + raw[b + 3] - offY
-      out[b + 4] = raw[b + 4]
+      out[b + 2] += out[b]
+      out[b + 3] += out[b + 1]
     }
     return out
   }
@@ -2152,7 +2142,7 @@ class TextEngine(val container: TextContainer) {
     } catch (_: Throwable) {
       true
     }
-    if (parentFloats || hasFloatedSibling() || inBlockLineBoxes()) return null
+    if (parentFloats || hasFloatBeside() || inBlockLineBoxes()) return null
     return PreparableChild(child, paragraph)
   }
 
@@ -3157,7 +3147,7 @@ class TextEngine(val container: TextContainer) {
     if (textStyleFlushPending || style.fontDirty) return false
     for (child in node.children) if (child !is TextNode) return false
     // Floats are placed when the layout pass starts, after warming.
-    if (hasFloatedSibling()) return false
+    if (hasFloatBeside()) return false
     val parentFloat = try {
       node.parent?.style?.float
     } catch (_: Throwable) {

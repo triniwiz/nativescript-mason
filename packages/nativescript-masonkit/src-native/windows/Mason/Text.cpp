@@ -2022,7 +2022,6 @@ namespace winrt::NativeScript::Mason::implementation
         const mason_dwrite::FloatLayout* around = nullptr;
         if (!m_inlineOwner)
         {
-            SyncFloatParent();
             auto floats = FloatExclusions(c);
             if (floats == c.measuredFloats) c.floatRelayouts = 0;
             else if (c.floatRelayouts < kFloatRelayouts)
@@ -2253,60 +2252,23 @@ namespace winrt::NativeScript::Mason::implementation
         return m_drawnValid && m_sprite && !m_sprite->lines.empty() ? &m_sprite->lines : nullptr;
     }
 
-    void Text::SyncFloatParent()
-    {
-        // The Mason element laying this text out holds the floats beside it.
-        auto& c = *m_measureCache;
-        auto parent = Parent();
-        auto element = parent ? parent.try_as<nsm::IMasonElement>() : nullptr;
-        auto node = element ? element.Node() : nullptr;
-        if (c.floatParent.get() != node) c.floatParent = node ? winrt::make_weak(node) : winrt::weak_ref<nsm::Node>{};
-    }
-
     std::vector<mason_dwrite::Exclusion> Text::FloatExclusions(MeasureCache const& c)
     {
         std::vector<mason_dwrite::Exclusion> out;
-        auto parent = c.floatParent.get();
         auto node = c.node.get();
-        if (!parent || !node) return out;
+        if (!node) return out;
         auto* own = winrt::get_self<implementation::Node>(node);
-        auto* box = winrt::get_self<implementation::Node>(parent);
-        // Nor are lines in another writing mode than the floats', or a text that floats itself.
-        const uint8_t vertical = mason_node_get_writing_mode(own->MasonPtr(), own->NodePtr());
-        if (vertical != mason_node_get_writing_mode(box->MasonPtr(), box->NodePtr())) return out;
-        uint32_t len = 0;
-        const uint8_t* style = own->StyleData(len);
-        if (style && len > mason_style_keys::kFloat && style[mason_style_keys::kFloat] != 0) return out;
         thread_local std::vector<float> raw(40);
-        size_t count = static_cast<size_t>(mason_node_get_float_exclusions(box->MasonPtr(), box->NodePtr(), raw.data(), raw.size()));
-        if (count < 5) return out;
+        size_t count = static_cast<size_t>(mason_node_get_float_exclusions(own->MasonPtr(), own->NodePtr(), raw.data(), raw.size()));
         if (count > raw.size())
         {
             raw.resize(count);
-            count = (std::min)(static_cast<size_t>(mason_node_get_float_exclusions(box->MasonPtr(), box->NodePtr(), raw.data(), raw.size())), raw.size());
+            count = (std::min)(static_cast<size_t>(mason_node_get_float_exclusions(own->MasonPtr(), own->NodePtr(), raw.data(), raw.size())), raw.size());
         }
-        // Runs of [left, top, width, height, side] in the container's content box, moved into this one.
-        float x = 0.0f, y = 0.0f, left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
-        own->ContentOrigin(x, y);
-        box->ContentInsets(left, top, right, bottom);
-        float dx = x - left, dy = y - top;
-        if (vertical)
-        {
-            dx = y - top;
-            dy = x - left;
-            if (vertical == 1)
-            {
-                float ownLeft = 0.0f, ownTop = 0.0f, ownRight = 0.0f, ownBottom = 0.0f;
-                own->ContentInsets(ownLeft, ownTop, ownRight, ownBottom);
-                dy = (box->LayoutWidth() - right) - (x - ownLeft + own->LayoutWidth() - ownRight);
-            }
-        }
+        // Runs of [left, top, width, height, side].
         for (size_t i = 0; i + 4 < count; i += 5)
         {
-            const uint8_t side = static_cast<uint8_t>(raw[i + 4] == 1.0f ? 1 : raw[i + 4] == 2.0f ? 2 : 0);
-            // Floats wholly above the text don't touch its lines.
-            if (!side || raw[i + 2] <= 0.0f || raw[i + 3] <= 0.0f || raw[i + 1] + raw[i + 3] - dy <= 0.0f) continue;
-            out.push_back({ raw[i] - dx, raw[i + 1] - dy, raw[i] + raw[i + 2] - dx, raw[i + 1] + raw[i + 3] - dy, side });
+            out.push_back({ raw[i], raw[i + 1], raw[i] + raw[i + 2], raw[i + 1] + raw[i + 3], static_cast<uint8_t>(raw[i + 4]) });
         }
         return out;
     }

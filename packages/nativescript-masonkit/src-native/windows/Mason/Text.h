@@ -271,9 +271,8 @@ namespace winrt::NativeScript::Mason::implementation
             // writing-mode: 0 horizontal-tb, 1 vertical-rl, 2 vertical-lr.
             uint8_t writingMode{ 0 };
 
-            // Floats beside the text: their container, the ones the last definite measure wrapped
-            // around, and the layout around them for one width.
-            winrt::weak_ref<winrt::NativeScript::Mason::Node> floatParent;
+            // Floats beside the text: the ones the last definite measure wrapped around, and the
+            // layout around them for one width.
             std::vector<mason_dwrite::Exclusion> measuredFloats;
             std::vector<mason_dwrite::Exclusion> wrappedFloats;
             mason_dwrite::FloatLayout wrapped;
@@ -320,9 +319,8 @@ namespace winrt::NativeScript::Mason::implementation
         static bool RefreshUpright(MeasureCache& cache);
         // The last line's baseline from the top of a content box, where it's drawn; NaN if none.
         static float BaselineFromTop(MeasureCache& cache, float width, float height);
-        // Margin boxes of the floats beside the text, in its content box, from the last layout.
+        // Margin boxes of the floats beside the text, in its content box.
         static std::vector<mason_dwrite::Exclusion> FloatExclusions(MeasureCache const& cache);
-        void SyncFloatParent();
 
         // Lays the TextBlock out for a line width, infinity for max-content.
         static void LayOut(winrt::xaml::Controls::TextBlock const& block, MeasureCache& cache, float width);

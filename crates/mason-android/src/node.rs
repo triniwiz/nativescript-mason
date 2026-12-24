@@ -397,7 +397,7 @@ pub extern "system" fn Java_org_nativescript_mason_masonkit_NativeHelpers_native
     unsafe {
         let mason = &*(taffy as *mut Mason);
         let node_ref = &*(node as *mut NodeRef);
-        let output = mason.get_float_exclusions(node_ref.id());
+        let output = mason.get_floats_beside(node_ref.id());
         match env.new_float_array(output.len() as i32) {
             Ok(array) => {
                 let _ = env.set_float_array_region(&array, 0, output.as_slice());

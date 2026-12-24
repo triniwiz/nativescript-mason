@@ -1053,45 +1053,15 @@ pub struct Band {
     lines: i32,
 }
 
-/// Floats of the containing block as (left, top, right, bottom, side) in this text's content box.
+/// The floats beside this text as (left, top, right, bottom, side) in its content box.
 fn exclusions(el: &Element) -> Vec<(f32, f32, f32, f32, u8)> {
-    if el.style().u8(StyleKeys::FLOAT) != 0 {
-        return Vec::new();
-    }
-    let Some(parent) = Element::mason_parent(el.upcast_ref()) else {
+    let Some(node) = el.try_node() else {
         return Vec::new();
     };
-    let (Some(own), Some(container)) = (el.try_node(), parent.try_node()) else {
-        return Vec::new();
-    };
-    let raw = mason().get_float_exclusions(container.id());
-    if raw.len() < 5 {
-        return Vec::new();
-    }
-    let o = engine::layout(own.id());
-    let c = engine::layout(container.id());
-    let dx = o.location.x + o.border.left + o.padding.left - c.border.left - c.padding.left;
-    let dy = o.location.y + o.border.top + o.padding.top - c.border.top - c.padding.top;
-    raw.chunks_exact(5)
-        .filter_map(|r| {
-            let side = if r[4] == 1.0 {
-                1
-            } else if r[4] == 2.0 {
-                2
-            } else {
-                0
-            };
-            // floats wholly above the text don't touch its lines
-            (side != 0 && r[2] > 0.0 && r[3] > 0.0 && r[1] + r[3] - dy > 0.0).then(|| {
-                (
-                    r[0] - dx,
-                    r[1] - dy,
-                    r[0] + r[2] - dx,
-                    r[1] + r[3] - dy,
-                    side,
-                )
-            })
-        })
+    mason()
+        .get_floats_beside(node.id())
+        .chunks_exact(5)
+        .map(|r| (r[0], r[1], r[0] + r[2], r[1] + r[3], r[4] as u8))
         .collect()
 }
 

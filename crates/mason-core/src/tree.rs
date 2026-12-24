@@ -68,6 +68,8 @@ pub(crate) struct TreeInner {
     // Transient float rectangles collected during pre-layout.
     // Keyed by the container Id (the block/inline container that holds floats).
     pub(crate) float_context: SecondaryMap<Id, Vec<FloatRect>>,
+    // The rectangles estimated before the last pass, which `float_context` then corrected.
+    pub(crate) float_estimates: Vec<(Id, Vec<FloatRect>)>,
     pub(crate) use_rounding: bool,
     // small nesting counter to avoid re-entrant inline-run aggregation
     pub(crate) inline_run_nesting: usize,
@@ -84,7 +86,7 @@ pub(crate) struct TreeInner {
     pub(crate) has_scroll_containers: bool,
     // Skips writing-mode syncs until some node declares a writing mode.
     pub(crate) has_writing_modes: bool,
-    // Nodes that declared `order` or `display: contents`. Sticky, like the hints above.
+    // Nodes that declared `order`, `float` or `display: contents`. Sticky, like the hints above.
     pub(crate) reordered: SecondaryMap<Id, ()>,
     // Nodes that declared a sizing keyword in a min or max size. Sticky too.
     pub(crate) keyword_limited: SecondaryMap<Id, ()>,
@@ -143,6 +145,138 @@ impl TreeInner {
         }
     }
 
+    fn is_within(&self, id: Id, root: Id) -> bool {
+        let mut current = Some(id);
+        while let Some(at) = current {
+            if at == root {
+                return true;
+            }
+            current = self.parents.get(at).copied().flatten();
+        }
+        false
+    }
+
+    /// Whether floats outside `id` reach the lines inside it.
+    fn shares_floats(&self, id: Id) -> bool {
+        self.nodes.get(id).is_some_and(|node| {
+            let style = node.style();
+            let overflow = style.get_overflow();
+            style.get_float() == Float::None
+                && style.get_display() != Display::FlowRoot
+                && !matches!(
+                    style.get_position(),
+                    taffy::Position::Absolute | taffy::Position::Fixed
+                )
+                && style.display_mode() != crate::style::DisplayMode::Box
+                && [overflow.x, overflow.y].iter().all(|o| {
+                    matches!(
+                        o,
+                        crate::style::Overflow::Visible | crate::style::Overflow::Clip
+                    )
+                })
+        })
+    }
+
+    fn collect_texts_beside_floats(&self, container: Id, out: &mut Vec<Id>) {
+        for &child in self.boxes(container).into_iter().flatten() {
+            if !self.shares_floats(child) {
+                continue;
+            }
+            let node = &self.nodes[child];
+            let empty = self.boxes(child).is_none_or(|boxes| boxes.is_empty());
+            if node.has_measure && (empty || node.is_text_container()) {
+                out.push(child);
+            } else if flows_blocks(node) {
+                self.collect_texts_beside_floats(child, out);
+            }
+        }
+    }
+
+    /// The floats that reach into a text as `[left, top, width, height, side]` margin boxes in its
+    /// content box, `side` 1 for left and 2 for right. Vertical text gets them in its sideways
+    /// frame: x along the lines, y across them from the block-start side.
+    pub(crate) fn floats_beside(&self, text: Id) -> Vec<f32> {
+        let mut out = Vec::new();
+        let Some(node) = self.nodes.get(text).filter(|_| self.has_floats) else {
+            return out;
+        };
+        let mode = node.cached_writing_mode;
+        let layout = node.unrounded_layout;
+        let origin = content_origin(&layout);
+        let (mut x, mut y) = (layout.location.x + origin.0, layout.location.y + origin.1);
+        let mut current = text;
+        while self.shares_floats(current) {
+            let Some(parent) = self.box_parent(current) else {
+                break;
+            };
+            let Some(container) = self.nodes.get(parent) else {
+                break;
+            };
+            if !flows_blocks(container)
+                || container.cached_writing_mode != mode
+            {
+                break;
+            }
+            let own = container.unrounded_layout;
+            let inset = content_origin(&own);
+            let offset = match crate::writing_mode::LayoutFrame::from_writing_mode(mode) {
+                crate::writing_mode::LayoutFrame::Physical => (x - inset.0, y - inset.1),
+                crate::writing_mode::LayoutFrame::VerticalLr => (y - inset.1, x - inset.0),
+                crate::writing_mode::LayoutFrame::VerticalRl => (
+                    y - inset.1,
+                    (own.size.width - own.padding.right - own.border.right)
+                        - (layout.location.x + layout.size.width)
+                        + layout.padding.right
+                        + layout.border.right,
+                ),
+            };
+            for rect in self.float_context.get(parent).into_iter().flatten() {
+                let [ml, mr, mt, mb] = rect.margin;
+                let side = match rect.side {
+                    Float::Left => 1.0,
+                    Float::Right => 2.0,
+                    _ => continue,
+                };
+                let (width, height) = (rect.right + ml + mr, rect.bottom + mt + mb);
+                let top = rect.top - mt - offset.1;
+                if width > 0.0 && height > 0.0 && top + height > 0.0 {
+                    out.extend_from_slice(&[rect.left - ml - offset.0, top, width, height, side]);
+                }
+            }
+            if mode != crate::style::WritingMode::HorizontalTb {
+                break;
+            }
+            x += own.location.x;
+            y += own.location.y;
+            current = parent;
+        }
+        out
+    }
+
+    /// A float sits beside the line it is written in, not under it.
+    fn put_floats_before_their_lines(&self, boxes: &mut Vec<Id>) {
+        let mut line = None;
+        for index in 0..boxes.len() {
+            let node = &self.nodes[boxes[index]];
+            let style = node.style();
+            if style.get_position() == taffy::Position::Absolute
+                || style.get_position() == taffy::Position::Fixed
+            {
+                continue;
+            }
+            if style.get_float() != Float::None {
+                if let Some(at) = line {
+                    boxes[at..=index].rotate_right(1);
+                    line = Some(at + 1);
+                }
+            } else if node.is_anonymous {
+                line.get_or_insert(index);
+            } else {
+                line = None;
+            }
+        }
+    }
+
     fn update_box_children(&mut self) {
         self.box_children.clear();
         if self.reordered.is_empty() {
@@ -152,7 +286,7 @@ impl TreeInner {
         reordered.retain(|id, _| {
             self.nodes
                 .get(id)
-                .is_some_and(|n| n.style().is_contents() || n.style().get_order() != 0)
+                .is_some_and(|n| n.style().reorders_boxes())
         });
         self.reordered = reordered;
         let containers: Vec<Id> = self
@@ -171,6 +305,8 @@ impl TreeInner {
                 Display::Flex | Display::Grid | Display::GridLanes
             ) {
                 boxes.sort_by_key(|id| self.nodes[*id].style().get_order());
+            } else {
+                self.put_floats_before_their_lines(&mut boxes);
             }
             self.box_children.insert(container, boxes);
         }
@@ -219,6 +355,7 @@ impl TreeInner {
             density: Arc::new(AtomicU32::new(1f32.to_bits())),
             style_arena: Box::default(),
             float_context: Default::default(),
+            float_estimates: Vec::new(),
             has_floats: false,
             reordered: Default::default(),
             keyword_limited: Default::default(),
@@ -243,6 +380,7 @@ impl TreeInner {
             containing_block: Default::default(),
             inline_out_of_flow: Default::default(),
             float_context: SecondaryMap::with_capacity(value),
+            float_estimates: Vec::new(),
             use_rounding: false,
             inline_run_nesting: 0,
             inline_run_pending: Vec::new(),
@@ -280,6 +418,23 @@ impl Default for TreeInner {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Text beside floats is measured before they are placed, then again where they moved.
+const MAX_FLOAT_PASSES: usize = 4;
+
+fn flows_blocks(node: &Node) -> bool {
+    matches!(
+        node.style().get_display(),
+        Display::Block | Display::FlowRoot
+    )
+}
+
+fn content_origin(layout: &Layout) -> (f32, f32) {
+    (
+        layout.border.left + layout.padding.left,
+        layout.border.top + layout.padding.top,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1384,6 +1539,85 @@ impl Tree {
         }
     }
 
+    /// Puts back where the last pass placed the floats whose estimates are the same as then.
+    fn restore_placed_floats(&mut self, previous: &[(Id, Vec<FloatRect>)]) {
+        let estimates = self.snapshot_float_context();
+        let mut tree = self.inner_mut();
+        let before = std::mem::replace(&mut tree.float_estimates, estimates);
+        for (container, rects) in previous {
+            let find =
+                |list: &[(Id, Vec<FloatRect>)]| list.iter().position(|(id, _)| id == container);
+            let same = match (find(&before), find(&tree.float_estimates)) {
+                (Some(old), Some(new)) => before[old].1 == tree.float_estimates[new].1,
+                _ => false,
+            };
+            if same {
+                tree.float_context.insert(*container, rects.clone());
+            }
+        }
+    }
+
+    /// The texts laid out under `root` that can have a float beside them, each with its floats,
+    /// in id order.
+    fn texts_beside_floats(&self, root: Id) -> Vec<(Id, Vec<f32>)> {
+        let tree = self.inner();
+        let mut texts = Vec::new();
+        for (container, rects) in tree.float_context.iter() {
+            if !rects.is_empty() && tree.is_within(container, root) {
+                tree.collect_texts_beside_floats(container, &mut texts);
+            }
+        }
+        texts.sort_unstable();
+        texts.dedup();
+        texts
+            .into_iter()
+            .map(|text| (text, tree.floats_beside(text)))
+            .collect()
+    }
+
+    /// Moves the float rectangles to where the pass placed the floats. True when a text was
+    /// measured beside others, and has to be measured again.
+    fn settle_floats(&mut self, root: Id, before: &[(Id, Vec<f32>)]) -> bool {
+        {
+            let tree = &mut *self.inner_mut();
+            for (container, rects) in tree.float_context.iter_mut() {
+                let Some(parent) = tree.nodes.get(container) else {
+                    continue;
+                };
+                if rects.is_empty() || parent.cached_writing_mode != crate::style::WritingMode::HorizontalTb {
+                    continue;
+                }
+                let origin = content_origin(&parent.unrounded_layout);
+                for rect in rects.iter_mut() {
+                    let Some(float) = tree.nodes.get(rect.node) else {
+                        continue;
+                    };
+                    let layout = &float.unrounded_layout;
+                    let margin = layout.margin;
+                    rect.left = layout.location.x - origin.0;
+                    rect.top = layout.location.y - origin.1;
+                    rect.right = layout.size.width;
+                    rect.bottom = layout.size.height;
+                    rect.margin = [margin.left, margin.right, margin.top, margin.bottom];
+                }
+            }
+        }
+        let after = self.texts_beside_floats(root);
+        let mut moved = false;
+        for (text, floats) in &after {
+            let old = before
+                .binary_search_by_key(text, |(id, _)| *id)
+                .map_or(&[][..], |at| &before[at].1);
+            let same = old.len() == floats.len()
+                && old.iter().zip(floats).all(|(a, b)| (a - b).abs() < 0.05);
+            if !same {
+                Self::mark_dirty_inner(&mut self.0.write(), *text);
+                moved = true;
+            }
+        }
+        moved
+    }
+
     /// Return cloned float rectangles for a container, if any.
     pub(crate) fn get_float_rects(&self, container_id: Id) -> Option<Vec<FloatRect>> {
         let inner = self.inner();
@@ -1520,6 +1754,7 @@ impl Tree {
         }
         self.measure_place_floats(root.into(), available_space);
         if has_floats {
+            self.restore_placed_floats(&previous_floats);
             self.dirty_float_siblings(&previous_floats);
         }
 
@@ -1545,10 +1780,23 @@ impl Tree {
             .stretch_root_width(root.into(), available_space.width)
             .map(|width| (root.into(), width));
         let outer_stretch = std::mem::replace(&mut self.inner_mut().root_stretch, stretch);
-        {
-            let _pass = LayoutPassGuard::enter();
-            let _frame = crate::writing_mode::FramePassGuard::enter();
-            compute_root_layout(self, root, available_space);
+        let mut texts = if has_floats {
+            self.texts_beside_floats(root.into())
+        } else {
+            Vec::new()
+        };
+        for _ in 0..MAX_FLOAT_PASSES {
+            {
+                let _pass = LayoutPassGuard::enter();
+                let _frame = crate::writing_mode::FramePassGuard::enter();
+                compute_root_layout(self, root, available_space);
+            }
+            if !has_floats || !self.settle_floats(root.into(), &texts) {
+                break;
+            }
+            texts = self.texts_beside_floats(root.into());
+            self.inner_mut().inline_run_pending.clear();
+            self.set_inline_run_nesting(0);
         }
         self.inner_mut().root_stretch = outer_stretch;
 
@@ -2411,7 +2659,7 @@ impl Tree {
                 overflow.y,
                 crate::style::Overflow::Scroll | crate::style::Overflow::Auto
             );
-            let reordered = style.is_contents() || style.get_order() != 0;
+            let reordered = style.reorders_boxes();
             let keyword_limited = style.has_keyword_limits();
             if floats {
                 tree.has_floats = true;
@@ -2632,7 +2880,7 @@ impl Tree {
                 || style.non_buffer_snapshot() != non_buffer_before;
 
             sets_float = style.get_float() != Float::None;
-            reordered = style.is_contents() || style.get_order() != 0;
+            reordered = style.reorders_boxes();
             keyword_limited = style.has_keyword_limits();
             sets_writing_mode = style.get_writing_mode().is_some()
                 || style.get_text_orientation().is_some()

@@ -343,6 +343,7 @@ fn new_anonymous(el: &Element) -> Element {
         state.is_anonymous = true;
         state.font_family = el.imp().content.borrow().font_family.clone();
     }
+    engine::mason().set_anonymous(text.node().id(), true);
     runs::copy_text_style(el.style().0, engine::style_mut(&text.node()));
     text
 }

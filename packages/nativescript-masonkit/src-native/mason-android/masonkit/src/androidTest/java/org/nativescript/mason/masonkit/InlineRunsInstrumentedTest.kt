@@ -112,6 +112,32 @@ class InlineRunsInstrumentedTest {
   }
 
   @Test
+  fun aFloatSitsBesideItsLineAndTheTextWraps() {
+    val mason = Mason()
+    val div = blockDiv(mason)
+    val heading = block(mason).apply { style.size = Size(Dimension.Points(300f), Dimension.Points(30f)) }
+    val pin = block(mason).apply {
+      style.float = org.nativescript.mason.masonkit.enums.Float.Right
+      style.size = Size(Dimension.Points(80f), Dimension.Points(12f))
+    }
+    div.append(heading)
+    div.append("one ")
+    div.append(pin)
+    div.append("two")
+    Assert.assertEquals(3, div.node.children.size)
+    div.applyLayoutFlat(div.node, div.computeAndLayout(300f, -1f))
+    val line = div.node.children[1]
+    Assert.assertEquals(listOf(220f, 30f, 30f), listOf(pin.node.computedX, pin.node.computedY, line.computedY))
+    val floats = (line.view as TextView).engine.floatExclusions()
+    Assert.assertEquals(listOf(220f, 0f, 300f, 12f, 2f), floats?.toList())
+
+    pin.style.float = org.nativescript.mason.masonkit.enums.Float.None
+    Assert.assertEquals(4, div.node.children.size)
+    pin.style.float = org.nativescript.mason.masonkit.enums.Float.Left
+    Assert.assertEquals(3, div.node.children.size)
+  }
+
+  @Test
   fun outOfFlowChildStaysInTheLine() {
     val mason = Mason()
     val div = blockDiv(mason)
