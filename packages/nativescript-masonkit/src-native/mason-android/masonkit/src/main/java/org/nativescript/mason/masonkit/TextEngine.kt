@@ -2776,6 +2776,19 @@ class TextEngine(val container: TextContainer) {
   internal var outOfFlow: List<Node> = emptyList()
     private set
 
+  /** A container added under a styled ancestor is told of no change: its paint still has the default font. */
+  private fun syncInheritedFont() {
+    val paint = (container as? TextView)?.paint ?: return
+    val size = TypedValue.applyDimension(
+      TypedValue.COMPLEX_UNIT_SP, style.resolvedFontSize, node.mason.displayMetrics(container as TextView)
+    )
+    val face = style.resolvedFontFace.resolvedTypeface ?: paint.typeface
+    if (paint.textSize == size && paint.typeface === face) return
+    paint.textSize = size
+    paint.typeface = face
+    style.invalidateInheritedTextCaches()
+  }
+
   // When building attributed string, walk tree and apply current styles
   // [nested] builds a flattened child's piece, which the outer flow collapses as a whole.
   private fun buildAttributedString(nested: Boolean = false): SpannableStringBuilder {
@@ -2793,6 +2806,7 @@ class TextEngine(val container: TextContainer) {
     }
 
     isBuilding = true
+    syncInheritedFont()
 
     val composed = SpannableStringBuilder()
     var lifted: ArrayList<Node>? = null
