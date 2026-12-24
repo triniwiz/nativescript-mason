@@ -586,4 +586,15 @@ final class LayerPaintTests: XCTestCase {
     style.transform = "bogus(1)"
     XCTAssertEqual(style.getUInt8(StyleKeys.TRANSFORM_FLAGS), 0)
   }
+
+  func testAChangedGradientRepaints() throws {
+    let v = view(100, 40) { $0.background = "linear-gradient(red, blue)" }
+    v.layer.displayIfNeeded()
+    let layer = try gradientLayer(v)
+    let before = try XCTUnwrap(layer.colors as? [CGColor])
+    v.style.background = "linear-gradient(lime, white)"
+    XCTAssertTrue(v.layer.needsDisplay())
+    v.layer.displayIfNeeded()
+    XCTAssertNotEqual(try XCTUnwrap(layer.colors as? [CGColor]), before)
+  }
 }

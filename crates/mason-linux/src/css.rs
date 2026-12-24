@@ -113,7 +113,8 @@ pub struct CssState {
     pub brush_align: (i32, i32),
     pub layers: Vec<Layer>,
     pub shadows: Vec<Shadow>,
-    pub text_shadows: Vec<Shadow>,
+    /// None takes the nearest ancestor's.
+    pub text_shadows: Option<Vec<Shadow>>,
     pub filters: Vec<Filter>,
     pub backdrop: Vec<Filter>,
     /// 2D affine matrix [a, b, c, d, tx, ty].

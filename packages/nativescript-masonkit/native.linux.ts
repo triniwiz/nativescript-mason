@@ -146,6 +146,10 @@ function initGtk() {
 }
 
 export class Element extends PointerBase {
+  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
+    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
+  }
+
   private _style?: Style;
   private _values?: ArrayBuffer;
 
@@ -344,10 +348,6 @@ export class Text extends Element {
     mason_gtk_text_remove_inline_box(this, child);
   }
 
-  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
-    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
-  }
-
   SetFontFeatureSettings(value: string) {
     mason_gtk_text_set_feature_settings(this, value ?? '');
   }
@@ -406,10 +406,6 @@ class EditableElement extends Element {
 
   set Value(value: string) {
     mason_gtk_input_set_value(this, value ?? '');
-  }
-
-  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
-    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
   }
 
   get Placeholder(): string {

@@ -319,7 +319,7 @@ final class TextOrientationTests: XCTestCase {
       keptViews.append(root)
       let l = p.layout()
       XCTAssertEqual(CGFloat(vertical ? l.width : l.height) / scale, 12, accuracy: 0.01)
-      XCTAssertGreaterThan(p.engine.inkOverflow(), 0)
+      XCTAssertGreaterThan(p.engine.lineOverflow(), 0)
     }
   }
 

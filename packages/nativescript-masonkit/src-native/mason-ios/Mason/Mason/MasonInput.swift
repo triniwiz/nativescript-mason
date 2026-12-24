@@ -740,7 +740,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       if let font = font { placeholderAttrs[.font] = font }
 #if canImport(UIKit)
       // A UITextField takes a single shadow per character: the first, top-most CSS layer.
-      let shadow = style.textShadows.first?.nsShadow
+      let shadow = style.resolvedTextShadows.first?.nsShadow
       var textAttrs = passwordInput.defaultTextAttributes
       textAttrs[.shadow] = shadow
       passwordInput.defaultTextAttributes = textAttrs
@@ -754,7 +754,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       textInput.textAlignment = alignment
       textInput.placeholderLabel.textColor = placeholderColor
 #if canImport(UIKit)
-      textInput.textShadows = style.textShadows
+      textInput.textShadows = style.resolvedTextShadows
 #endif
     default:
       break
