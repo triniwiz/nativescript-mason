@@ -1711,7 +1711,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       val old = fontWeight
-      if (value != old) {
+      if (value != old || values.get(StyleKeys.FONT_WEIGHT_STATE) != StyleState.SET) {
         values.putInt(StyleKeys.FONT_WEIGHT, value.weight)
         values.put(StyleKeys.FONT_WEIGHT_STATE, StyleState.SET)
         // Weight lives in the buffer; only a face this style already owns needs it.
@@ -1729,7 +1729,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       val previous = fontStyle
-      if (previous != value) {
+      if (previous != value || values.get(StyleKeys.FONT_STYLE_STATE) != StyleState.SET) {
         // Buffer encoding: 0 normal, 1 italic, 2 oblique.
         val encoded: Byte = when (value) {
           FontStyle.Normal -> 0

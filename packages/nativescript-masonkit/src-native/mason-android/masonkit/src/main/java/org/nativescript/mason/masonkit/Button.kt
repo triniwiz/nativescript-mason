@@ -6,6 +6,8 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import org.nativescript.fontmanager.FontFace
+import org.nativescript.fontmanager.FontStyle
+import org.nativescript.fontmanager.FontWeight
 import org.nativescript.mason.masonkit.enums.BoxSizing
 import org.nativescript.mason.masonkit.enums.Display
 import org.nativescript.mason.masonkit.enums.TextAlign
@@ -77,6 +79,8 @@ class Button @JvmOverloads constructor(
           LengthPercentage.Points(x),
         )
         style.fontSize = Constants.DEFAULT_FONT_SIZE
+        style.fontWeight = FontWeight.Normal
+        style.fontStyle = FontStyle.Normal
         style.background = "#F0F0F0"
         style.border = "1 solid #767676"
         style.borderRadius = "4"

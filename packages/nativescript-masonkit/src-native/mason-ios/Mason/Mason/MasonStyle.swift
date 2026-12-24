@@ -2080,7 +2080,7 @@ public class MasonStyle: NSObject {
     set {
       prepareMut()
       let previous = fontStyle
-      if(previous != newValue){
+      if previous != newValue || getUInt8(StyleKeys.FONT_STYLE_STATE) != StyleState.SET {
         setInt8(StyleKeys.FONT_STYLE_TYPE, newValue.rawValue)
         setUInt8(StyleKeys.FONT_STYLE_STATE, StyleState.SET)
         // reset to slant 0
@@ -2172,11 +2172,11 @@ public class MasonStyle: NSObject {
         newWeightName = "700"
       case 800..<900:
         self.weight = .heavy
-        font.weight = .extraBold
+        newWeight = .extraBold
         newWeightName = "800"
       case 900..<1000:
         self.weight = .black
-        font.weight = .black
+        newWeight = .black
         newWeightName = "900"
       default:
         break
@@ -2273,7 +2273,7 @@ public class MasonStyle: NSObject {
           setFontWeight(weight, nil)
         }
       }
-      if previous != weightName {
+      if previous != weightName || getUInt8(StyleKeys.FONT_WEIGHT_STATE) != StyleState.SET {
         setInt32(StyleKeys.FONT_WEIGHT, Int32(font.weight.rawValue))
         setUInt8(StyleKeys.FONT_WEIGHT_STATE, StyleState.SET)
         invalidateResolvedFontCache()

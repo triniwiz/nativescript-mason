@@ -5,7 +5,7 @@ type Declarations = Record<string, string | number>;
 /** Browser spacing that `View.preflight` resets to zero. */
 const PREFLIGHT_RESET = /^(margin|padding)(-|$)/;
 
-/** The border, padding and background a browser draws form controls with. */
+/** The border, padding, background and font a browser draws form controls with. */
 export function controlStyle(block: number, inline: number, border: string, radius: number, background: string, align?: string): Declarations {
   const style: Declarations = {
     'padding-top': block,
@@ -18,6 +18,9 @@ export function controlStyle(block: number, inline: number, border: string, radi
     'border-bottom-right-radius': radius,
     'border-bottom-left-radius': radius,
     'background-color': background,
+    'font-size': '16px',
+    'font-weight': 'normal',
+    'font-style': 'normal',
   };
   if (align) style['text-align'] = align;
   return style;
