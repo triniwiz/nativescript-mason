@@ -28,6 +28,8 @@ namespace mason_visual
         winrt::xaml_composition::CompositionClip clip{ nullptr };
         winrt::xaml_composition::Visual visual{ nullptr };
         bool border{ false };
+        // The element's native content fills its border box, so the border has to paint over it.
+        bool borderOnTop{ false };
         winrt::xaml_composition::ShapeVisual borderVisual{ nullptr };
         winrt::xaml_composition::CompositionRoundedRectangleGeometry borderGeometry{ nullptr };
         float borderStroke{ 0.0f };

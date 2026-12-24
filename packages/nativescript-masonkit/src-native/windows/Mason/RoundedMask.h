@@ -524,7 +524,19 @@ namespace mason_mask
         }
     }
 
-    inline mucomp::CompositionBrush BorderBrush(mucomp::Compositor const& compositor, Border const& dips, float width, float height, float scale)
+    inline void PaintFill(ID2D1DeviceContext* context, float w, float h, mason_shape::Radii const& radii, uint32_t argb)
+    {
+        winrt::com_ptr<ID2D1Factory> factory;
+        context->GetFactory(factory.put());
+        auto path = mason_shape::Path(factory.get(), D2D1::RectF(0, 0, w, h), radii);
+        winrt::com_ptr<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(Color(argb), brush.put());
+        if (path) context->FillGeometry(path.get(), brush.get());
+    }
+
+    // `fill` paints under a border that isn't Patterned.
+    inline mucomp::CompositionBrush BorderBrush(mucomp::Compositor const& compositor, Border const& dips, float width, float height, float scale,
+        uint32_t fill = 0)
     {
         auto* device = DeviceFor(compositor);
         if (!device) return nullptr;
@@ -538,8 +550,13 @@ namespace mason_mask
                 [px](ID2D1DeviceContext* context, float w, float h) { PaintBorder(context, w, h, px); });
         }
         const Insets in = InsetsFor(px.radii, px.width);
-        auto brush = PaintedBrush(*device, KeyOf('b', px), in.left + in.right + 2.0f, in.top + in.bottom + 2.0f,
-            [px](ID2D1DeviceContext* context, float w, float h) { PaintBorder(context, w, h, px); });
+        struct FilledKey { Border border; uint32_t fill; } key{ px, fill };
+        auto brush = PaintedBrush(*device, KeyOf('b', key), in.left + in.right + 2.0f, in.top + in.bottom + 2.0f,
+            [px, fill](ID2D1DeviceContext* context, float w, float h)
+            {
+                if ((fill >> 24) != 0) PaintFill(context, w, h, px.radii, fill);
+                PaintBorder(context, w, h, px);
+            });
         if (!brush) return nullptr;
         return NineGrid(compositor, brush, in, scale);
     }
