@@ -280,7 +280,7 @@ pub fn reapply(el: &Element) {
 
 fn own_text(el: &Element) -> Option<String> {
     let text = crate::text::laid_out(el)?;
-    Some(text.chars().filter(|c| !matches!(c, '\u{FFFC}' | '\u{200B}' | '\u{AD}')).collect())
+    Some(text.chars().filter(|c| !matches!(c, '\u{FFFC}' | '\u{2064}' | '\u{200B}' | '\u{AD}')).collect())
 }
 
 fn text_of(widget: &gtk::Widget, out: &mut String) {

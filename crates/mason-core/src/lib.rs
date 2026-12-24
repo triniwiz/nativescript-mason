@@ -1046,6 +1046,20 @@ impl Mason {
         self.0.get_child_baseline(node)
     }
 
+    /// The margins of an inline element (top, right, bottom, left), logical sides and `calc()`
+    /// resolved, percentages against `basis`. A span drawn as part of its line is never laid out,
+    /// so the line makes room for them.
+    pub fn inline_margins(&self, node: Id, basis: f32) -> [f32; 4] {
+        use taffy::ResolveOrZero;
+        let inner = self.0.inner();
+        let Some(n) = inner.nodes.get(node) else {
+            return [0.0; 4];
+        };
+        let margin = n.style().get_margin_em(inner.margin_em_basis(node));
+        [margin.top, margin.right, margin.bottom, margin.left]
+            .map(|side| side.resolve_or_zero(Some(basis), crate::style::utils::resolve_calc))
+    }
+
     pub fn dirty(&self, node: Id) -> bool {
         self.0.dirty(node)
     }

@@ -289,8 +289,8 @@ public final class MasonTextSelection: NSObject {
 
   public static var text: String {
     selected.map { host in
-      let text = host.engine.selectableText.string as NSString
-      return parts(host).map { text.substring(with: $0) }.joined().replacingOccurrences(of: "\u{FFFC}", with: "")
+      let text = host.engine.selectableText
+      return parts(host).map { TextEngine.plainText(text.attributedSubstring(from: $0)) }.joined()
     }.joined(separator: "\n")
   }
 

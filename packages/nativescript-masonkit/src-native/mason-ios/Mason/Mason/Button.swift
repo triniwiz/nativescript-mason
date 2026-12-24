@@ -388,8 +388,7 @@ extension Button {
   /// The button's text, its accessible name as for <button> on the web.
   private var accessibilityText: String {
     if node.itemizesChildren { return node.descendantText }
-    return engine.buildAttributedString().string
-      .replacingOccurrences(of: "\u{FFFC}", with: "")
+    return TextEngine.plainText(engine.buildAttributedString())
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 

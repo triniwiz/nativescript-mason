@@ -1034,9 +1034,14 @@ public class MasonStyle: NSObject {
       node.onFlowTypeChanged()
       (node.view as? MasonUIView)?.invalidateDrawFlags()
     }
+    // These decide whether an inline element is a box of its own and the room it takes.
+    if changed.contains(MasonStyle.inlineBoxStates), !node.isAnonymous, let host = node.layoutParent?.textHost {
+      host.engine.invalidateInlineSegments()
+    }
   }
-  
-  
+
+  private static let inlineBoxStates = StateKeys.margin.union(.padding).union(.border).union(.size)
+
   private struct InvalidationState {
       let rawValue: UInt64
      

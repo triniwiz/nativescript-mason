@@ -617,6 +617,11 @@ bool mason_node_resnap_scroll(CMason *mason,
                               float *out);
 
 /**
+ * An inline element's margins (top, right, bottom, left) in px, percentages against `basis`.
+ */
+void mason_node_inline_margins(CMason *mason, CMasonNode *node, float basis, float *out);
+
+/**
  * How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
  * without the scrolling, once that is scrolled to the offset. `port` as for snapping.
  */

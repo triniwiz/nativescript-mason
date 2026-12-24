@@ -1626,6 +1626,23 @@ pub extern "C" fn mason_node_resnap_scroll(
     }
 }
 
+/// An inline element's margins (top, right, bottom, left) in px, percentages against `basis`.
+#[no_mangle]
+pub extern "C" fn mason_node_inline_margins(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    basis: f32,
+    out: *mut f32,
+) {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return;
+    }
+    unsafe {
+        let margins = (*mason).0.inline_margins((*node).0.id(), basis);
+        std::ptr::copy_nonoverlapping(margins.as_ptr(), out, 4);
+    }
+}
+
 /// How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
 /// without the scrolling, once that is scrolled to the offset. `port` as for snapping.
 #[no_mangle]

@@ -13,6 +13,34 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 const OBJECT: char = '\u{FFFC}';
+/// Stands for the room a nested element's margin takes: INVISIBLE PLUS has no ink and breaks lines
+/// like a letter, so `margin-left` stays with the word after it.
+const MARGIN: char = '\u{2064}';
+
+/// `text` without the characters that stand for boxes and margins.
+pub fn plain(text: &str) -> String {
+    text.replace([OBJECT, MARGIN], "")
+}
+
+/// A nested element's margins along the line it is part of.
+fn line_margins(el: &Element, avail: f32, vertical: bool) -> (f32, f32) {
+    let Some(node) = el.try_node() else { return (0.0, 0.0) };
+    let [top, right, bottom, left] = mason().inline_margins(node.id(), avail.max(0.0));
+    if vertical { (top, bottom) } else { (left, right) }
+}
+
+/// As tall as the text around it: a line height is spread around the run's own height.
+fn push_margin(b: &mut Built, host: &Element, width: f32) {
+    if width == 0.0 {
+        return;
+    }
+    let start = b.text.len() as u32;
+    b.text.push(MARGIN);
+    let metrics = host.pango_context().metrics(Some(&font_desc(&resolve_style(host))), None);
+    let (ascent, descent) = (metrics.ascent(), metrics.descent());
+    let room = pango::Rectangle::new(0, -ascent, (width * pango::SCALE as f32) as i32, ascent + descent);
+    insert(&b.attrs, pango::AttrShape::new(&room, &room), start, b.text.len() as u32);
+}
 pub(crate) const BASELINE_QUERY: f32 = -4.0;
 /// font-variant-numeric bits and the OpenType features they turn on.
 const NUMERIC_FEATURES: [(u8, &str); 8] = [
@@ -865,6 +893,7 @@ fn build(host: &Element, avail: f32) -> Built {
         b: &mut Built,
         prev_space: &mut bool,
         avail: f32,
+        sideways: bool,
         nested: bool,
     ) {
         let start = b.text.len() as u32;
@@ -897,7 +926,10 @@ fn build(host: &Element, avail: f32) -> Built {
                 }
                 Entry::Text(t) => {
                     let child_style = resolve_style(&t);
-                    walk(&t, &child_style, host_ws, b, prev_space, avail, true);
+                    let margins = line_margins(&t, avail, sideways);
+                    push_margin(b, el, margins.0);
+                    walk(&t, &child_style, host_ws, b, prev_space, avail, sideways, true);
+                    push_margin(b, el, margins.1);
                 }
                 Entry::Box(w) => {
                     if !w.is_visible() || crate::content::is_out_of_flow(&w) {
@@ -941,6 +973,7 @@ fn build(host: &Element, avail: f32) -> Built {
         &mut b,
         &mut prev_space,
         avail,
+        vertical(host).is_some(),
         false,
     );
     // trailing collapsible space

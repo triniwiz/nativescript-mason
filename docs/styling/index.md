@@ -127,6 +127,40 @@ button:active {
 }
 ```
 
+## Generated content
+
+`::before` and `::after` add a box as the first or last child of an element, styled by the rule and filled by `content`.
+
+```css
+.required::after {
+  content: ' *';
+  color: #dc2626;
+}
+
+.card {
+  position: relative;
+}
+
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background-color: #e11d48;
+}
+```
+
+`content` takes strings with CSS escapes, `attr(name)` with an optional fallback, `open-quote` and `close-quote`, and several of them in a row. `none` and `normal` generate nothing. The box is inline until you give it another `display`, inherits from its element, and is a flex or grid item when the element is a flex or grid container. State selectors work on the element: `.item:active::before`.
+
+- The generated boxes aren't in `childNodes`, and their text can't be selected.
+- `attr()` reads the property of that name on the element when the rule applies. Changing the property later doesn't update the text by itself.
+- Counters and `url()` aren't supported in `content`.
+- Form fields and images don't get generated boxes, as on the web.
+
+::: warning NativeScript core version
+This needs a version of NativeScript core whose CSS engine keeps `::before` and `::after` rules. Older versions drop them, and nothing is generated.
+:::
+
 ## Animations
 
 `@keyframes` and the `animation-*` properties come from NativeScript core, which plays opacity, background color, transforms, width and height. MasonKit adds `mask-position` and `mask-size` to the properties a keyframe can animate, interpolated per frame on the same timeline (delay, duration, iterations, timing functions and `animation-fill-mode` are honored).

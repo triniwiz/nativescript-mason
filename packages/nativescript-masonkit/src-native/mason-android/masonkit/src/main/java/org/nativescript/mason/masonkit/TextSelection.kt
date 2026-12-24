@@ -289,7 +289,7 @@ object TextSelection {
   @JvmStatic
   fun text(): String = selected.joinToString("\n") { host ->
     val text = host.selectableText()
-    parts(host).joinToString("") { text.substring(it.first, it.last + 1) }.replace(Constants.VIEW_PLACEHOLDER, "")
+    Constants.plainText(parts(host).joinToString("") { text.substring(it.first, it.last + 1) })
   }
 
   /** x, y, width and height of each box of the selection in the window, as space separated CSS px. */

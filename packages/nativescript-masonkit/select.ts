@@ -10,6 +10,10 @@ const isText = (node: any) => node?.nodeType === 3;
 
 /** An element inside a `<select>`: it only describes the menu, so it has no native view. */
 abstract class SelectPart extends ViewBase {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   declare disabled: boolean;
 
   constructor() {

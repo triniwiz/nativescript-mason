@@ -801,7 +801,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
 
   private var accessibilityText: String {
     if node.itemizesChildren { return type == .A ? node.descendantText : "" }
-    var text = engine.buildAttributedString().string.replacingOccurrences(of: "\u{FFFC}", with: "")
+    var text = TextEngine.plainText(engine.buildAttributedString())
     // A marker (list bullet, summary triangle) isn't part of the accessible name.
     let marker = engine.insideMarker
     if !marker.isEmpty, text.hasPrefix(marker) { text.removeFirst(marker.count) }

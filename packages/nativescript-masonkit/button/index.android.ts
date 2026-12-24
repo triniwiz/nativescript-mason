@@ -44,6 +44,7 @@ export class Button extends ButtonBase {
     const nativeView = this._view as org.nativescript.mason.masonkit.Button;
     if (nativeView) {
       nativeView.setTextContent(value);
+      this._restoreGenerated();
     }
   }
 

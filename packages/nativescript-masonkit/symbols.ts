@@ -8,6 +8,8 @@ export const isText_ = Symbol('[[isText]]');
 export const uaFontScale_ = Symbol('[[uaFontScale]]');
 export const isMasonView_ = Symbol('[[isMasonView]]');
 export const text_ = Symbol('[[text]]');
+// On a `::before` or `::after`.
+export const generated_ = Symbol('[[generated]]');
 export const isPlaceholder_ = Symbol('[[isPlaceholder]]');
 export const textNode_ = Symbol('[[textNode]]');
 export const textNodeIndex_ = Symbol('[[textNodeIndex]]');

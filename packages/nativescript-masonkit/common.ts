@@ -133,7 +133,7 @@ import {
 import { masonLayout } from './display-density';
 import type { DOMRect } from './dom-rect';
 import { boundingRect, clientRects, offsetBox, offsetParentOf } from './geometry';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, userSelect_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, generated_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, userSelect_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -141,6 +141,7 @@ import { compile } from './pseudo';
 import { applyAllAria, applyAria, defineAria, type AriaAttributes } from './aria';
 import { frameworkRegistry } from './framework-registry';
 import { reconcileTextRuns } from './text-runs';
+import './generated-content';
 import type { TextRunReconcileOptions } from './text-runs';
 
 const TRIM_BOTH: TextRunReconcileOptions = Object.freeze({ trimLeading: true, trimTrailing: true });
@@ -331,6 +332,8 @@ function findOwnerForNativeView(owner: any, nativeView: any): ViewBase | NSViewB
 
   const ownNativeView = nativeViewFor(owner);
   if (ownNativeView === nativeView || owner?.[native_] === nativeView) return owner;
+  // Generated elements aren't in the document: a hit on one is on its element.
+  if ((owner._before && nativeViewFor(owner._before) === nativeView) || (owner._after && nativeViewFor(owner._after) === nativeView)) return owner;
 
   // A recycling list keeps its rows apart from its children.
   for (const children of [owner._children ?? owner._viewChildren, owner._cells?.keys()]) {
@@ -831,6 +834,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         nativeView.mason_innerHTML = value;
       }
     }
+    this._restoreGenerated();
   }
 
   private _rememberNativeOwner(nativeView = nativeViewFor(this)) {
@@ -1717,20 +1721,70 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
   }
 
+  // Core's lifecycle and cascade walks, which take in the generated elements.
   public eachChild(callback: (child: NSViewBase) => boolean) {
-    this._eachViewChild(callback as never);
+    if (this._before && callback(this._before) === false) return;
+    if (this._eachViewChild(callback as never) && this._after) callback(this._after);
+  }
+
+  /** The `::before` and `::after` elements, once a rule may give them content. */
+  _before: any;
+  _after: any;
+
+  /** False for replaced elements and controls, which generate no content. */
+  get _hasGeneratedContent(): boolean {
+    return true;
+  }
+
+  _addGenerated(slot: '_before' | '_after', element: any) {
+    this[slot] = element;
+    element[isTextChild_] = !!this[isText_];
+    this._addView(element);
+  }
+
+  /** Puts a generated element into the native tree, or takes it out while it has no content. */
+  _placeGenerated(element: any, shown: boolean) {
+    if (!this._context || !element.nativeViewProtected || !!element._isAddedToNativeVisualTree === shown) return;
+    this._masonSettleNativeAdds();
+    if (shown) {
+      element._isAddedToNativeVisualTree = this._addViewToNativeVisualTree(element, -1);
+    } else {
+      this._removeViewFromNativeVisualTree(element);
+      element._isAddedToNativeVisualTree = false;
+    }
+    this.requestLayout();
+  }
+
+  /** Puts the generated elements back after native code replaced all the children. */
+  _restoreGenerated() {
+    for (const element of [this._before, this._after]) {
+      if (!element?._isAddedToNativeVisualTree) continue;
+      element._isAddedToNativeVisualTree = element._isMasonChild = false;
+      this._placeGenerated(element, true);
+    }
+  }
+
+  /** The native index after the last child, which is before a `::after`. */
+  private _nativeEnd(): number {
+    if (this._before?._isMasonChild || this._after?._isMasonChild) return this._nativeIndexFor(this._children.length);
+    return __WINDOWS__ || __LINUX__ ? -1 : this._children.length;
+  }
+
+  private _nativeSlot(index: number): number {
+    return this._before?._isMasonChild ? this._nativeIndexFor(index) : index;
   }
 
   // Live and allocation-free, like core's LayoutBase.eachChildView (walks run per view), and
   // likewise stopped by a callback that returns false.
-  private _eachViewChild(callback: (child: NSView) => unknown) {
+  private _eachViewChild(callback: (child: NSView) => unknown): boolean {
     const children = this._children;
     for (let i = 0, length = children.length; i < length; i++) {
       const child = children[i];
       if (child && !child[isPlaceholder_] && child instanceof NSView) {
-        if (callback(child) === false) return;
+        if (callback(child) === false) return false;
       }
     }
+    return true;
   }
 
   // Core's iOS requestLayout climbs to the Page and re-measures the whole tree in JS.
@@ -1966,14 +2020,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _masonAddChild(child: any) {
     if (!(child instanceof NSView)) this._masonSettleNativeAdds();
     if (child && child[isPlaceholder_] && child._view) {
+      const after = !!this._after?._isMasonChild;
       if (__ANDROID__) {
         //@ts-ignore
-        this._view.append(child._view);
+        if (after) this._view.addChildAt(child._view, this._nativeEnd());
+        //@ts-ignore
+        else this._view.append(child._view);
       }
 
       if (__APPLE__) {
         //@ts-ignore
-        this._view.mason_append(child._view);
+        if (after) this._view.mason_addChildAtElement(child._view, this._nativeEnd());
+        //@ts-ignore
+        else this._view.mason_append(child._view);
       }
 
       if (this[isText_]) {
@@ -1999,12 +2058,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         if (this._view) {
           if (__ANDROID__) {
             //@ts-ignore
-            this._view.addChildAt(child[text_] || '', this._children.length);
+            this._view.addChildAt(child[text_] || '', this._nativeEnd());
           }
 
           if (__APPLE__) {
             //@ts-ignore
-            this._view.mason_addChildAtText(child[text_] || '', this._children.length);
+            this._view.mason_addChildAtText(child[text_] || '', this._nativeEnd());
           }
         }
         this._children.push(child);
@@ -2013,12 +2072,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         if (this._view) {
           if (__ANDROID__) {
             //@ts-ignore
-            this._view.addChildAt(child[native_], this._children.length);
+            this._view.addChildAt(child[native_], this._nativeEnd());
           }
 
           if (__APPLE__) {
             //@ts-ignore
-            this._view.mason_addChildAtNode(child[native_], this._children.length);
+            this._view.mason_addChildAtNode(child[native_], this._nativeEnd());
           }
         }
         this._children.push(child);
@@ -2061,7 +2120,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // lazily (on `loaded`), so a raw `_children` index can run ahead of the
   // native children list and push the insert past the end.
   private _nativeIndexFor(atIndex: number) {
-    let index = 0;
+    let index = this._before?._isMasonChild ? 1 : 0;
     const max = Math.min(atIndex, this._children.length);
     for (let i = 0; i < max; i++) {
       const c: any = this._children[i];
@@ -2092,6 +2151,11 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   _nativeAttachIndex(child: any, atIndex: number): { jsIndex: number; nativeIndex: number } {
+    if (child[generated_]) {
+      this._attachCursor = undefined;
+      const at = child === this._before ? 0 : this._children.length;
+      return { jsIndex: at, nativeIndex: child === this._before ? 0 : this._nativeIndexFor(at) };
+    }
     const proxy = this._hoistingProxy(child);
     if (proxy) {
       // Core offsets a passthrough host's children by the host's own slot only under a
@@ -2127,7 +2191,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // Windows attaches element children on load with no index, after text runs that attached
   // straight away, so an append would land them after text that comes later.
   _windowsNativeIndexOf(child: any, atIndex: number): number {
-    if (this._hoistingProxy(child)) return this._nativeAttachIndex(child, atIndex).nativeIndex;
+    if (child[generated_] || this._hoistingProxy(child)) return this._nativeAttachIndex(child, atIndex).nativeIndex;
     if (atIndex >= 0) return atIndex;
     const slot = this._children.indexOf(child);
     return slot >= 0 ? this._nativeIndexFor(slot) : atIndex;
@@ -2184,12 +2248,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
       if (__ANDROID__) {
         //@ts-ignore
-        this._view.replaceChildAt(child._view, atIndex);
+        this._view.replaceChildAt(child._view, this._nativeSlot(atIndex));
       }
 
       if (__APPLE__) {
         //@ts-ignore
-        this._view.mason_replaceChildAtElement(child._view, atIndex);
+        this._view.mason_replaceChildAtElement(child._view, this._nativeSlot(atIndex));
       }
 
       if (__WINDOWS__ || __LINUX__) {
@@ -2207,12 +2271,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         if (this._view) {
           if (__ANDROID__) {
             //@ts-ignore
-            this._view.replaceChildAt(child[text_] || '', atIndex);
+            this._view.replaceChildAt(child[text_] || '', this._nativeSlot(atIndex));
           }
 
           if (__APPLE__) {
             //@ts-ignore
-            this._view.mason_replaceChildAtText(child[text_] || '', atIndex);
+            this._view.mason_replaceChildAtText(child[text_] || '', this._nativeSlot(atIndex));
           }
         }
         if (this._children.length >= atIndex) {
@@ -2539,9 +2603,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _nativeReplaceChild(textNode: any, index: number) {
     this._masonSettleNativeAdds();
     //@ts-ignore
-    if (__ANDROID__) this._view.replaceChildAt(textNode, index);
+    if (__ANDROID__) this._view.replaceChildAt(textNode, this._nativeSlot(index));
     //@ts-ignore
-    if (__APPLE__) this._view.mason_replaceChildAtNode(textNode, index);
+    if (__APPLE__) this._view.mason_replaceChildAtNode(textNode, this._nativeSlot(index));
     if (__WINDOWS__ || __LINUX__) {
       this._windowsRemoveSlot(index);
       this._windowsInsertContent(textNode, this._nativeIndexFor(index));
@@ -2596,7 +2660,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
     switch (operation.type) {
       case 'add':
-        this._nativeAddChild(textNode, __WINDOWS__ || __LINUX__ ? -1 : this._children.length);
+        this._nativeAddChild(textNode, this._nativeEnd());
         //@ts-ignore
         this._children.push({ ...entry, [textNodeIndex_]: this._children.length });
         break;
@@ -4523,6 +4587,10 @@ export const srcProperty = new Property<ImageBase, string>({
 });
 
 export class ImageBase extends ViewBase {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   src: string;
   private _alt: string | undefined;
 
