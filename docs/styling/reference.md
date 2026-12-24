@@ -58,7 +58,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `grid-lanes-direction` | `normal`, `row`, `column` | no | | [Grid](/styling/grid#grid-lanes) |
 | `grid`, `grid-template` | `<rows> / <columns>`, `"areas" <row> ... / <columns>`, `auto-flow` forms, `none` | no | Shorthands | [Grid](/styling/grid) |
 | `grid-template-areas` | quoted area strings | no | | [Grid](/styling/grid) |
-| `grid-template-columns`, `grid-template-rows` | track lists, `repeat()`, `minmax()`, `fr`, `auto-fill`, `auto-fit` | no | | [Grid](/styling/grid) |
+| `grid-template-columns`, `grid-template-rows` | track lists, `repeat()`, `minmax()`, `fr`, `auto-fill`, `auto-fit`, `subgrid` | no | | [Grid](/styling/grid) |
 | `height`, `width` | `auto`, length, percentage, `min-content`, `max-content`, `fit-content`, `fit-content(<length>)`, `stretch` | no | | [Box model](/styling/box-model) |
 | `hyphens` | `none`, `manual`, `auto` | yes | | [Typography](/styling/typography#hyphens) |
 | `inline-size`, `min-inline-size`, `max-inline-size` | as `width`, `min-width`, `max-width` | no | Logical: the width in horizontal text, the height in vertical text | [Box model](/styling/box-model#logical-properties) |

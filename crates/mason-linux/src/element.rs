@@ -792,6 +792,9 @@ impl Element {
                     );
                 }
             }
+            if mason().moves_children(node.id()) {
+                c.queue_allocate();
+            }
             allocate_widget(
                 &c,
                 l.location.x,

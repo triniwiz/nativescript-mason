@@ -35,11 +35,12 @@ use style_atoms::Atom;
 use taffy::{
     AbsoluteAxis, AlignContent, AlignItems, AlignSelf, BlockContainerStyle, BlockItemStyle,
     BoxGenerationMode, BoxSizing, Clear, CompactLength, CoreStyle, Dimension, Direction, Display,
-    FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
-    FitTolerance, GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridLanesDirection, GridItemStyle, GridPlacement,
-    GridTemplateArea, GridTemplateComponent, GridTemplateRepetition, JustifyContent, JustifyItems,
-    JustifySelf, LengthPercentage, LengthPercentageAuto, Line, Point, Position, Rect, Size,
-    TextAlign, TrackSizingFunction,
+    FitTolerance, FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
+    GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridItemStyle,
+    GridLanesDirection, GridPlacement, GridTemplateArea, GridTemplateComponent,
+    GridTemplateRepetition, JustifyContent, JustifyItems, JustifySelf, LengthPercentage,
+    LengthPercentageAuto, Line, Point, Position, Rect, Size, SubgridTemplate, TextAlign,
+    TrackSizingFunction,
 };
 
 pub mod arena;
@@ -982,6 +983,9 @@ pub(crate) struct GridStyle {
     pub(crate) grid_template_areas_raw: Atom,
     pub(crate) grid_template_column_names: Vec<Vec<Atom>>,
     pub(crate) grid_template_row_names: Vec<Vec<Atom>>,
+    /// Set instead of the tracks and names when the axis is a `subgrid`.
+    pub(crate) subgrid_columns: Option<Box<SubgridTemplate<Atom>>>,
+    pub(crate) subgrid_rows: Option<Box<SubgridTemplate<Atom>>>,
 }
 
 struct DefaultGrid(GridStyle);
@@ -1053,6 +1057,13 @@ impl PartialEq for NonBufferStyleSnapshot {
 impl Style {
     pub(crate) fn non_buffer_snapshot(&self) -> NonBufferStyleSnapshot {
         NonBufferStyleSnapshot(self.grid.clone())
+    }
+
+    #[inline]
+    pub(crate) fn has_grid_tracks(&self) -> bool {
+        let grid = self.grid();
+        (!grid.grid_template_rows.is_empty() || !grid.grid_template_columns.is_empty())
+            && matches!(self.get_display(), Display::Grid | Display::GridLanes)
     }
 
     #[inline]
@@ -2483,6 +2494,26 @@ impl Style {
         }
     }
 
+    /// Whether a `subgrid` template applies: not to a grid that is laid out independently of its parent.
+    pub(crate) fn can_be_subgrid(&self) -> bool {
+        self.get_display() == Display::Grid
+            && self.size_containment() == 0
+            && !self.get_position().is_out_of_flow()
+    }
+
+    /// Whether each gap is `normal`, which a subgrid takes from its parent. A gap of zero set by the
+    /// author is written as -0.
+    pub fn gap_is_normal(&self) -> Size<bool> {
+        let data = self.data();
+        let is_normal = |type_, value| {
+            get_style_data_i8(data, type_) == 0 && get_style_data_f32(data, value).to_bits() == 0
+        };
+        Size {
+            width: is_normal(StyleKeys::GAP_COLUMN_TYPE, StyleKeys::GAP_COLUMN_VALUE),
+            height: is_normal(StyleKeys::GAP_ROW_TYPE, StyleKeys::GAP_ROW_VALUE),
+        }
+    }
+
     pub fn set_gap(&mut self, value: Size<LengthPercentage>) {
         self.prepare_mut();
         self.set_calc_lengths(&[(StyleKeys::GAP_ROW_CALC_LENGTH, value.height.into_raw()), (StyleKeys::GAP_COLUMN_CALC_LENGTH, value.width.into_raw())]);
@@ -2948,14 +2979,26 @@ impl Style {
     }
 
     pub fn set_grid_template_rows_css(&mut self, value: &str) {
+        if crate::utils::is_subgrid_template(value) {
+            if let Some(template) = crate::utils::parse_subgrid(value) {
+                let grid = self.grid_mut();
+                grid.grid_template_rows = vec![];
+                grid.grid_template_row_names = vec![];
+                grid.grid_template_rows_raw = Some(Atom::from(value));
+                grid.subgrid_rows = Some(Box::new(template));
+            }
+            return;
+        }
         if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_rows = vec![];
             self.grid_mut().grid_template_row_names = vec![];
             self.grid_mut().grid_template_rows_raw = None;
+            self.grid_mut().subgrid_rows = None;
         } else if let Ok(template) =
             crate::utils::parse_grid_template(value, self.get_device_scale())
         {
             self.grid_mut().grid_template_rows = template.0;
+            self.grid_mut().subgrid_rows = None;
             self.grid_mut().grid_template_row_names = template.1;
             self.grid_mut().grid_template_rows_raw = Some(Atom::from(value));
         }
@@ -2965,14 +3008,26 @@ impl Style {
     }
 
     pub fn set_grid_template_columns_css(&mut self, value: &str) {
+        if crate::utils::is_subgrid_template(value) {
+            if let Some(template) = crate::utils::parse_subgrid(value) {
+                let grid = self.grid_mut();
+                grid.grid_template_columns = vec![];
+                grid.grid_template_column_names = vec![];
+                grid.grid_template_columns_raw = Some(Atom::from(value));
+                grid.subgrid_columns = Some(Box::new(template));
+            }
+            return;
+        }
         if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_columns = vec![];
             self.grid_mut().grid_template_column_names = vec![];
             self.grid_mut().grid_template_columns_raw = None;
+            self.grid_mut().subgrid_columns = None;
         } else if let Ok(template) =
             crate::utils::parse_grid_template(value, self.get_device_scale())
         {
             self.grid_mut().grid_template_columns = template.0;
+            self.grid_mut().subgrid_columns = None;
             self.grid_mut().grid_template_column_names = template.1;
             self.grid_mut().grid_template_columns_raw = Some(Atom::from(value));
         }

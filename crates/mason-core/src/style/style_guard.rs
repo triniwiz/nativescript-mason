@@ -7,17 +7,19 @@ use std::ops::Deref;
 use style_atoms::Atom;
 use taffy::{
     AbsoluteAxis, AlignContent, AlignItems, AlignSelf, BlockContainerStyle, BlockItemStyle,
-    BoxGenerationMode, BoxSizing, Clear, CoreStyle, Dimension, Direction, Display, FlexDirection,
-    FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float, GenericGridTemplateComponent,
-    FitTolerance, GridAutoFlow, GridContainerStyle, GridLanesDirection, GridItemStyle, GridPlacement, GridTemplateArea,
-    GridTemplateComponent, GridTemplateRepetition, JustifyContent, LengthPercentage,
-    LengthPercentageAuto, Line, Point, Position, Rect, Size, TextAlign, TrackSizingFunction,
+    BoxGenerationMode, BoxSizing, Clear, CoreStyle, Dimension, Direction, Display, FitTolerance,
+    FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
+    GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridItemStyle,
+    GridLanesDirection, GridPlacement, GridTemplateArea, GridTemplateComponent,
+    GridTemplateRepetition, JustifyContent, LengthPercentage, LengthPercentageAuto, Line, Point,
+    Position, Rect, Size, SubgridTemplate, TextAlign, TrackSizingFunction,
 };
 
 /// `.1` is the frame the asking algorithm runs in: sides and sizes are read in it, so a
 /// vertical container's algorithm sees its inline axis as x (see `writing_mode`).
 /// `.2` is the font size (CSS px) the node's `em` margins resolve against.
 /// `.3` is the width a stretched layout root fills, standing in for its auto width.
+/// `.5` is whether the node's writing mode is that of the frame.
 /// `.4` tells buttons and images, which keep their own width as blocks, from other elements.
 pub struct StyleGuard<'a>(
     pub(crate) MappedRwLockReadGuard<'a, RawRwLock, Style>,
@@ -25,6 +27,7 @@ pub struct StyleGuard<'a>(
     pub(crate) f32,
     pub(crate) Option<f32>,
     pub(crate) NodeType,
+    pub(crate) bool,
 );
 
 impl<'a> Deref for StyleGuard<'a> {
@@ -351,6 +354,11 @@ impl<'a> GridContainerStyle for StyleGuard<'a> {
     }
 
     #[inline(always)]
+    fn gap_is_normal(&self) -> Size<bool> {
+        Style::gap_is_normal(self)
+    }
+
+    #[inline(always)]
     fn align_content(&self) -> AlignContent {
         self.get_align_content().unwrap_or(AlignContent::NORMAL)
     }
@@ -392,6 +400,30 @@ impl<'a> taffy::OofItemStyle for StyleGuard<'a> {
 }
 
 impl<'a> GridItemStyle for StyleGuard<'a> {
+    #[inline(always)]
+    fn is_subgrid(&self) -> Size<bool> {
+        let grid = self.grid();
+        let is_subgrid = Size {
+            width: grid.subgrid_columns.is_some(),
+            height: grid.subgrid_rows.is_some(),
+        };
+        if !(is_subgrid.width || is_subgrid.height) || !self.5 || !self.can_be_subgrid() {
+            return Size {
+                width: false,
+                height: false,
+            };
+        }
+        is_subgrid
+    }
+
+    fn subgrid(&self) -> Size<Option<SubgridTemplate<Atom>>> {
+        let grid = self.grid();
+        Size {
+            width: grid.subgrid_columns.as_deref().cloned(),
+            height: grid.subgrid_rows.as_deref().cloned(),
+        }
+    }
+
     #[inline(always)]
     fn grid_row(&self) -> Line<GridPlacement<Atom>> {
         self.get_grid_row()

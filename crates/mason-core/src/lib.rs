@@ -903,6 +903,12 @@ impl Mason {
         self.compute_layout(node_id, Size::min_content());
     }
 
+    /// See `TreeInner::moves_children`: a host that skips boxes whose own layout didn't change has to
+    /// place the children of this one again.
+    pub fn moves_children(&self, node_id: Id) -> bool {
+        self.0.inner().moves_children(node_id)
+    }
+
     /// See `Tree::set_stretch_root`: a list row fills the row width like a block-level box.
     pub fn set_stretch_root(&mut self, node_id: Id, value: bool) {
         self.0.set_stretch_root(node_id, value);

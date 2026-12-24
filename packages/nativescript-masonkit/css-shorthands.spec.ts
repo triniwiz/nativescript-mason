@@ -427,6 +427,7 @@ describe('MasonKit-owned shorthands', () => {
     ['"a a" 40px "b c" / 1fr 2fr', ['40px auto', '1fr 2fr', '"a a" "b c"']],
     ['[top] "a" 1fr [mid end] [start] "b" auto [bottom] / auto', ['[top] 1fr [mid end start] auto [bottom]', 'auto', '"a" "b"']],
     ['"a" [x] "b"', ['auto [x] auto', 'none', '"a" "b"']],
+    ['subgrid [a] repeat(auto-fill, [b c]) / subgrid', ['subgrid [a] repeat(auto-fill, [b c])', 'subgrid', 'none']],
   ])('grid-template: %s', (value, parts) => {
     expect(splitGridTemplate(value)).toEqual(parts);
   });

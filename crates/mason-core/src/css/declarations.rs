@@ -301,9 +301,20 @@ fn css_px<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, Len> {
     .ok_or_else(|| location.new_custom_error(()))
 }
 
-/// One or two gap values; `calc` also takes calc() sums.
-fn gap_pair<'i>(i: &mut Parser<'i, '_>, calc: bool) -> Result<(CalcValue, Option<CalcValue>), ParseError<'i, ()>> {
-    let one = |i: &mut Parser<'i, '_>| if calc { value_calc(i, false) } else { value(i, false).map(CalcValue::Plain) };
+/// One or two gap values, `None` for `normal`; `calc` also takes calc() sums.
+fn gap_pair<'i>(
+    i: &mut Parser<'i, '_>,
+    calc: bool,
+) -> Result<(Option<CalcValue>, Option<Option<CalcValue>>), ParseError<'i, ()>> {
+    let one = |i: &mut Parser<'i, '_>| {
+        if i.try_parse(|i| i.expect_ident_matching("normal")).is_ok() {
+            Ok(None)
+        } else if calc {
+            value_calc(i, false).map(Some)
+        } else {
+            value(i, false).map(|v| Some(CalcValue::Plain(v)))
+        }
+    };
     let first = one(i)?;
     let second = i.try_parse(one).ok();
     Ok((first, second))
@@ -454,7 +465,12 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             if name != "gap" && parts.1.is_some() {
                 return Some(0);
             }
-            let encode = |v: CalcValue| lp_codes_calc(encode_calc(v, basis));
+            // -0 is a zero the author wrote, see `Style::gap_is_normal`.
+            let encode = |v: Option<CalcValue>| match v.map(|v| lp_codes_calc(encode_calc(v, basis))) {
+                None => (0, 0.0, 0.0),
+                Some((0, 0.0, _)) => (0, -0.0, 0.0),
+                Some(code) => code,
+            };
             let first = encode(parts.0);
             let second = parts.1.map_or(first, encode);
             if name != "column-gap" {

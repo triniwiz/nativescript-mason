@@ -20,12 +20,11 @@ use style_atoms::Atom;
 use taffy::tree::DetailedLayoutInfo;
 use taffy::{
     compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_lanes_layout,
-    compute_grid_layout,
-    compute_hidden_layout, compute_leaf_layout, compute_root_layout, round_layout, style::Clear,
-    AvailableSpace, BlockContext, CacheTree, ClearState, CoreStyle, DetailedGridInfo, Display,
-    Float, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
-    MaybeResolve, NodeId, PrintTree, Rect, ResolveOrZero, RoundTree, Size, SizingMode,
-    TraversePartialTree, TraverseTree,
+    compute_grid_layout, compute_hidden_layout, compute_leaf_layout, compute_root_layout,
+    round_layout, style::Clear, AbsoluteAxis, AvailableSpace, BlockContext, CacheTree, ClearState, CoreStyle,
+    DetailedGridInfo, Display, Float, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput,
+    LayoutPartialTree, MaybeResolve, NodeId, PrintTree, Rect, ResolveOrZero, RoundTree, Size,
+    SizingMode, SubgridTracks, TraversePartialTree, TraverseTree,
 };
 
 new_key_type! {
@@ -135,6 +134,34 @@ impl TreeInner {
             current = self.parents.get(parent).copied().flatten();
         }
         current
+    }
+
+    /// Whether the grid takes its columns or its rows from its parent.
+    fn is_subgrid(&self, id: Id, is_columns: bool) -> bool {
+        let Some(node) = self.nodes.get(id) else {
+            return false;
+        };
+        let style = node.style();
+        let template = if is_columns {
+            &style.grid().subgrid_columns
+        } else {
+            &style.grid().subgrid_rows
+        };
+        if template.is_none() || !style.can_be_subgrid() {
+            return false;
+        }
+        let parent = self.box_parent(id).and_then(|id| self.nodes.get(id));
+        parent.is_some_and(|parent| {
+            parent.style().get_display() == Display::Grid
+                && (!self.has_writing_modes
+                    || node.cached_writing_mode == parent.cached_writing_mode)
+        })
+    }
+
+    /// Whether the box's children can move while its own layout stays the same and nothing in it is
+    /// dirty: a subgrid's tracks are sized by its parent.
+    pub(crate) fn moves_children(&self, id: Id) -> bool {
+        self.is_contents(id) || self.is_subgrid(id, true) || self.is_subgrid(id, false)
     }
 
     fn collect_boxes(&self, id: Id, boxes: &mut Vec<Id>) {
@@ -755,6 +782,8 @@ pub(crate) struct DetailedLayout {
     map: SecondaryMap<Id, DetailedLayoutInfo<Atom>>,
     /// Handed out by reference for nodes with nothing recorded.
     none: DetailedLayoutInfo<Atom>,
+    /// The columns and rows each subgrid was last given by its parent grid.
+    subgrids: SecondaryMap<Id, [Option<SubgridTracks<Atom>>; 2]>,
 }
 
 impl Default for DetailedLayout {
@@ -762,6 +791,7 @@ impl Default for DetailedLayout {
         Self {
             map: SecondaryMap::new(),
             none: DetailedLayoutInfo::None,
+            subgrids: SecondaryMap::new(),
         }
     }
 }
@@ -900,7 +930,8 @@ impl Tree {
     /// Style handed to taffy, read in the frame of the algorithm asking for it.
     #[inline(always)]
     fn style_guard(&self, node_id: NodeId) -> StyleGuard<'_> {
-        let (em_basis, width, type_) = {
+        let frame = crate::writing_mode::current_frame();
+        let (em_basis, width, type_, in_frame) = {
             let inner = self.inner();
             let id: Id = node_id.into();
             let type_ = inner
@@ -911,14 +942,19 @@ impl Tree {
                 .root_stretch
                 .filter(|(root, _)| *root == id)
                 .map(|(_, w)| w);
-            (inner.margin_em_basis(id), width, type_)
+            let in_frame = !inner.has_writing_modes
+                || inner.nodes.get(id).is_some_and(|node| {
+                    LayoutFrame::from_writing_mode(node.cached_writing_mode) == frame
+                });
+            (inner.margin_em_basis(id), width, type_, in_frame)
         };
         StyleGuard(
             self.style_from_id(node_id),
-            crate::writing_mode::current_frame(),
+            frame,
             em_basis,
             width,
             type_,
+            in_frame,
         )
     }
 
@@ -3533,6 +3569,30 @@ impl taffy::LayoutGridContainer for Tree {
         self.style_guard(child_node_id)
     }
 
+    #[inline]
+    fn subgrid_tracks(&self, node_id: NodeId, axis: AbsoluteAxis) -> Option<SubgridTracks<Atom>> {
+        let id: Id = node_id.into();
+        let tracks = self.3.subgrids.get(id)?[axis as usize].as_ref()?;
+        self.inner()
+            .is_subgrid(id, axis == AbsoluteAxis::Horizontal)
+            .then(|| tracks.clone())
+    }
+
+    fn set_subgrid_tracks(
+        &mut self,
+        node_id: NodeId,
+        axis: AbsoluteAxis,
+        tracks: SubgridTracks<Atom>,
+    ) {
+        let id: Id = node_id.into();
+        if let Some(entry) = self.3.subgrids.entry(id) {
+            entry.or_default()[axis as usize] = Some(tracks);
+        }
+        let uid = self.inner().uid;
+        self.node_from_id_mut(node_id).cache.clear();
+        block_measure_cache().remove(&block_key(uid, id));
+    }
+
     fn set_detailed_grid_info(
         &mut self,
         node_id: NodeId,
@@ -3616,6 +3676,9 @@ impl LayoutBlockContainer for Tree {
                     .boxes(id)
                     .map(|children| !children.is_empty())
                     .unwrap_or(false);
+                // The tracks of an empty grid still give it a size.
+                let has_children = has_children
+                    || (!node.has_measure && !node.is_text_container() && style.has_grid_tracks());
 
                 (
                     has_children,

@@ -4289,111 +4289,64 @@ export class Style {
 
   set gap(value: string) {
     if (typeof value === 'string') {
-      const values = value.split(/\s+/).filter((item) => item.trim().length !== 0);
-
-      const length = values.length;
-      if (length === 0) {
+      const [row, column = row] = value.split(/\s+/).filter((item) => item.length !== 0);
+      if (row === undefined) {
         return;
       }
-
-      if (length === 1) {
-        const row = values[0];
-        this.rowGap = CoreLength.parse(row) as never;
-        this.columnGap = CoreLength.parse(row) as never;
-      }
-
-      if (length > 1) {
-        const row = values[0];
-        const column = values[1];
-        this.rowGap = CoreLength.parse(row) as never;
-        this.columnGap = CoreLength.parse(column) as never;
-      }
+      const parse = (text: string) => (text === 'normal' ? text : CoreLength.parse(text)) as Length;
+      this.rowGap = parse(row);
+      this.columnGap = parse(column);
     }
   }
 
   get rowGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_ROW_TYPE);
-    const value = getFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE);
+    const value = getFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE) + 0;
     return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH);
   }
 
-  set rowGap(value: Length) {
-    switch (typeof value) {
-      case 'string': {
-        this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, dim.value);
-        if (dim.length !== undefined) this.setCalcLength(StyleKeys.GAP_ROW_CALC_LENGTH, dim.length, StyleWriteProperty.RowGap, value);
-        break;
-      }
-      case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 0);
-        setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, layout.toDevicePixels(value));
-        break;
-      case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, value.value);
-            break;
-        }
-        break;
-    }
-
-    this.commitState(StateKeys.GAP);
+  set rowGap(value: Length | 'normal') {
+    this.setGap(StyleKeys.GAP_ROW_TYPE, StyleKeys.GAP_ROW_VALUE, StyleKeys.GAP_ROW_CALC_LENGTH, StyleWriteProperty.RowGap, value);
   }
 
   get columnGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE);
-    const value = getFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE);
+    const value = getFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE) + 0;
     return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH);
   }
 
-  set columnGap(value: Length) {
+  set columnGap(value: Length | 'normal') {
+    this.setGap(StyleKeys.GAP_COLUMN_TYPE, StyleKeys.GAP_COLUMN_VALUE, StyleKeys.GAP_COLUMN_CALC_LENGTH, StyleWriteProperty.ColumnGap, value);
+  }
+
+  private setGap(typeKey: StyleKeys, valueKey: StyleKeys, calcKey: StyleKeys, property: StyleWriteProperty, value: Length | 'normal') {
+    // 0 is `normal`, which a subgrid takes from its parent; a gap of zero is stored as -0.
+    const write = (type: number, amount: number) => {
+      this.prepareMut();
+      setInt8(this.style_view, typeKey, type);
+      setFloat32(this.style_view, valueKey, amount === 0 ? -0 : amount);
+    };
     switch (typeof value) {
       case 'string': {
-        this.prepareMut();
+        if (value.trim() === 'normal') {
+          this.prepareMut();
+          setInt8(this.style_view, typeKey, 0);
+          setFloat32(this.style_view, valueKey, 0);
+          break;
+        }
         const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, dim.value);
-        if (dim.length !== undefined) this.setCalcLength(StyleKeys.GAP_COLUMN_CALC_LENGTH, dim.length, StyleWriteProperty.ColumnGap, value);
+        write(dim.type, dim.value);
+        if (dim.length !== undefined) this.setCalcLength(calcKey, dim.length, property, value);
         break;
       }
       case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 0);
-        setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, layout.toDevicePixels(value));
+        write(0, layout.toDevicePixels(value));
         break;
       case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, value.value);
-            break;
+        if (value.unit === '%') {
+          write(1, value.value);
+        } else if (value.unit === 'dip' || value.unit === 'px') {
+          write(0, layout.toDevicePixels(value.value));
         }
         break;
     }

@@ -1042,6 +1042,21 @@ again, so running keyframes aren't restarted.
 Size containment is in the engine: `CONTAIN` in the style buffer, `contain_size` in `tree.rs`
 gives a box its empty size where its content would have set it. Vertical boxes aren't contained.
 
+## Subgrid
+
+The work is in our taffy fork (`compute/grid/subgrid.rs`): the parent places the items of its
+subgrids, lends them to its own track sizing, and hands each subgrid the sized tracks through
+`subgrid_tracks` / `set_subgrid_tracks` in `tree.rs`. `TreeInner::is_subgrid` decides whether a
+template of `subgrid` counts. Template strings reach the core as they were written, so no platform
+parses them.
+
+- `gap: normal` is +0 in the style buffer and a gap of zero is -0 (`Style::gap_is_normal`): every
+  gap setter has to keep them apart.
+- The items of a subgrid can move while its own box stays the same and nothing in it is dirty. A
+  host that skips such boxes asks `moves_children` and places its children again (GTK; WinUI's
+  arrange pass does the same).
+- `tests/data/grid_pages.txt` holds grids with the rects Chrome gives them, for `grid_pages.rs`.
+
 ## SVG background images
 
 `url("data:image/svg+xml,...")` images (and local `.svg` files) are drawn by a small static-SVG
