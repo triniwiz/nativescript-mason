@@ -79,6 +79,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `max-height`, `max-width`, `min-height`, `min-width` | `auto`, length, percentage, `min-content`, `max-content`, `fit-content`, `fit-content(<length>)`, `stretch` | no | | [Box model](/styling/box-model) |
 | `object-fit` | `fill`, `contain`, `cover`, `none`, `scale-down` | no | Images | [Effects](/styling/effects#object-fit-and-object-position) |
 | `object-position` | keywords, lengths, percentages | no | Images | [Effects](/styling/effects#object-fit-and-object-position) |
+| `mix-blend-mode` | `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity` | no | Not on Windows yet; needs Android 10 (API 29) for most modes | [Effects](/styling/effects#mix-blend-mode) |
 | `opacity` | 0 to 1 | no | | [Effects](/styling/effects#opacity-and-visibility) |
 | `order` | an integer | no | Flex and grid items | [Flexbox](/styling/flexbox) |
 | `outline`, `outline-width`, `outline-style`, `outline-color`, `outline-offset` | width, style (a border style or `auto`), color | no | Elements with a box of their own | [Outlines](/styling/backgrounds-borders#outlines) |

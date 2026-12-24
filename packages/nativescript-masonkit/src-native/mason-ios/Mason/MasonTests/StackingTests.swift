@@ -141,4 +141,52 @@ final class StackingTests: XCTestCase {
     layout(root)
     XCTAssertTrue(menu.isDescendant(of: root))
   }
+
+  func testABlendedBoxIsPaintedInItsContext() {
+    let blended = box("height: 60px; mix-blend-mode: multiply")
+    let bar = box("height: 40px", [blended])
+    let root = show([bar])
+    XCTAssertEqual(blended.layer.compositingFilter as? String, "multiplyBlendMode")
+    XCTAssertTrue(blended.superview === root)
+
+    _ = bar.style.applyDeclarations("isolation: isolate")
+    layout(root)
+    XCTAssertTrue(blended.superview === bar)
+    _ = blended.style.applyDeclarations("mix-blend-mode: normal")
+    layout(root)
+    XCTAssertNil(blended.layer.compositingFilter)
+  }
+
+  func testBoxesOverABlendedOneStayOverIt() {
+    let blended = box("height: 60px; mix-blend-mode: multiply")
+    let over = box("position: relative; height: 40px")
+    let root = show([box("height: 40px", [blended]), over])
+    XCTAssertTrue(top(root, 10, 50) === over)
+    XCTAssertTrue(top(root, 10, 10) === blended)
+  }
+
+  func testLiftedBoxesOfOneOrderKeepTheirsInTheDocument() {
+    let first = box("position: absolute; top: 0; width: 80px; height: 60px; z-index: 1")
+    let second = box("position: absolute; top: -40px; width: 80px; height: 60px; z-index: 1")
+    let root = show([box("position: relative; height: 40px", [first]), box("position: relative; height: 40px", [second])])
+    XCTAssertTrue(top(root, 10, 10) === second)
+  }
+
+  func testAShadowFollowsOpacityTransformAndAnimations() throws {
+    let card = box("height: 40px")
+    card.style.boxShadow = "0 2px 6px black"
+    let root = show([card])
+    let shadow = try XCTUnwrap(root.layer.sublayers?.first { $0 is MasonShadowLayer })
+    card.alpha = 0.4
+    XCTAssertEqual(shadow.opacity, 0.4)
+    card.transform = CGAffineTransform(scaleX: 2, y: 2)
+    XCTAssertTrue(CATransform3DEqualToTransform(shadow.transform, card.layer.transform))
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.duration = 10
+    card.layer.add(fade, forKey: "fade")
+    XCTAssertNotNil(shadow.animation(forKey: "fade"))
+    card.layer.removeAnimation(forKey: "fade")
+    XCTAssertNil(shadow.animation(forKey: "fade"))
+  }
 }

@@ -33,6 +33,8 @@ export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
 export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents';
 
+export type MixBlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
+
 export type BoxSizing = 'border-box' | 'content-box';
 
 export type Overflow = 'visible' | 'hidden' | 'scroll' | 'clip' | 'auto';
@@ -530,6 +532,9 @@ interface IViewBase {
   userSelect: 'auto' | 'none' | 'text' | 'all' | 'contain';
   /** `isolate` keeps the `z-index` of everything inside within this element. */
   isolation: 'auto' | 'isolate';
+
+  /** How the element mixes with what its stacking context has painted below it. */
+  mixBlendMode: MixBlendMode;
   /** Whether `@container` rules inside can ask for its size: `inline-size` for its width, `size` for both. */
   containerType: 'normal' | 'inline-size' | 'size';
   /** The names `@container` rules find it by, separated by spaces. */

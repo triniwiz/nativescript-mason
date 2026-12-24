@@ -59,13 +59,36 @@ On Windows a length origin is converted using the element's size when the transf
 
 Functions: `blur()`, `brightness()`, `contrast()`, `drop-shadow()`, `grayscale()`, `hue-rotate()`, `invert()`, `opacity()`, `saturate()`, `sepia()`. Amounts take numbers or percentages, and several functions chain in order. `url()` references to SVG filters are not supported.
 
-`filter` applies to the element and everything inside it.
+`filter` applies to the element and everything inside it. On iOS and Android a box shadow, and content that sticks out of the element, stay unfiltered.
 
 | Platform | Notes |
 | --- | --- |
 | iOS | All functions. |
 | Android | All functions. Fastest on Android 12 (API 31) and later, which use `RenderEffect`; earlier versions take a slower offscreen path. |
 | Windows | All functions. |
+
+## mix-blend-mode
+
+`mix-blend-mode` mixes an element, with everything inside it, with what is painted behind it:
+
+```css
+.photo { position: relative; }
+.photo .tint { position: absolute; inset: 0; background-color: #e11d48; mix-blend-mode: multiply; }
+.hero h1 { color: white; mix-blend-mode: difference; }
+```
+
+It takes `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color` and `luminosity`.
+
+An element mixes with its [stacking context](/styling/positioning#stacking-contexts) only, so `isolation: isolate` on a parent keeps the page behind that parent out of it. An ancestor that clips or scrolls does the same.
+
+| Platform | Notes |
+| --- | --- |
+| iOS | An element in a line of text mixes with that text only. |
+| Android | Needs Android 10 (API 29); older versions have `screen`, `overlay`, `darken` and `lighten`. |
+| Linux | An element in a line of text mixes with that text only. GTK darkens a translucent element in `hue`, `saturation`, `color` and `luminosity`. |
+| Windows | Not supported yet. |
+
+To mix the background layers of one element with each other, use [`background-blend-mode`](/styling/backgrounds-borders#background-shorthand-and-layers).
 
 ## backdrop-filter
 

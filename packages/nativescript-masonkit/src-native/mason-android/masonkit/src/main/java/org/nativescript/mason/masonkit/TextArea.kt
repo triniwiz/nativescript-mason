@@ -33,6 +33,11 @@ class TextArea @JvmOverloads constructor(
   override lateinit var node: Node
     private set
 
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
+
   /**
    * Guards requestLayout() propagation: EditText calls it internally for cursor
    * moves, IME events, and text reflow, none of which change our fixed

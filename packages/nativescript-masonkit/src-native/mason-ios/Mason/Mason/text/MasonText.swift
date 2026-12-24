@@ -248,7 +248,7 @@ public enum InlineSegmentPayload {
   case inline(id: OpaquePointer, width: Float, height: Float, baseline: Float)
 }
 
-public class MasonTextLayer: CALayer {
+public class MasonTextLayer: MasonElementLayer {
   weak var textView: MasonText? = nil
   
   public override init() {

@@ -253,6 +253,17 @@ open class Node internal constructor(
   internal var liftedX = 0
   internal var liftedY = 0
   internal var paintOrder = 0L
+
+  internal var blendMode = 0
+
+  // CSS opacity, and what the parent fades the element in when the platform would clip it.
+  internal var opacity = 1f
+  internal var fadeBounds: android.graphics.RectF? = null
+  internal var isFading = false
+  internal val fade: Float? get() = if (fadeBounds != null && opacity > 0f && !isFading) opacity else null
+
+  // A stacking context with a blended box somewhere inside.
+  internal var isolatesBlending = false
   internal var stickyLocalX: Int = 0
   internal var stickyLocalY: Int = 0
   internal var stickyNaturalX: Int = 0

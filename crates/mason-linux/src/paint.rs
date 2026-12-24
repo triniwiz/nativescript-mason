@@ -364,6 +364,66 @@ pub fn push_filters(s: &gtk::Snapshot, filters: &[Filter]) -> usize {
     filters.len()
 }
 
+/// GSK's modes in the order of the core's `BLEND_MODES`.
+const BLEND_MODES: [gsk::BlendMode; 16] = [
+    gsk::BlendMode::Default,
+    gsk::BlendMode::Multiply,
+    gsk::BlendMode::Screen,
+    gsk::BlendMode::Overlay,
+    gsk::BlendMode::Darken,
+    gsk::BlendMode::Lighten,
+    gsk::BlendMode::ColorDodge,
+    gsk::BlendMode::ColorBurn,
+    gsk::BlendMode::HardLight,
+    gsk::BlendMode::SoftLight,
+    gsk::BlendMode::Difference,
+    gsk::BlendMode::Exclusion,
+    gsk::BlendMode::Hue,
+    gsk::BlendMode::Saturation,
+    gsk::BlendMode::Color,
+    gsk::BlendMode::Luminosity,
+];
+
+/// Opens a group for each of the `modes` a box paints with, first to last. What is painted next is
+/// below the first of them; [`blended`] then paints that one and closes its group.
+fn begin_blends(s: &gtk::Snapshot, modes: impl DoubleEndedIterator<Item = u8>) {
+    for mode in modes.rev().filter(|m| *m != 0) {
+        s.push_blend(BLEND_MODES[mode as usize]);
+    }
+}
+
+/// The grey that leaves what is below unchanged, for the modes that have one.
+fn neutral(mode: u8) -> Option<f32> {
+    match mode {
+        1 | 4 | 7 => Some(1.0),
+        2 | 5 | 6 | 10 | 11 => Some(0.0),
+        3 | 8 | 9 => Some(0.5),
+        _ => None,
+    }
+}
+
+/// GTK blends the colours of a translucent source as if they were darker, so it gets an opaque one
+/// that is mixed with the neutral grey instead.
+fn blended(s: &gtk::Snapshot, mode: u8, paint: impl FnOnce(&gtk::Snapshot)) {
+    let part = gtk::Snapshot::new();
+    paint(&part);
+    s.pop();
+    if let Some(node) = part.to_node() {
+        if let Some(grey) = neutral(mode) {
+            let mut shape = [0.0; 16];
+            shape[15] = 255.0;
+            s.push_color_matrix(&graphene::Matrix::from_float(shape), &graphene::Vec4::new(grey, grey, grey, 0.0));
+            s.append_node(&node);
+            s.pop();
+        }
+        s.append_node(&node);
+    } else {
+        // GTK aborts on a blend of nothing with nothing.
+        s.append_color(&gdk::RGBA::TRANSPARENT, &graphene::Rect::new(0.0, 0.0, 1.0, 1.0));
+    }
+    s.pop();
+}
+
 /// Everything an element draws: its box, its content and its children.
 pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     if crate::backdrop::skip(el) {
@@ -372,6 +432,7 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let style = el.style();
     let css = el.css_ref();
     let pushes = push_filters(s, &css.filters);
+    begin_blends(s, child_blends(el));
 
     let (sx, sy) = crate::scroll::viewport_offset(el);
     s.save();
@@ -391,6 +452,12 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         crate::backdrop::paint(el, s, g, &css.backdrop);
     }
 
+    let has_blends = css.layers.iter().any(|l| l.blend != 0);
+    if has_blends {
+        // Kept from what is around the box.
+        s.push_opacity(1.0);
+        begin_blends(s, css.layers.iter().rev().map(|l| l.blend));
+    }
     let bg = style.u32(StyleKeys::BACKGROUND_COLOR);
     let color_clip = css.layers.last().map_or(0, |l| l.clip.min(2));
     if bg >> 24 != 0 && !crate::input::draws_native_mark(el) {
@@ -413,7 +480,13 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     }
     // the first layer is on top
     for layer in css.layers.iter().rev() {
-        paint_layer(el, s, layer, g);
+        match layer.blend {
+            0 => paint_layer(el, s, layer, g),
+            mode => blended(s, mode, |s| paint_layer(el, s, layer, g)),
+        }
+    }
+    if has_blends {
+        s.pop();
     }
 
     for shadow in css.shadows.iter().filter(|sh| sh.inset) {
@@ -433,11 +506,13 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     drop(css);
     s.restore();
 
-    let clips = el.overflow_clips();
-    if clips {
+    let clip = el.overflow_clips().then(|| {
         let mut area = g.padding_box();
         area.offset(sx, sy);
-        push_clip(s, &area, g.is_rounded());
+        (area, g.is_rounded())
+    });
+    if let Some((area, rounded)) = &clip {
+        push_clip(s, area, *rounded);
     }
     match el.kind() {
         Kind::Text | Kind::Button => crate::text::snapshot(el, s, g),
@@ -445,8 +520,8 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         Kind::Li => crate::text::snapshot_marker(el, s, g),
         _ => {}
     }
-    snapshot_children(el, s);
-    if clips {
+    paint_children(el, s, clip.as_ref());
+    if clip.is_some() {
         s.pop();
     }
     crate::scroll::snapshot_indicators(el, s, g);
@@ -455,35 +530,56 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     }
 }
 
+fn painted_children(el: &Element) -> impl Iterator<Item = gtk::Widget> {
+    std::iter::successors(el.first_child(), |w| w.next_sibling()).filter(|c| c.is_visible() && c.is_child_visible())
+}
+
+fn blend_of(child: &gtk::Widget) -> u8 {
+    crate::element::element_of(child).map_or(0, |el| crate::stacking::blend_mode(&el))
+}
+
+fn child_blends(el: &Element) -> std::vec::IntoIter<u8> {
+    let modes = if crate::stacking::any_blends() {
+        painted_children(el).map(|c| blend_of(&c)).collect()
+    } else {
+        Vec::new()
+    };
+    modes.into_iter()
+}
+
 fn snapshot_children(el: &Element, s: &gtk::Snapshot) {
+    begin_blends(s, child_blends(el));
+    paint_children(el, s, None);
+}
+
+/// Paints the children inside `clip`, which is open, and the groups of [`child_blends`] around it.
+fn paint_children(el: &Element, s: &gtk::Snapshot, clip: Option<&(gsk::RoundedRect, bool)>) {
     let mut outlined: Vec<Element> = Vec::new();
-    for c in std::iter::successors(el.first_child(), |w| w.next_sibling()) {
-        if !c.is_visible() || !c.is_child_visible() {
-            continue;
-        }
+    let any_blends = crate::stacking::any_blends();
+    for c in painted_children(el) {
+        let blend = if any_blends { blend_of(&c) } else { 0 };
         let child = c.downcast_ref::<Element>();
-        if !outlined.is_empty() && child.map_or(true, |e| e.style().u8(StyleKeys::POSITION) != 0) {
+        if !outlined.is_empty() && (blend != 0 || child.map_or(true, |e| e.style().u8(StyleKeys::POSITION) != 0)) {
             flush_outlines(el, s, &mut outlined);
         }
-        // GTK caches a widget's node; one that draws a backdrop has to paint fresh every frame
-        match c.downcast_ref::<Element>() {
-            Some(child) if crate::backdrop::involved(child) => {
-                let Some(m) = c.compute_transform(el) else {
-                    continue;
-                };
-                s.save();
-                s.transform_matrix(&m);
-                let opacity = c.opacity();
-                if opacity < 1.0 {
-                    s.push_opacity(opacity);
+        if blend == 0 {
+            paint_child(el, s, &c);
+        } else {
+            if clip.is_some() {
+                s.pop();
+            }
+            blended(s, blend, |s| {
+                if let Some((area, rounded)) = clip {
+                    push_clip(s, area, *rounded);
                 }
-                snapshot_element(child, s);
-                if opacity < 1.0 {
+                paint_child(el, s, &c);
+                if clip.is_some() {
                     s.pop();
                 }
-                s.restore();
+            });
+            if let Some((area, rounded)) = clip {
+                push_clip(s, area, *rounded);
             }
-            _ => el.snapshot_child(&c, s),
         }
         if let Some(child) = child.filter(|e| e.style().u8(StyleKeys::OUTLINE_STYLE) != 0) {
             outlined.push(child.clone());
@@ -493,6 +589,53 @@ fn snapshot_children(el: &Element, s: &gtk::Snapshot) {
     if el.overflow_clips() || is_root(el) {
         paint_inner_ring(el, s);
     }
+}
+
+/// The GL renderer of GTK before 4.18 turns groups in a rotated element twice, unless that element
+/// is drawn into a texture of its own first, as one that is clipped is.
+fn turns_groups_twice(el: &Element) -> bool {
+    gtk::minor_version() < 18
+        && el.native().and_then(|n| n.renderer()).is_some_and(|r| r.type_().name() == "GskGLRenderer")
+}
+
+fn snapshot_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
+    let turned = c.downcast_ref::<Element>().is_some_and(|c| {
+        let css = c.css_ref();
+        css.matrix.is_some_and(|m| m[1] != 0.0 || m[2] != 0.0) || css.transforms.is_some_and(|t| t.angle != 0.0)
+    });
+    if !turned || !turns_groups_twice(el) {
+        return el.snapshot_child(c, s);
+    }
+    let part = gtk::Snapshot::new();
+    el.snapshot_child(c, &part);
+    let Some(node) = part.to_node() else { return };
+    match node.downcast::<gsk::TransformNode>() {
+        Ok(turned) => {
+            let child = turned.child();
+            let clip = gsk::ClipNode::new(&child, &child.bounds());
+            s.append_node(gsk::TransformNode::new(clip, Some(&turned.transform())));
+        }
+        Err(node) => s.append_node(&node),
+    }
+}
+
+fn paint_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
+    // GTK caches a widget's node; one that draws a backdrop has to paint fresh every frame
+    let Some(child) = c.downcast_ref::<Element>().filter(|c| crate::backdrop::involved(c)) else {
+        return snapshot_child(el, s, c);
+    };
+    let Some(m) = c.compute_transform(el) else { return };
+    s.save();
+    s.transform_matrix(&m);
+    let opacity = c.opacity();
+    if opacity < 1.0 {
+        s.push_opacity(opacity);
+    }
+    snapshot_element(child, s);
+    if opacity < 1.0 {
+        s.pop();
+    }
+    s.restore();
 }
 
 fn shade(argb: u32, k: f32) -> u32 {

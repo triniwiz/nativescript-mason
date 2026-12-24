@@ -290,7 +290,7 @@ object StyleKeys {
   const val FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
   const val STACKING = 416 // STACKING_* bits
   const val CONTAIN = 417 // CONTAIN_* bits
-  // 418 free.
+  const val MIX_BLEND_MODE = 418 // index into the CSS blend mode list
   const val FONT_VARIANT_NUMERIC = 419 // bitmask
   const val FONT_VARIANT_NUMERIC_STATE = 420
 

@@ -8,7 +8,6 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.core.view.isGone
-import org.nativescript.mason.masonkit.enums.BoxSizing
 import org.nativescript.mason.masonkit.enums.Overflow
 import org.nativescript.mason.masonkit.enums.Position
 import org.nativescript.mason.masonkit.events.Event
@@ -854,9 +853,7 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
         return
       }
       var overflow: Point<Overflow> = Point(Overflow.Visible, Overflow.Visible)
-      var boxing = BoxSizing.BorderBox
       if (node.style.isValueInitialized) {
-        boxing = node.style.boxSizing
         overflow = node.style.overflow
       }
 
@@ -873,17 +870,8 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
       }
 
       // Calculate content size (what's inside the box)
-      val contentWidth = if (boxing == BoxSizing.BorderBox) {
-        layout.width.toInt()
-      } else {
-        layout.contentSize.width.toInt()
-      }
-
-      val contentHeight = if (boxing == BoxSizing.BorderBox) {
-        layout.height.toInt()
-      } else {
-        layout.contentSize.height.toInt()
-      }
+      val contentWidth = layout.contentSize.width.toInt()
+      val contentHeight = layout.contentSize.height.toInt()
 
       // Store overflow dimensions for scrolling
       node.overflowWidth = contentWidth
@@ -1159,7 +1147,6 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
 
           val nodeStyle = node.style
           val styleReady = nodeStyle.isValueInitialized
-          val boxing = if (styleReady) nodeStyle.values.get(StyleKeys.BOX_SIZING) else BoxSizing.BorderBox.value
 
           // Content-sized text snaps outward so it keeps the width it was measured at; other boxes round both edges.
           val fx = nv.x.orZero() + frame.offsetX
@@ -1215,17 +1202,8 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
             }
           }
 
-          val contentWidth = if (boxing == BoxSizing.BorderBox.value) {
-            nv.width.toInt()
-          } else {
-            nv.contentWidth.toInt()
-          }
-
-          val contentHeight = if (boxing == BoxSizing.BorderBox.value) {
-            nv.height.toInt()
-          } else {
-            nv.contentHeight.toInt()
-          }
+          val contentWidth = nv.contentWidth.toInt()
+          val contentHeight = nv.contentHeight.toInt()
 
           node.overflowWidth = contentWidth
           node.overflowHeight = contentHeight

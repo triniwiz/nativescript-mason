@@ -64,6 +64,8 @@ import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, 
 import { cssLength, isCssLength, toCamelCase } from './css-shorthands';
 import type { CssLength, LonghandValue } from './css-shorthands';
 import { splitListStyle, splitPlace } from './css-shorthands';
+import { BLEND_MODES } from './blend-mode';
+import type { MixBlendMode } from './blend-mode';
 
 type CssPropertyOptions<T extends Style, U> = ConstructorParameters<typeof CoreCssProperty<T, U>>[0];
 
@@ -725,6 +727,17 @@ export const isolationProperty = new CssProperty<Style, 'auto' | 'isolate'>({
   valueChanged(target, oldValue, newValue) {
     const view = getViewStyle(target.viewRef);
     if (view) view.isolation = newValue;
+  },
+});
+
+export const mixBlendModeProperty = new CssProperty<Style, MixBlendMode>({
+  name: 'mixBlendMode',
+  cssName: 'mix-blend-mode',
+  defaultValue: 'normal',
+  valueConverter: (value) => (BLEND_MODES.includes(value.trim().toLowerCase() as MixBlendMode) ? value.trim().toLowerCase() : 'normal') as MixBlendMode,
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) view.mixBlendMode = newValue;
   },
 });
 
@@ -2960,6 +2973,7 @@ pointerEventsProperty.register(Style);
 cursorProperty.register(Style);
 userSelectProperty.register(Style);
 isolationProperty.register(Style);
+mixBlendModeProperty.register(Style);
 containerTypeProperty.register(Style);
 containerNameProperty.register(Style);
 containerProperty.register(Style);

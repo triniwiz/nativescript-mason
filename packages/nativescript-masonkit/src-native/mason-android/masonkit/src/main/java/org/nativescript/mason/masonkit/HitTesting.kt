@@ -46,12 +46,7 @@ internal object HitTesting {
   }
 
   private fun zSortedChildren(parent: ViewGroup): List<View> {
-    return (0 until parent.childCount)
-      .map { index -> parent.getChildAt(index) to index }
-      .sortedWith(
-        compareBy<Pair<View, Int>> { MasonStacking.orderOf(it.first) }.thenBy { it.second }
-      )
-      .map { it.first }
+    return MasonStacking.sorted(parent).map(parent::getChildAt)
   }
 
   fun elementFromPoint(root: View, x: Float, y: Float): View? {

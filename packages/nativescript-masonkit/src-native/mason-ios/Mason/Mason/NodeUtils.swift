@@ -43,7 +43,7 @@ class NodeUtils {
     guard let parent = node.view else { return }
     if node.isTextHost {return}
     node.suppressChildOperations {
-      parent.insertSubview(view, at: index)
+      parent.insertSubview(view, at: MasonStacking.subviewIndex(index, in: parent))
     }
   }
   

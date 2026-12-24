@@ -267,7 +267,7 @@ public struct StyleKeys {
   public static let FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
   public static let STACKING = 416 // STACKING_* bits
   public static let CONTAIN = 417 // CONTAIN_* bits
-  // 418 free.
+  public static let MIX_BLEND_MODE = 418 // index into the CSS blend mode list
   public static let FONT_VARIANT_NUMERIC = 419 // bitmask
   public static let FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -3148,7 +3148,31 @@ public class MasonStyle: NSObject {
   /// Background or opacity changed without a relayout: re-decide how the shadow is drawn.
   internal func refreshShadowMode(_ viewLayer: CALayer) {
     if shadowLayerAdded && !mShadowLayer.isHidden { mShadowLayer.updateMode(viewLayer: viewLayer) }
-    outlineLayer?.opacity = viewLayer.opacity
+  }
+
+  /// The element's opacity or transform changed: the shadow and outline beside it follow.
+  internal func followLayer(_ layer: CALayer) {
+    if shadowLayerAdded {
+      mShadowLayer.opacity = layer.opacity
+      mShadowLayer.transform = layer.transform
+      if !mShadowLayer.isHidden { mShadowLayer.updateMode(viewLayer: layer) }
+    }
+    outlineLayer?.opacity = layer.opacity
+    outlineLayer?.transform = layer.transform
+  }
+
+  internal func followAnimation(_ animation: CAAnimation, forKey key: String?) {
+    guard shadowLayerAdded || outlineLayer != nil, let path = (animation as? CAPropertyAnimation)?.keyPath,
+          path == "opacity" || path == "position" || path.hasPrefix("transform"),
+          let copy = animation.copy() as? CAAnimation else { return }
+    copy.delegate = nil
+    if shadowLayerAdded { mShadowLayer.add(copy, forKey: key) }
+    outlineLayer?.add(copy, forKey: key)
+  }
+
+  internal func followRemoval(ofAnimation key: String) {
+    if shadowLayerAdded { mShadowLayer.removeAnimation(forKey: key) }
+    outlineLayer?.removeAnimation(forKey: key)
   }
   
   public var boxShadow: String = "" {
@@ -3197,6 +3221,7 @@ public class MasonStyle: NSObject {
     }
 
     mShadowLayer.zPosition = view.backingLayer.zPosition
+    if node.blendMode != 0 { mShadowLayer.compositingFilter = view.backingLayer.compositingFilter }
     mShadowLayer.updateBounds(viewBounds: viewBounds, viewLayer: view.backingLayer)
   }
   
@@ -3227,6 +3252,14 @@ public class MasonStyle: NSObject {
   internal func syncSiblingLayers(_ zPosition: CGFloat) {
     if shadowLayerAdded { mShadowLayer.zPosition = zPosition }
     outlineLayer?.zPosition = zPosition
+  }
+
+  internal func syncSiblingBlend(_ layer: CALayer) {
+    if shadowLayerAdded {
+      mShadowLayer.compositingFilter = layer.compositingFilter
+      mShadowLayer.updateMode(viewLayer: layer)
+    }
+    outlineLayer?.compositingFilter = layer.compositingFilter
   }
 
   /// Call this from layoutSubviews to update shadow layer bounds

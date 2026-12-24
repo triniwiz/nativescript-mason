@@ -123,4 +123,18 @@ class InlineBoxBaselineInstrumentedTest {
     Assert.assertTrue("the label has a baseline below its top ($exact)", exact > 0f)
     Assert.assertEquals("a width of $width less a float error gives the one-line baseline", exact, under, 0.5f)
   }
+
+  @Test
+  fun aBlendedSpanSitsOnTheLineBaseline() {
+    val mason = Mason()
+    val div = mason.createView(context)
+    val span = mason.createTextView(context, TextType.Span).apply {
+      append("HHH")
+      node.style.fontSize = 60f
+      Assert.assertEquals(0, node.style.applyDeclarations("mix-blend-mode: multiply").size)
+    }
+    div.append("HHH ")
+    div.append(span)
+    assertOnBaseline(div, span)
+  }
 }

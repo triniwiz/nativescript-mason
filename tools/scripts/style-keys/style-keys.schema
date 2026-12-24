@@ -231,7 +231,7 @@ GRID_LANES_DIRECTION                 u8     @414  # 0 normal, 1 row, 2 column
 FIT_TOLERANCE_TYPE                   u8           # 0 normal (1em), 1 length, 2 percent, 3 infinite
 STACKING                             u8           # STACKING_* bits
 CONTAIN                              u8           # CONTAIN_* bits
-# 418 free.
+MIX_BLEND_MODE                       u8           # index into the CSS blend mode list
 FONT_VARIANT_NUMERIC                 u8     @419  # bitmask
 FONT_VARIANT_NUMERIC_STATE           u8
 

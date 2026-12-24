@@ -119,6 +119,7 @@ fn joins_text(el: &Element) -> bool {
     let style = el.style().0;
     is_plain_text(el)
         && runs::joins_text(style)
+        && stacking::blend_mode(el) == 0
         && !(runs::is_positioned(style)
             && el
                 .imp()

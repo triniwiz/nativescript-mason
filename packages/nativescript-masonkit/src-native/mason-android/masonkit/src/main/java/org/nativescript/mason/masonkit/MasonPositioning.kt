@@ -131,7 +131,7 @@ internal object MasonPositioning {
   /** Hides the fixed boxes in a `display: none` subtree, which are drawn outside it, or shows them. */
   fun displayChanged(changed: Node) {
     if (fixedNodes.isEmpty()) return
-    for (node in fixedNodes.toList()) {
+    for (node in held(fixedNodes)) {
       val view = node.view as? View ?: continue
       if (generateSequence(node.parent) { it.parent }.any { it === changed }) syncShown(node, view)
     }
@@ -140,7 +140,7 @@ internal object MasonPositioning {
   /** A tap on a fixed box doesn't reach the views around its place in the tree, so the box sends the click. */
   fun clickListenerAdded(added: Node) {
     if (fixedNodes.isEmpty()) return
-    for (node in fixedNodes.toList()) {
+    for (node in held(fixedNodes)) {
       if (generateSequence(node.parent) { it.parent }.any { it === added }) (node.view as? Element)?.ensureNativeClickDispatch()
     }
   }
@@ -223,7 +223,7 @@ internal object MasonPositioning {
 
   // Called on scroll: recomputes every registered sticky descendant's offset.
   fun recomputeSticky(scrollHost: Scroll, descendants: Collection<View>) {
-    for (view in descendants.toList()) {
+    for (view in held(descendants)) {
       val element = view as? Element ?: continue
       val node = element.node
       if (node.style.position != Position.Sticky || node.stickyScrollHost !== scrollHost) continue

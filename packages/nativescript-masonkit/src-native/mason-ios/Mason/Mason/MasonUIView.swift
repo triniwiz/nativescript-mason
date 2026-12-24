@@ -2445,14 +2445,7 @@ private final class _MasonScrollPanDelegate: NSObject, UIGestureRecognizerDelega
 #endif
 
 // Skips the backing store (and draw(_:)) while the owning view paints nothing.
-final class MasonViewLayer: CALayer {
-  // How the shadow is drawn depends on whether this box is see-through.
-  override var opacity: Float {
-    didSet {
-      if (oldValue < 1) != (opacity < 1) { (delegate as? MasonUIView)?.style.refreshShadowMode(self) }
-    }
-  }
-
+final class MasonViewLayer: MasonElementLayer {
   override func display() {
     (delegate as? MasonUIView)?.style.refreshShadowMode(self)
     // The layer paint leaves an unchanged background or contents unset, which the backdrop's

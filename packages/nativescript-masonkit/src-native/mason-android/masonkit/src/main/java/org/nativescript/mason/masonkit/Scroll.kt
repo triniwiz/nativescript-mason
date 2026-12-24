@@ -24,6 +24,11 @@ class Scroll @JvmOverloads constructor(
 
   override lateinit var node: Node
 
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
+
   override val view: android.view.View
     get() = this
 

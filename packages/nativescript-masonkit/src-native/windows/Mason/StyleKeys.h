@@ -232,7 +232,7 @@ namespace mason_style_keys
     inline constexpr uint32_t kFitToleranceType = 415; // 0 normal (1em), 1 length, 2 percent, 3 infinite
     inline constexpr uint32_t kStacking = 416; // STACKING_* bits
     inline constexpr uint32_t kContain = 417; // CONTAIN_* bits
-    // 418 free.
+    inline constexpr uint32_t kMixBlendMode = 418; // index into the CSS blend mode list
     inline constexpr uint32_t kFontVariantNumeric = 419; // bitmask
     inline constexpr uint32_t kFontVariantNumericState = 420;
 
