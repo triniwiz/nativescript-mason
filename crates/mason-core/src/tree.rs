@@ -1652,6 +1652,46 @@ impl Tree {
         RwLockReadGuard::map(self.0.read(), |v| v.children.get(node_id).unwrap())
     }
 
+    /// Whether a box is a no-wrap flex row, or a block of nothing but such rows.
+    fn scrolls_a_row(&self, id: Id) -> bool {
+        let inner = self.0.read();
+        let is_row = |id: Id| {
+            inner.nodes.get(id).is_some_and(|node| {
+                let style = node.style();
+                style.get_display() == Display::Flex
+                    && style.get_flex_wrap() == taffy::FlexWrap::NoWrap
+                    && matches!(
+                        style.get_flex_direction(),
+                        taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse
+                    )
+            })
+        };
+        if is_row(id) {
+            return true;
+        }
+        let is_block = inner.nodes.get(id).is_some_and(|node| {
+            matches!(
+                node.style().get_display(),
+                Display::Block | Display::FlowRoot
+            )
+        });
+        if !is_block {
+            return false;
+        }
+        let mut in_flow = inner
+            .boxes(id)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|child| {
+                inner.nodes.get(*child).is_some_and(|node| {
+                    node.style().get_position() != taffy::Position::Absolute
+                })
+            })
+            .peekable();
+        in_flow.peek().is_some() && in_flow.all(is_row)
+    }
+
     fn analyze_subtree(&mut self, id: Id) -> SubtreeAnalysis {
         let mut inner = self.inner_mut();
         if let Some(analysis) = inner.nodes.get(id).and_then(|node| node.subtree_analysis) {
@@ -3606,15 +3646,22 @@ impl LayoutBlockContainer for Tree {
             );
             let scroll_constraint_x: Option<ScrollConstraint> =
                 if is_scroll_container_x && size.width.is_auto() {
+                    // A row of items keeps its natural width. Other content is laid out in the
+                    // box's own width, and only what doesn't fit scrolls.
+                    let natural = has_children && tree.scrolls_a_row(id);
                     if let Some(w) = inputs.known_dimensions.width {
-                        inputs.known_dimensions.width = None;
-                        inputs.available_space.width = AvailableSpace::MaxContent;
-                        Some(ScrollConstraint {
-                            limit: w,
-                            definite: true,
+                        natural.then(|| {
+                            inputs.known_dimensions.width = None;
+                            inputs.available_space.width = AvailableSpace::MaxContent;
+                            ScrollConstraint {
+                                limit: w,
+                                definite: true,
+                            }
                         })
                     } else if let AvailableSpace::Definite(w) = inputs.available_space.width {
-                        inputs.available_space.width = AvailableSpace::MaxContent;
+                        if natural {
+                            inputs.available_space.width = AvailableSpace::MaxContent;
+                        }
                         Some(ScrollConstraint {
                             limit: w,
                             definite: false,
