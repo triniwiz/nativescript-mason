@@ -49,20 +49,16 @@ internal object HitTesting {
     return (0 until parent.childCount)
       .map { index -> parent.getChildAt(index) to index }
       .sortedWith(
-        compareBy<Pair<View, Int>> {
-          val element = it.first as? Element
-          if (element == null || element.node.nativePtr == 0L || !element.style.isValueInitialized) {
-            0
-          } else {
-            element.style.zIndex
-          }
-        }.thenBy { it.second }
+        compareBy<Pair<View, Int>> { MasonStacking.orderOf(it.first) }.thenBy { it.second }
       )
       .map { it.first }
   }
 
   fun elementFromPoint(root: View, x: Float, y: Float): View? {
-    return hitTest(root, x, y, null)
+    var hit = hitTest(root, x, y, null)
+    // The box around loose text is no element.
+    while (hit !== root && (hit as? Element)?.node?.isAnonymous == true) hit = hit.parent as? View
+    return hit
   }
 
   /** Whether a descendant of [view] takes a touch at (x, y): a pointer-events: none element passes the rest through. */

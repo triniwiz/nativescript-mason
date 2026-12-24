@@ -52,6 +52,8 @@ public struct StyleKeys {
   public static let SCROLL_SNAP_BLOCK: Int8 = 4
   public static let SCROLL_SNAP_INLINE: Int8 = 5
   public static let SCROLL_SNAP_MANDATORY: Int8 = 16
+  public static let STACKING_Z_INDEX: Int8 = 1 // a z-index other than auto
+  public static let STACKING_ISOLATE: Int8 = 2 // isolation: isolate
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -261,7 +263,8 @@ public struct StyleKeys {
 
   public static let GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
   public static let FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
-  // 416-418 free.
+  public static let STACKING = 416 // STACKING_* bits
+  // 417-418 free.
   public static let FONT_VARIANT_NUMERIC = 419 // bitmask
   public static let FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -1125,6 +1128,7 @@ public class MasonStyle: NSObject {
 
   internal func applyTransformFromBuffer() {
     guard let view = node.view else { return }
+    MasonStacking.syncOrder(node, view)
     let count = Int(getUInt8(StyleKeys.TRANSFORM_COUNT))
     let flags = getUInt8(StyleKeys.TRANSFORM_FLAGS)
 
@@ -1440,6 +1444,7 @@ public class MasonStyle: NSObject {
     set {
       prepareMut()
       setInt32(StyleKeys.Z_INDEX, newValue)
+      setUInt8(StyleKeys.STACKING, getUInt8(StyleKeys.STACKING) | UInt8(StyleKeys.STACKING_Z_INDEX))
       setOrAppendState(.zIndex)
     }
   }
@@ -3188,6 +3193,7 @@ public class MasonStyle: NSObject {
       shadowLayerParent = host
     }
 
+    mShadowLayer.zPosition = view.backingLayer.zPosition
     mShadowLayer.updateBounds(viewBounds: viewBounds, viewLayer: view.backingLayer)
   }
   
@@ -3212,6 +3218,12 @@ public class MasonStyle: NSObject {
   internal func markShadowLayerDetached() {
     shadowLayerAdded = false
     shadowLayerParent = nil
+  }
+
+  /// Layers beside the element that paint with it.
+  internal func syncSiblingLayers(_ zPosition: CGFloat) {
+    if shadowLayerAdded { mShadowLayer.zPosition = zPosition }
+    outlineLayer?.zPosition = zPosition
   }
 
   /// Call this from layoutSubviews to update shadow layer bounds
@@ -4715,8 +4727,7 @@ public class MasonStyle: NSObject {
       if(isDirty > 0 || isDirtyHigh > 0){
         let state = StateKeys(low: isDirty, high: isDirtyHigh)
         if(state.contains(.zIndex)){
-          element?.uiView.backingLayer.zPosition = CGFloat(zIndex)
-          if zIndex < 0 { element?.uiView.superview?.backingLayer.setNeedsDisplay() }
+          MasonStacking.zIndexChanged(node)
         }
         if state.contains(.caretColor) {
           notifyTextStyleChanged(.caretColor)
@@ -4749,8 +4760,7 @@ public class MasonStyle: NSObject {
       
       if(isDirty > 0){
         if(state.contains(.zIndex)){
-          element?.uiView.backingLayer.zPosition = CGFloat(zIndex)
-          if zIndex < 0 { element?.uiView.superview?.backingLayer.setNeedsDisplay() }
+          MasonStacking.zIndexChanged(node)
         }
       }
 

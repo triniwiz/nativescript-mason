@@ -101,7 +101,7 @@ private val GLYPH_MASK_FILTER = PorterDuffColorFilter(Color.BLACK, PorterDuff.Mo
 open class TextView @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null, override: Boolean = false
 ) : ViewGroup(if (attrs == null) ThemelessContext.wrap(context) else context, attrs), Element, MeasureFunc,
-  TextContainer {
+  TextContainer, OrdersChildren {
 
   private val textPaint: TextPaint = ThemelessContext.textPaint(context)
 
@@ -309,21 +309,24 @@ open class TextView @JvmOverloads constructor(
     c.drawText("", 0f, 0f, paint)
   }
 
-  private var itemOrder: IntArray? = null
+  private val paintOrder = PaintOrder(this)
 
-  private fun zIndexOf(child: View): Int = (child as? Element)?.node?.style?.let {
-    if (it.isValueInitialized) it.zIndex else 0
-  } ?: 0
-
-  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int =
-    itemOrder?.getOrNull(drawingPosition) ?: drawingPosition
-
-  private fun updateItemOrder() {
-    var ordered = false
-    for (i in 0 until childCount) if (zIndexOf(getChildAt(i)) != 0) ordered = true
-    itemOrder = if (ordered) (0 until childCount).sortedBy { zIndexOf(getChildAt(it)) }.toIntArray() else null
-    isChildrenDrawingOrderEnabled = ordered
+  override fun childOrderChanged() {
+    isChildrenDrawingOrderEnabled = paintOrder.update()
+    invalidate()
   }
+
+  override fun onViewAdded(child: android.view.View) {
+    super.onViewAdded(child)
+    if (paintOrder.affectedBy(child)) childOrderChanged()
+  }
+
+  override fun onViewRemoved(child: android.view.View) {
+    super.onViewRemoved(child)
+    if (paintOrder.isActive) childOrderChanged()
+  }
+
+  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int = paintOrder.childAt(drawingPosition)
 
   override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
     drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
@@ -334,7 +337,6 @@ open class TextView @JvmOverloads constructor(
       Outline.flush(style, canvas)
       return
     }
-    updateItemOrder()
     ViewUtils.drawChildrenOutsetShadows(this, canvas)
     canvas.withSave {
       Style.applyOverflowClip(style, this, node, width.toFloat(), height.toFloat(), includeBorderRadius = true)

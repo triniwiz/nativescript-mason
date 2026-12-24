@@ -96,7 +96,7 @@ mod imp {
         /// The children in document order, while they are held in another one.
         pub order: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
         /// The `z-index` its parent was last told of.
-        pub stacked_at: Cell<i32>,
+        pub stacking: crate::stacking::StackingState,
         /// A root GTK measured since it was allocated: the layout is the measure's.
         pub measured: Cell<bool>,
         /// The window height a root scroller was last laid out for.
@@ -145,6 +145,7 @@ mod imp {
             if !obj.parent().is_some_and(|p| p.is::<super::Element>()) {
                 crate::focus::attach(&obj);
             }
+            crate::stacking::rooted(&obj);
         }
 
         fn unroot(&self) {
@@ -181,6 +182,7 @@ mod imp {
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            super::Element::settle_measured();
             paint::snapshot_element(&self.obj(), snapshot);
         }
     }
@@ -575,7 +577,10 @@ impl Element {
     }
 
     /// Lays out again the roots GTK measured without allocating them after.
-    fn settle_measured() {
+    pub fn settle_measured() {
+        if MEASURED.with(|m| m.borrow().is_empty()) {
+            return;
+        }
         for root in MEASURED.with(|m| std::mem::take(&mut *m.borrow_mut())).iter().filter_map(glib::WeakRef::upgrade) {
             if root.imp().measured.get() && root.width() > 0 && root.is_layout_root() {
                 root.compute_if_needed(root.width() as f32, root.height() as f32);
@@ -760,7 +765,7 @@ impl Element {
             let mut l = engine::layout(node.id());
             if lifted {
                 c.set_child_visible(positioning::is_shown(&c));
-                (l.location.x, l.location.y) = positioning::fixed_at(self, (l.location.x, l.location.y));
+                (l.location.x, l.location.y) = positioning::lifted_at(self, &c, (l.location.x, l.location.y));
             } else {
                 let (dx, dy) = positioning::stick(&c, (l.location.x, l.location.y));
                 l.location.x += dx - ox;
@@ -799,6 +804,9 @@ impl Element {
         if stacked {
             order::arrange(self);
         }
+        if !self.parent().is_some_and(|p| p.is::<Element>()) {
+            crate::stacking::check();
+        }
     }
 
     pub fn content_box(&self) -> graphene::Rect {
@@ -830,13 +838,7 @@ impl Element {
         } else {
             self.queue_draw();
         }
-        let z = self.style().i32(StyleKeys::Z_INDEX);
-        if self.imp().stacked_at.replace(z) != z {
-            let mut above = std::iter::successors(self.parent(), |w| w.parent());
-            if let Some(p) = above.find(|w| w.is::<Element>()) {
-                p.queue_allocate();
-            }
-        }
+        crate::stacking::style_changed(self);
         if let Some(p) = self.parent() {
             // text children paint with their host
             if p.downcast_ref::<Element>()

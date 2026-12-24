@@ -3,10 +3,10 @@
 
 use crate::element::{element_of, Element};
 use crate::positioning::{self, StandIn};
+use crate::stacking;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use mason_core::style::StyleKeys;
 
 fn held(widget: &gtk::Widget) -> Vec<gtk::Widget> {
     std::iter::successors(widget.first_child(), |w| w.next_sibling()).collect()
@@ -37,14 +37,19 @@ pub fn children(widget: &gtk::Widget) -> Vec<gtk::Widget> {
     children
 }
 
-pub const PLAIN: (bool, i32, bool) = (false, 0, false);
+pub const PLAIN: i64 = 0;
+/// Positioned boxes without a `z-index`: over plain ones, under any `z-index` above 0.
+const POSITIONED: i64 = 1;
 
-/// What moves a child from its place: fixed boxes go on top, then `z-index`, then held sticky boxes.
-pub fn key(child: &gtk::Widget) -> (bool, i32, bool) {
-    let lifted = positioning::is_lifted(child);
-    element_of(child).map_or((lifted, 0, false), |el| {
-        (lifted, el.style().i32(StyleKeys::Z_INDEX), positioning::is_held(&el))
-    })
+/// Where a child paints among its siblings.
+pub fn key(child: &gtk::Widget) -> i64 {
+    let Some(el) = element_of(child) else {
+        return if positioning::is_lifted(child) { POSITIONED } else { PLAIN };
+    };
+    match stacking::z_index(&el) {
+        0 if stacking::is_positioned(&el) => POSITIONED,
+        z => z as i64 * 2,
+    }
 }
 
 fn put(el: &Element, children: &[gtk::Widget]) {

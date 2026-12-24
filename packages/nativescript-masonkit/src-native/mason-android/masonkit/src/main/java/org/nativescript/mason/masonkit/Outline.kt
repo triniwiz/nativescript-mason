@@ -135,6 +135,8 @@ internal object Outline {
 }
 
 internal inline fun ViewGroup.drawChildAndOutline(style: Style, canvas: Canvas, child: View, draw: () -> Boolean): Boolean {
+  // Plain children's shadows are drawn before any child.
+  if (MasonStacking.orderOf(child) != 0L) ViewUtils.drawOutsetShadow(child, canvas)
   if (!Outline.used) return draw()
   Outline.beforeChild(style, canvas, child)
   val more = draw()

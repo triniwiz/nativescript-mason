@@ -843,6 +843,7 @@ extension MasonElement {
       if let points = points {
         let layout: MasonLayout = Unmanaged.fromOpaque(points).takeRetainedValue()
         MasonElementHelpers.applyToView(node, layout)
+        MasonStacking.settle(node)
       }
       if !mason.settleDeferredRoots() { return }
     }
@@ -930,6 +931,7 @@ extension MasonElement {
   public func attachAndApply(){
     let layout = self.layout()
     MasonElementHelpers.applyToView(node, layout)
+    MasonStacking.settle(node.getRootNode())
   }
 
   /// Whether a compute for `(width, height)` would change anything already applied.
@@ -1111,7 +1113,10 @@ class MasonElementHelpers: NSObject {
   }
 
   @objc public static func elementFromPoint(_ root: UIView, x: CGFloat, y: CGFloat) -> UIView? {
-    return hitTest(root, CGPoint(x: x + root.bounds.origin.x, y: y + root.bounds.origin.y))
+    var hit = hitTest(root, CGPoint(x: x + root.bounds.origin.x, y: y + root.bounds.origin.y))
+    // The box around loose text is no element.
+    while let view = hit, view !== root, (view as? MasonElement)?.node.isAnonymous == true { hit = view.superview }
+    return hit
   }
 
   private static func contains(_ view: UIView, _ point: CGPoint) -> Bool {
@@ -1148,7 +1153,7 @@ class MasonElementHelpers: NSObject {
       || (clipsY && (point.y < view.bounds.minY || point.y >= view.bounds.maxY))
   }
 
-  private static func zSortedSubviews(_ view: UIView) -> [UIView] {
+  static func zSortedSubviews(_ view: UIView) -> [UIView] {
     return view.subviews.enumerated().sorted { lhs, rhs in
       let left = lhs.element
       let right = rhs.element
@@ -1406,8 +1411,13 @@ class MasonElementHelpers: NSObject {
     case .Sticky:
       MasonPositioning.captureSticky(node: node, view: view, frame: &newFrame)
     default:
-      MasonPositioning.clearPositioning(node: node, view: view)
+      if node.isLifted {
+        MasonStacking.applyLifted(node, view, &newFrame)
+      } else {
+        MasonPositioning.clearPositioning(node: node, view: view)
+      }
     }
+    MasonStacking.syncOrder(node, view)
 
     let sizeBefore = view.bounds.size
     let frameBefore = view.frame

@@ -20,7 +20,7 @@ import kotlin.math.min
  */
 class Scroll @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0, override: Boolean = false
-) : TwoDScrollView(context, attrs), Element, StyleChangeListener {
+) : TwoDScrollView(context, attrs), Element, StyleChangeListener, OrdersChildren {
 
   override lateinit var node: Node
 
@@ -228,6 +228,25 @@ class Scroll @JvmOverloads constructor(
   }
 
   // addView: manage Mason node tree, then delegate to FrameLayout
+
+  private val paintOrder = PaintOrder(this)
+
+  override fun childOrderChanged() {
+    isChildrenDrawingOrderEnabled = paintOrder.update()
+    invalidate()
+  }
+
+  override fun onViewAdded(child: android.view.View) {
+    super.onViewAdded(child)
+    if (paintOrder.affectedBy(child)) childOrderChanged()
+  }
+
+  override fun onViewRemoved(child: android.view.View) {
+    super.onViewRemoved(child)
+    if (paintOrder.isActive) childOrderChanged()
+  }
+
+  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int = paintOrder.childAt(drawingPosition)
 
   override fun addView(child: android.view.View) {
     child ?: return

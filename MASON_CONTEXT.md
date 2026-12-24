@@ -1008,6 +1008,24 @@ margin box to the line instead, on which their vertical margins count.
 A lone line starts at the top of its box, as on the web. Only buttons centre it; otherwise the
 element's own `align-items` (or a column's `justify-content`) moves it.
 
+## Stacking contexts
+
+A child's place among its siblings is its `z-index` where that applies (positioned, or a flex
+or grid item, looking through `display: contents`), else between 0 and 1 for a box that paints
+with the positioned ones, else 0. `z-index: auto` and `0` differ, so the style buffer has a
+`STACKING` byte (`STACKING_Z_INDEX`, `STACKING_ISOLATE`) next to `Z_INDEX`.
+
+A box with a `z-index` whose parent isn't a stacking context is *lifted*: its view moves to the
+nearest ancestor that is one, or that clips or scrolls, with the machinery of `position: fixed`.
+Its node, layout, events and accessibility stay where it was written. iOS and Android lift only
+a box that reaches outside its parent, or has a negative `z-index`; Linux decides by style.
+
+| Platform | File | Order | Trap |
+| --- | --- | --- | --- |
+| iOS | `MasonStacking.swift` | `layer.zPosition` | transforms reach the layer a turn late: read them from the style |
+| Android | `MasonStacking.kt` | `getChildDrawingOrder` | a `<div>` is a `Scroll`, so it needs `OrdersChildren` too |
+| Linux | `stacking.rs`, `order.rs` | GTK sibling order | reordering while allocating makes GTK measure without allocating: `settle_measured` before painting |
+
 ## SVG background images
 
 `url("data:image/svg+xml,...")` images (and local `.svg` files) are drawn by a small static-SVG

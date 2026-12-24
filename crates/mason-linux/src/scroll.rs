@@ -184,6 +184,11 @@ pub fn scroll_by(el: &Element, dx: f64, dy: f64) -> bool {
 }
 
 /// The GtkScrolledWindow that scrolls a `<scroll>`'s content element.
+/// What its parent holds: the window that scrolls it, or the element.
+pub fn outer(el: &Element) -> gtk::Widget {
+    window_of(el).map_or_else(|| el.clone().upcast(), Cast::upcast)
+}
+
 pub fn window_of(el: &Element) -> Option<gtk::ScrolledWindow> {
     el.parent()
         .and_downcast::<gtk::Viewport>()?

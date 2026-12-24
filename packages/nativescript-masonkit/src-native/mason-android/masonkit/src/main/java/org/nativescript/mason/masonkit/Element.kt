@@ -1249,8 +1249,16 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
               x = sx; y = sy
             }
 
-            else -> MasonPositioning.clearPositioning(node, view)
+            else -> if (node.isLifted) {
+              node.liftedX = x
+              node.liftedY = y
+              x = view.left
+              y = view.top
+            } else {
+              MasonPositioning.clearPositioning(node, view)
+            }
           }
+          MasonStacking.syncOrder(node, view)
 
           val right = x + layoutWidth
           val bottom = y + layoutHeight
@@ -1422,6 +1430,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
     tree.reading = wasReading
     releaseDfsState()
   }
+  MasonStacking.settle(rootNode)
 }
 
 // Dimension types 1 (points) and 2 (percent) are definite; 0 is auto, the rest are keywords.

@@ -528,6 +528,8 @@ interface IViewBase {
   pointerEvents: 'auto' | 'none';
   /** Whether the user can select the text inside. `auto` takes the parent's value, and is `none` when no ancestor sets one. */
   userSelect: 'auto' | 'none' | 'text' | 'all' | 'contain';
+  /** `isolate` keeps the `z-index` of everything inside within this element. */
+  isolation: 'auto' | 'isolate';
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */
   cursor: string;
   elementFromPoint(x: number, y: number): ViewBase | null;

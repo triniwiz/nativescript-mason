@@ -908,7 +908,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   // resolvedColor/etc. can walk up through a plain element ancestor.
   public override func didMoveToSuperview() {
     super.didMoveToSuperview()
-    guard let sv = superview as? MasonElement else { return }
+    guard !MasonStacking.isMoving, let sv = superview as? MasonElement else { return }
     // A fixed box moved into its containing block keeps its tree parent.
     if node.layoutParent !== sv.node && node.fixedOriginalSuperview == nil {
       node.parent = sv.node

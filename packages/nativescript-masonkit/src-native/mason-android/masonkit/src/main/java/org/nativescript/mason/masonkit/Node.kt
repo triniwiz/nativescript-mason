@@ -248,6 +248,11 @@ open class Node internal constructor(
   // position: fixed / sticky state — see MasonPositioning.kt.
   internal var fixedOriginalParent: ViewGroup? = null
   internal var fixedFollowsParent: android.view.View.OnAttachStateChangeListener? = null
+  // Drawn in the element it stacks in, see MasonStacking.kt; its parent put it at liftedX, liftedY.
+  internal var isLifted = false
+  internal var liftedX = 0
+  internal var liftedY = 0
+  internal var paintOrder = 0L
   internal var stickyLocalX: Int = 0
   internal var stickyLocalY: Int = 0
   internal var stickyNaturalX: Int = 0
@@ -2030,6 +2035,7 @@ open class Node internal constructor(
       val removed = author.removeAt(index)
       detachForRebuild(removed)
       normalizeInlineRuns(author)
+      NodeUtils.invalidateLayout(this)
       TextEngine.recheckPreparedTextOnDetach(this, removed)
       return removed
     }

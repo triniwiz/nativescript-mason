@@ -44,6 +44,7 @@ const INITIAL: Record<string, string> = {
   pointerEvents: 'auto',
   cursor: 'auto',
   userSelect: 'auto',
+  isolation: 'auto',
 };
 
 const BLACK = 0xff000000;
@@ -134,7 +135,7 @@ function computed(view: any, name: string): string {
   }
   const used = usedValue(view, name);
   if (used !== undefined) return used;
-  if (name === 'zIndex' && !view.style?.zIndex) return INITIAL.zIndex;
+  if (name === 'zIndex' && !(view._styleHelper?.hasZIndex ?? view.style?.zIndex !== undefined)) return INITIAL.zIndex;
   // Core keeps the opacity, transitions and the like; the rest is in the element's own style.
   let value: any;
   try {
