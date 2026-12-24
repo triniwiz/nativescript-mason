@@ -101,6 +101,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `touch-action` | `auto`, `none`, `manipulation`, `pan-x`, `pan-y`, `pinch-zoom` | no | | [Events](/guide/events) |
 | `transform` | transform functions | no | 3D functions are flattened to 2D; platform differences in the linked table | [Effects](/styling/effects#transform) |
 | `transform-origin` | keywords, lengths, percentages | no | | [Effects](/styling/effects#transform-origin) |
+| `transition`, `transition-property`, `transition-duration`, `transition-timing-function`, `transition-delay` | CSS transition syntax | no | | [Transitions](/styling/#transitions) |
 | `unicode-bidi` | `normal`, `embed`, `bidi-override`, `isolate`, `isolate-override`, `plaintext` | no | | [Typography](/styling/typography#writing-direction) |
 | `vertical-align` | `baseline`, `sub`, `super`, `text-top`, `text-bottom`, `middle`, `top`, `bottom`, length, percentage | no | Inline content | [Typography](/styling/typography#vertical-align) |
 | `visibility` | `visible`, `hidden` | no | Handled by NativeScript core; keeps the element's space | [Effects](/styling/effects#opacity-and-visibility) |
@@ -115,7 +116,6 @@ These have no effect on MasonKit elements today:
 
 - `font-weight: bolder` / `lighter`, `font-style: oblique <angle>`
 - `perspective` and 3D rendering (3D transform functions are flattened to 2D, and iOS ignores most of them)
-- `transition`
 - `url()` references to SVG filters, masks and paint servers
 
 ## Stylesheet features
