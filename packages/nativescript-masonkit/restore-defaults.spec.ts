@@ -5,6 +5,8 @@ import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-t
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { style_ } from './symbols';
 import { ViewBase } from './common';
+import { Button } from './button';
+import { Input } from './input';
 import { Div, H1, P } from './web';
 
 // Core's Style calls NativeScript's WeakRef.get(); Node's only has deref().
@@ -28,7 +30,7 @@ function seed(view: any, under: ReturnType<typeof styleUnderTest>) {
   under.view.setInt8(styleKey('FONT_WEIGHT_STATE'), 1);
 }
 
-for (const element of [P, H1, Div] as any[]) {
+for (const element of [P, H1, Div, Button, Input] as any[]) {
   Object.defineProperty(element.prototype, '_styleHelper', {
     get(this: any) {
       if (!this[style_]) {
@@ -79,5 +81,36 @@ describe('a property no rule sets any more', () => {
     for (const { view } of [heading, text]) (fontWeightProperty as any).setInheritedValue.call(view.style, '300');
     expect(heading.weight()).toBe(BOLD);
     expect(text.weight()).toBe(300);
+  });
+});
+
+describe('the color of a form control', () => {
+  const colorOf = ({ view }: any) => {
+    const buffer = view._styleHelper.style_view as DataView;
+    return [buffer.getInt8(styleKey('FONT_COLOR_STATE')), buffer.getUint32(styleKey('FONT_COLOR'), true)];
+  };
+
+  it('tells what the control inherits from what its CSS sets', () => {
+    const [root, field] = [make(Div), make(Input)];
+    root.view.addChild(field.view);
+    root.view.style.color = 'white';
+    expect(colorOf(field)).toEqual([2, 0xffffffff]);
+    field.view.style['css:color'] = 'red';
+    expect(colorOf(field)).toEqual([1, 0xffff0000]);
+    field.view.style['css:color'] = unsetValue;
+    expect(colorOf(field)).toEqual([2, 0xffffffff]);
+  });
+
+  it('is its own in a button and the elements inside it', () => {
+    const [root, button, inside] = [make(Div), make(Button), make(P)];
+    root.view.addChild(button.view);
+    button.view.addChild(inside.view);
+    root.view.style.color = 'white';
+    expect([button, inside].map((e) => colorOf(e)[0])).toEqual([0, 0]);
+    button.view.style['css:color'] = 'red';
+    expect([button, inside].map(colorOf)).toEqual([
+      [1, 0xffff0000],
+      [1, 0xffff0000],
+    ]);
   });
 });

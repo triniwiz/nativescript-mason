@@ -1757,17 +1757,7 @@ const DEFAULT_SLOTS: Record<string, DefaultSlot> = {
   direction: [StateKeys.DIRECTION, [StyleKeys.DIRECTION, 1]],
   writingMode: [StateKeys.WRITING_MODE, [StyleKeys.WRITING_MODE, 1], [StyleKeys.WRITING_MODE_STATE, 1]],
   textOrientation: [StateKeys.TEXT_ORIENTATION, [StyleKeys.TEXT_ORIENTATION, 1], [StyleKeys.TEXT_ORIENTATION_STATE, 1]],
-  textDecoration: [
-    StateKeys.DECORATION_LINE.or(StateKeys.DECORATION_COLOR).or(StateKeys.DECORATION_STYLE).or(StateKeys.DECORATION_THICKNESS),
-    [StyleKeys.DECORATION_LINE, 1],
-    [StyleKeys.DECORATION_LINE_STATE, 1],
-    [StyleKeys.DECORATION_COLOR, 4],
-    [StyleKeys.DECORATION_COLOR_STATE, 1],
-    [StyleKeys.DECORATION_STYLE, 1],
-    [StyleKeys.DECORATION_STYLE_STATE, 1],
-    [StyleKeys.DECORATION_THICKNESS, 4],
-    [StyleKeys.DECORATION_THICKNESS_STATE, 1],
-  ],
+  textDecoration: [StateKeys.DECORATION_LINE.or(StateKeys.DECORATION_COLOR).or(StateKeys.DECORATION_STYLE).or(StateKeys.DECORATION_THICKNESS), [StyleKeys.DECORATION_LINE, 1], [StyleKeys.DECORATION_LINE_STATE, 1], [StyleKeys.DECORATION_COLOR, 4], [StyleKeys.DECORATION_COLOR_STATE, 1], [StyleKeys.DECORATION_STYLE, 1], [StyleKeys.DECORATION_STYLE_STATE, 1], [StyleKeys.DECORATION_THICKNESS, 4], [StyleKeys.DECORATION_THICKNESS_STATE, 1]],
 };
 
 DEFAULT_SLOTS.verticalAlign = DEFAULT_SLOTS.verticalAlignment;
@@ -2800,6 +2790,12 @@ export class Style {
     setInt8(this.style_view, StyleKeys.FONT_COLOR_STATE, 1);
 
     this.commitState(StateKeys.FONT_COLOR);
+  }
+
+  /** The color a form control's surroundings pass down; not one its own CSS set. */
+  inheritColor(value: unknown) {
+    this.color = value as never;
+    if (this.style_view && getInt8(this.style_view, StyleKeys.FONT_COLOR_STATE)) setInt8(this.style_view, StyleKeys.FONT_COLOR_STATE, 2);
   }
 
   set 'background-color'(value: number | string | { argb?: number }) {

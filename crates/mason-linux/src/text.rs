@@ -126,6 +126,7 @@ pub fn init(el: &Element, button: bool) {
     mason().set_measure(node.id(), Some(measure), el.as_ptr() as *mut _);
     if button {
         crate::events::attach_button(el);
+        el.connect_sensitive_notify(request_rebuild);
     }
 }
 
@@ -455,6 +456,34 @@ fn ancestors(el: &Element) -> Vec<Element> {
     }
 }
 
+/// The `color` of `el`'s text, which is also its `currentColor`.
+pub fn text_color(el: &Element) -> u32 {
+    chain_color(&ancestors(el))
+}
+
+fn chain_color(chain: &[Element]) -> u32 {
+    const BLACK: u32 = 0xff00_0000;
+    let mut faded = false;
+    let mut color = BLACK;
+    for el in chain {
+        let style = el.style();
+        let state = style.u8(StyleKeys::FONT_COLOR_STATE);
+        // A disabled control fades its text unless its own CSS colors it.
+        faded |= state != 1 && !el.is_sensitive() && el.is_control();
+        if el.is_button() && (state == 0 || state != 1 && el.input_state().is_some()) {
+            break;
+        }
+        if state != 0 {
+            color = style.u32(StyleKeys::FONT_COLOR);
+            break;
+        }
+    }
+    if faded {
+        color = ((color >> 24) * 2 / 5) << 24 | (color & 0x00ff_ffff);
+    }
+    color
+}
+
 pub fn resolve_style(el: &Element) -> TextStyle {
     use StyleKeys::*;
     let chain = ancestors(el);
@@ -495,7 +524,7 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         None => 16.0,
     };
     TextStyle {
-        color: first(FONT_COLOR_STATE).map_or(0xff00_0000, |s| s.u32(FONT_COLOR)),
+        color: chain_color(&chain),
         size: if size > 0.0 { size } else { 16.0 },
         weight: first(FONT_WEIGHT_STATE).map_or(400, |s| s.i32(FONT_WEIGHT)),
         italic: first(FONT_STYLE_STATE).is_some_and(|s| s.i8(FONT_STYLE_TYPE) != 0),

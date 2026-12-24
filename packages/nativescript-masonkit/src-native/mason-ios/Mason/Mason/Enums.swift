@@ -3065,6 +3065,7 @@ public enum MasonInputType: Int8, RawRepresentable, CustomStringConvertible {
   case Week
   case Reset
   case Hidden
+  case Select
   public var description: String {
     switch(self){case .Text:
       return "text"
@@ -3108,6 +3109,8 @@ public enum MasonInputType: Int8, RawRepresentable, CustomStringConvertible {
       return "reset"
     case .Hidden:
       return "hidden"
+    case .Select:
+      return "select"
     }
   }
   
@@ -3155,6 +3158,8 @@ public enum MasonInputType: Int8, RawRepresentable, CustomStringConvertible {
       self = .Reset
     case 20:
       self = .Hidden
+    case 21:
+      self = .Select
     default:
       return nil
     }
@@ -3203,6 +3208,8 @@ public enum MasonInputType: Int8, RawRepresentable, CustomStringConvertible {
       19
     case .Hidden:
       20
+    case .Select:
+      21
     }
   }
 }

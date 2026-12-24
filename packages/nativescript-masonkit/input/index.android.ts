@@ -61,6 +61,8 @@ export class Input extends InputElementBase {
         return org.nativescript.mason.masonkit.Input.Type.Reset;
       case 'hidden':
         return org.nativescript.mason.masonkit.Input.Type.Hidden;
+      case 'select' as InputType:
+        return org.nativescript.mason.masonkit.Input.Type.Select;
     }
     return org.nativescript.mason.masonkit.Input.Type.Text;
   }

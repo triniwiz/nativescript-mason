@@ -62,6 +62,7 @@ import type { EventData, TouchGestureEventData } from '@nativescript/core';
 import { originXProperty, originYProperty } from '@nativescript/core/ui/core/view';
 import { animateTransforms } from './css-keyframes';
 import { declaresTransition, flushTransitions, transitionsLoaded, transitionsUnloaded } from './css-transitions';
+import { controlLoaded, controlUnloaded, defineAttribute, defineControl, fireEvent, flag, formPart_, isControl, wireControl } from './forms';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
 import { cssDiagnosticsEnabled, reportUnknownProperties } from './diagnostics';
 import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, queueContentFlush, resolveCssMathIn } from './style';
@@ -129,7 +130,7 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, uaText_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -1213,6 +1214,16 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     else if (__WINDOWS__ || __LINUX__) masonEngine().Blur?.(native);
   }
 
+  /** Clicks the element from code: its `click` listeners run, then what a click on it does. */
+  click(): void {
+    if (isControl(this) && !this.isEnabled) return;
+    const event = fireEvent(this, 'click', { button: 0, detail: 0 }, { cancelable: true });
+    if (!event.defaultPrevented) this._clickAction();
+  }
+
+  /** What the native control does when clicked, for the ones that don't listen for `click`. */
+  _clickAction(): void {}
+
   /** Pointer events for `pointerId` target this element until it's released or the pointer goes up. */
   setPointerCapture(pointerId: number): void {
     const native = this[native_] as any;
@@ -1312,9 +1323,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
   }
 
-  public addEventListener(arg: string, callback: any, thisArg?: any) {
+  public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
     const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
-    this._addEventListener(arg, callback, thisArg);
+    this._addEventListener(arg, callback, thisArg, once);
     if (!listened && (__APPLE__ || __LINUX__) && this._masonListensToLayout()) {
       if (__APPLE__) this._masonAddLayoutWork(1);
       if (__LINUX__) this._masonWatchLayout(true);
@@ -1358,11 +1369,26 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     setTimeout(listener, 0);
   }
 
-  private _addEventListener(arg: string, callback: any, thisArg?: any) {
+  /** The listeners that remove themselves, with what was registered in their place. */
+  private _onceListeners: Array<{ arg: string; callback: any; thisArg: any; wrapped: any }> | undefined;
+
+  private _addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
     if (typeof thisArg === 'boolean') {
       thisArg = {
         capture: thisArg,
       };
+    }
+    // The web's `{ once: true }` arrives as `thisArg`.
+    if ((once || thisArg?.once === true) && typeof callback === 'function') {
+      const listeners = (this._onceListeners ??= []);
+      if (listeners.some((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg)) return;
+      const owner = new WeakRef(this);
+      const original = callback;
+      callback = function (this: unknown, event: any) {
+        owner.deref()?.removeEventListener(arg, original, thisArg);
+        return original.call(this, event);
+      };
+      listeners.push({ arg, callback: original, thisArg, wrapped: callback });
     }
     if (typeof arg !== 'string') {
       super.addEventListener(arg, callback, thisArg);
@@ -1385,6 +1411,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         capture: thisArg,
       };
     }
+    const at = this._onceListeners?.findIndex((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg) ?? -1;
+    if (at >= 0) callback = this._onceListeners.splice(at, 1)[0].wrapped;
 
     if (typeof arg === 'string') {
       const nativeEventName = masonNativeEventName(arg);
@@ -1607,13 +1635,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._eachViewChild(callback as never);
   }
 
-  // Live and allocation-free, like core's LayoutBase.eachChildView (walks run per view).
+  // Live and allocation-free, like core's LayoutBase.eachChildView (walks run per view), and
+  // likewise stopped by a callback that returns false.
   private _eachViewChild(callback: (child: NSView) => unknown) {
     const children = this._children;
     for (let i = 0, length = children.length; i < length; i++) {
       const child = children[i];
       if (child && !child[isPlaceholder_] && child instanceof NSView) {
-        callback(child);
+        if (callback(child) === false) return;
       }
     }
   }
@@ -3168,14 +3197,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     // @ts-ignore
     const style = this._styleHelper;
     if (style) {
+      const inherited = this.style[colorProperty.sourceKey] === 1;
+      // A button's text has a color of its own, also in the elements inside it.
+      const own = inherited && ((this[formPart_] === 'button' && !ViewBase.preflight) || !!this.parent?.[ownTextColor_]);
+      if (own || this[ownTextColor_]) this[ownTextColor_] = own;
       // Duck-typed via normalizeColorValue (robust to cross-core Color instances).
-      // @ts-ignore
-      style.color = value;
+      if (own) style.color = undefined;
+      else if (inherited && isControl(this)) style.inheritColor(value);
+      else style.color = value;
       if (__WINDOWS__ || __LINUX__) {
         // Push the resolved color to the Text container's TextBlock (the default for all runs).
         // Imperative — not during layout.
         try {
-          const argb = (style as any).color >>> 0 || 0;
+          const argb = own ? 0xff000000 : (style as any).color >>> 0 || 0;
           const view = (this as any)._view;
           if (view && argb && typeof view.SetColor === 'function') view.SetColor(argb);
         } catch (_) {}
@@ -4267,11 +4301,37 @@ export class TextBase extends ViewBase {
 
 textContentProperty.register(ViewBase);
 
+const BUTTON_TYPES = ['submit', 'reset', 'button'];
+
 export class ButtonBase extends TextBase {
+  /** What a click does to the button's form: `submit` it, `reset` it, or nothing for `button`. */
+  declare type: 'submit' | 'reset' | 'button';
+  declare name: string;
+  declare value: string;
   _defaultTabIndex(): number {
     return 0;
   }
+
+  onLoaded() {
+    super.onLoaded();
+    controlLoaded(this);
+  }
+
+  onUnloaded() {
+    controlUnloaded(this);
+    super.onUnloaded();
+  }
+
+  _attributeChanged(name: string) {
+    if (name === 'type' && this.isLoaded) wireControl(this);
+  }
 }
+
+defineControl(ButtonBase, 'button');
+defineAttribute(ButtonBase, 'type', 'submit', (value) => (BUTTON_TYPES.includes(value) ? value : 'submit'));
+defineAttribute(ButtonBase, 'name', '', String);
+defineAttribute(ButtonBase, 'value', '', String);
+defineAttribute(ButtonBase, 'formNoValidate', false, flag);
 
 if (__WINDOWS__ || __LINUX__) {
   const guarded = [

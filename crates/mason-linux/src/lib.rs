@@ -29,6 +29,8 @@ mod image;
 mod input;
 #[cfg(test)]
 mod item_tests;
+#[cfg(test)]
+mod input_tests;
 mod mask;
 mod paint;
 mod pointer;

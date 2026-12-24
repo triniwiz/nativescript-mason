@@ -416,6 +416,22 @@ class EditableElement extends Element {
     mason_gtk_input_set_placeholder(this, value ?? '');
   }
 
+  get ReadOnly(): boolean {
+    return mason_gtk_input_flag(this, 3);
+  }
+
+  set ReadOnly(value: boolean) {
+    mason_gtk_input_set_flag(this, 3, !!value);
+  }
+
+  get MaxLength(): number {
+    return mason_gtk_input_int(this, 2);
+  }
+
+  set MaxLength(value: number) {
+    mason_gtk_input_set_int(this, 2, value | 0);
+  }
+
   SetFontFamily(families: string) {
     mason_gtk_set_font_family(this, families ?? '');
   }
@@ -481,6 +497,26 @@ export class Input extends EditableElement {
   set Accept(value: string) {
     mason_gtk_input_set_accept(this, value ?? '');
   }
+
+  SetBounds(min: string, max: string, step: string) {
+    mason_gtk_input_set_bounds(this, min, max, step);
+  }
+
+  set Options(value: string) {
+    mason_gtk_input_set_options(this, value);
+  }
+
+  get SelectedIndex(): number {
+    return mason_gtk_input_int(this, 3);
+  }
+
+  set SelectedIndex(value: number) {
+    mason_gtk_input_set_int(this, 3, value | 0);
+  }
+
+  ActivateControl() {
+    mason_gtk_input_activate(this);
+  }
 }
 
 export class TextArea extends EditableElement {
@@ -502,14 +538,6 @@ export class TextArea extends EditableElement {
 
   set Cols(value: number) {
     mason_gtk_input_set_int(this, 1, value | 0);
-  }
-
-  get MaxLength(): number {
-    return mason_gtk_input_int(this, 2);
-  }
-
-  set MaxLength(value: number) {
-    mason_gtk_input_set_int(this, 2, value | 0);
   }
 }
 

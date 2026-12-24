@@ -581,7 +581,8 @@ protocol StyleChangeListener: AnyObject {
 internal struct StyleState {
   static let INHERIT: UInt8 = 0
   static let SET: UInt8 = 1
-  static let INITIAL: UInt8 = 2
+  /// A value the element's surroundings gave it, not its own CSS.
+  static let INHERITED: UInt8 = 2
 }
 
 
@@ -4980,10 +4981,14 @@ extension MasonStyle {
   // Resolved properties that handle inheritance
   internal var resolvedColor: UInt32 {
     let state = getUInt8(StyleKeys.FONT_COLOR_STATE)
-    let base: UInt32 = if (state == StyleState.INHERIT) {
-      parentStyleWithTextValues?.resolvedColor ?? getUInt32(StyleKeys.FONT_COLOR)
-    } else {
+    let base: UInt32 = if state == StyleState.SET {
       getUInt32(StyleKeys.FONT_COLOR)
+    } else if node.isButton {
+      node.dimmed(0xFF000000)
+    } else if state == StyleState.INHERITED {
+      node.dimmed(getUInt32(StyleKeys.FONT_COLOR))
+    } else {
+      node.dimmed(parentStyleWithTextValues?.resolvedColor ?? getUInt32(StyleKeys.FONT_COLOR))
     }
     return resolvePseudoUInt32(StyleKeys.FONT_COLOR, StyleKeys.FONT_COLOR_STATE, base, .color)
   }

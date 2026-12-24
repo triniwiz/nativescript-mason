@@ -290,7 +290,9 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     var dropped = 0
     var lastToken: Token? = null
 
-    for (token in tokens) {
+    var next = 0
+    for ((index, token) in tokens.withIndex()) {
+      if (index < next) continue
       val previous = lastToken
       lastToken = token
       if (dropped > 0) {
@@ -314,7 +316,12 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
             roots.add(node)
           }
 
-          if (!token.selfClosing) {
+          if (!token.selfClosing && (token.name == "select" || token.name == "textarea")) {
+            var end = index + 1
+            while (end < tokens.size && (tokens[end] as? Token.CloseTag)?.name != token.name) end++
+            fillControl(node.view, tokens.subList(index + 1, end))
+            next = end + 1
+          } else if (!token.selfClosing) {
             stack.add(token.name to node)
           }
         }
@@ -365,6 +372,55 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     }
 
     return roots
+  }
+
+  /** Gives a `<textarea>` its text or a `<select>` its options. */
+  private fun fillControl(view: Any?, tokens: List<Token>) {
+    if (view is TextArea) {
+      view.value = decodeEntities(tokens.filterIsInstance<Token.Text>().joinToString("") { it.content }).removePrefix("\n")
+      return
+    }
+    val select = view as? Input ?: return
+    val lines = mutableListOf<Pair<String, StringBuilder>>()
+    var inOption = false
+    var grouped = false
+    var groupDisabled = false
+    var index = -1
+    var chosen = -1
+    var first = -1
+    for (token in tokens) {
+      when (token) {
+        is Token.OpenTag -> when (token.name) {
+          "optgroup" -> {
+            inOption = false
+            grouped = true
+            groupDisabled = "disabled" in token.attributes
+            lines.add("g" to StringBuilder(token.attributes["label"] ?: ""))
+          }
+          "option" -> {
+            index++
+            val disabled = groupDisabled || "disabled" in token.attributes
+            val label = token.attributes["label"] ?: ""
+            lines.add((if (grouped) "i" else "") + (if (disabled) "d" else "") to StringBuilder(label))
+            if ("selected" in token.attributes) chosen = index
+            if (first < 0 && !disabled) first = index
+            // A label is shown instead of the text.
+            inOption = label.isEmpty()
+          }
+        }
+        is Token.CloseTag -> when (token.name) {
+          "optgroup" -> {
+            inOption = false
+            grouped = false
+            groupDisabled = false
+          }
+          "option" -> inOption = false
+        }
+        is Token.Text -> if (inOption) lines.last().second.append(token.content)
+      }
+    }
+    select.options = lines.joinToString("\u001E") { (flags, label) -> "$flags\u001F${collapseWhitespace(label.toString()).trim()}" }
+    select.selectedIndex = if (chosen >= 0) chosen else first
   }
 
   // endregion
@@ -477,6 +533,8 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
         mason.createInput(context, inputType)
       }
 
+      "select" -> mason.createInput(context, Input.Type.Select)
+
       // Multi-line text input
       "textarea" -> mason.createTextArea(context)
 
@@ -533,12 +591,14 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
             style.size = Size(current.width, d)
           }
         }
-        "value" -> {
-          when (element) {
-            is Input -> element.value = value
-            is TextArea -> element.value = value
-            else -> {}
-          }
+        "checked" -> (element as? Input)?.checked = true
+        "readonly" -> {
+          (element as? Input)?.readOnly = true
+          (element as? TextArea)?.readOnly = true
+        }
+        "maxlength" -> value.toIntOrNull()?.takeIf { it >= 0 }?.let {
+          (element as? Input)?.maxLength = it
+          (element as? TextArea)?.maxLength = it
         }
         "name" -> {
           when (element) {
@@ -559,6 +619,13 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
           element.view.isEnabled = false
         }
       }
+    }
+    if (element is Input) {
+      if (listOf("min", "max", "step").any { it in attributes }) {
+        element.setBounds(attributes["min"] ?: "", attributes["max"] ?: "", attributes["step"] ?: "")
+      }
+      // The limits decide which values a range takes.
+      attributes["value"]?.let { element.value = it }
     }
   }
 

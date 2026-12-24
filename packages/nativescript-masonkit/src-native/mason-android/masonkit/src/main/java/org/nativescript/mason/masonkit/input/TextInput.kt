@@ -35,47 +35,108 @@ interface TextInputOwner : Element {
 // How long after focus, a touch or typing the caret may scroll the page.
 private const val INTERACTION_WINDOW_MS = 500L
 
+private val LINE_BREAKS = Regex("\\s*[\\r\\n]+\\s*")
+
 @SuppressLint("AppCompatCustomView")
 open class TextInput @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null
 ) : EditText(context, attrs) {
   internal var owner: TextInputOwner? = null
 
-  // Shared beforeinput filter used by input-like controls. Subclasses can
-  // reference `beforeFilter` when configuring `filters` to ensure unified
-  // 'beforeinput' dispatch semantics.
-  protected val beforeFilter = InputFilter { source, start, end, dest, dstart, dend ->
-    if (settingText) return@InputFilter null
-    val ownerRef = owner ?: return@InputFilter null
+  // Every edit passes here once, whether the keyboard, a key or a paste makes it.
+  internal val beforeFilter = InputFilter { source, start, end, dest, dstart, dend ->
+    if (settingText || isUndoOrRedo) return@InputFilter null
+    val kept = dest.subSequence(dstart, dend)
+    if (readOnly) return@InputFilter kept
+    val inserted = source?.subSequence(start, end)?.toString().orEmpty()
+    // The keyboard writes the word again to change its underline.
+    if (inserted.contentEquals(kept)) {
+      edit = null
+      return@InputFilter null
+    }
+    val edit = edit ?: Edit(
+      (if (inserted.isEmpty()) Event.InputType.DeleteContentBackward else Event.InputType.InsertText).value
+    )
+    edit.data = inserted.ifEmpty { null }
+    this.edit = edit
+    val allowed = owner?.onBeforeInput(edit.type, edit.data, edit.options()) ?: true
+    if (!allowed) {
+      this.edit = null
+      return@InputFilter kept
+    }
+    null
+  }
 
-    val event = InputEvent(
-      type = "beforeinput",
-      data = source?.toString(),
-      inputType = org.nativescript.mason.masonkit.events.Event.InputType.InsertText.value
-    ).apply {
-      target = ownerRef
+  // The edit in progress, as `beforeinput` and `input` describe it.
+  private class Edit(val type: String, val isComposing: Boolean = false) {
+    var data: String? = null
+
+    fun options() = EventOptions().apply { isComposing = this@Edit.isComposing }
+  }
+
+  private var edit: Edit? = null
+
+  private inline fun <T> editing(type: Event.InputType, isComposing: Boolean = false, change: () -> T): T {
+    markInteraction()
+    edit = Edit(type.value, isComposing)
+    try {
+      return change()
+    } finally {
+      edit = null
+    }
+  }
+
+  /** The most UTF-16 units a user can enter; -1 for no limit. */
+  var maxLength: Int = -1
+    set(value) {
+      field = value
+      val limit = InputFilter.LengthFilter(value.coerceAtLeast(0))
+      filters = if (value < 0) arrayOf(beforeFilter) else arrayOf(
+        // Code can set a longer text.
+        InputFilter { source, start, end, dest, from, to ->
+          if (settingText || isUndoOrRedo) null else limit.filter(source, start, end, dest, from, to)
+        },
+        beforeFilter
+      )
     }
 
-    ownerRef.node.mason.dispatch(event)
-
-    if (event.defaultPrevented) {
-      "" // Cancel mutation
-    } else {
-      null // Allow mutation
+  /** The text can be selected and copied, but not edited: no keyboard comes up. */
+  internal var readOnly = false
+    set(value) {
+      if (field == value) return
+      field = value
+      showSoftInputOnFocus = !value
     }
+
+  // What the last `change` reported, or the field held when it got the focus.
+  private var committed = ""
+
+  internal fun markCommitted() {
+    committed = text?.toString().orEmpty()
+  }
+
+  /** Dispatches `change` when the user edited the text since the last one. */
+  internal fun commitChange() {
+    val value = text?.toString().orEmpty()
+    if (value == committed) return
+    committed = value
+    owner?.let { it.node.mason.dispatch(InputEvent("change", value).apply { target = it }) }
   }
 
   private val undoStack = ArrayDeque<String>()
   private val redoStack = ArrayDeque<String>()
   private var isUndoOrRedo = false
-
-  private var lastInputType: String? = null
-  private var lastInputData: CharSequence? = null
-
+  // The text the next undo step goes back to.
+  private var settled = ""
   private var isComposingText = false
-  private var lastIsComposing = false
 
-  private var skipNextCommitText = false
+  private fun settle() {
+    val value = text?.toString().orEmpty()
+    if (value == settled) return
+    undoStack.addLast(settled)
+    redoStack.clear()
+    settled = value
+  }
 
   // Text set from code is not user input, so it fires no beforeinput or input, as on the web.
   internal var settingText = false
@@ -88,6 +149,11 @@ open class TextInput @JvmOverloads constructor(
     } finally {
       settingText = false
     }
+    if (text.toString() != settled) {
+      undoStack.clear()
+      redoStack.clear()
+      settled = text.toString()
+    }
   }
 
   init {
@@ -99,6 +165,8 @@ open class TextInput @JvmOverloads constructor(
     isFocusableInTouchMode = true
     isEnabled = true
 
+    filters = arrayOf(beforeFilter)
+
     ViewCompat.setOnReceiveContentListener(
       this,
       ViewCompat.getOnReceiveContentMimeTypes(this) ?: arrayOf(
@@ -107,21 +175,19 @@ open class TextInput @JvmOverloads constructor(
         "text/uri-list"
       ),
     ) { view, payload ->
-      val text = payload.clip
-        .getItemAt(0)
-        .coerceToText(view.context)
-
-      lastInputType = Event.InputType.InsertFromPaste.value
-      lastInputData = text
-      owner?.onBeforeInput(lastInputType!!, text.toString())
-
-      // Skip the next commitText call (keyboard might try to commit the same text)
-      skipNextCommitText = true
-
+      editing(Event.InputType.InsertFromPaste) {
+        val clip = payload.clip
+        val text = (0 until clip.itemCount).joinToString("\n") { clip.getItemAt(it).coerceToText(view.context) }
+        val start = selectionStart.coerceAtLeast(0)
+        val end = selectionEnd.coerceAtLeast(0)
+        // One line holds no breaks.
+        editableText.replace(minOf(start, end), maxOf(start, end), if (maxLines == 1) text.replace(LINE_BREAKS, " ") else text)
+      }
       null
     }
 
     setOnFocusChangeListener { _, hasFocus ->
+      if (hasFocus) markCommitted() else commitChange()
       owner?.let {
         it.node.mason.dispatch(
           Event(
@@ -135,106 +201,41 @@ open class TextInput @JvmOverloads constructor(
 
     addTextChangedListener(object : TextWatcher {
       override fun afterTextChanged(s: Editable?) {
-        if (settingText) return
-        if (isUndoOrRedo) return
-
-        val type = lastInputType ?: return
-
-        owner?.let {
-          it.node.mason.dispatch(
-            InputEvent(
-              type = "input",
-              data = lastInputData?.toString(),
-              inputType = type,
-              EventOptions().apply {
-                isComposing = lastIsComposing
-              }
-            ).apply {
-              target = it
-            }
-          )
-        }
-
-        if (!isComposingText) {
-          undoStack.addLast(s?.toString() ?: "")
-          redoStack.clear()
-        }
-
-        lastInputType = null
-        lastInputData = null
-        lastIsComposing = false
+        if (settingText || isUndoOrRedo) return
+        val done = edit ?: return
+        edit = null
+        dispatchInput(done.type, done.data, done.options())
+        if (!isComposingText) settle()
       }
 
       override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-        if (settingText) return
-        // Handle deletions
-        if (before > 0 && count == 0) {
-          lastInputType = Event.InputType.DeleteContentBackward.value
-          lastInputData = null
-          owner?.onBeforeInput(lastInputType!!)
-          return
-        }
-
-        // Handle simple insertions that some IMEs perform via direct text changes
-        // (without going through InputConnection.commitText).
-        if (before == 0 && count > 0) {
-          val inserted = s?.subSequence(start, start + count)
-
-          lastInputType = Event.InputType.InsertText.value
-          lastInputData = inserted
-          lastIsComposing = isComposingText
-
-          owner?.onBeforeInput(
-            lastInputType!!,
-            inserted?.toString(),
-            EventOptions().apply {
-              isComposing = lastIsComposing
-            }
-          )
-        }
-      }
+      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
     })
   }
 
-  fun undo() {
-    if (undoStack.isEmpty()) return
-
-    val allowed = owner?.onBeforeInput(
-      Event.InputType.HistoryUndo.value
-    ) ?: true
-
-    if (!allowed) return
-
-    isUndoOrRedo = true
-
-    redoStack.addLast(text.toString())
-    val prev = undoStack.removeLast()
-
-    setText(prev)
-    setSelection(prev.length)
-
-    isUndoOrRedo = false
+  private fun dispatchInput(type: String, data: String?, options: EventOptions) {
+    owner?.let {
+      it.node.mason.dispatch(InputEvent("input", data, type, options).apply { target = it })
+    }
   }
 
-  fun redo() {
-    if (redoStack.isEmpty()) return
+  fun undo() = travel(undoStack, redoStack, Event.InputType.HistoryUndo.value)
 
-    val allowed = owner?.onBeforeInput(
-      Event.InputType.HistoryRedo.value
-    ) ?: true
+  fun redo() = travel(redoStack, undoStack, Event.InputType.HistoryRedo.value)
 
-    if (!allowed) return
-
+  private fun travel(from: ArrayDeque<String>, to: ArrayDeque<String>, type: String) {
+    if (readOnly || from.isEmpty()) return
+    if (owner?.onBeforeInput(type) == false) return
+    to.addLast(settled)
+    settled = from.removeLast()
     isUndoOrRedo = true
-
-    undoStack.addLast(text.toString())
-    val next = redoStack.removeLast()
-
-    setText(next)
-    setSelection(next.length)
-
-    isUndoOrRedo = false
+    try {
+      setText(settled)
+    } finally {
+      isUndoOrRedo = false
+    }
+    setSelection(text.length)
+    dispatchInput(type, null, EventOptions())
   }
 
   // Until when the user counts as interacting with the field (uptime ms).
@@ -268,6 +269,9 @@ open class TextInput @JvmOverloads constructor(
 
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     markInteraction()
+    if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_FORWARD_DEL) {
+      return editing(Event.InputType.DeleteContentForward) { super.dispatchKeyEvent(event) }
+    }
     return super.dispatchKeyEvent(event)
   }
 
@@ -288,107 +292,35 @@ open class TextInput @JvmOverloads constructor(
     return super.onKeyDown(keyCode, event)
   }
 
-  override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection {
+  override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection? {
+    if (readOnly) return null
     val baseConnection = super.onCreateInputConnection(outAttrs)
 
     return object : InputConnectionWrapper(baseConnection, true) {
 
       override fun sendKeyEvent(event: android.view.KeyEvent): Boolean {
         markInteraction()
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-          when (event.keyCode) {
-            android.view.KeyEvent.KEYCODE_DEL -> {
-              lastInputType = Event.InputType.DeleteContentBackward.value
-              lastInputData = null
-              owner?.onBeforeInput(lastInputType!!)
-            }
-
-            android.view.KeyEvent.KEYCODE_FORWARD_DEL -> {
-              lastInputType = Event.InputType.DeleteContentForward.value
-              lastInputData = null
-              owner?.onBeforeInput(lastInputType!!)
-            }
-          }
-        }
         return super.sendKeyEvent(event)
       }
 
       override fun deleteSurroundingText(before: Int, after: Int): Boolean {
-        markInteraction()
-        lastInputType =
-          if (before > 0) Event.InputType.DeleteContentBackward.value
-          else Event.InputType.DeleteContentForward.value
-
-        lastInputData = null
-        owner?.onBeforeInput(lastInputType!!)
-        return super.deleteSurroundingText(before, after)
+        val type = if (before > 0) Event.InputType.DeleteContentBackward else Event.InputType.DeleteContentForward
+        return editing(type) { super.deleteSurroundingText(before, after) }
       }
 
       override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        markInteraction()
-        if (skipNextCommitText) {
-          // Already handled as paste
-          skipNextCommitText = false
-          return super.commitText(text, newCursorPosition)
-        }
-
-        // Detect paste: if text length > 1 or contains newlines, treat as paste
-        val isLikelyPaste = text?.let {
-          it.length > 1 || it.contains("\n")
-        } ?: false
-
-        lastInputType = if (isLikelyPaste)
-          Event.InputType.InsertFromPaste.value
-        else
-          Event.InputType.InsertText.value
-
-        lastInputData = text
-        lastIsComposing = false
-
-
-        owner?.onBeforeInput(
-          lastInputType!!,
-          text?.toString(),
-        )
-
-        return super.commitText(text, newCursorPosition)
+        isComposingText = false
+        return editing(Event.InputType.InsertText) { super.commitText(text, newCursorPosition) }.also { settle() }
       }
 
-      override fun setComposingText(
-        text: CharSequence?,
-        newCursorPosition: Int
-      ): Boolean {
-        markInteraction()
+      override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
         isComposingText = true
-
-        lastInputType = Event.InputType.InsertCompositionText.value
-        lastInputData = text
-        lastIsComposing = true
-
-        owner?.onBeforeInput(
-          lastInputType!!,
-          text?.toString(),
-          EventOptions().apply {
-            isComposing = true
-          }
-        )
-
-        return super.setComposingText(text, newCursorPosition)
+        return editing(Event.InputType.InsertCompositionText, true) { super.setComposingText(text, newCursorPosition) }
       }
 
       override fun finishComposingText(): Boolean {
         isComposingText = false
-
-        lastInputType = Event.InputType.InsertText.value
-        lastInputData = null
-        lastIsComposing = false
-
-        owner?.onBeforeInput(
-          lastInputType!!,
-          null
-        )
-
-        return super.finishComposingText()
+        return super.finishComposingText().also { settle() }
       }
     }
   }

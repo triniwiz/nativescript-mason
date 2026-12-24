@@ -310,6 +310,35 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     owner.node.mason.dispatch(event, owner.node)
   }
   
+  /// The most UTF-16 units a user can enter; -1 for no limit.
+  public var maxLength: Int = -1
+
+  /// The text can be selected and copied but not edited.
+  public var readOnly: Bool = false {
+    didSet { applyEditable() }
+  }
+
+  internal var isInert: Bool { false }
+
+  internal func applyEditable() {
+    isEditable = !isInert && !readOnly
+    isSelectable = !isInert
+  }
+
+  // UIKit reports editing only, and a read-only field takes the focus as well.
+  public override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became, !isEditable { MasonFocus.shared.fieldBegan(owner) }
+    return became
+  }
+
+  public override func resignFirstResponder() -> Bool {
+    let held = isFirstResponder && !isEditable
+    let resigned = super.resignFirstResponder()
+    if resigned, held { MasonFocus.shared.resigned(self) }
+    return resigned
+  }
+
   private var didPaste = false
   public override func paste(_ sender: Any?) {
     didPaste = true
@@ -383,6 +412,20 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
       return false
     }
     
+    let fitting = fittingText(text, replacing: range, of: textView.text ?? "", maxLength: maxLength)
+    if fitting == text || textView.markedTextRange != nil { return allowsEdit(textView, range, text) }
+    if !fitting.isEmpty, allowsEdit(textView, range, fitting),
+       let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+       let end = textView.position(from: start, offset: range.length),
+       let place = textView.textRange(from: start, to: end) {
+      textView.replace(place, withText: fitting)
+    } else {
+      didPaste = false
+    }
+    return false
+  }
+
+  private func allowsEdit(_ textView: UITextView, _ range: NSRange, _ text: String) -> Bool {
     let isRedoingOrUndoing = textView.undoManager?.isRedoing ?? false || textView.undoManager?.isUndoing ?? false
     
     if (didCut) {

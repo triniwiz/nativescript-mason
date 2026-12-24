@@ -114,6 +114,9 @@ declare function mason_gtk_input_int(element: interop.Pointer | interop.Referenc
 declare function mason_gtk_input_placeholder(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
 
 declare function mason_gtk_input_set_accept(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_input_set_bounds(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, min: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, max: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, step: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_input_set_options(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_input_activate(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
 declare function mason_gtk_input_set_flag(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, which: number, value: boolean): void;
 

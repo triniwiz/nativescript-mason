@@ -491,6 +491,7 @@ final class MasonFocus: NSObject {
       case .Checkbox: input.checkboxInput.toggleFromUser()
       case .Radio: input.radioInput.selectFromUser()
       case .Button, .Submit, .Reset: break
+      case .Select, .Color: input.activateControl()
       default:
         Self.firstButton(in: input)?.sendActions(for: .touchUpInside)
         return

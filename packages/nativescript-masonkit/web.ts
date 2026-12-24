@@ -1,6 +1,7 @@
 import { applyUaCss } from './ua-styles';
 import { CSSType, Property, Utils, ViewBase, unsetValue } from '@nativescript/core';
 import { applyAria } from './aria';
+import { connectLabel, controlsOf, defaultAction, defineAttribute, disconnectLabel, entriesOf, fieldsetDisabled, fireEvent, flag, formPart_, labelledControl, resetControl, textOf, validateForm } from './forms';
 import { masonDelegate, masonEngine } from './panel-helpers';
 // Not from '.': the index re-exports this module, so that import is a cycle.
 import { Scroll } from './scroll';
@@ -285,7 +286,11 @@ export class A extends Text {
     this._applyCursor();
   }
 
-  private followHref = (): void => {
+  private followHref = (event: any): void => {
+    defaultAction(event, () => this._follow());
+  };
+
+  private _follow(): void {
     const href = this._href;
     // An in-page fragment has nothing to open; leave it to the app, which is the
     // only thing that knows what its own anchors mean.
@@ -298,7 +303,7 @@ export class A extends Text {
       // openUrl throws on a scheme the platform cannot handle; a dead link
       // should not take the app down.
     }
-  };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -511,6 +516,10 @@ export class Summary extends BlockElement {
     const details: unknown = this.parent;
     if (details instanceof Details && details.summary === this) details.open = details.open ? undefined : true;
   }
+
+  _clickAction() {
+    if (NATIVE_DETAILS) this._activate();
+  }
 }
 
 const hiddenByDetails = new WeakSet<ViewBase>();
@@ -576,13 +585,66 @@ export class Dd extends BlockElement {
 }
 
 @CSSType('form')
-export class Form extends BlockElement {}
+export class Form extends BlockElement {
+  /** Submits without checking the controls first. */
+  declare noValidate: boolean;
+  private _submitting = false;
+
+  /** The form's inputs, text areas, selects and buttons, in document order. */
+  get elements(): any[] {
+    return controlsOf(this);
+  }
+
+  /** Checks the controls and raises `submit`, as a click on `submitter` does. */
+  requestSubmit(submitter?: any): void {
+    if (this._submitting) return;
+    this._submitting = true;
+    try {
+      if (!this.noValidate && !submitter?.formNoValidate && !this.reportValidity()) return;
+      fireEvent(this, 'submit', { submitter: submitter ?? null }, { cancelable: true });
+    } finally {
+      this._submitting = false;
+    }
+  }
+
+  /** Raises `reset`, then puts every control back to its initial value. */
+  reset(): void {
+    if (fireEvent(this, 'reset', {}, { cancelable: true }).defaultPrevented) return;
+    controlsOf(this).forEach(resetControl);
+  }
+
+  checkValidity(): boolean {
+    return validateForm(this, false);
+  }
+
+  /** Also focuses the first control that fails. */
+  reportValidity(): boolean {
+    return validateForm(this, true);
+  }
+
+  /** The `[name, value]` pairs a submission sends: named controls that are enabled and, for check boxes and radios, checked. */
+  entries(submitter?: any): [string, string][] {
+    return entriesOf(this, submitter);
+  }
+}
+Form.prototype[formPart_] = 'form';
+defineAttribute(Form, 'noValidate', false, flag);
 
 @CSSType('fieldset')
-export class Fieldset extends BlockElement {}
+export class Fieldset extends BlockElement {
+  /** Disables the controls inside, except those in its `<legend>`. */
+  declare disabled: boolean;
+
+  _attributeChanged() {
+    fieldsetDisabled(this);
+  }
+}
+Fieldset.prototype[formPart_] = 'fieldset';
+defineAttribute(Fieldset, 'disabled', false, flag);
 
 @CSSType('legend')
 export class Legend extends BlockElement {}
+Legend.prototype[formPart_] = 'legend';
 
 @CSSType('picture')
 export class Picture extends BlockElement {}
@@ -730,10 +792,43 @@ export class Var extends PhrasingElement {
 export class Time extends PhrasingElement {}
 
 @CSSType('label')
-export class Label extends PhrasingElement {}
+export class Label extends PhrasingElement {
+  /** The id of the control the label is for; without it, the first one inside the label. */
+  declare htmlFor: string;
+
+  /** The control the label is for. */
+  get control(): any {
+    return labelledControl(this);
+  }
+
+  _attributeChanged() {
+    if (this.isLoaded) connectLabel(this);
+  }
+
+  onLoaded() {
+    super.onLoaded();
+    connectLabel(this);
+  }
+
+  onUnloaded() {
+    disconnectLabel(this);
+    super.onUnloaded();
+  }
+}
+(Label.prototype as any)[formPart_] = 'label';
+defineAttribute(Label, 'htmlFor', '', String);
+Object.defineProperty(Label.prototype, 'for', Object.getOwnPropertyDescriptor(Label.prototype, 'htmlFor'));
 
 @CSSType('output')
-export class Output extends PhrasingElement {}
+export class Output extends PhrasingElement {
+  get value(): string {
+    return textOf(this);
+  }
+
+  set value(value: string) {
+    this.textContent = value;
+  }
+}
 
 @CSSType('bdi')
 export class Bdi extends PhrasingElement {}
@@ -784,3 +879,5 @@ giveRole(Blockquote, 'blockquote');
 giveRole(Header, (view) => (insideSection(view) ? undefined : 'banner'));
 giveRole(Footer, (view) => (insideSection(view) ? undefined : 'contentinfo'));
 giveRole(Section, (view) => (view.ariaLabel ? 'region' : undefined));
+
+export { OptGroup, Option, Select } from './select';

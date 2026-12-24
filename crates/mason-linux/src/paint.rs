@@ -17,19 +17,6 @@ pub fn rgba(argb: u32) -> gdk::RGBA {
     )
 }
 
-/// The `color` that `currentColor` means for `el`: its own or the nearest ancestor's.
-pub fn current_color(el: &Element) -> u32 {
-    let mut cur = Some(el.clone());
-    while let Some(e) = cur {
-        let style = e.style();
-        if style.u8(StyleKeys::FONT_COLOR_STATE) != 0 {
-            return style.u32(StyleKeys::FONT_COLOR);
-        }
-        cur = Element::mason_parent(e.upcast_ref());
-    }
-    crate::svg::DEFAULT_COLOR
-}
-
 /// Corner radii (x, y) as tl, tr, br, bl, resolved against the box.
 pub fn radii(style: &StyleView, w: f32, h: f32) -> [(f32, f32); 4] {
     use StyleKeys::*;
@@ -253,7 +240,7 @@ fn outline_of(el: &Element) -> Option<Outline> {
     let auto = style == OUTLINE_STYLE_AUTO as u8;
     let color = match css.u32(StyleKeys::OUTLINE_COLOR) {
         0xdead_beef if auto => FOCUS_COLOR,
-        0xdead_beef => current_color(el),
+        0xdead_beef => crate::text::text_color(el),
         argb => argb,
     };
     Some(Outline { width, offset: css.f32(StyleKeys::OUTLINE_OFFSET), style: if auto { 4 } else { style }, color })
@@ -406,7 +393,7 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
 
     let bg = style.u32(StyleKeys::BACKGROUND_COLOR);
     let color_clip = css.layers.last().map_or(0, |l| l.clip.min(2));
-    if bg >> 24 != 0 && el.kind() != Kind::Input && el.kind() != Kind::TextArea {
+    if bg >> 24 != 0 && !crate::input::draws_native_mark(el) {
         let area = g.area(color_clip);
         push_clip(s, &area, g.is_rounded());
         s.append_color(&rgba(bg), area.bounds());
@@ -796,11 +783,7 @@ fn draw_gradient(el: &Element, s: &gtk::Snapshot, g: &Gradient, rect: graphene::
         .root()
         .map_or((w, h), |r| (r.width() as f32, r.height() as f32));
     let style = el.style();
-    let current = if style.u8(StyleKeys::FONT_COLOR_STATE) != 0 {
-        style.u32(StyleKeys::FONT_COLOR)
-    } else {
-        0xff00_0000
-    };
+    let current = crate::text::text_color(el);
     match g.kind {
         GradientKind::Linear => {
             let (angle, corner) = match g.direction {

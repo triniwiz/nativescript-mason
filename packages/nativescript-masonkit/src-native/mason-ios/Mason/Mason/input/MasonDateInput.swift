@@ -43,6 +43,27 @@ class MasonDateInput: MasonViewBase {
     }
   }
 
+  var readOnly = false {
+    didSet {
+      for field in fields { field.isUserInteractionEnabled = !readOnly }
+      showButton.isUserInteractionEnabled = !readOnly
+    }
+  }
+
+  private var firstDate: Date?
+  private var lastDate: Date?
+
+  func setLimits(min: String, max: String) {
+    firstDate = Self.date(min)
+    lastDate = Self.date(max)
+  }
+
+  private static func date(_ value: String) -> Date? {
+    let parts = value.split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3 else { return nil }
+    return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+  }
+
   private func showHint(_ field: UITextField) {
     field.text = field === yearInput ? "yyyy" : field === monthInput ? "mm" : "dd"
     field.textColor = .placeholderText
@@ -299,11 +320,13 @@ class MasonDateInput: MasonViewBase {
     showButton.addTarget(self, action: #selector(showDatePicker), for: .touchUpInside)
   }
   
-  @objc private func showDatePicker() {
-    guard let parentVC = self.parentViewController else { return }
+  @objc func showDatePicker() {
+    guard !readOnly, let parentVC = self.parentViewController else { return }
 
     let pickerController = MasonDatePickerController()
     pickerController.initialDate = currentDate() ?? Date()
+    pickerController.picker.minimumDate = firstDate
+    pickerController.picker.maximumDate = lastDate
     pickerController.preferredContentSize = CGSize(
       width: min(max(parentVC.view.bounds.width - 32, 320), 380),
       height: 430

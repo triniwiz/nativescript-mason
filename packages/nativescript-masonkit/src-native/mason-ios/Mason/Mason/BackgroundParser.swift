@@ -495,12 +495,13 @@ extension UIColor {
           var a: CGFloat = 0
 
           self.getRGBA(&r, &g, &b, &a)
+          func byte(_ value: CGFloat) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
 
           if includeAlpha {
-              let rgba = (Int(r * 255) << 24) | (Int(g * 255) << 16) | (Int(b * 255) << 8) | Int(a * 255)
+              let rgba = (byte(r) << 24) | (byte(g) << 16) | (byte(b) << 8) | byte(a)
               return String(format: "#%08X", rgba)
           } else {
-              let rgb = (Int(r * 255) << 16) | (Int(g * 255) << 8) | Int(b * 255)
+              let rgb = (byte(r) << 16) | (byte(g) << 8) | byte(b)
               return String(format: "#%06X", rgb)
           }
       }

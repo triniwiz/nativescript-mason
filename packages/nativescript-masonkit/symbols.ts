@@ -46,3 +46,4 @@ export const inlineNative_ = Symbol('[[inlineNative]]');
 
 /** Set on elements whose user-agent style includes inherited text properties. */
 export const uaText_ = Symbol('[[uaText]]');
+export const ownTextColor_ = Symbol('[[ownTextColor]]');
