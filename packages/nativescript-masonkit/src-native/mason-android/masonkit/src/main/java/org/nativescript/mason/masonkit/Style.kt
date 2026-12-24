@@ -1253,6 +1253,7 @@ class Style internal constructor(@Transient internal var node: Node) {
         // GONE is `visibility: collapse` or a queued removal (NodeUtils); both outrank display.
         if (view.visibility != visibility && view.visibility != View.GONE) view.visibility = visibility
       }
+      MasonPositioning.displayChanged(node)
     }
     if (!inBatch) {
       updateNativeStyle()
@@ -2210,6 +2211,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       // Mason positions children itself, and GONE is `visibility: collapse`.
       (node.view as? View)?.visibility =
         if (value == Display.None || node.detailsHidden || hidesView) View.INVISIBLE else View.VISIBLE
+      MasonPositioning.displayChanged(node)
     }
 
   // `visibility: hidden` or `collapse`: the view isn't drawn, though a hidden one keeps its box.

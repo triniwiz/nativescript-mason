@@ -284,8 +284,6 @@ public class MasonNode: NSObject {
   internal var fixedRootOrigin: CGPoint = .zero
   internal var stickyLocalOrigin: CGPoint = .zero
   internal var stickyNaturalOrigin: CGPoint = .zero
-  internal var stickyContainingBlockRect: CGRect = .zero
-  internal var stickyViewSize: CGSize = .zero
   internal weak var stickyScrollHost: UIView? = nil
   internal var isStickyEngaged: Bool = false
 

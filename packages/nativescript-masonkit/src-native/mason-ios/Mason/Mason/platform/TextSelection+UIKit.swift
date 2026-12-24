@@ -147,7 +147,7 @@ final class MasonSelectionPress: UIGestureRecognizer {
   /// The element pressed, when its text can be selected; a native view in it has its own gestures.
   private static func target(_ touch: UITouch) -> MasonNode? {
     guard let hit = touch.view, MasonViewKind.isElement(hit),
-          let node = MasonPointerDispatch.target(hitView: hit, point: touch.location(in: hit)),
+          let node = MasonPointerDispatch.target(hitView: hit, point: touch.location(in: hit), anonymous: true),
           MasonTextSelection.isSelectable(node) else { return nil }
     return node
   }
@@ -400,7 +400,7 @@ extension MasonSelectionMenu: UIEditMenuInteractionDelegate {
     // A right click brings the menu up wherever it is.
     if !MasonTextSelection.showsHandles {
       guard let view = interaction.view, let hit = view.hitTest(configuration.sourcePoint, with: nil), MasonViewKind.isElement(hit),
-            let node = MasonPointerDispatch.target(hitView: hit, point: view.convert(configuration.sourcePoint, to: hit)),
+            let node = MasonPointerDispatch.target(hitView: hit, point: view.convert(configuration.sourcePoint, to: hit), anonymous: true),
             MasonTextSelection.isSelectable(node) else { return UIMenu(children: []) }
       pressed = hit
     }

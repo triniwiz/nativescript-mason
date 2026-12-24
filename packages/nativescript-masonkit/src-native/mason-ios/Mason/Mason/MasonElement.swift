@@ -1205,12 +1205,15 @@ class MasonElementHelpers: NSObject {
         view.isHidden = hidden
       }
       if removed {
+        MasonPositioning.subtreeHidden(node)
         return
       }
       // Same box, style and view as the last pass: only the children can need work.
-      // Foreign views (sizeThatFits fallback) and inline boxes (placed by their text) always apply.
+      // Foreign views (sizeThatFits fallback), inline boxes (placed by their text), fixed boxes (new
+      // siblings put them back) and sticky ones (what is around them may have moved) always apply.
       let unchanged = node.appliedView === view && node.appliedStyleVersion == node.style.styleVersion
         && previous.sameBox(as: layout) && MasonViewKind.isElement(view) && !(view.superview is MasonText)
+        && node.style.position != .Fixed && node.style.position != .Sticky
       if !unchanged {
         applyBox(node, view, layout)
         node.appliedView = view

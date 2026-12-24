@@ -9,7 +9,7 @@ use jni::sys::{
     JNI_TRUE,
 };
 use jni::JNIEnv;
-use mason_core::{AvailableSpace, Id, InlineSegment, Mason, NodeRef, Size, SnapScroll};
+use mason_core::{AvailableSpace, Id, InlineSegment, Mason, NodeRef, Size, SnapScroll, StickyScroll};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -1927,6 +1927,59 @@ pub extern "system" fn NodeNativeResnapScrollNormal(
     max_y: jfloat,
 ) -> jlong {
     native_resnap_scroll(mason, node, x, y, max_x, max_y)
+}
+
+fn native_sticky_shift(
+    mason: jlong,
+    node: jlong,
+    scroller: jlong,
+    x: jfloat,
+    y: jfloat,
+    offset_x: jfloat,
+    offset_y: jfloat,
+) -> jlong {
+    if mason == 0 || node == 0 || scroller == 0 {
+        return packed_offset(Some((0.0, 0.0)));
+    }
+    unsafe {
+        let mason = &*(mason as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        let scroller = &*(scroller as *mut NodeRef);
+        let scroll = StickyScroll {
+            origin: (x, y),
+            offset: (offset_x, offset_y),
+            port: None,
+        };
+        packed_offset(Some(mason.sticky_shift(node.id(), scroller.id(), scroll)))
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeStickyShift(
+    mason: jlong,
+    node: jlong,
+    scroller: jlong,
+    x: jfloat,
+    y: jfloat,
+    offset_x: jfloat,
+    offset_y: jfloat,
+) -> jlong {
+    native_sticky_shift(mason, node, scroller, x, y, offset_x, offset_y)
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeStickyShiftNormal(
+    _: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    scroller: jlong,
+    x: jfloat,
+    y: jfloat,
+    offset_x: jfloat,
+    offset_y: jfloat,
+) -> jlong {
+    native_sticky_shift(mason, node, scroller, x, y, offset_x, offset_y)
 }
 
 /// `scroll-padding` for edges 0 to 3 (top, right, bottom, left), `scroll-margin` for 4 to 7.

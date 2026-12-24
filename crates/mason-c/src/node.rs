@@ -1626,6 +1626,36 @@ pub extern "C" fn mason_node_resnap_scroll(
     }
 }
 
+/// How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
+/// without the scrolling, once that is scrolled to the offset. `port` as for snapping.
+#[no_mangle]
+pub extern "C" fn mason_node_sticky_shift(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    scroller: *mut CMasonNode,
+    x: f32,
+    y: f32,
+    offset_x: f32,
+    offset_y: f32,
+    port: *const f32,
+    out: *mut f32,
+) -> bool {
+    if mason.is_null() || node.is_null() || scroller.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let scroll = mason_core::StickyScroll {
+            origin: (x, y),
+            offset: (offset_x, offset_y),
+            port: port_of(port),
+        };
+        let by = (*mason)
+            .0
+            .sticky_shift((*node).0.id(), (*scroller).0.id(), scroll);
+        write_offset(Some(by), out)
+    }
+}
+
 unsafe fn port_of(port: *const f32) -> Option<(f32, f32)> {
     (!port.is_null()).then(|| (*port, *port.add(1)))
 }

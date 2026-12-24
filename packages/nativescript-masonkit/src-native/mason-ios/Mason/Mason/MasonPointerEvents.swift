@@ -265,8 +265,9 @@ final class MasonPointerDispatch {
   // MARK: Targets
 
   /// The node a pointer over `hitView` (at `point` in its coordinates) targets: the nearest element,
-  /// or the inline element a text view draws there; pointer-events: none nodes pass it up.
-  static func target(hitView: UIView?, point: CGPoint) -> MasonNode? {
+  /// or the inline element a text view draws there; pointer-events: none nodes pass it up,
+  /// and so do the boxes made for loose text unless `anonymous` is set.
+  static func target(hitView: UIView?, point: CGPoint, anonymous: Bool = false) -> MasonNode? {
     var view = hitView
     while let v = view, !(v is MasonElement) { view = v.superview }
     guard let element = view as? MasonElement else { return nil }
@@ -274,7 +275,7 @@ final class MasonPointerDispatch {
     if view === hitView, let text = view as? MasonText, let inline = text.engine.inlineNode(at: point), inline !== text.node {
       node = inline
     }
-    while let n = node, !n.takesPointer { node = n.parent }
+    while let n = node, !n.takesPointer || (n.isAnonymous && !anonymous) { node = n.parent }
     return node
   }
 

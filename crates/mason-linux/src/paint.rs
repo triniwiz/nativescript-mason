@@ -456,24 +456,8 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
 }
 
 fn snapshot_children(el: &Element, s: &gtk::Snapshot) {
-    let mut children: Vec<(i32, gtk::Widget)> = Vec::new();
-    let mut child = el.first_child();
-    let mut ordered = true;
-    while let Some(c) = child {
-        let z = c
-            .downcast_ref::<Element>()
-            .map_or(0, |e| e.style().i32(StyleKeys::Z_INDEX));
-        if z != 0 {
-            ordered = false;
-        }
-        children.push((z, c.clone()));
-        child = c.next_sibling();
-    }
-    if !ordered {
-        children.sort_by_key(|(z, _)| *z);
-    }
     let mut outlined: Vec<Element> = Vec::new();
-    for (_, c) in children {
+    for c in std::iter::successors(el.first_child(), |w| w.next_sibling()) {
         if !c.is_visible() || !c.is_child_visible() {
             continue;
         }

@@ -2,7 +2,8 @@
 
 use crate::engine::{self, mason, StyleView};
 use crate::{
-    css::CssState, events::Listeners, image::ImageState, input::InputState, paint, text::TextState,
+    css::CssState, events::Listeners, image::ImageState, input::InputState, order, paint,
+    positioning::{self, StandIn}, text::TextState,
 };
 use gtk::glib::translate::*;
 use gtk::prelude::*;
@@ -91,6 +92,15 @@ mod imp {
         pub hover: crate::hover::HoverState,
         pub selection: crate::selection::SelectState,
         pub viewport: crate::viewport::ViewportState,
+        pub position: crate::positioning::PositionState,
+        /// The children in document order, while they are held in another one.
+        pub order: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
+        /// The `z-index` its parent was last told of.
+        pub stacked_at: Cell<i32>,
+        /// A root GTK measured since it was allocated: the layout is the measure's.
+        pub measured: Cell<bool>,
+        /// The window height a root scroller was last laid out for.
+        pub page: Cell<f32>,
         /// The 1-based position a recycling list gives its row; 0 counts the items before it.
         pub list_position: Cell<i32>,
     }
@@ -277,12 +287,12 @@ impl Element {
     }
 
     pub fn mason_parent(widget: &gtk::Widget) -> Option<Element> {
-        let mut cur = widget.parent();
+        let mut cur = positioning::parent_of(widget);
         while let Some(w) = cur {
             if let Ok(el) = w.clone().downcast::<Element>() {
                 return Some(el);
             }
-            cur = w.parent();
+            cur = positioning::parent_of(&w);
         }
         None
     }
@@ -403,6 +413,9 @@ impl Element {
         if let Some(scrolled) = scroll_content(child) {
             return scrolled.node();
         }
+        if let Some(fixed) = child.downcast_ref::<StandIn>().and_then(StandIn::widget) {
+            return Element::child_node(&fixed);
+        }
         foreign_leaf(child)
     }
 
@@ -420,16 +433,16 @@ impl Element {
         let mut ids = Vec::new();
         // The boxes in a text are GTK children too: it lays out all but the out-of-flow ones.
         let in_text = !self.lays_out_children();
-        let mut child = self.first_child();
-        while let Some(c) = child {
+        for c in order::children(self.upcast_ref()) {
             if c.is_visible()
-                && !is_internal(&c)
-                && (!in_text || crate::content::is_out_of_flow(&c))
+                && !is_chrome(&c)
+                && (!in_text || crate::content::is_out_of_flow(&positioning::placed(&c)))
+                && !positioning::is_laid_out_by_host(&c)
             {
                 ids.push(Element::child_node(&c).id());
             }
-            child = c.next_sibling();
         }
+        ids.extend(positioning::lifted_in_lines(self).iter().map(|c| Element::child_node(c).id()));
         let engine = mason();
         if !engine.is_children_same(node.id(), &ids) {
             engine.set_children(node.id(), &ids);
@@ -441,14 +454,13 @@ impl Element {
         if let Some(el) = widget.downcast_ref::<Element>() {
             el.sync_children();
         }
-        let mut child = widget.first_child();
-        while let Some(c) = child {
+        for c in order::children(widget) {
             Element::sync_tree(&c);
-            child = c.next_sibling();
         }
     }
 
     pub fn insert_child(&self, child: &gtk::Widget, index: i32) {
+        order::restore(self);
         let target: gtk::Widget = self.clone().upcast();
         if child.parent().as_ref() == Some(&target) {
             child.unparent();
@@ -550,10 +562,40 @@ impl Element {
         self.compute(width, height);
     }
 
+    /// The window a root is scrolled in.
+    fn page_height(&self) -> Option<f32> {
+        let page = self.parent().and_downcast::<gtk::Viewport>()?.height();
+        (page > 0 && self.is_layout_root()).then_some(page as f32)
+    }
+
+    fn note_measured(&self) {
+        if !self.imp().measured.replace(true) {
+            MEASURED.with(|m| m.borrow_mut().push(self.downgrade()));
+        }
+    }
+
+    /// Lays out again the roots GTK measured without allocating them after.
+    fn settle_measured() {
+        for root in MEASURED.with(|m| std::mem::take(&mut *m.borrow_mut())).iter().filter_map(glib::WeakRef::upgrade) {
+            if root.imp().measured.get() && root.width() > 0 && root.is_layout_root() {
+                root.compute_if_needed(root.width() as f32, root.height() as f32);
+            }
+        }
+    }
+
     fn compute_if_needed(&self, width: f32, height: f32) {
         let Some(node) = self.try_node() else { return };
+        let stale = self.imp().measured.replace(false) || mason().dirty(node.id());
+        if let Some(page) = self.page_height() {
+            let cw = self.imp().computed_for.get().0;
+            if stale || (cw - width).abs() > 0.5 || self.imp().page.get() != page {
+                self.compute_root(AvailableSpace::Definite(width), AvailableSpace::Definite(page), true);
+                self.imp().page.set(page);
+            }
+            return;
+        }
         let (cw, ch) = self.imp().computed_for.get();
-        if mason().dirty(node.id()) || (cw - width).abs() > 0.5 || (ch - height).abs() > 0.5 {
+        if stale || (cw - width).abs() > 0.5 || (ch - height).abs() > 0.5 {
             self.compute_root(
                 AvailableSpace::Definite(width),
                 AvailableSpace::Definite(height),
@@ -565,6 +607,7 @@ impl Element {
     /// Lays out and scrolls now what is pending above and in this element, as geometry reads do on the web.
     pub fn flush_layout(&self) {
         crate::content::flush();
+        Element::settle_measured();
         let mut above: Vec<Element> = std::iter::successors(Some(self.clone()), |el| Element::mason_parent(el.upcast_ref())).collect();
         above.reverse();
         for el in above {
@@ -573,7 +616,7 @@ impl Element {
             }
             let moved = el.scroll_state().as_ref().is_some_and(|s| s.moved.get());
             let dirty = el.is_layout_root() && el.node_id().is_some_and(|id| mason().dirty(id));
-            if moved || dirty {
+            if moved || dirty || el.imp().position.stale.get() {
                 el.allocate_children(el.width() as f32, el.height() as f32);
             }
         }
@@ -623,6 +666,7 @@ impl Element {
             };
         }
         // A root sized by GTK (a scroller's viewport, a plain GTK container).
+        self.note_measured();
         let scrolled = self.parent().is_some_and(|p| p.is::<gtk::Viewport>());
         if orientation == gtk::Orientation::Horizontal {
             self.compute_root(AvailableSpace::MaxContent, AvailableSpace::MaxContent, true);
@@ -633,7 +677,10 @@ impl Element {
             } else {
                 AvailableSpace::MaxContent
             };
-            self.compute_root(width, AvailableSpace::MaxContent, true);
+            // fixed boxes and percentages in a scroller are of the part in sight
+            let page = self.page_height();
+            self.imp().page.set(page.unwrap_or(0.0));
+            self.compute_root(width, page.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite), true);
             // a scroller's content reports everything it can scroll to
             if scrolled {
                 self.scroll_extent().1
@@ -666,6 +713,8 @@ impl Element {
     fn allocate_children(&self, width: f32, height: f32) {
         if self.is_layout_root() {
             self.compute_if_needed(width, height);
+        } else {
+            Element::settle_measured();
         }
         match self.kind() {
             Kind::Text | Kind::Button => crate::text::allocate(self, width, height),
@@ -689,19 +738,35 @@ impl Element {
             let [t, r, b, l] = crate::paint::BoxGeometry::of(self).border;
             graphene::Rect::new(l, t, (width - l - r).max(0.0), (height - t - b).max(0.0))
         });
+        self.imp().position.stale.set(false);
+        positioning::restick(self);
+        let mut stacked = !self.imp().order.borrow().is_empty();
         let mut child = self.first_child();
         while let Some(c) = child {
             child = c.next_sibling();
+            if c.is::<StandIn>() {
+                allocate_widget(&c, 0.0, 0.0, 0.0, 0.0, None);
+                continue;
+            }
+            let lifted = positioning::is_lifted(&c);
             if !c.is_visible()
-                || is_internal(&c)
-                || (in_text && !crate::content::is_out_of_flow(&c))
+                || (!lifted && is_internal(&c))
+                || (!lifted && in_text && !crate::content::is_out_of_flow(&c))
             {
+                stacked |= !is_internal(&c) && order::key(&c) != order::PLAIN;
                 continue;
             }
             let node = Element::child_node(&c);
             let mut l = engine::layout(node.id());
-            l.location.x -= ox;
-            l.location.y -= oy;
+            if lifted {
+                c.set_child_visible(positioning::is_shown(&c));
+                (l.location.x, l.location.y) = positioning::fixed_at(self, (l.location.x, l.location.y));
+            } else {
+                let (dx, dy) = positioning::stick(&c, (l.location.x, l.location.y));
+                l.location.x += dx - ox;
+                l.location.y += dy - oy;
+            }
+            stacked |= order::key(&c) != order::PLAIN;
             if let (Some(view), true) = (&viewport, c.is::<Element>()) {
                 let frame =
                     graphene::Rect::new(l.location.x, l.location.y, l.size.width, l.size.height);
@@ -730,6 +795,9 @@ impl Element {
                 l.size.height,
                 transform,
             );
+        }
+        if stacked {
+            order::arrange(self);
         }
     }
 
@@ -761,6 +829,13 @@ impl Element {
             self.invalidate_layout();
         } else {
             self.queue_draw();
+        }
+        let z = self.style().i32(StyleKeys::Z_INDEX);
+        if self.imp().stacked_at.replace(z) != z {
+            let mut above = std::iter::successors(self.parent(), |w| w.parent());
+            if let Some(p) = above.find(|w| w.is::<Element>()) {
+                p.queue_allocate();
+            }
         }
         if let Some(p) = self.parent() {
             // text children paint with their host
@@ -808,8 +883,13 @@ pub fn dirty_mask(d0: i32, d1: i32, d2: i32, d3: i32) -> u128 {
 }
 
 /// Chrome a widget owns (an input's entry, a text's link overlay): never a Mason child.
-pub fn is_internal(widget: &gtk::Widget) -> bool {
+pub fn is_chrome(widget: &gtk::Widget) -> bool {
     unsafe { widget.data::<bool>("mason-internal").is_some() }
+}
+
+/// Chrome, or a fixed box of an element further in: no child of the element that holds it.
+pub fn is_internal(widget: &gtk::Widget) -> bool {
+    is_chrome(widget) || positioning::is_lifted(widget)
 }
 
 pub fn mark_internal(widget: &gtk::Widget) {
@@ -844,6 +924,11 @@ pub fn scroll_content(widget: &gtk::Widget) -> Option<Element> {
         .ok()
 }
 
+/// The element a child is, or that a GtkScrolledWindow in its place scrolls.
+pub fn element_of(widget: &gtk::Widget) -> Option<Element> {
+    Element::from_widget(widget).or_else(|| scroll_content(widget))
+}
+
 pub fn allocate_widget(
     child: &gtk::Widget,
     x: f32,
@@ -868,6 +953,7 @@ pub type ForeignMeasure = extern "C" fn(*mut gtk::ffi::GtkWidget, f32, f32, f32,
 pub type ForeignLayout = extern "C" fn(*mut gtk::ffi::GtkWidget, f32, f32, f32, f32);
 
 thread_local! {
+    static MEASURED: RefCell<Vec<glib::WeakRef<Element>>> = const { RefCell::new(Vec::new()) };
     static FOREIGN_MEASURE: Cell<Option<ForeignMeasure>> = const { Cell::new(None) };
     static FOREIGN_LAYOUT: Cell<Option<ForeignLayout>> = const { Cell::new(None) };
     pub static SCRATCH: RefCell<[f32; 16]> = const { RefCell::new([0.0; 16]) };

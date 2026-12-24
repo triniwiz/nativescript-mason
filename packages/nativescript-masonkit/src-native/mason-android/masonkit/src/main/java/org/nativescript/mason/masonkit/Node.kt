@@ -79,6 +79,9 @@ open class Node internal constructor(
   internal var lastRootWidthArg = Float.MIN_VALUE
   internal var lastRootHeightArg = Float.MIN_VALUE
   internal var hasNativeClickDispatch = false
+  // Where the finger lifted, until the click it makes has been sent.
+  internal var tapX = Float.NaN
+  internal var tapY = Float.NaN
   // Set when a "scroll"/"scrollend" listener is added; until then scrolling queues no events.
   internal var listensForScroll = false
   // <details>/<summary> (see Details): 0 none, 1 details, 2 summary.
@@ -249,12 +252,6 @@ open class Node internal constructor(
   internal var stickyLocalY: Int = 0
   internal var stickyNaturalX: Int = 0
   internal var stickyNaturalY: Int = 0
-  internal var stickyWidth: Int = 0
-  internal var stickyHeight: Int = 0
-  internal var stickyCbLeft: Int = 0
-  internal var stickyCbTop: Int = 0
-  internal var stickyCbRight: Int = 0
-  internal var stickyCbBottom: Int = 0
   internal var stickyScrollHost: Scroll? = null
   internal var isStickyEngaged: Boolean = false
   internal open var layoutParent: Node? = null

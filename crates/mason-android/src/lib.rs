@@ -214,6 +214,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeNodeSnapScroll",
                 "nativeNodeResnapScroll",
                 "nativeNodeScrollEdge",
+                "nativeNodeStickyShift",
             ];
 
             let native_helper_signatures = if ret >= ANDROID_O {
@@ -267,6 +268,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJFFFFFFZ)J",
                     "(JJFFFF)J",
                     "(JJI)F",
+                    "(JJJFFFF)J",
                 ]
             } else {
                 [
@@ -319,6 +321,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "!(JJFFFFFFZ)J",
                     "!(JJFFFF)J",
                     "!(JJI)F",
+                    "!(JJJFFFF)J",
                 ]
             };
 
@@ -376,6 +379,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeSnapScroll as *mut c_void,
                     node::NodeNativeResnapScroll as *mut c_void,
                     node::NodeNativeScrollEdge as *mut c_void,
+                    node::NodeNativeStickyShift as *mut c_void,
                 ]
             } else {
                 [
@@ -428,6 +432,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeSnapScrollNormal as *mut c_void,
                     node::NodeNativeResnapScrollNormal as *mut c_void,
                     node::NodeNativeScrollEdgeNormal as *mut c_void,
+                    node::NodeNativeStickyShiftNormal as *mut c_void,
                 ]
             };
 

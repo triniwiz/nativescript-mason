@@ -37,8 +37,12 @@ mod item_tests;
 #[cfg(test)]
 mod input_tests;
 mod mask;
+mod order;
 mod paint;
 mod pointer;
+mod positioning;
+#[cfg(test)]
+mod positioning_tests;
 mod scroll;
 mod selection;
 #[cfg(test)]

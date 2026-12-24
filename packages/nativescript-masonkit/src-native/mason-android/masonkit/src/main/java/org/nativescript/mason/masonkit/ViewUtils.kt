@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.os.Build
+import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
@@ -413,6 +414,13 @@ class ViewUtils {
       root.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         root.defaultFocusHighlightEnabled = false
+      }
+    }
+
+    /** A root that holds the focus this way would spend its first tap on taking it, and not click. */
+    fun focusBeforeClick(view: android.view.View, ev: MotionEvent) {
+      if (ev.actionMasked == MotionEvent.ACTION_UP && view.isClickable && view.isFocusableInTouchMode && !view.isFocused) {
+        view.requestFocus()
       }
     }
 

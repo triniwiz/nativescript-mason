@@ -617,6 +617,20 @@ bool mason_node_resnap_scroll(CMason *mason,
                               float *out);
 
 /**
+ * How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
+ * without the scrolling, once that is scrolled to the offset. `port` as for snapping.
+ */
+bool mason_node_sticky_shift(CMason *mason,
+                             CMasonNode *node,
+                             CMasonNode *scroller,
+                             float x,
+                             float y,
+                             float offset_x,
+                             float offset_y,
+                             const float *port,
+                             float *out);
+
+/**
  * `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
  */
 void mason_node_scroll_edges(CMason *mason,

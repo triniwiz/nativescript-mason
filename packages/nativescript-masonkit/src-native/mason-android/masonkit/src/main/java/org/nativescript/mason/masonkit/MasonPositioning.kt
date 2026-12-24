@@ -5,11 +5,17 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import android.view.ViewGroup
+import java.lang.Float.intBitsToFloat
+import java.util.Collections
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
+import org.nativescript.mason.masonkit.enums.Display
 import org.nativescript.mason.masonkit.enums.Overflow
 import org.nativescript.mason.masonkit.enums.Position
 
 internal object MasonPositioning {
+  private val fixedNodes: MutableSet<Node> = Collections.newSetFromMap(WeakHashMap())
 
   // Never repositions children itself, unlike NativeScript's page GridLayout.
   private class FixedOverlay(context: Context) : ViewGroup(context) {
@@ -41,6 +47,11 @@ internal object MasonPositioning {
     val element = view as? Element ?: return false
     val overflow = element.style.overflow
     return overflow.x == Overflow.Scroll || overflow.x == Overflow.Auto || overflow.y == Overflow.Scroll || overflow.y == Overflow.Auto
+  }
+
+  private fun hidesOverflow(view: View): Boolean {
+    val overflow = (view as? Element)?.style?.overflow ?: return false
+    return overflow.x == Overflow.Hidden || overflow.y == Overflow.Hidden
   }
 
   // fixed's containing block: a full-screen overlay at the Activity's content root.
@@ -78,13 +89,62 @@ internal object MasonPositioning {
         node.fixedOriginalParent = original
         if (original != null) followParent(node, view, original, host)
       }
-      NodeUtils.detachNow(view)
+      take(view)
       host.addView(view)
+      fixedNodes.add(node)
+      if (generateSequence(node.parent) { it.parent }.any { it.hasNativeClickDispatch }) (view as? Element)?.ensureNativeClickDispatch()
     } else {
       host.bringChildToFront(view)
     }
+    syncShown(node, view)
     val (originX, originY) = accumulateOrigin(rootView.left, rootView.top, rootView, host)
     return (originX + x) to (originY + y)
+  }
+
+  /** Where a fixed box drawn in the overlay sits in the root element, or null for any other box. */
+  fun placeInRoot(node: Node, view: View): Pair<Int, Int>? {
+    if (node.fixedOriginalParent == null) return null
+    val host = view.parent as? FixedOverlay ?: return null
+    val rootView = rootOf(node).view as? View ?: return null
+    val (x, y) = accumulateOrigin(rootView.left, rootView.top, rootView, host)
+    return (view.left - x) to (view.top - y)
+  }
+
+  // Takes the view alone: its node stays where it is in the layout tree.
+  private fun take(view: View) {
+    val parent = (view.parent as? Element)?.node
+    if (parent == null) NodeUtils.detachNow(view) else parent.suppressChildOperations { NodeUtils.detachNow(view) }
+  }
+
+  // Where the node's view goes among the views its siblings have in `parent`.
+  private fun indexIn(parent: ViewGroup, node: Node): Int {
+    val siblings = node.layoutParent?.children ?: return -1
+    return siblings.takeWhile { it !== node }.count { (it.view as? View)?.parent === parent }
+  }
+
+  /** Hides the fixed boxes in a `display: none` subtree, which are drawn outside it, or shows them. */
+  fun displayChanged(changed: Node) {
+    if (fixedNodes.isEmpty()) return
+    for (node in fixedNodes.toList()) {
+      val view = node.view as? View ?: continue
+      if (generateSequence(node.parent) { it.parent }.any { it === changed }) syncShown(node, view)
+    }
+  }
+
+  /** A tap on a fixed box doesn't reach the views around its place in the tree, so the box sends the click. */
+  fun clickListenerAdded(added: Node) {
+    if (fixedNodes.isEmpty()) return
+    for (node in fixedNodes.toList()) {
+      if (generateSequence(node.parent) { it.parent }.any { it === added }) (node.view as? Element)?.ensureNativeClickDispatch()
+    }
+  }
+
+  private fun syncShown(node: Node, view: View) {
+    if (view.visibility == View.GONE) return
+    val hidden = node.style.hidesView ||
+      generateSequence(node) { it.parent }.any { it.detailsHidden || it.style.isValueInitialized && it.style.display == Display.None }
+    val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+    if (view.visibility != visibility) view.visibility = visibility
   }
 
   private fun followParent(node: Node, view: View, original: ViewGroup, host: ViewGroup) {
@@ -106,12 +166,13 @@ internal object MasonPositioning {
     node.stickyScrollHost = null
     val original = node.fixedOriginalParent
     if (original != null) {
+      fixedNodes.remove(node)
       node.fixedFollowsParent?.let { original.removeOnAttachStateChangeListener(it) }
       node.fixedFollowsParent = null
       node.fixedOriginalParent = null
       if (view.parent !== original) {
-        NodeUtils.detachNow(view)
-        original.addView(view)
+        take(view)
+        original.addView(view, indexIn(original, node))
       }
     }
   }
@@ -120,33 +181,15 @@ internal object MasonPositioning {
   private fun nearestScrollAncestor(view: View): Scroll? {
     var current = view.parent as? View
     while (current != null) {
-      if (isScrollContainer(current)) {
-        (current as? Scroll)?.let { return it }
-      }
+      if (current is Scroll && isScrollContainer(current)) return current
+      if (hidesOverflow(current)) return current as? Scroll
       current = current.parent as? View
     }
     return null
   }
 
-  // `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset is resolved by mason-core.
-  private fun resolvedInset(style: Style, side: Int, v: LengthPercentageAuto, dimension: Int): Int? {
-    return when (v) {
-      is LengthPercentageAuto.Auto -> null
-      is LengthPercentageAuto.Zero -> 0
-      is LengthPercentageAuto.Points -> v.points.toInt()
-      is LengthPercentageAuto.Percent -> {
-        if (style.values.get(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE) {
-          val length = style.values.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)
-          Style.nativeResolveCalc(v.percentage, length, dimension.toFloat()).toInt()
-        } else {
-          (dimension * v.percentage).toInt()
-        }
-      }
-    }
-  }
-
   // Captures a sticky node's natural position, registers it, and returns its current offset.
-  fun captureSticky(node: Node, view: View, x: Int, y: Int, width: Int, height: Int): Pair<Int, Int> {
+  fun captureSticky(node: Node, view: View, x: Int, y: Int): Pair<Int, Int> {
     val host = nearestScrollAncestor(view)
     val parentView = view.parent as? View
     if (host == null || parentView == null) {
@@ -160,13 +203,6 @@ internal object MasonPositioning {
     val (naturalX, naturalY) = accumulateOrigin(x, y, view, host)
     node.stickyNaturalX = naturalX
     node.stickyNaturalY = naturalY
-    node.stickyWidth = width
-    node.stickyHeight = height
-    val (cbX, cbY) = accumulateOrigin(parentView.left, parentView.top, parentView, host)
-    node.stickyCbLeft = cbX
-    node.stickyCbTop = cbY
-    node.stickyCbRight = cbX + parentView.width
-    node.stickyCbBottom = cbY + parentView.height
     node.stickyScrollHost = host
 
     host.registerSticky(view)
@@ -192,48 +228,13 @@ internal object MasonPositioning {
     }
   }
 
-  // Shift off natural position to hold the inset, clamped within the containing block.
+  // Shift off its natural position that holds the box in the host's sight and in its own parent.
   private fun stickyDelta(node: Node, host: Scroll): Pair<Int, Int> {
-    val viewportLeft = host.scrollX
-    val viewportTop = host.scrollY
-    val viewportRight = viewportLeft + host.width
-    val viewportBottom = viewportTop + host.height
-    val naturalX = node.stickyNaturalX
-    val naturalY = node.stickyNaturalY
-    val size = node.stickyWidth to node.stickyHeight
-    val inset = node.style.inset
-    val cbHeight = node.stickyCbBottom - node.stickyCbTop
-    val cbWidth = node.stickyCbRight - node.stickyCbLeft
-
-    var dy = 0
-    val top = resolvedInset(node.style, 2, inset.top, cbHeight)
-    val bottom = resolvedInset(node.style, 3, inset.bottom, cbHeight)
-    if (top != null) {
-      val minY = viewportTop + top
-      if (naturalY < minY) dy = minY - naturalY
-    } else if (bottom != null) {
-      val maxY = viewportBottom - bottom - size.second
-      if (naturalY > maxY) dy = maxY - naturalY
-    }
-    val minDy = node.stickyCbTop - naturalY
-    val maxDy = node.stickyCbBottom - size.second - naturalY
-    dy = dy.coerceIn(minOf(minDy, maxDy), maxOf(minDy, maxDy))
-
-    var dx = 0
-    val left = resolvedInset(node.style, 0, inset.left, cbWidth)
-    val right = resolvedInset(node.style, 1, inset.right, cbWidth)
-    if (left != null) {
-      val minX = viewportLeft + left
-      if (naturalX < minX) dx = minX - naturalX
-    } else if (right != null) {
-      val maxX = viewportRight - right - size.first
-      if (naturalX > maxX) dx = maxX - naturalX
-    }
-    val minDx = node.stickyCbLeft - naturalX
-    val maxDx = node.stickyCbRight - size.first - naturalX
-    dx = dx.coerceIn(minOf(minDx, maxDx), maxOf(minDx, maxDx))
-
-    return dx to dy
+    val bits = NativeHelpers.nativeNodeStickyShift(
+      node.mason.nativePtr, node.nativePtr, host.node.nativePtr,
+      node.stickyNaturalX.toFloat(), node.stickyNaturalY.toFloat(), host.scrollX.toFloat(), host.scrollY.toFloat()
+    )
+    return intBitsToFloat((bits ushr 32).toInt()).roundToInt() to intBitsToFloat(bits.toInt()).roundToInt()
   }
 
   private fun updateEngagement(node: Node, view: View, dx: Int, dy: Int) {

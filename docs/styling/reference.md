@@ -85,7 +85,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `place-content`, `place-items`, `place-self` | `<align> [<justify>]` | no | Shorthands | [Grid](/styling/grid) |
 | `pointer-events` | `auto`, `none` | yes | `none` leaves the element out of hit testing while children set back to `auto` still take touches; SVG keywords act as `auto`. On Windows, input on a `none` element that paints a background and has `auto` descendants reaches what's beneath only through Mason events, not native controls | [Events](/guide/events#pointer-events-css) |
 | `cursor` | Any CSS keyword; of a list with images, the keyword at the end | yes | Windows, Linux and Mac Catalyst. Systems without a cursor for a keyword show the nearest one or the arrow. Links with an `href` show a hand |
-| `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | no | `fixed` and `sticky` don't stay in place while scrolling on Linux | [Positioning](/styling/positioning) |
+| `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | no | | [Positioning](/styling/positioning) |
 | `scrollbar-width` | a number | no | A width, not the CSS `auto`/`thin`/`none` keywords | [Scrolling](/guide/scrolling) |
 | `scroll-snap-type` | `none`, or `x`/`y`/`block`/`inline`/`both` with `mandatory`/`proximity` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |
 | `scroll-snap-align`, `scroll-snap-stop` | `none`/`start`/`center`/`end`, one or two values; `normal`/`always` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |

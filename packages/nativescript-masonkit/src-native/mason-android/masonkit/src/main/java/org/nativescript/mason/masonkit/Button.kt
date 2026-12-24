@@ -91,7 +91,7 @@ class Button @JvmOverloads constructor(
         Event(
           type = "click",
         ).apply {
-          target = this@Button
+          target = HitTesting.clickTarget(this@Button)
         }
       )
     }

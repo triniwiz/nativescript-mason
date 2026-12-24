@@ -154,6 +154,7 @@ pub fn scroll_to(el: &Element, x: f64, y: f64) -> bool {
         moved
     };
     if moved {
+        crate::positioning::restick(el);
         el.queue_allocate();
         el.queue_draw();
         // hide the indicators once scrolling stops
@@ -191,7 +192,7 @@ pub fn window_of(el: &Element) -> Option<gtk::ScrolledWindow> {
 }
 
 /// Offset, largest offset and scrollport of the element, or of the window that scrolls it.
-fn range(el: &Element) -> ((f64, f64), (f64, f64), Option<(f32, f32)>) {
+pub fn range(el: &Element) -> ((f64, f64), (f64, f64), Option<(f32, f32)>) {
     if let Some(w) = window_of(el) {
         let (h, v) = (w.hadjustment(), w.vadjustment());
         let max = |a: &gtk::Adjustment| (a.upper() - a.page_size()).max(0.0);

@@ -1962,8 +1962,9 @@ pub fn list_index(el: &Element) -> i32 {
             e.kind() == Kind::Li || e.text_state().as_ref().is_some_and(|t| t.is_list_item)
         })
     };
-    let before = std::iter::successors(el.prev_sibling(), |w| w.prev_sibling());
-    1 + before.filter(is_item).count() as i32
+    let me = el.upcast_ref::<gtk::Widget>();
+    let siblings = crate::positioning::parent_of(me).map_or_else(Vec::new, |p| crate::order::children(&p));
+    1 + siblings.iter().take_while(|w| *w != me).filter(|w| is_item(w)).count() as i32
 }
 
 pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
@@ -2067,14 +2068,12 @@ pub fn text_shadow_changed(el: &Element) {
     crate::input::text_shadow_changed(el);
     el.queue_draw();
     fn inheriting(widget: &gtk::Widget) {
-        let mut child = widget.first_child();
-        while let Some(c) = child {
+        for c in crate::order::children(widget) {
             match c.downcast_ref::<Element>() {
                 Some(el) if el.css_ref().text_shadows.is_some() => {}
                 Some(el) => text_shadow_changed(el),
                 None => inheriting(&c),
             }
-            child = c.next_sibling();
         }
     }
     inheriting(el.upcast_ref());

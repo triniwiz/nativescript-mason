@@ -43,7 +43,7 @@ extension MasonTextSelection {
     guard let content = event.window?.contentView else { return nil }
     let at = event.locationInWindow
     guard let hit = content.hitTest(content.superview?.convert(at, from: nil) ?? at), MasonViewKind.isElement(hit),
-          let node = MasonPointerDispatch.target(hitView: hit, point: hit.convert(at, from: nil)), isSelectable(node) else { return nil }
+          let node = MasonPointerDispatch.target(hitView: hit, point: hit.convert(at, from: nil), anonymous: true), isSelectable(node) else { return nil }
     return (hit, node)
   }
 

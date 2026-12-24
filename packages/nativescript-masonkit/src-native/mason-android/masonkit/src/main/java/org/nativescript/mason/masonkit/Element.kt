@@ -55,10 +55,11 @@ interface Element : EventTarget {
     view.setOnClickListener {
       dispatch(
         Event(type = "click").apply {
-          target = this@Element
+          target = HitTesting.clickTarget(this@Element)
         }
       )
     }
+    MasonPositioning.clickListenerAdded(node)
   }
 
   /** <details>/<summary>: 0 none, 1 details, 2 summary. */
@@ -1244,7 +1245,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
             }
 
             Position.Sticky -> {
-              val (sx, sy) = MasonPositioning.captureSticky(node, view, x, y, layoutWidth, layoutHeight)
+              val (sx, sy) = MasonPositioning.captureSticky(node, view, x, y)
               x = sx; y = sy
             }
 

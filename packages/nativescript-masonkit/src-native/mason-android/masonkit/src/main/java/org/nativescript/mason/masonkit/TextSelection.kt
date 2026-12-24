@@ -328,7 +328,7 @@ object TextSelection {
           return TAKE
         }
         childrenHaveTouch = true
-        val target = HitTesting.pointerTarget(view, ev.x, ev.y)
+        val target = HitTesting.pointerTarget(view, ev.x, ev.y, anonymous = true)
         if (target == null || !isSelectable(target)) return if (base != null) CLAIM else PASS
         if (ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
           clicks = if (ev.eventTime - lastDown < ViewConfiguration.getDoubleTapTimeout() && near(view, x, y)) clicks % 3 + 1 else 1
