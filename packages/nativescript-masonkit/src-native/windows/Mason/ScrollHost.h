@@ -156,6 +156,70 @@ namespace mason_scroll
         });
     }
 
+    inline constexpr wchar_t kRootTag[] = L"mason-root";
+
+    // The Mason view a scrolling root was put in, if any.
+    inline nsm::View RootWrapOf(mux::UIElement const& element)
+    {
+        auto host = HostOf(element);
+        auto fe = host ? host.as<mux::FrameworkElement>() : element.try_as<mux::FrameworkElement>();
+        auto parent = fe ? fe.Parent().try_as<nsm::View>() : nullptr;
+        auto tag = parent ? parent.Tag() : nullptr;
+        return tag && winrt::unbox_value_or<winrt::hstring>(tag, L"") == kRootTag ? parent : nullptr;
+    }
+
+    inline nsm::View MakeRootWrap()
+    {
+        nsm::View wrap;
+        wrap.Tag(winrt::box_value(winrt::hstring{ kRootTag }));
+        winrt::get_self<nsm::implementation::Node>(wrap.as<nsm::IMasonElement>().Node())->Fill();
+        return wrap;
+    }
+
+    // Only a Mason parent gives a child its scroller, so a root that scrolls gets one of its own.
+    inline void WrapRoot(nsm::View const& root)
+    {
+        auto owner = root.Parent().try_as<muxc::Panel>();
+        const Axes axes = ReadAxes(root.as<nsm::IMasonElement>().Node());
+        if (!owner || owner.try_as<nsm::IMasonElement>() || (!Scrolls(axes.x) && !Scrolls(axes.y))) return;
+        uint32_t index = 0;
+        if (!owner.Children().IndexOf(root, index)) return;
+        nsm::View wrap = MakeRootWrap();
+        wrap.HorizontalAlignment(root.HorizontalAlignment());
+        wrap.VerticalAlignment(root.VerticalAlignment());
+        muxc::Grid::SetRow(wrap, muxc::Grid::GetRow(root));
+        muxc::Grid::SetColumn(wrap, muxc::Grid::GetColumn(root));
+        muxc::Grid::SetRowSpan(wrap, muxc::Grid::GetRowSpan(root));
+        muxc::Grid::SetColumnSpan(wrap, muxc::Grid::GetColumnSpan(root));
+        muxc::Canvas::SetZIndex(wrap, muxc::Canvas::GetZIndex(root));
+        owner.Children().SetAt(index, wrap);
+        wrap.Children().Append(root);
+    }
+
+    inline void SyncRoot(mux::UIElement const& element, nsm::Node const& node)
+    {
+        const Axes axes = ReadAxes(node);
+        if (!Scrolls(axes.x) && !Scrolls(axes.y)) return;
+        auto root = element.try_as<nsm::View>();
+        if (!root || !root.Parent().try_as<muxc::Panel>()) return;
+        mason_position::Defer(element, [weak = winrt::make_weak(root)]
+        {
+            if (auto view = weak.get()) WrapRoot(view);
+        });
+    }
+
+    // Puts a wrapped root back where its owner added it, so the owner can find and remove it.
+    inline void UnwrapRoot(mux::UIElement const& element)
+    {
+        auto wrap = RootWrapOf(element);
+        if (!wrap) return;
+        Release(element);
+        wrap.Children().Clear();
+        auto owner = wrap.Parent().try_as<muxc::Panel>();
+        uint32_t index = 0;
+        if (owner && owner.Children().IndexOf(wrap, index)) owner.Children().SetAt(index, element);
+    }
+
     // vertical-rl content starts at the right (mason-core moves its left overflow into the content
     // box): a right-to-left ScrollViewer starts at its right end and stays anchored there, and its
     // content is set back to left-to-right so it isn't mirrored.

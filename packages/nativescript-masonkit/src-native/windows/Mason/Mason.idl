@@ -91,6 +91,11 @@ namespace NativeScript.Mason
         void ReleasePointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
         Boolean HasPointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
 
+        // A Mason view around an element that will be a window's whole content, so it can scroll.
+        XAML_NAMESPACE.UIElement HostRoot(XAML_NAMESPACE.UIElement element);
+        // Undoes what scrolling did to a root's place in its owner; call before the owner removes it.
+        void ReleaseRoot(XAML_NAMESPACE.UIElement element);
+
         // Scroll offsets and sizes, in DIPs. Size reads run a pending layout pass first.
         Double ScrollLeft(XAML_NAMESPACE.UIElement element);
         Double ScrollTop(XAML_NAMESPACE.UIElement element);

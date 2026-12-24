@@ -569,6 +569,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private static _teardownScheduled = false;
 
   public _tearDownUI(force?: boolean): void {
+    if (__WINDOWS__ && this.parent && !(this.parent as any)[isMasonView_] && (this as any)[native_]) masonEngine().ReleaseRoot?.((this as any)[native_]);
     if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__) && !force && !this.reusable && this._context && this.nativeViewProtected) {
       // A keyed move tears down and re-adds within one patch. Detach only this
       // element and defer the recursive teardown; _setupUI cancels it on re-attach.

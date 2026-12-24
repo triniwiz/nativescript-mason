@@ -60,6 +60,8 @@ namespace winrt::NativeScript::Mason::implementation
         double ClientWidth(winrt::xaml::UIElement const& element);
         double ClientHeight(winrt::xaml::UIElement const& element);
         void ScrollTo(winrt::xaml::UIElement const& element, double left, double top, bool smooth);
+        winrt::xaml::UIElement HostRoot(winrt::xaml::UIElement const& element);
+        void ReleaseRoot(winrt::xaml::UIElement const& element);
         void ScrollIntoView(winrt::xaml::UIElement const& element, int32_t block, int32_t inlineMode, bool smooth);
 
         // Not projected; used internally by the factory.

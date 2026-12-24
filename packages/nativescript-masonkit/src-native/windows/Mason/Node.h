@@ -77,6 +77,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         // Internal accessors (not projected).
         static constexpr uint8_t kInlineBlock = 2; // DisplayMode::Box
+        static constexpr uint8_t kPercent = 2;
         ::CMasonNode* NodePtr() const noexcept { return m_node; }
         ::CMason* MasonPtr() const noexcept { return m_mason; }
         // A form control is an inline-block that keeps its own width as a block.
@@ -85,6 +86,15 @@ namespace winrt::NativeScript::Mason::implementation
             uint8_t* style = mason_style_prepare_mut_ptr(m_mason, m_node);
             style[mason_style_keys::kItemIsReplaced] = 1;
             style[mason_style_keys::kDisplayMode] = kInlineBlock;
+        }
+        // `width: 100%; height: 100%`.
+        void Fill()
+        {
+            uint8_t* style = mason_style_prepare_mut_ptr(m_mason, m_node);
+            constexpr float kWhole = 1.0f;
+            style[mason_style_keys::kWidthType] = style[mason_style_keys::kHeightType] = kPercent;
+            std::memcpy(style + mason_style_keys::kWidthValue, &kWhole, sizeof(kWhole));
+            std::memcpy(style + mason_style_keys::kHeightValue, &kWhole, sizeof(kWhole));
         }
         const uint8_t* StyleData(uint32_t& size) const noexcept
         {

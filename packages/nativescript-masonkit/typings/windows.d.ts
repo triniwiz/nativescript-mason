@@ -223,6 +223,8 @@ declare namespace NativeScript.Mason {
     ScrollTo(element: any, left: number, top: number, smooth: boolean): void;
     // block/inlineMode: 0 start, 1 center, 2 end, 3 nearest.
     ScrollIntoView(element: any, block: number, inlineMode: number, smooth: boolean): void;
+    HostRoot(element: any): any;
+    ReleaseRoot(element: any): void;
   }
 
   // Implemented by every Mason element (View + the leaf controls). A parent View pulls any child's
