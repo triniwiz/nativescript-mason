@@ -13,6 +13,24 @@ namespace winrt::NativeScript::Mason::implementation
     {
     }
 
+    namespace
+    {
+        // A plain box has no peer: what's in it takes its place.
+        void AppendPeers(winrt::xaml::UIElement const& element, winrt::Windows::Foundation::Collections::IVector<peers::AutomationPeer> const& out)
+        {
+            if (element.Visibility() == winrt::xaml::Visibility::Collapsed) return;
+            if (auto peer = peers::FrameworkElementAutomationPeer::CreatePeerForElement(element))
+            {
+                out.Append(peer);
+                return;
+            }
+            if (auto panel = element.try_as<winrt::xaml::Controls::Panel>())
+            {
+                for (auto const& child : panel.Children()) AppendPeers(child, out);
+            }
+        }
+    }
+
     bool TextAutomationPeer::IsButton() const
     {
         auto owner = m_owner.get();
@@ -77,7 +95,7 @@ namespace winrt::NativeScript::Mason::implementation
         {
             if (item.isBox)
             {
-                if (auto peer = peers::FrameworkElementAutomationPeer::CreatePeerForElement(item.element.as<winrt::xaml::UIElement>())) children.Append(peer);
+                AppendPeers(item.element.as<winrt::xaml::UIElement>(), children);
                 continue;
             }
             winrt::NativeScript::Mason::InlineAutomationPeer peer{ nullptr };

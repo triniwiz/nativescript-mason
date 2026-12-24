@@ -5,6 +5,7 @@
 #include "Text.h"
 #include "CssMask.h"
 #include "ScrollHost.h"
+#include "Viewport.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -819,6 +820,7 @@ namespace mason_events
         else if (type == L"scroll" || type == L"scrollend") mason_scroll::Listen(element);
         else if (IsPointerType(type)) HookPointers(element);
         else if (type == L"keydown" || type == L"keyup" || type == L"focus" || type == L"blur" || type == L"focusin" || type == L"focusout") mason_focus::Watch(element);
+        else if (type == L"mason:viewport") mason_viewport::Watch(element);
         return id;
     }
 

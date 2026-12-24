@@ -174,6 +174,19 @@ namespace mason_panel
         return visible;
     }
 
+    // A root XAML stretches fills the width it's offered, whatever its display is. Inline-level ones
+    // (inline-block, inline-flex) stay as wide as their content.
+    inline void SyncStretch(mux::UIElement const& self, nsm::Node const& node)
+    {
+        constexpr uint8_t kInlineLevel = 2;
+        auto* impl = winrt::get_self<winrt::NativeScript::Mason::implementation::Node>(node);
+        uint32_t size = 0;
+        const uint8_t* style = impl->StyleData(size);
+        const bool block = style && size > mason_style_keys::kDisplayMode && style[mason_style_keys::kDisplayMode] != kInlineLevel;
+        auto fe = self.try_as<mux::FrameworkElement>();
+        mason_node_set_stretch_root(impl->MasonPtr(), impl->NodePtr(), block && fe && fe.HorizontalAlignment() == mux::HorizontalAlignment::Stretch);
+    }
+
     inline winrt::Windows::Foundation::Size Measure(
         nsm::Mason const& engine, nsm::Node const& node, mux::UIElement const& self,
         muxc::UIElementCollection const& children, winrt::Windows::Foundation::Size const& available)
@@ -201,6 +214,7 @@ namespace mason_panel
             mason_visual::g_computeScale = mason_visual::RasterScale(self);
             const bool wf = std::isfinite(available.Width);
             const bool hf = std::isfinite(available.Height);
+            SyncStretch(self, node);
             node.ComputeSize(
                 wf ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent, available.Width,
                 hf ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent, available.Height);

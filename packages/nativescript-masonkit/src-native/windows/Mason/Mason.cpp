@@ -9,6 +9,7 @@
 #include "Events.h"
 #include "Focus.h"
 #include "Hover.h"
+#include "Viewport.h"
 #include <winrt/Windows.Storage.Streams.h>
 
 using namespace winrt;
@@ -233,6 +234,16 @@ namespace winrt::NativeScript::Mason::implementation
     void Mason::SetCursor(winrt::xaml::UIElement const& element, hstring const& name)
     {
         mason_hover::SetCursor(element, name);
+    }
+
+    void Mason::RequestViewport(winrt::xaml::UIElement const& element)
+    {
+        mason_viewport::Request(element);
+    }
+
+    void Mason::SetListPosition(winrt::xaml::UIElement const& element, int32_t position, int32_t count)
+    {
+        mason_viewport::SetListPosition(element, position, count);
     }
 
     void Mason::SetTitle(winrt::xaml::UIElement const& element, hstring const& text)

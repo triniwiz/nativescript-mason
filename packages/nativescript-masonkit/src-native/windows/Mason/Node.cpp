@@ -334,6 +334,19 @@ namespace winrt::NativeScript::Mason::implementation
         }
     }
 
+    void Node::ChildBoxes(std::vector<std::array<float, 4>>& out)
+    {
+        // Margins follow the borders, each top, right, bottom, left.
+        constexpr size_t kRecord = 22;
+        out.clear();
+        g_layoutSink.clear();
+        mason_node_layout_shallow(m_mason, m_node, &LayoutSink);
+        for (size_t base = kRecord; base + kRecord <= g_layoutSink.size(); base += kRecord)
+        {
+            out.push_back({ g_layoutSink[base + 2], g_layoutSink[base + 4], g_layoutSink[base + 9], g_layoutSink[base + 11] });
+        }
+    }
+
     winrt::Windows::Foundation::Size Node::LayoutSize()
     {
         g_layoutSink.clear();

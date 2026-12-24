@@ -483,6 +483,14 @@ namespace mason_aria
         RaiseChange(element, name, before, value);
     }
 
+    void SetPosition(mux::UIElement const& element, int32_t position, int32_t count)
+    {
+        for (auto const& [name, value] : { std::pair{ L"aria-posinset", position }, std::pair{ L"aria-setsize", count } })
+        {
+            if (Attribute(element, name).empty()) Apply(element, name, value > 0 ? winrt::to_hstring(value) : winrt::hstring{});
+        }
+    }
+
     void Reapply(mux::UIElement const& element)
     {
         auto* state = Find(element);

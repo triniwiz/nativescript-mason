@@ -214,6 +214,11 @@ void mason_node_get_unrounded_size(struct CMason *mason,
                                    float *width,
                                    float *height);
 
+/**
+ * A layout root laid out as a block-level box filling the offered width (a list row).
+ */
+void mason_node_set_stretch_root(struct CMason *mason, struct CMasonNode *node, bool value);
+
 void *mason_node_layout_shallow(struct CMason *mason,
                                 struct CMasonNode *node,
                                 void *(*layout)(const float*, uintptr_t));
