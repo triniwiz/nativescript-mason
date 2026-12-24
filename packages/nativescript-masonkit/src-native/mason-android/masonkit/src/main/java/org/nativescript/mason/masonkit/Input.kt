@@ -1273,12 +1273,27 @@ class Input @JvmOverloads constructor(
     }
   }
 
+  // Where the text sits in a content box [height] tall, which centers it. Controls without text
+  // have no baseline and sit on their bottom edge.
+  private fun baseline(height: Float): Float? = when (type) {
+    Type.Checkbox, Type.Radio, Type.Range, Type.Color, Type.Hidden -> null
+    else -> {
+      val scale = style.resolvedFontSize.toFloat() * resources.displayMetrics.density / style.paint.textSize
+      val fm = style.paint.fontMetrics
+      (height - (fm.descent - fm.ascent) * scale) / 2f - fm.ascent * scale
+    }
+  }
+
   override fun measure(
     knownWidth: Float, knownHeight: Float,
     availableWidth: Float, availableHeight: Float
   ): Long {
     if (type == Type.Hidden) {
       return MeasureOutput.make(0f, 0f)
+    }
+    if (availableWidth == MeasureOutput.BASELINE_QUERY) {
+      return baseline(knownHeight)?.let { MeasureOutput.make(it, MeasureOutput.BASELINE_QUERY) }
+        ?: MeasureOutput.make(knownWidth, knownHeight)
     }
     var sizeWidth = 300f
     var sizeHeight = 150f

@@ -55,6 +55,8 @@ namespace winrt::NativeScript::Mason::implementation
         void ApplyPlaceholderColor();
         void StripChrome();
         float FieldWidth();
+        // The text's baseline in a content box this tall, which centers it; NaN without text.
+        float TextBaseline(float height);
         void SyncOrientation();
         void SyncTextStyle(bool force);
         winrt::xaml::FrameworkElement BuildColor();

@@ -61,6 +61,27 @@ final class InlineBoxAfterTextTests: XCTestCase {
     return inked
   }
 
+  /// A line of controls shares one text baseline; those without text sit on their bottom edge.
+  func testControlsAlignOnTheirTextBaseline() {
+    let root = mason.createView()
+    let label = button(tall: true)
+    let field = mason.createInput(.Text)
+    let check = mason.createInput(.Checkbox)
+    kept.append(contentsOf: [root, field, check])
+    field.style.fontSize = 24
+    [label, field, check].forEach { root.addView($0) }
+    root.computeWithSize(1200, -1)
+
+    let scale = CGFloat(NSCMason.scale)
+    func baseline(_ view: UIView & MasonElement) -> CGFloat {
+      view.convert(CGPoint(x: 0, y: view.bounds.height), to: root).y - CGFloat(view.node.inlineBaseline) / scale
+    }
+    XCTAssertGreaterThan(field.node.inlineBaseline, 0)
+    XCTAssertEqual(check.node.inlineBaseline, 0)
+    XCTAssertEqual(baseline(field), baseline(label), accuracy: 1)
+    XCTAssertEqual(baseline(check), baseline(label), accuracy: 1)
+  }
+
   func test_text_then_appended_box_keeps_the_text() {
     let p = paragraph { p in
       p.mason_addChildAt(node: mason.createTextNode("Alpha "), 0)

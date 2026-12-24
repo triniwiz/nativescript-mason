@@ -275,6 +275,7 @@ namespace winrt::NativeScript::Mason::implementation
         nsm::MeasureFunc cb = [this](float kw, float kh, float aw, float ah) -> int64_t
         {
             if (!m_control) return mason_leaf::PackMeasure(0.0f, 0.0f);
+            if (aw == mason_leaf::kBaselineQuery) return mason_leaf::PackMeasure(TextBaseline(kh), mason_leaf::kBaselineQuery);
             if (Bare()) return mason_leaf::PackMeasure(std::isnan(kw) ? 0.0f : kw, std::isnan(kh) ? 0.0f : kh);
             SyncOrientation();
             auto slider = m_control.try_as<muxc::Slider>();
@@ -801,6 +802,21 @@ namespace winrt::NativeScript::Mason::implementation
         probe.Measure(Size{ std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() });
         m_fieldWidth = std::ceil(probe.DesiredSize().Width);
         return m_fieldWidth;
+    }
+
+    float Input::TextBaseline(float height)
+    {
+        auto control = m_control.try_as<muxc::Control>();
+        const bool text = control && !IsCheckable(m_type) && m_type != kColor && !m_control.try_as<muxc::Slider>();
+        if (!text) return std::numeric_limits<float>::quiet_NaN();
+        muxc::TextBlock probe;
+        probe.FontSize(control.FontSize());
+        probe.FontFamily(control.FontFamily());
+        probe.FontWeight(control.FontWeight());
+        probe.FontStyle(control.FontStyle());
+        probe.Text(L"0");
+        probe.Measure(Size{ std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() });
+        return (height - probe.DesiredSize().Height) * 0.5f + static_cast<float>(probe.BaselineOffset());
     }
 
     void Input::ApplyPlaceholder(hstring const& value)

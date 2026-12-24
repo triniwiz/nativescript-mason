@@ -635,6 +635,18 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     return CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRange(location: 0,length: attString.length), nil, .init(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), nil)
   }
   
+  /// Where the text sits in a content box `height` device pixels tall, which centers it. Controls
+  /// without text have no baseline and sit on their bottom edge.
+  private func baseline(inHeight height: CGFloat) -> CGFloat? {
+    switch type {
+    case .Checkbox, .Radio, .Range, .Color, .Hidden: return nil
+    default:
+      let font = style.textFont
+      let scale = CGFloat(NSCMason.scale)
+      return (height - font.lineHeight * scale) / 2 + font.ascender * scale
+    }
+  }
+
   init(mason doc: NSCMason, type: MasonInputType = .Text) {
     node = doc.createNode()
     mason = doc
@@ -644,6 +656,9 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     node.measureFunc = { [weak self] known, available in
       guard let self = self else { return .zero }
       if self.type == .Hidden { return .zero }
+      if available.width == TextEngine.baselineQuery, let known, let baseline = self.baseline(inHeight: known.height) {
+        return CGSize(width: baseline, height: TextEngine.baselineQuery)
+      }
       var size = CGSize(width: 300, height: 150)
       let ch = self.measureText("0")
       let scale = CGFloat(NSCMason.scale)
@@ -945,7 +960,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
   
   private func setup(_ mason: NSCMason, _ type: MasonInputType){
     node.style.prepareMut()
-    node.style.setUInt32(StyleKeys.ITEM_IS_REPLACED, 1)
+    node.style.setUInt8(StyleKeys.ITEM_IS_REPLACED, 1)
     node.style.display = Display.InlineBlock
     self.type = type
     configureInput(type, previous: nil)

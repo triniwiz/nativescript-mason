@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 const OBJECT: char = '\u{FFFC}';
-const BASELINE_QUERY: f32 = -4.0;
+pub(crate) const BASELINE_QUERY: f32 = -4.0;
 /// font-variant-numeric bits and the OpenType features they turn on.
 const NUMERIC_FEATURES: [(u8, &str); 8] = [
     (1, "lnum"),
