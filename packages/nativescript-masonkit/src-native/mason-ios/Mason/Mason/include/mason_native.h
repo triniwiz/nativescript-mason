@@ -284,6 +284,11 @@ char *mason_css_apply_declarations(const char *block,
 
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
 
+/**
+ * DOM `KeyboardEvent.code` of a PC scan code, a static string.
+ */
+const char *mason_key_code_name(uint32_t scan, bool extended);
+
 void mason_node_set_segments(CMason *mason,
                              CMasonNode *node,
                              struct CMasonSegment *segments,
@@ -565,6 +570,31 @@ void mason_node_remove_context(CMason *mason, CMasonNode *node);
 #endif
 
 void mason_node_set_apple_node(CMason *mason, CMasonNode *node, void *apple_node);
+
+uint8_t mason_runs_flow(const uint8_t *style, uintptr_t len);
+
+bool mason_runs_joins_text(const uint8_t *style, uintptr_t len);
+
+/**
+ * Bit 0: only consecutive text shares a line box. Bit 1: a flex, grid or grid-lanes container.
+ */
+uint8_t mason_runs_layout(const uint8_t *style, uintptr_t len);
+
+/**
+ * Writes the anonymous text each of `count` children goes in to `groups`, -1 for one laid out as it is.
+ */
+void mason_runs_plan(bool items,
+                     const uint8_t *flows,
+                     uintptr_t count,
+                     int32_t *groups);
+
+bool mason_runs_blockify(uint8_t *style, uintptr_t len);
+
+bool mason_runs_unblockify(uint8_t *style, uintptr_t len);
+
+bool mason_runs_is_blockified(const uint8_t *style, uintptr_t len);
+
+bool mason_runs_copy_text_style(const uint8_t *from, uint8_t *to, uintptr_t len);
 
 void mason_style_update_non_buffer_data(CMason *mason,
                                         CMasonNode *node,

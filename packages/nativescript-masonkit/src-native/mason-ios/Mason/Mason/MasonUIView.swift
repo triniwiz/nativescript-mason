@@ -873,6 +873,9 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 
   public override func willMove(toWindow newWindow: UIWindow?) {
     super.willMove(toWindow: newWindow)
+#if canImport(UIKit)
+    if newWindow != nil, !(superview is MasonElement) { MasonFocus.shared.settle() }
+#endif
     if newWindow == nil {
       _stopScrollDeceleration()
       _stopScrollAnimation()

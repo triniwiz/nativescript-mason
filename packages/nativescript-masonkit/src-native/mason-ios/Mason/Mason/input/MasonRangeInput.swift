@@ -40,6 +40,8 @@ class MasonRangeInput: UISlider {
     }
 
     private func setup() {
+        // A Mac-style slider throws when given track or thumb images.
+        preferredBehavioralStyle = .pad
         minimumValue = 0
         maximumValue = 100
         // A range starts at its midpoint, as on the web.
@@ -81,6 +83,16 @@ class MasonRangeInput: UISlider {
       
         input.target = owner
         owner.node.mason.dispatch(input, owner.node)
+    }
+
+    /// Moves the value as an arrow key does.
+    func step(_ by: Float) {
+        let next = min(max(value + by, minimumValue), maximumValue)
+        guard next != value else { return }
+        value = next
+        isTrackingUser = true
+        handleValueChanged()
+        handleTouchEnd()
     }
 
     @objc private func handleTouchEnd() {

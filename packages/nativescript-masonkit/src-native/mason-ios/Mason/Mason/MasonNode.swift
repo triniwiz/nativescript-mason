@@ -97,8 +97,8 @@ public enum PseudoState: UInt16 {
   case checked   = 0x80
 }
 
-/// CSS cascade order for pseudo state resolution: hover → focus → active → disabled
-internal let PSEUDO_CSS_ORDER: [PseudoState] = [.hover, .focus, .active, .disabled]
+/// CSS cascade order for pseudo state resolution, last wins.
+internal let PSEUDO_CSS_ORDER: [PseudoState] = [.hover, .focusWithin, .focus, .focusVisible, .active, .disabled]
 
 
 @objc(MasonNode)
@@ -272,6 +272,9 @@ public class MasonNode: NSObject {
   @objc public var touchAction: Int = 7
   /// CSS `pointer-events`: 1 (`none`) leaves the element itself out of hit testing.
   @objc public var pointerEvents: Int = 0
+  /// `Int32.min` without a `tabindex`.
+  internal var tabIndex = Int(Int32.min)
+  internal var drawsFocusRing = true
   internal var listensForPointer: Bool = false
   internal var hasClickGesture: Bool = false
   // Set when a "scroll"/"scrollend" listener is added; until then scrolling queues no events.

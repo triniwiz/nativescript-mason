@@ -2365,6 +2365,35 @@ public class TextEngine: NSObject {
       }
     }
 
+  /// Where the last draw put the text and boxes of `node` and the elements in it, one rect a line.
+  internal func inlineRects(of node: MasonNode) -> [CGRect] {
+    func isInside(_ other: MasonNode?) -> Bool {
+      var current = other
+      while let n = current {
+        if n === node { return true }
+        current = n.parent
+      }
+      return false
+    }
+    var rects: [CGRect] = []
+    for (line, origin) in drawnLines {
+      var ascent: CGFloat = 0
+      var descent: CGFloat = 0
+      _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+      var rect = CGRect.null
+      for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+        let attrs = CTRunGetAttributes(run) as NSDictionary
+        guard isInside((attrs[TextEngine.inlineNodeKey] as? InlineNodeRef)?.node) else { continue }
+        var position = CGPoint.zero
+        CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
+        let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), nil, nil, nil))
+        rect = rect.union(CGRect(x: origin.x + position.x, y: origin.y - descent, width: width, height: ascent + descent))
+      }
+      if !rect.isNull { rects.append(rect.applying(drawnTransform)) }
+    }
+    return rects
+  }
+
   /// Where the last draw left room for [node]'s box, in the view's coordinates.
   internal func drawnBoxFrame(for node: MasonNode) -> CGRect? {
     guard let box = drawnBoxes.first(where: { $0.node.node === node }) else { return nil }

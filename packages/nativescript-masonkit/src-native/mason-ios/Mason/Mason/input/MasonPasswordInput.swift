@@ -65,13 +65,25 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   func textFieldShouldReturn(_ textField: UITextField) -> Bool {
     if let owner = owner {
       MasonKeyboardEvent.dispatchEnter(owner)
+      raiseChange()
     }
     return false
   }
   
+  func textFieldDidBeginEditing(_ textField: UITextField) {
+    committed.began(text ?? "")
+    MasonFocus.shared.fieldBegan(owner)
+  }
+
   func textFieldDidEndEditing(_ textField: UITextField) {
-    guard let owner = owner else { return }
-    
+    raiseChange()
+    MasonFocus.shared.resigned(self)
+  }
+
+  private var committed = MasonCommittedText()
+
+  private func raiseChange() {
+    guard let owner = owner, committed.commit(text ?? "") else { return }
     let event = MasonEvent(
       type: "change",
       options: MasonEventOptions(

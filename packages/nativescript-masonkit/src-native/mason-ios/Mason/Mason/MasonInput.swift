@@ -18,11 +18,11 @@ typealias MasonInputButton = UIButton
 typealias MasonColorWell = UIColorWell
 
 internal extension UITextField {
-  private struct AssociatedKeys { static var maxDigits = "maxDigits" }
+  private struct AssociatedKeys { static var maxDigits: UInt8 = 0 }
   
   var maxDigits: Int {
-    get { objc_getAssociatedObject(self, AssociatedKeys.maxDigits) as? Int ?? 1 }
-    set { objc_setAssociatedObject(self, AssociatedKeys.maxDigits, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    get { objc_getAssociatedObject(self, &AssociatedKeys.maxDigits) as? Int ?? 1 }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.maxDigits, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
   }
   
   func configure(maxDigits: Int, hint: String, width: CGFloat) {

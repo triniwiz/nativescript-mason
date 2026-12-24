@@ -172,6 +172,8 @@ public class MasonMouseEvent: MasonEvent {
 @objc(MasonKeyboardEvent)
 public class MasonKeyboardEvent: MasonEvent {
   public let key: String
+  /// The physical key, whatever the layout.
+  public internal(set) var code: String = ""
   public internal(set) var `repeat`: Bool = false
   public internal(set) var ctrlKey: Bool = false
   public internal(set) var shiftKey: Bool = false
@@ -187,9 +189,28 @@ public class MasonKeyboardEvent: MasonEvent {
   /// Dispatches a keydown "Enter" on `owner`; false when a listener prevented it.
   @discardableResult
   static func dispatchEnter(_ owner: MasonElement) -> Bool {
+#if canImport(UIKit)
+    if MasonFocus.shared.enterIsHeld { return true }
+#endif
     let event = MasonKeyboardEvent(type: "keydown", key: "Enter")
     event.target = owner
     owner.node.mason.dispatch(event, owner.node)
     return !event.defaultPrevented
+  }
+}
+
+/// The text a field had when it was focused or last raised `change`.
+struct MasonCommittedText {
+  private var text = ""
+
+  mutating func began(_ current: String) {
+    text = current
+  }
+
+  /// True when `current` is an edit no `change` was raised for yet.
+  mutating func commit(_ current: String) -> Bool {
+    guard current != text else { return false }
+    text = current
+    return true
   }
 }
