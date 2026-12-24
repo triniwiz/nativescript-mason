@@ -4,6 +4,7 @@
 import { View as CoreView, Utils } from '@nativescript/core';
 import { viewForWidget } from '@nativescript/core/ui/core/view/gtk-layout';
 import { ensureGtk } from '@nativescript/core/application/window-helper';
+import { isMasonView_ } from './symbols';
 
 const enum Kind {
   View = 0,
@@ -60,13 +61,32 @@ const spec = (known: number, available: number) => {
 };
 
 // Plain NativeScript children of Mason elements measure and lay out through core.
+let settlingForeign = false;
+const settle = (work: () => void) => {
+  const nested = settlingForeign;
+  settlingForeign = true;
+  try {
+    work();
+  } finally {
+    settlingForeign = nested;
+  }
+};
+
 const foreignMeasure = (widget: interop.Pointer, kw: number, kh: number, aw: number, ah: number) => {
   const view = viewForWidget(widget) as any;
   if (!view) return false;
-  CoreView.measureChild(view.parent, view, spec(kw, aw), spec(kh, ah));
+  settle(() => CoreView.measureChild(view.parent, view, spec(kw, aw), spec(kh, ah)));
   scratch[0] = view.getMeasuredWidth();
   scratch[1] = view.getMeasuredHeight();
   return true;
+};
+
+// Mason keeps the size it measured until it's told the view may have another.
+const requestLayout = CoreView.prototype.requestLayout;
+CoreView.prototype.requestLayout = function (this: any) {
+  requestLayout.call(this);
+  const widget = this.nativeViewProtected;
+  if (!settlingForeign && widget && !this[isMasonView_] && this.parent?.[isMasonView_]) mason_gtk_invalidate_foreign(widget);
 };
 
 const foreignLayout = (widget: interop.Pointer, x: number, y: number, w: number, h: number) => {
@@ -74,8 +94,10 @@ const foreignLayout = (widget: interop.Pointer, x: number, y: number, w: number,
   if (!view) return;
   const width = Math.round(w);
   const height = Math.round(h);
-  CoreView.measureChild(view.parent, view, Utils.layout.makeMeasureSpec(width, Utils.layout.EXACTLY), Utils.layout.makeMeasureSpec(height, Utils.layout.EXACTLY));
-  view.layout(Math.round(x), Math.round(y), Math.round(x) + width, Math.round(y) + height, false);
+  settle(() => {
+    CoreView.measureChild(view.parent, view, Utils.layout.makeMeasureSpec(width, Utils.layout.EXACTLY), Utils.layout.makeMeasureSpec(height, Utils.layout.EXACTLY));
+    view.layout(Math.round(x), Math.round(y), Math.round(x) + width, Math.round(y) + height, false);
+  });
 };
 
 // Remote images: the runtime's fetch, bytes back to the texture cache.
@@ -706,6 +728,14 @@ export class Mason {
 
   SetCursor(element: Element, name: string) {
     if (isElement(element)) mason_gtk_set_cursor(element, name);
+  }
+
+  RequestViewport(element: Element) {
+    if (isElement(element)) mason_gtk_request_viewport(element);
+  }
+
+  SetListPosition(element: Element, position: number, count: number) {
+    if (isElement(element)) mason_gtk_set_list_position(element, position, count);
   }
 
   SetTitle(element: Element, text: string) {

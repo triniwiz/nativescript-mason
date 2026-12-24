@@ -140,11 +140,11 @@ const BLOCKIFYING_DISPLAYS = new Set(['flex', 'inline-flex', 'grid', 'inline-gri
 
 declare const kotlin: any;
 
-function hasPseudoClasses(child: any): boolean {
+export function hasPseudoClasses(child: any): boolean {
   return child?.cssPseudoClasses instanceof Set;
 }
 
-function setPseudoClass(view: any, name: string, on: boolean) {
+export function setPseudoClass(view: any, name: string, on: boolean) {
   if (on) view.addSinglePseudoClass(name);
   else view.deleteSinglePseudoClass(name);
 }
@@ -300,12 +300,12 @@ function findOwnerForNativeView(owner: any, nativeView: any): ViewBase | NSViewB
   const ownNativeView = nativeViewFor(owner);
   if (ownNativeView === nativeView || owner?.[native_] === nativeView) return owner;
 
-  const children = owner._children ?? owner._viewChildren;
-  if (!children) return null;
-
-  for (const child of children) {
-    const match = findOwnerForNativeView(child, nativeView);
-    if (match) return match;
+  // A recycling list keeps its rows apart from its children.
+  for (const children of [owner._children ?? owner._viewChildren, owner._cells?.keys()]) {
+    for (const child of children ?? []) {
+      const match = findOwnerForNativeView(child, nativeView);
+      if (match) return match;
+    }
   }
 
   return null;
@@ -483,7 +483,7 @@ function onWindowsFocusOut(this: any, event: FocusEvent) {
   if (!to) this._removeVisualState('focus-within');
 }
 
-function windowsNativeOf(child: any) {
+export function windowsNativeOf(child: any) {
   return child?.nativeViewProtected ?? child?._view;
 }
 

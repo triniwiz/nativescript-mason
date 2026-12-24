@@ -3,12 +3,11 @@ import { ViewBase } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
 import { isMasonView_, native_, style_ } from '../symbols';
-import { Xaml } from '../winui';
+import { createScroller } from './scroller';
 
 @CSSType('Scroll')
 export class Scroll extends ViewBase {
   [style_];
-  private _scroller: any; // Xaml.Controls.ScrollViewer
 
   constructor() {
     super();
@@ -46,18 +45,6 @@ export class Scroll extends ViewBase {
     if (!this._visibleOverflowScrolls) {
       return this._view as any;
     }
-    // ScrollViewer is the element in the parent's visual tree; the Mason content view is its Content.
-    this._scroller = new Xaml.Controls.ScrollViewer();
-    // Vertical scroll only (matches the common `overflowY: 'scroll'`). Horizontal scrolling would
-    // hand the content an INFINITE available width, collapsing `1fr`/flex/percent widths to 0 (blank
-    // render). Disabling it constrains the content to the viewport width so Mason can resolve widths.
-    this._scroller.HorizontalScrollMode = Xaml.Controls.ScrollMode.Disabled;
-    this._scroller.HorizontalScrollBarVisibility = Xaml.Controls.ScrollBarVisibility.Disabled;
-    this._scroller.VerticalScrollMode = Xaml.Controls.ScrollMode.Auto;
-    this._scroller.VerticalScrollBarVisibility = Xaml.Controls.ScrollBarVisibility.Auto;
-    // Stretch the Mason content view to the full viewport width (default is Left = sized-to-content).
-    this._scroller.HorizontalContentAlignment = Xaml.HorizontalAlignment.Stretch;
-    this._scroller.Content = this._view as any;
-    return this._scroller as any;
+    return createScroller(this._view);
   }
 }

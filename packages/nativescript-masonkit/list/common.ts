@@ -50,14 +50,6 @@ export const itemTemplatesProperty = new Property<ListBase, string | Array<Keyed
   },
 });
 
-/** Windows and Linux render every row. */
-export function scrollRowIntoView(rows: any[], index: number, animated: boolean): void {
-  const view = rows[index];
-  if (typeof view?.scrollIntoView === 'function') {
-    view.scrollIntoView({ block: 'start', behavior: animated ? 'smooth' : 'auto' });
-  }
-}
-
 /** `child`'s position among the list's static (non-template) children. */
 export function staticIndexOf(list: any, child: any): number {
   let index = 0;

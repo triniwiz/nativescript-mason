@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ListBase, scrollRowIntoView } from './common';
+import { ListBase } from './common';
 
 function list() {
   const l = Object.create(ListBase.prototype) as any;
@@ -49,26 +49,5 @@ describe('Ul scrolling', () => {
       [5, false],
       [9, true],
     ]);
-  });
-});
-
-describe('scrollRowIntoView (Windows, Linux)', () => {
-  const row = () => ({ scrollIntoView: vi.fn() });
-
-  it('scrolls the row at the index to the start', () => {
-    const rows = [row(), row(), row()];
-    scrollRowIntoView(rows, 1, false);
-    scrollRowIntoView(rows, 2, true);
-    expect(rows[1].scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' });
-    expect(rows[2].scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
-    expect(rows[0].scrollIntoView).not.toHaveBeenCalled();
-  });
-
-  it('ignores an index without a scrollable row', () => {
-    expect(() => {
-      scrollRowIntoView([undefined, {}], 0, false);
-      scrollRowIntoView([undefined, {}], 1, false);
-      scrollRowIntoView([], 5, false);
-    }).not.toThrow();
   });
 });

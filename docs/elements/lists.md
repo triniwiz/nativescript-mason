@@ -98,16 +98,17 @@ Besides the HTML list elements, the base package exports a native, templated lis
 | `itemTemplates`, `itemTemplateSelector` | Several keyed templates, and a function or binding expression that picks one per item. |
 | `itemIdGenerator` | `(item, index, items) => number`; defaults to the index. |
 | `refresh()` | Re-renders the items, reading the item count again (use it after changing a plain array in place). |
-| `scrollToIndex(index)`, `scrollToIndexAnimated(index)` | Scrolls the item at `index` to the top of the list. On Windows and Linux, where every item is rendered, the row is scrolled into view in the list or the scroll view around it. |
+| `scrollToIndex(index)`, `scrollToIndexAnimated(index)` | Scrolls the item at `index` to the top of the list. In a list on Windows or Linux that has no height of its own, the scroll view around it scrolls. |
 | `itemLoading` event | Fired as each item view is prepared. A handler may set `args.view` to supply the row. |
 | `itemDisposed` event | Fired when the list drops a row's view (`args.view`) for good. |
 | `loadMoreItems` event | Fired when the last item is shown. |
 
 Rows are styled by the page's CSS like any other view. A row's root element is laid out as a block in the row: with no width set it fills the row, flex and grid included, and its margins count toward the row's height.
 
-Two things to know when sizing the list:
+When sizing the list:
 
-- Rows are recycled, so they don't make up the list's height. Give the list a height (`height: 100%` in a `GridLayout` star row, for example), or it measures 0 and shows nothing.
+- Rows are recycled: only those in or near view exist. Give the list a height (`height: 100%` in a `GridLayout` star row, for example). Without one it measures 0 on iOS and Android and shows nothing. On Windows and Linux it is then as tall as all its rows and scrolls with the scroll view it is in, still creating only the rows near view.
+- On Windows and Linux a list with `display: grid`, `display: flex` or a vertical `writing-mode` creates every row.
 - It is a `ul`/`ol`, so it keeps the 40px `padding-left` gutter for markers. Set `padding: 0` if the rows have no markers.
 
 ### Vue

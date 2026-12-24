@@ -260,6 +260,16 @@ pub fn title_changed(el: &Element) {
     describe_value(el);
 }
 
+/// A recycling list's row, whose siblings aren't all there to count; an author's values win.
+pub fn set_position(el: &Element, position: i32, count: i32) {
+    for (name, value) in [("aria-posinset", position), ("aria-setsize", count)] {
+        if attr(el, name).is_none() {
+            let value = if value > 0 { value.to_string() } else { String::new() };
+            write(el, &name[5..], &value);
+        }
+    }
+}
+
 /// After an input has made another control.
 pub fn reapply(el: &Element) {
     let attrs = state(el).attrs.borrow().clone();

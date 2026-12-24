@@ -1,17 +1,11 @@
-import { CSSType, EventData, ItemEventData, View } from '@nativescript/core';
-import { ListBase, scrollRowIntoView } from './common';
-import { Style } from '../style';
+import { CSSType } from '@nativescript/core';
 import { Tree } from '../tree';
-import { isMasonView_, native_, style_ } from '../symbols';
+import { native_ } from '../symbols';
+import { DesktopList } from './desktop-list';
 
-class ListView extends ListBase {
-  [style_];
-  protected _ordered = false;
-  private _itemViews: View[] = [];
-
-  constructor() {
-    super();
-    this[isMasonView_] = true;
+class ListView extends DesktopList {
+  protected get _ordered() {
+    return false;
   }
 
   get _view(): NativeScript.Mason.List {
@@ -25,63 +19,14 @@ class ListView extends ListBase {
   get windows() {
     return this._view;
   }
-
-  get _styleHelper(): Style {
-    if (this[style_] === undefined) {
-      this[style_] = Style.fromView(this as never, this._view);
-    }
-    return this[style_];
-  }
-
-  createNativeView() {
-    return this._view;
-  }
-
-  public refresh(): void {
-    for (const view of this._itemViews) {
-      if (!view) continue;
-      this.removeChild(view);
-      this.notify(<EventData & { view: View }>{ eventName: ListBase.itemDisposedEvent, object: this, view });
-    }
-    this._itemViews = [];
-    const items: any = this.items;
-    const count = items ? (typeof items.length === 'number' ? items.length : 0) : 0;
-    for (let index = 0; index < count; index++) {
-      const args = <ItemEventData>{ eventName: ListBase.itemLoadingEvent, object: this, index, view: this._getItemTemplate(index).createView() as View, android: undefined, ios: undefined };
-      this.notify(args);
-      const view = args.view ?? this._getDefaultItemContent(index);
-      if (!view) {
-        // Keep indices aligned.
-        this._itemViews.push(undefined);
-        continue;
-      }
-      this._prepareItem(view, index);
-      this.addChild(view);
-      this._itemViews.push(view);
-    }
-  }
-
-  public _scrollToIndex(index: number, animated: boolean): void {
-    scrollRowIntoView(this._itemViews, index, animated);
-  }
-
-  public _onItemsChanged(): void {
-    this.refresh();
-  }
 }
 
 @CSSType('ul')
-export class UnorderedList extends ListView {
-  constructor() {
-    super();
-    this._ordered = false;
-  }
-}
+export class UnorderedList extends ListView {}
 
 @CSSType('ol')
 export class OrderedList extends ListView {
-  constructor() {
-    super();
-    this._ordered = true;
+  protected get _ordered() {
+    return true;
   }
 }

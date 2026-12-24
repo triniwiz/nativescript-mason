@@ -132,6 +132,7 @@ declare function mason_gtk_input_type(element: interop.Pointer | interop.Referen
 declare function mason_gtk_input_value(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
 
 declare function mason_gtk_invalidate(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_invalidate_foreign(widget: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
 declare function mason_gtk_layout(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
@@ -177,6 +178,8 @@ declare function mason_gtk_set_percent_size(widget: interop.Pointer | interop.Re
 
 declare function mason_gtk_set_aria(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, name: string | interop.Pointer | interop.Reference<any> | null, value: string | interop.Pointer | interop.Reference<any> | null): void;
 declare function mason_gtk_set_cursor(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, name: string | interop.Pointer | interop.Reference<any> | null): void;
+declare function mason_gtk_request_viewport(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_set_list_position(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, position: number, count: number): void;
 declare function mason_gtk_set_title(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, text: string | interop.Pointer | interop.Reference<any> | null): void;
 
 declare function mason_gtk_set_preflight(enabled: boolean): void;

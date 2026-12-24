@@ -51,3 +51,72 @@ fn flex_text_elements_place_loose_text_beside_elements() {
         }
     });
 }
+
+#[test]
+fn a_block_in_a_text_grows_the_text_when_its_own_text_changes() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let item = crate::aria_tests::child(Kind::Text, &root);
+        let block = crate::aria_tests::child(Kind::View, &item);
+        let label = crate::aria_tests::run(&block, "short");
+        let layout = || {
+            root.compute(AvailableSpace::Definite(100.0), AvailableSpace::MaxContent);
+            engine::layout(item.node().id()).size.height
+        };
+        let before = layout();
+        label.set_data("long enough to need several lines of its own");
+        assert!(layout() >= before * 3.0, "{} from {before}", layout());
+    });
+}
+
+#[test]
+fn a_block_in_a_text_wraps_at_the_width_a_flex_container_leaves() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let data = engine::style_mut(&root.node());
+        data[StyleKeys::DISPLAY as usize] = 1;
+        data[StyleKeys::DISPLAY_MODE as usize] = 0;
+        let item = crate::aria_tests::child(Kind::Text, &root);
+        let block = crate::aria_tests::child(Kind::View, &item);
+        crate::aria_tests::run(&block, "long enough to need several lines of its own");
+        root.compute(AvailableSpace::Definite(120.0), AvailableSpace::MaxContent);
+        let item = engine::layout(item.node().id()).size;
+        assert_eq!(item.width, 120.0);
+        assert!(item.height > 40.0, "{}", item.height);
+    });
+}
+
+#[test]
+fn a_flex_root_fills_the_width_it_is_given() {
+    on_gtk(|| {
+        let width = |mode: u8, spec: i32| {
+            let root = Element::new(Kind::View);
+            let data = engine::style_mut(&root.node());
+            data[StyleKeys::DISPLAY as usize] = 1;
+            data[StyleKeys::DISPLAY_MODE as usize] = mode;
+            sized(&crate::aria_tests::child(Kind::View, &root), 40.0, 20.0);
+            root.measure_specs(spec << 30 | 250, 0);
+            root.layout_size().0
+        };
+        assert_eq!(width(0, 1), 250.0);
+        assert_eq!(width(2, 1), 40.0, "inline-flex");
+        assert_eq!(width(0, 2), 40.0, "at most");
+    });
+}
+
+#[test]
+fn a_gtk_child_is_measured_again_when_it_asks() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let label = gtk::Label::new(Some("one"));
+        crate::content::insert(&root, label.upcast_ref(), 0);
+        let height = || {
+            root.compute(AvailableSpace::Definite(200.0), AvailableSpace::MaxContent);
+            root.layout_size().1
+        };
+        let before = height();
+        label.set_text("one\ntwo");
+        unsafe { crate::ffi::mason_gtk_invalidate_foreign(label.as_ptr() as *mut _) };
+        assert!(height() > before * 1.5);
+    });
+}
