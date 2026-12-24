@@ -1,3 +1,5 @@
+import type { MasonStyle } from '@triniwiz/nativescript-masonkit/react/jsx';
+
 const STATS = [
   { label: 'Sessions', value: '12.4k' },
   { label: 'Bounce rate', value: '38%' },
@@ -6,7 +8,7 @@ const STATS = [
 ];
 
 // Reused inline to keep this demo focused on grid behavior.
-const CARD_STYLE: Record<string, unknown> = {
+const CARD_STYLE: MasonStyle = {
   display: 'flex',
   flexDirection: 'column',
   backgroundColor: 'white',

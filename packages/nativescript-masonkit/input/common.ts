@@ -240,6 +240,8 @@ defineControl(InputBase, 'input');
 defineAttribute(InputBase, 'readOnly', false, flag);
 defineAttribute(InputBase, 'required', false, flag);
 defineAttribute(InputBase, 'autofocus', false, flag);
+// React's spelling.
+Object.defineProperty(InputBase.prototype, 'autoFocus', Object.getOwnPropertyDescriptor(InputBase.prototype, 'autofocus'));
 defineAttribute(InputBase, 'minLength', -1, toLength);
 defineAttribute(InputBase, 'maxLength', -1, toLength);
 

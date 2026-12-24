@@ -668,9 +668,8 @@ Three things worth knowing:
   local style values. A local value outranks every stylesheet rule in
   NativeScript's cascade, so a UA default set as `view.style.x` cannot be
   overridden — `ul { margin: 0 }` and Tailwind's `list-none` both silently lost.
-- **JSX intrinsics are generated**, not hand-written:
-  `npm run gen:jsx-types` (checked in CI by `npm run test:jsx-types`). The
-  hand-maintained list in demo-react had drifted to 4 tags out of ~60.
+- **JSX types ship in the package** (`react/jsx.d.ts`, used through
+  `jsxImportSource`). `react.spec.ts` compares its tags with the registry.
 
 `<a href>` now works — the native side always made the element clickable
 (`TextView.kt`'s `TextType.A` case) but nothing gave the click a destination.

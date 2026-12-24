@@ -1,0 +1,14 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@triniwiz/nativescript-masonkit/react",
+    "types": ["react"],
+    "paths": {
+      "@triniwiz/nativescript-masonkit": ["packages/nativescript-masonkit/index.d.ts"],
+      "@triniwiz/nativescript-masonkit/*": ["packages/nativescript-masonkit/*"]
+    }
+  },
+  "files": ["jsx.tsx", "../../../../packages/nativescript-masonkit/references.d.ts"]
+}

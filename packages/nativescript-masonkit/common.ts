@@ -138,7 +138,7 @@ import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
 import { compile } from './pseudo';
-import { applyAllAria, applyAria, defineAria } from './aria';
+import { applyAllAria, applyAria, defineAria, type AriaAttributes } from './aria';
 import { frameworkRegistry } from './framework-registry';
 import { reconcileTextRuns } from './text-runs';
 import type { TextRunReconcileOptions } from './text-runs';
@@ -205,10 +205,18 @@ const NO_TAB_INDEX = -0x80000000;
 
 const POINTER_EVENTS = new Set(['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'gotpointercapture', 'lostpointercapture']);
 
-function masonNativeEventName(eventName: string): string | null {
-  // Pointer names in any case, for renderers that pass `onPointerDown` on as `pointerDown`.
+// Events whose names have more than one word.
+const COMPOUND_EVENTS = new Set([...POINTER_EVENTS, 'keydown', 'keyup', 'focusin', 'focusout', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend', 'scrollend', 'selectstart', 'selectionchange', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel']);
+
+/** The DOM's name for an event, for renderers that pass `onKeyDown` on as `keyDown`. */
+function domEventName(eventName: any): any {
+  if (typeof eventName !== 'string') return eventName;
   const lower = eventName.toLowerCase();
-  if (POINTER_EVENTS.has(lower)) return lower;
+  return COMPOUND_EVENTS.has(lower) ? lower : eventName;
+}
+
+function masonNativeEventName(eventName: string): string | null {
+  if (POINTER_EVENTS.has(eventName)) return eventName;
   switch (eventName) {
     case 'tap':
     case 'click':
@@ -590,6 +598,7 @@ export function setWindowsInnerHTML(build: (view: any, html: string) => void) {
   windowsInnerHTML = build;
 }
 
+export interface ViewBase extends AriaAttributes {}
 export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   textContent: string;
   _children: (NSView | { text?: string } | TextNode)[] = [];
@@ -1399,6 +1408,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
+    arg = domEventName(arg);
     const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
     this._addEventListener(arg, callback, thisArg, once);
     if (!listened && (__APPLE__ || __LINUX__) && this._masonListensToLayout()) {
@@ -1408,6 +1418,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   public removeEventListener(arg: string, callback: any, thisArg?: any) {
+    arg = domEventName(arg);
     const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
     this._removeEventListener(arg, callback, thisArg);
     if (listened && (__APPLE__ || __LINUX__) && !this._masonListensToLayout()) {

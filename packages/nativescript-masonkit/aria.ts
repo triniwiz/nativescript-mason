@@ -2,8 +2,8 @@ import { unsetValue } from '@nativescript/core';
 import { masonEngine } from './panel-helpers';
 import { aria_, native_, title_ } from './symbols';
 
-/** The DOM's property for each attribute. */
-export const ARIA_ATTRIBUTES: Record<string, string> = {
+/** The attribute for each of the DOM's properties. */
+export const ARIA_ATTRIBUTES = {
   role: 'role',
   ariaAtomic: 'aria-atomic',
   ariaBusy: 'aria-busy',
@@ -33,6 +33,17 @@ export const ARIA_ATTRIBUTES: Record<string, string> = {
   ariaValueNow: 'aria-valuenow',
   ariaValueText: 'aria-valuetext',
 };
+
+type AriaProperties = { [K in keyof typeof ARIA_ATTRIBUTES]: string | null };
+
+/** Each `aria-*` attribute under its DOM name; `aria-label` and so on work as well. */
+export interface AriaAttributes extends AriaProperties {
+  /**
+   * What the element is for screen readers, as ARIA's `role`: `button`, `tab`, `alert` and so on.
+   * On the desktop tags such as `<h1>`, `<nav>`, `<ul>` and `<a href>` have theirs already.
+   */
+  role: string | null;
+}
 
 /** Core's `accessibilityRole` for the ARIA roles that have one. */
 const CORE_ROLES: Record<string, string> = {

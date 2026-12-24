@@ -590,6 +590,15 @@ export class Form extends BlockElement {
   declare noValidate: boolean;
   private _submitting = false;
 
+  // `returnPress` is what the React renderer listens for with `onSubmit`.
+  public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
+    super.addEventListener(arg === 'returnPress' ? 'submit' : arg, callback, thisArg, once);
+  }
+
+  public removeEventListener(arg: string, callback?: any, thisArg?: any) {
+    super.removeEventListener(arg === 'returnPress' ? 'submit' : arg, callback, thisArg);
+  }
+
   /** The form's inputs, text areas, selects and buttons, in document order. */
   get elements(): any[] {
     return controlsOf(this);

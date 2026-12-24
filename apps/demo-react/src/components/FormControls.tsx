@@ -1,4 +1,6 @@
-const FIELD_STYLE: Record<string, unknown> = {
+import type { MasonStyle } from '@triniwiz/nativescript-masonkit/react/jsx';
+
+const FIELD_STYLE: MasonStyle = {
   width: '100%',
   minHeight: 38,
   borderWidth: 1,
@@ -13,19 +15,19 @@ const FIELD_STYLE: Record<string, unknown> = {
   paddingRight: 10,
 };
 
-const ROW_STYLE: Record<string, unknown> = {
+const ROW_STYLE: MasonStyle = {
   display: 'flex',
   flexDirection: 'column',
   gap: 6,
 };
 
-const LABEL_STYLE: Record<string, unknown> = {
+const LABEL_STYLE: MasonStyle = {
   color: '#334155',
   fontSize: 12,
   fontWeight: 600,
 };
 
-const OPTION_ROW_STYLE: Record<string, unknown> = {
+const OPTION_ROW_STYLE: MasonStyle = {
   display: 'flex',
   flexDirection: 'row',
   alignItems: 'center',
