@@ -50,7 +50,8 @@ import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowP
 // The per-corner radius and per-side colour longhands core's `border-radius`
 // / `border-color` shorthands expand into. They live in the styling module
 // rather than core's root export, unlike the border *width* longhands above.
-import { fontInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty } from '@nativescript/core/ui/styling/style-properties';
+import { fontInternalProperty, fontScaleInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty } from '@nativescript/core/ui/styling/style-properties';
+import { iosAccessibilityAdjustsFontSizeProperty, iosAccessibilityMaxFontScaleProperty, iosAccessibilityMinFontScaleProperty } from '@nativescript/core/accessibility/accessibility-properties';
 import { _forceStyleUpdate } from './utils';
 import { borderRadiusCorners, composeBorderRadius, isCssLength, parseCornerRadius, toCamelCase } from './css-shorthands';
 import type { CornerIndex, CornerRadius } from './css-shorthands';
@@ -2460,6 +2461,40 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       this._masonLayoutOnLoad = false;
       this.requestLayout();
     }
+  }
+
+  // The text size factor in use here; 1 unless the user picked another size and the app follows it.
+  _textScale = 1;
+
+  /** iOS: text follows the user's text size where core's own opt-in says so. Android always does. */
+  _syncTextScale() {
+    if (!__APPLE__) return;
+    const style: any = this.style;
+    let scale = 1;
+    if (style.iosAccessibilityAdjustsFontSize) {
+      scale = Math.max(style.fontScaleInternal, style.iosAccessibilityMinFontScale || 0);
+      if (style.iosAccessibilityMaxFontScale) scale = Math.min(scale, style.iosAccessibilityMaxFontScale);
+    }
+    this._textScale = scale;
+    const inherited = (this.parent as any)?._textScale;
+    // 0 takes the parent's, which reaches the native children too.
+    (this as any)._view?.mason_setTextScale?.(scale === (inherited ?? 1) ? 0 : scale);
+  }
+
+  [fontScaleInternalProperty.setNative](_value: number) {
+    this._syncTextScale();
+  }
+
+  [iosAccessibilityAdjustsFontSizeProperty.setNative](_value: boolean) {
+    this._syncTextScale();
+  }
+
+  [iosAccessibilityMinFontScaleProperty.setNative](_value: number) {
+    this._syncTextScale();
+  }
+
+  [iosAccessibilityMaxFontScaleProperty.setNative](_value: number) {
+    this._syncTextScale();
   }
 
   [fontInternalProperty.setNative](value: any) {

@@ -767,6 +767,11 @@ extension UIView {
     if !MasonFocus.canFocus(node) { MasonFocus.shared.blur(node) }
   }
 
+  /// The user's text size as a factor, for the element and what it holds; 0 takes the parent's.
+  @objc public func mason_setTextScale(_ scale: Float) {
+    masonNode?.applyTextScale(scale)
+  }
+
   @objc public func mason_focus() -> Bool {
     masonNode.map { MasonFocus.shared.focus($0) } ?? false
   }

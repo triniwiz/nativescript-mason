@@ -58,6 +58,19 @@ They set NativeScript's own accessibility properties, so only what those can exp
 | `aria-live` | `accessibilityLiveRegion`, on Android |
 | `aria-hidden` | `accessibilityHidden` |
 
+## Text size
+
+On Android, text follows the text size the user picked in the system settings. On iOS, turn it on with NativeScript's own CSS properties, which are inherited:
+
+```css
+.page {
+  ios-a11y-adjusts-font-size: true;
+  ios-a11y-max-font-scale: 2;
+}
+```
+
+`ios-a11y-min-font-scale` sets a lower limit. Only the text is scaled, along with list markers and a unitless `line-height`. Lengths, including those in `em` and `rem`, keep their size, so give boxes that hold text room to grow. `font-size` in code reads as you set it.
+
 ## Announcing changes
 
 On Windows and Linux, a change to the text inside a live region is read out without moving focus:

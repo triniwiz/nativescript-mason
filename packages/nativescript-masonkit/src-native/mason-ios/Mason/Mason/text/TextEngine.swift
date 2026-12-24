@@ -35,6 +35,10 @@ private func boxIsInVerticalText(_ node: MasonNode) -> Bool {
 /// box's measure is its content size, without its padding.
 internal func inlineBoxSize(_ node: MasonNode) -> CGSize {
   let scale = CGFloat(NSCMason.scale)
+  // During a layout pass the last layout is out of date for a box sized again in it.
+  if node.mason.inCompute, node.reportedSize != .zero {
+    return CGSize(width: node.reportedSize.width / scale, height: node.reportedSize.height / scale)
+  }
   let layout = node.computedLayout
   let laidOut = !layout.width.isNaN && !layout.height.isNaN && (layout.width > 0 || layout.height > 0)
   let reported = node.reportedSize

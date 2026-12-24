@@ -621,7 +621,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     let listType = resolveListStyleTypeFor(child)
     guard listType != .None else { return }
 
-    let uiFont = child.style.resolvedFontFace.uiFont ?? UIFont.systemFont(ofSize: CGFloat(Constants.DEFAULT_FONT_SIZE))
+    let uiFont = child.style.textFont
     let fontSize = uiFont.pointSize
     let ascent = uiFont.ascender   // positive: distance from baseline to top
     let descent = uiFont.descender // negative: distance from baseline to bottom

@@ -663,7 +663,7 @@ public class MasonStyle: NSObject {
 
     // `font.uiFont` is built at a fixed size; size it to the actual fontSize so
     // metrics feed the correct line-box height (else font-size doesn't relayout).
-    let size = CGFloat(resolvedFontSize)
+    let size = CGFloat(textSize)
     let font = size > 0 ? baseFont.withSize(size) : baseFont
 
     let scale = NSCMason.scale
@@ -4937,6 +4937,17 @@ extension MasonStyle {
     let value = resolvedFontSizeUncached
     resolvedMemo.fontSize = value
     return value
+  }
+
+  /// The font size text is drawn at: the CSS one times the user's text size.
+  internal var textSize: Float { resolvedFontSize * node.resolvedTextScale }
+
+  /// The element's font at the size its text is drawn at.
+  internal var textFont: UIFont {
+    if font.uiFont == nil { font.loadSync(nil) }
+    let size = CGFloat(textSize)
+    let face = resolvedFontFace.uiFont ?? font.uiFont ?? UIFont.systemFont(ofSize: CGFloat(Constants.DEFAULT_FONT_SIZE))
+    return size > 0 ? face.withSize(size) : face
   }
 
   private var resolvedFontSizeUncached: Float {
