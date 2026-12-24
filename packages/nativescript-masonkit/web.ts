@@ -1,3 +1,4 @@
+import { applyUaCss } from './ua-styles';
 import { CSSType, Property, Utils, ViewBase, unsetValue } from '@nativescript/core';
 import { applyAria } from './aria';
 import { masonDelegate, masonEngine } from './panel-helpers';
@@ -37,33 +38,6 @@ const enum TextType {
   Em = 15,
   I = 16,
   A = 17,
-}
-
-/**
- * Apply user-agent default styles.
- *
- * Written to the `css:` tier rather than as local style values: a local value
- * outranks every stylesheet rule in NativeScript's cascade, so a UA default set
- * as `view.style.x` is impossible for an app to override — `ul { margin: 0 }`
- * and Tailwind's `list-none` both silently lost. On the `css:` tier an app rule
- * for the same property replaces it, which is what a UA default should do.
- */
-/** Browser-spacing UA declarations that `View.preflight` resets to zero. */
-const PREFLIGHT_RESET = /^(margin|padding)(-|$)/;
-
-function applyUaCss(view: Scroll | Text, declarations: Record<string, string | number>): void {
-  const style = view.style as unknown as Record<string, unknown>;
-  // Preflight (Tailwind-style) zeroes UA margins/padding on every element. The
-  // native text types already do this through `ua_default_for_tag`, so the
-  // block elements here must follow suit or `<figure>`/`<ul>` keep their
-  // browser gutters while `<p>` loses them.
-  const preflight = View.preflight;
-  for (const property in declarations) {
-    if (preflight && PREFLIGHT_RESET.test(property)) {
-      continue;
-    }
-    style[`css:${property}`] = declarations[property];
-  }
 }
 
 /**

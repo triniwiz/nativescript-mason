@@ -1,3 +1,4 @@
+import type { ElementDefaults } from './element-defaults';
 import { layout as coreLayout } from '@nativescript/core/utils';
 import { cssUnits } from './units';
 import { displayDensity, masonLayout } from './display-density';
@@ -50,7 +51,7 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 840,
+  STYLE_BUFFER_SIZE = 856,
 
   CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   DISPLAY_MODE_CONTENTS = 4, // display: contents
@@ -1276,6 +1277,7 @@ function radiusCorners<T>(t: T[]): T[] | null {
 
 let deviceScaleCache = 0;
 function deviceScale(): number {
+  if (__WINDOWS__ || __LINUX__) return 1;
   if (__ANDROID__) return displayDensity();
   return deviceScaleCache || (deviceScaleCache = Screen.mainScreen.scale);
 }
@@ -5931,20 +5933,14 @@ export class Style {
       return this._borderRadiusCss ?? this.appleStyle.borderRadius;
     }
 
-    if ((__WINDOWS__ || __LINUX__) && this.style_view) {
-      // Read back so a single corner longhand keeps the other three instead of resetting them to 0.
-      return RADIUS_KEYS.map(([, keys]) => {
-        const v = getFloat32(this.style_view, keys.xValue);
-        return getUint8(this.style_view, keys.xType) === 1 ? `${v * 100}%` : `${v}px`;
-      }).join(' ');
-    }
+    if ((__WINDOWS__ || __LINUX__) && this.style_view) return this._radiusCssFromBuffer();
 
     return '';
   }
 
   set borderRadius(value: string) {
     value = this.coerceCssStringValue(value);
-    if ((__ANDROID__ || __APPLE__) && this.nativeView && !this._pseudo && this._writeBorderRadius(value, deviceScale())) {
+    if (this.nativeView && !this._pseudo && this._writeBorderRadius(value, deviceScale())) {
       return;
     }
     if (!this._pseudo) this._borderRadiusCss = undefined;
@@ -7806,6 +7802,31 @@ export class Style {
 
   get 'text-spacing-trim'() {
     return this.textSpacingTrim;
+  }
+
+  /** This style's values, for elements of the same type to go back to. */
+  elementDefaults(): ElementDefaults {
+    const bytes = Uint8Array.from(this.u8View);
+    return { bytes, fontFamily: bytes[StyleKeys.FONT_FAMILY_STATE] ? this.fontFamily : undefined };
+  }
+
+  /** Copies `name` from `defaults`; over an inherited value, only one the element's defaults set. */
+  restoreDefault(name: string, defaults: ElementDefaults, inherited: boolean) {
+    const [state, ...ranges] = DEFAULT_SLOTS[name];
+    const own = this.u8View;
+    const { bytes } = defaults;
+    if (inherited && !bytes[ranges[ranges.length - 1][0]]) return;
+    let changed = false;
+    for (const [offset, length] of ranges) {
+      for (let i = offset; i < offset + length; i++) {
+        if (own[i] === bytes[i]) continue;
+        if (!changed) this.prepareMut();
+        changed = true;
+        this.u8View[i] = bytes[i];
+      }
+    }
+    if (name === 'fontFamily' && defaults.fontFamily) this.fontFamily = defaults.fontFamily;
+    if (changed) this.commitState(state);
   }
 
   /** Lets an inherited text property inherit again, as when its declaration is removed. */

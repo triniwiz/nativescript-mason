@@ -1,7 +1,7 @@
 import {
-  CssProperty,
+  CssProperty as CoreCssProperty,
   CssAnimationProperty,
-  InheritedCssProperty,
+  InheritedCssProperty as CoreInheritedCssProperty,
   backgroundColorProperty,
   colorProperty,
   Color,
@@ -52,6 +52,7 @@ const MASON_SIZE_UNITS = Symbol('mason:size-units');
 import type { LogicalGroupName, Style as MasonStyle } from './style';
 import { beginStyleWrite, cssLengthToDip, endStyleWrite, isSizingKeyword, parseAspectRatio } from './style';
 import { isCssMathFunction } from './css-math';
+import { restoringDefault } from './element-defaults';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 import { parseCSSShadow } from '@nativescript/core/ui/styling/css-shadow';
 import { FontWeight } from '@nativescript/core/ui/styling/font-common';
@@ -62,6 +63,26 @@ import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, 
 import { cssLength, isCssLength, toCamelCase } from './css-shorthands';
 import type { CssLength, LonghandValue } from './css-shorthands';
 import { splitListStyle, splitPlace } from './css-shorthands';
+
+type CssPropertyOptions<T extends Style, U> = ConstructorParameters<typeof CoreCssProperty<T, U>>[0];
+
+// A property applied in valueChanged goes back to the element's own default when it is unset.
+class CssProperty<T extends Style, U> extends CoreCssProperty<T, U> {
+  constructor(options: CssPropertyOptions<T, U>) {
+    let property: CssProperty<T, U>;
+    super(restoringDefault(options, () => property));
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    property = this;
+  }
+}
+class InheritedCssProperty<T extends Style, U> extends CoreInheritedCssProperty<T, U> {
+  constructor(options: CssPropertyOptions<T, U>) {
+    let property: InheritedCssProperty<T, U>;
+    super(restoringDefault(options, () => property));
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    property = this;
+  }
+}
 
 function getViewStyle(view: WeakRef<NSViewBase> | WeakRef<TextBase>): MasonStyle | undefined {
   const ret: (NSViewBase & { _styleHelper: MasonStyle }) | undefined = (__ANDROID__ ? view?.get() : view?.deref()) as never;
@@ -690,7 +711,7 @@ const TextTransformParse = makeParser<string>(makeValidator('none', 'capitalize'
  * has to be named explicitly.
  */
 function overrideForMasonViews<TValue>(
-  property: { overrideHandlers(options: any): void },
+  property: { name: string; overrideHandlers(options: any): void },
   options: {
     /** Core's own converter, used for non-mason views. Omit to leave it alone. */
     coreConverter?: (value: string) => TValue;
@@ -718,7 +739,7 @@ function overrideForMasonViews<TValue>(
     };
   }
 
-  property.overrideHandlers(handlers);
+  property.overrideHandlers(restoringDefault({ ...handlers, name: property.name } as never, () => property as never));
 }
 
 const rawDeclarations = new WeakMap<object, Map<string, { converted: unknown; raw: string }>>();
@@ -857,7 +878,7 @@ fontSizeProperty.overrideHandlers({
         } else {
           view.fontSize = newValue as never;
         }
-      } else {
+      } else if (target[fontSizeProperty.sourceKey]) {
         // Revert to old value if newValue is invalid
         // @ts-ignore
         target.fontSize = oldValue as never;
@@ -1853,7 +1874,7 @@ export const verticalAlignProperty = new CssProperty<Style, VerticalAlign>({
     if (view) {
       if (newValue) {
         view.verticalAlign = newValue;
-      } else {
+      } else if (target[verticalAlignProperty.sourceKey]) {
         // Revert to old value if newValue is invalid
         target.verticalAlign = oldValue;
       }
@@ -1876,7 +1897,7 @@ verticalAlignmentProperty.overrideHandlers({
       if (newValue) {
         // @ts-ignore
         view.verticalAlign = newValue;
-      } else {
+      } else if (target[verticalAlignmentProperty.sourceKey]) {
         // Revert to old value if newValue is invalid
         // @ts-ignore
         target.verticalAlign = oldValue;
@@ -2840,10 +2861,10 @@ const TextDecorationParse = makeParser<string>(makeValidator('none', 'underline'
 // style helper, which performs the real native font lookup on mobile.
 // Windows and Linux keep core's handling alone: their fontInternal setNative resolves app fonts.
 if (!(__WINDOWS__ || __LINUX__)) {
-  coreFontFamilyProperty.overrideHandlers({
+  const options = {
     name: 'fontFamily',
     cssName: 'font-family',
-    valueChanged(target, oldValue, newValue) {
+    valueChanged(target: Style, oldValue: string, newValue: string) {
       // Core's own update, restated — overrideHandlers replaces the handler
       // wholesale, so the fontInternal bookkeeping cannot just be delegated to.
       const currentFont = target.fontInternal || Font.default;
@@ -2856,7 +2877,8 @@ if (!(__WINDOWS__ || __LINUX__)) {
         view.fontFamily = newValue as never;
       }
     },
-  });
+  };
+  coreFontFamilyProperty.overrideHandlers(restoringDefault(options, () => coreFontFamilyProperty));
 }
 
 displayProperty.register(Style);
