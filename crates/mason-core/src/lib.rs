@@ -205,12 +205,7 @@ fn push_layout_record(
     output: &mut Vec<f32>,
     use_rounding: bool,
 ) {
-    let n = &inner.nodes[node];
-    let layout = if use_rounding {
-        n.final_layout
-    } else {
-        n.unrounded_layout
-    };
+    let layout = inner.placed_layout(node, use_rounding);
 
     let export_h = {
         let h = layout.size.height;
@@ -256,7 +251,6 @@ fn copy_output_to_slice_inner(
     position: &mut usize,
     use_rounding: bool,
 ) {
-    let n = &inner.nodes[node];
     let children = inner.children.get(node);
     let len = children.map(|c| c.len()).unwrap_or(0);
     let end = *position + 22;
@@ -264,11 +258,7 @@ fn copy_output_to_slice_inner(
     // Once the caller's buffer is full, keep walking only to report the exact
     // required length. The caller can then grow its reusable buffer and retry.
     if end <= output.len() {
-        let layout = if use_rounding {
-            n.final_layout
-        } else {
-            n.unrounded_layout
-        };
+        let layout = inner.placed_layout(node, use_rounding);
         let export_h = {
             let h = layout.size.height;
             if h.abs() <= 1e-6 && layout.scrollable_overflow_rect.bottom() > h {
@@ -764,7 +754,8 @@ impl Mason {
     }
 
     pub fn layout_raw(&self, node_id: Id) -> Layout {
-        *self.0.layout(node_id.into())
+        let inner = self.0.inner();
+        inner.placed_layout(node_id, inner.use_rounding)
     }
 
     /// The writing mode `node_id` lays its text out in: its own, else the nearest ancestor's.
@@ -1029,10 +1020,14 @@ impl Mason {
         self.0.children(node)
     }
 
-    /// The node an out-of-flow box's `location` is relative to, when that is not its tree
-    /// parent. `None` for in-flow nodes, and where the containing block is the tree parent.
+    /// The node an out-of-flow box was laid out in, when that is not its tree parent. `None` for in-flow nodes, and where the containing block is the tree parent.
     pub fn containing_block(&self, node: Id) -> Option<Id> {
         self.0.containing_block(node)
+    }
+
+    /// From the bottom of a laid-out box to the baseline it sits on in a line.
+    pub fn inline_baseline(&self, node: Id) -> f32 {
+        self.0.get_child_baseline(node)
     }
 
     pub fn dirty(&self, node: Id) -> bool {

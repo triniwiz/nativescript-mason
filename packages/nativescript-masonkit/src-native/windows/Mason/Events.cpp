@@ -112,7 +112,7 @@ namespace
 
     bool IsContents(IInspectable const& element)
     {
-        auto view = element.try_as<nsm::View>();
+        auto view = element.try_as<nsm::IMasonElement>();
         if (!view) return false;
         uint32_t size = 0;
         const uint8_t* data = mason_visual::StyleBytes(view.Node(), size);

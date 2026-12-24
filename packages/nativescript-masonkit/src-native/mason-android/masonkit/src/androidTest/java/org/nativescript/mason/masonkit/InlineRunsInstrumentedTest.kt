@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import org.nativescript.mason.masonkit.enums.AlignItems
 import org.nativescript.mason.masonkit.enums.Display
 import org.nativescript.mason.masonkit.enums.JustifyContent
+import org.nativescript.mason.masonkit.enums.Position
 import org.nativescript.mason.masonkit.enums.TextType
 
 /**
@@ -81,6 +82,65 @@ class InlineRunsInstrumentedTest {
 
     b.node.style.display = Display.Inline
     Assert.assertEquals(1, div.node.children.size)
+  }
+
+  @Test
+  fun outOfFlowSpanInAFlattenedLinkCoversItsPositionedAncestor() {
+    val mason = Mason()
+    val card = blockDiv(mason)
+    val title = mason.createTextView(context, TextType.P)
+    val link = mason.createTextView(context, TextType.A)
+    val cover = mason.createTextView(context, TextType.Span)
+    card.node.style.position = Position.Relative
+    card.node.style.size = Size(Dimension.Points(200f), Dimension.Points(100f))
+    title.node.style.margin =
+      Rect(LengthPercentageAuto.Points(20f), LengthPercentageAuto.Points(0f), LengthPercentageAuto.Points(0f), LengthPercentageAuto.Points(30f))
+    cover.node.style.position = Position.Absolute
+    val zero = LengthPercentageAuto.Points(0f)
+    cover.node.style.inset = Rect(zero, zero, zero, zero)
+    card.append(title)
+    title.append("Read ")
+    title.append(link)
+    link.append(cover)
+    link.append("more")
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      card.measure(MeasureSpec.makeMeasureSpec(400, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(400, MeasureSpec.EXACTLY))
+      card.layout(0, 0, 400, 400)
+    }
+    Assert.assertSame(title, cover.parent)
+    Assert.assertEquals(listOf(-30, -20, 200, 100), listOf(cover.left, cover.top, cover.width, cover.height))
+  }
+
+  @Test
+  fun outOfFlowChildStaysInTheLine() {
+    val mason = Mason()
+    val div = blockDiv(mason)
+    val pin = block(mason).apply { node.style.position = Position.Absolute }
+    val end = bold(mason, "end")
+    div.append("one ")
+    div.append(pin)
+    div.append("two ")
+    div.append(end)
+
+    val run = div.node.children[0]
+    fun order() = div.node.getChildren().map { (it as? TextNode)?.data ?: if (it === pin.node) "pin" else "end" }
+    Assert.assertEquals(listOf(run, pin.node), div.node.children.toList())
+    Assert.assertEquals(listOf("one ", "pin", "two ", "end"), order())
+    Assert.assertSame(div.node, pin.node.parent)
+
+    div.node.addChildAt(TextNode(mason, "zero "), 0)
+    Assert.assertEquals(listOf("zero ", "one ", "pin", "two ", "end"), order())
+    Assert.assertEquals(2, div.node.children.size)
+
+    pin.node.style.position = Position.Relative
+    Assert.assertEquals(3, div.node.children.size)
+    pin.node.style.position = Position.Absolute
+    Assert.assertEquals(2, div.node.children.size)
+    Assert.assertEquals(listOf("zero ", "one ", "pin", "two ", "end"), order())
+
+    div.node.removeChild(pin.node)
+    Assert.assertEquals(1, div.node.children.size)
+    Assert.assertEquals(listOf("zero ", "one ", "two ", "end"), order())
   }
 
   private fun layOut(view: TextView, mason: Mason, width: Int) {

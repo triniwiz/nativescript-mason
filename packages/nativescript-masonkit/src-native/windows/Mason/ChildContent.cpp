@@ -26,6 +26,7 @@ namespace
     constexpr uint8_t kFlowRun = 0;
     constexpr uint8_t kFlowBreak = 1;
     constexpr uint8_t kFlowBlock = 4;
+    constexpr uint8_t kFlowOutOfFlow = 5;
     constexpr uint8_t kJoinsText = 1 << 4;
     constexpr uint8_t kGroupsText = 1 << 0;
     constexpr uint8_t kLaysOutItems = 1 << 1;
@@ -104,12 +105,22 @@ namespace
         return mason_runs_flow(style.data, style.size);
     }
 
+    // An inline element its out-of-flow children are placed in is laid out as a box.
+    bool JoinsText(mux::UIElement const& element, nsm::Node const& node)
+    {
+        if (!PlainTextOf(element)) return false;
+        const auto style = StyleOf(node);
+        if (!mason_runs_joins_text(style.data, style.size)) return false;
+        auto* state = style.data[mason_style_keys::kPosition] != 0 ? Find(node) : nullptr;
+        return !state || std::none_of(state->items.begin(), state->items.end(), [](Item const& item) { return FlowOf(item) == kFlowOutOfFlow; });
+    }
+
     uint8_t SignatureOf(mux::UIElement const& element, nsm::Node const& node)
     {
         if (IsForeign(element)) return kFlowBlock;
         const auto style = StyleOf(node);
         const uint8_t flow = mason_runs_flow(style.data, style.size);
-        return PlainTextOf(element) && mason_runs_joins_text(style.data, style.size) ? static_cast<uint8_t>(flow | kJoinsText) : flow;
+        return JoinsText(element, node) ? static_cast<uint8_t>(flow | kJoinsText) : flow;
     }
 
     uint8_t LayoutOf(nsm::Node const& node)
@@ -148,12 +159,9 @@ namespace
     native::Text::Entry EntryOf(Item const& item, bool inButton)
     {
         if (item.run) return { item.run };
-        if (PlainTextOf(item.element))
-        {
-            const auto style = StyleOf(item.node);
-            if (inButton || mason_runs_joins_text(style.data, style.size)) return { nullptr, item.element.as<nsm::Text>() };
-        }
-        return { nullptr, nullptr, item.element };
+        const bool out = FlowOf(item) == kFlowOutOfFlow;
+        if (PlainTextOf(item.element) && !out && (inButton || JoinsText(item.element, item.node))) return { nullptr, item.element.as<nsm::Text>() };
+        return { nullptr, nullptr, item.element, out };
     }
 
     void CopyTextStyle(nsm::Node const& container, nsm::Text const& text)
@@ -328,6 +336,7 @@ namespace
 
         if (!hosts) Place(panel, items, groups, texts);
         state.anonymous = texts;
+        if (auto outer = state.container.get(); outer && state.signature != SignatureOf(container, node)) Queue(outer, ContainerNode(outer));
     }
 
     void Detach(mux::UIElement const& parent, State const& state, Item const& item)

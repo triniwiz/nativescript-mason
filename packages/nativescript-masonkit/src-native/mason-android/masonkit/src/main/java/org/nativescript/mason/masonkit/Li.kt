@@ -113,8 +113,6 @@ class Li @JvmOverloads constructor(
           canvas.drawText(ListMarkers.text(listType, position + 1), 0f, baseline.toFloat(), style.paint)
         }
       }
-
-      else -> {}
     }
 
     style.paint.style = oldPaintStyle

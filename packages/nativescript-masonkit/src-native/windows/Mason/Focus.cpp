@@ -5,6 +5,7 @@
 #include "FormEvents.h"
 #include "Text.h"
 #include "View.h"
+#include "VisualApply.h"
 #include <memory>
 #include <unordered_map>
 
@@ -88,6 +89,12 @@ namespace
     {
         auto text = element.try_as<nsm::Text>();
         return text && winrt::get_self<nsm::implementation::Text>(text)->IsLink();
+    }
+
+    const uint8_t* StyleOf(mux::UIElement const& element, uint32_t& size)
+    {
+        auto mason = element.try_as<nsm::IMasonElement>();
+        return mason ? mason_visual::StyleBytes(mason.Node(), size) : nullptr;
     }
 
     Stop StopOf(mux::UIElement const& element)
@@ -191,7 +198,7 @@ namespace
             return false;
         }
         auto token = std::make_shared<winrt::event_token>();
-        *token = stop.LostFocus([token](IInspectable const& sender, auto&&)
+        *token = stop.LostFocus([token](winrt::Windows::Foundation::IInspectable const& sender, auto&&)
         {
             auto stop = sender.try_as<Stop>();
             if (!stop) return;
@@ -378,7 +385,7 @@ namespace mason_focus
         auto fe = element.try_as<mux::FrameworkElement>();
         if (!fe) return;
         auto token = std::make_shared<winrt::event_token>();
-        *token = fe.Loaded([token](IInspectable const& sender, auto&&)
+        *token = fe.Loaded([token](winrt::Windows::Foundation::IInspectable const& sender, auto&&)
         {
             auto fe = sender.as<mux::FrameworkElement>();
             fe.Loaded(*token);
@@ -400,7 +407,7 @@ namespace mason_focus
     void Leave(muxc::Control const& stop)
     {
         auto root = stop.XamlRoot();
-        if (root && muxi::FocusManager::GetFocusedElement(root) == IInspectable(stop)) DropFocus(stop);
+        if (root && muxi::FocusManager::GetFocusedElement(root) == winrt::Windows::Foundation::IInspectable(stop)) DropFocus(stop);
     }
 
 #ifdef NS_XAML_UWP
@@ -435,7 +442,7 @@ namespace mason_focus
         bool ring = !outlined && (!state || state->ring);
         auto fe = stop.try_as<mux::FrameworkElement>();
 #ifndef NS_XAML_UWP
-        if (auto fe = stop.try_as<mux::FrameworkElement>()) fe.FocusVisualMargin({ -3, -3, -3, -3 });
+        if (fe) fe.FocusVisualMargin({ -3, -3, -3, -3 });
 #endif
         if (outlined && fe && HostOf(element) != element)
         {

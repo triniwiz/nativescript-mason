@@ -63,6 +63,8 @@ pub(crate) struct TreeInner {
     // Reverse of `hoisted_children`. Only holds boxes whose containing block is not their
     // tree parent, i.e. the ones whose native view attaches somewhere else.
     pub(crate) containing_block: SecondaryMap<Id, Id>,
+    // Boxes laid out for a line, with what they leave to an outer containing block.
+    pub(crate) inline_out_of_flow: SecondaryMap<Id, taffy::OofCandidates>,
     // Transient float rectangles collected during pre-layout.
     // Keyed by the container Id (the block/inline container that holds floats).
     pub(crate) float_context: SecondaryMap<Id, Vec<FloatRect>>,
@@ -210,6 +212,7 @@ impl TreeInner {
             children: Default::default(),
             hoisted_children: Default::default(),
             containing_block: Default::default(),
+            inline_out_of_flow: Default::default(),
             use_rounding: false,
             inline_run_nesting: 0,
             inline_run_pending: Vec::new(),
@@ -238,6 +241,7 @@ impl TreeInner {
             children: SecondaryMap::with_capacity(value),
             hoisted_children: SecondaryMap::with_capacity(value),
             containing_block: Default::default(),
+            inline_out_of_flow: Default::default(),
             float_context: SecondaryMap::with_capacity(value),
             use_rounding: false,
             inline_run_nesting: 0,
@@ -733,20 +737,25 @@ impl Tree {
     /// Style handed to taffy, read in the frame of the algorithm asking for it.
     #[inline(always)]
     fn style_guard(&self, node_id: NodeId) -> StyleGuard<'_> {
-        let (em_basis, width) = {
+        let (em_basis, width, type_) = {
             let inner = self.inner();
             let id: Id = node_id.into();
+            let type_ = inner
+                .nodes
+                .get(id)
+                .map_or(NodeType::Normal, |node| node.type_);
             let width = inner
                 .root_stretch
                 .filter(|(root, _)| *root == id)
                 .map(|(_, w)| w);
-            (inner.margin_em_basis(id), width)
+            (inner.margin_em_basis(id), width, type_)
         };
         StyleGuard(
             self.style_from_id(node_id),
             crate::writing_mode::current_frame(),
             em_basis,
             width,
+            type_,
         )
     }
 
@@ -1454,6 +1463,7 @@ impl Tree {
             has_children,
             has_mixed_content: has_inline && has_non_inline,
             all_inline: has_inline && !has_non_inline,
+            all_out_of_flow: has_children && !has_inline && !has_non_inline,
         };
         if let Some(node) = inner.nodes.get_mut(id) {
             node.subtree_analysis = Some(analysis);
@@ -3398,7 +3408,9 @@ impl LayoutBlockContainer for Tree {
                     (Display::Block | Display::FlowRoot, true) => {
                         let analysis = tree.analyze_subtree(id);
 
-                        let mut computed_layout = if analysis.all_inline {
+                        // A text whose only boxes are out of flow still has its own lines.
+                        let only_text = is_text_container && analysis.all_out_of_flow;
+                        let mut computed_layout = if analysis.all_inline || only_text {
                             tree.compute_inline_layout(node_id, inputs, block_ctx)
                         } else if analysis.has_mixed_content {
                             let children =
@@ -3425,9 +3437,14 @@ impl LayoutBlockContainer for Tree {
                         // If the block layout produced zero or tiny height despite
                         // having children (e.g. inline/text children), try the mixed
                         // layout path as a fallback so inline flows are handled.
-                        if (computed_layout.size.height <= 1e-6) && analysis.has_children {
-                            let children =
-                                tree.inner().boxes(id).cloned().unwrap_or_default();
+                        // A request for the width alone gets no height.
+                        let width_only = inputs.run_mode == taffy::RunMode::ComputeSize
+                            && inputs.axis == taffy::RequestedAxis::Horizontal;
+                        if !width_only
+                            && computed_layout.size.height <= 1e-6
+                            && analysis.has_children
+                        {
+                            let children = tree.inner().boxes(id).cloned().unwrap_or_default();
                             let mixed_out =
                                 tree.compute_mixed_layout(id, children.as_slice(), inputs, None);
                             if mixed_out.size.height > 1e-6 {
@@ -4200,6 +4217,36 @@ impl taffy::LayoutContainingBlock for Tree {
             .unwrap()
             .or_default()
             .extend(hoisted.iter().copied().map(Id::from));
+    }
+}
+
+impl TreeInner {
+    /// `id`'s layout with its location in its tree parent. An absolute box is laid out in the frame
+    /// of its containing block; a fixed one stays in that frame, as hosts lift it out to it.
+    pub(crate) fn placed_layout(&self, id: Id, rounded: bool) -> Layout {
+        let layout_of = |id: Id| {
+            let node = &self.nodes[id];
+            if rounded {
+                node.final_layout
+            } else {
+                node.unrounded_layout
+            }
+        };
+        let mut layout = layout_of(id);
+        let Some(&block) = self.containing_block.get(id) else {
+            return layout;
+        };
+        if self.nodes[id].style().get_position() == taffy::Position::Fixed {
+            return layout;
+        }
+        let mut parent = self.parents.get(id).copied().flatten();
+        while let Some(at) = parent.filter(|&at| at != block) {
+            let location = layout_of(at).location;
+            layout.location.x -= location.x;
+            layout.location.y -= location.y;
+            parent = self.parents.get(at).copied().flatten();
+        }
+        layout
     }
 }
 

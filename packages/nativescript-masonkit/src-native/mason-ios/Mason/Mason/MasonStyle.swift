@@ -40,7 +40,7 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 840
+  public static let STYLE_BUFFER_SIZE = 856
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents

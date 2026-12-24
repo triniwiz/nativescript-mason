@@ -316,10 +316,12 @@ fn is_root(el: &Element) -> bool {
     el.parent().and_downcast::<Element>().is_none()
 }
 
+const FOCUS_COLOR: u32 = 0xFF00_5FCC;
+
 fn paint_focus_ring(s: &gtk::Snapshot, mut ring: gsk::RoundedRect) {
     const WIDTH: f32 = 2.0;
     ring.shrink(-WIDTH, -WIDTH, -WIDTH, -WIDTH);
-    s.append_border(&ring, &[WIDTH; 4], &[rgba(0xFF005FCC); 4]);
+    s.append_border(&ring, &[WIDTH; 4], &[rgba(FOCUS_COLOR); 4]);
 }
 
 fn paint_inner_ring(el: &Element, s: &gtk::Snapshot) {
@@ -551,9 +553,6 @@ fn fill_ring(cr: &gtk::cairo::Context, g: &BoxGeometry, from: f32, to: f32, argb
 fn paint_border(s: &gtk::Snapshot, style: &StyleView, g: &BoxGeometry) {
     use StyleKeys::*;
     let [t, r, b, l] = g.border;
-    if t <= 0.0 && r <= 0.0 && b <= 0.0 && l <= 0.0 {
-        return;
-    }
     // per side (top, right, bottom, left): style and color; none / hidden draw nothing
     let sides = [
         (style.u8(BORDER_TOP_STYLE), style.u32(BORDER_TOP_COLOR), t),
@@ -569,6 +568,14 @@ fn paint_border(s: &gtk::Snapshot, style: &StyleView, g: &BoxGeometry) {
         ),
         (style.u8(BORDER_LEFT_STYLE), style.u32(BORDER_LEFT_COLOR), l),
     ];
+    paint_sides(s, g, sides);
+}
+
+fn paint_sides(s: &gtk::Snapshot, g: &BoxGeometry, sides: [(u8, u32, f32); 4]) {
+    let [t, r, b, l] = g.border;
+    if t <= 0.0 && r <= 0.0 && b <= 0.0 && l <= 0.0 {
+        return;
+    }
     let drawn = |(st, _, w): (u8, u32, f32)| st > 1 && w > 0.0;
     if sides.iter().all(|&side| !drawn(side) || side.0 == 4) {
         let width = |side: (u8, u32, f32)| if drawn(side) { side.2 } else { 0.0 };

@@ -40,13 +40,12 @@ namespace winrt::NativeScript::Mason::implementation
 
     private:
         void SyncTextStyle(bool force);
-        void SyncSize();
 
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
         winrt::xaml::Controls::TextBox m_box{ nullptr };
-        int32_t m_rows{ 0 };
-        int32_t m_cols{ 0 };
+        int32_t m_rows{ 2 };
+        int32_t m_cols{ 20 };
         hstring m_fontFamily;
         std::optional<uint32_t> m_placeholderColor;
         std::shared_ptr<mason_form::Events> m_events;

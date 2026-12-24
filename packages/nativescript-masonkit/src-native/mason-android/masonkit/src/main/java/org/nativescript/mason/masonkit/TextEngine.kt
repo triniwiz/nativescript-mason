@@ -2487,6 +2487,7 @@ class TextEngine(val container: TextContainer) {
     if (!container.node.style.isValueInitialized) return true
     // A filter needs the element's own painted box to work on.
     if (container.node.style.resolvedFilterString.isNotEmpty()) return false
+    if (container.node.isOutOfFlowBox || container.node.holdsOutOfFlow) return false
     // Blockquotes: prefer flattening to render a CSS-like left bar, but only
     // when it's safe to represent as an inline decoration. If the blockquote
     // has other view-level properties (padding, background drawable, radii,
@@ -2731,6 +2732,10 @@ class TextEngine(val container: TextContainer) {
     }
   }
 
+  /** Out-of-flow boxes met in the built text, flattened elements' included: child views over it. */
+  internal var outOfFlow: List<Node> = emptyList()
+    private set
+
   // When building attributed string, walk tree and apply current styles
   // [nested] builds a flattened child's piece, which the outer flow collapses as a whole.
   private fun buildAttributedString(nested: Boolean = false): SpannableStringBuilder {
@@ -2750,6 +2755,7 @@ class TextEngine(val container: TextContainer) {
     isBuilding = true
 
     val composed = SpannableStringBuilder()
+    var lifted: ArrayList<Node>? = null
 
     // Use try/finally so isBuilding is always cleared even when a child
     // span operation throws (e.g. a bad ViewSpan measurement).  Without
@@ -2768,10 +2774,14 @@ class TextEngine(val container: TextContainer) {
 
           child.style.isValueInitialized && child.style.display == Display.None -> {}
 
+          child.isOutOfFlowBox -> lifted = (lifted ?: ArrayList()).also { it.add(child) }
+
           child.view is TextContainer -> {
             val childTextContainer = child.view as TextContainer
             if (shouldFlattenTextContainer(childTextContainer)) {
               val nested = childTextContainer.engine.buildAttributedString(nested = true)
+              val inner = childTextContainer.engine.outOfFlow
+              if (inner.isNotEmpty()) lifted = (lifted ?: ArrayList()).also { it.addAll(inner) }
               val start = composed.length
               composed.append(nested.toString())
               val end = composed.length
@@ -2817,6 +2827,7 @@ class TextEngine(val container: TextContainer) {
       }
     } finally {
       isBuilding = false
+      outOfFlow = lifted ?: emptyList()
     }
 
     // Text set as given (TextView.text) keeps its spaces.

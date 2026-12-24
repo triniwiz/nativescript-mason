@@ -3340,7 +3340,7 @@ public enum ListStyleType: Int, RawRepresentable, CustomStringConvertible {
     case .Circle:
       return "circle"
     case .Square:
-      return "sqquare"
+      return "square"
     case .Decimal:
       return "decimal"
     case .DecimalLeadingZero:

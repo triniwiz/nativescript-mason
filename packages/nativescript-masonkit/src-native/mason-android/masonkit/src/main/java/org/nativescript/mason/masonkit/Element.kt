@@ -982,6 +982,9 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
 // Preallocated stack frame to avoid Pair allocations in DFS
 private class LayoutStackFrame {
   var treeIdx = 0
+  // Where the flattened elements around this box put it in the text that draws them.
+  var offsetX = 0f
+  var offsetY = 0f
   var node: Node? = null
 }
 
@@ -1021,7 +1024,27 @@ private fun releaseDfsState() {
   dfsDepth--
 }
 
-private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node) {
+// A flattened element has no view: its out-of-flow boxes are children of the text that draws it.
+private fun pushOutOfFlow(state: LayoutDfsState, tree: MasonLayoutTree, treeIdx: Int, node: Node, offsetX: Float, offsetY: Float) {
+  val children = node.children.filter { it.nativePtr != 0L }
+  if (children.isEmpty()) return
+  val x = offsetX + tree.frames.atOrZero(treeIdx * 4).orZero()
+  val y = offsetY + tree.frames.atOrZero(treeIdx * 4 + 1).orZero()
+  val start = tree.childStart[treeIdx]
+  for (i in minOf(children.size, tree.childCount[treeIdx]) - 1 downTo 0) {
+    val child = children[i]
+    if (child.type == NodeType.Text) continue
+    val childIdx = tree.childIndices[start + i]
+    if (child.isOutOfFlowBox) {
+      // Fixed boxes are laid out in the root's frame.
+      if (child.style.position == Position.Fixed) pushFrame(state, childIdx, child) else pushFrame(state, childIdx, child, x, y)
+    } else if (child.view is TextContainer && node.textHost?.engine?.shouldFlattenTextContainer(child.view as TextContainer) == true) {
+      pushOutOfFlow(state, tree, childIdx, child, x, y)
+    }
+  }
+}
+
+private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node, offsetX: Float = 0f, offsetY: Float = 0f) {
   state.top++
   val frame: LayoutStackFrame
   if (state.top < state.stack.size) {
@@ -1032,6 +1055,8 @@ private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node) {
   }
   frame.treeIdx = treeIdx
   frame.node = node
+  frame.offsetX = offsetX
+  frame.offsetY = offsetY
 }
 
 private fun popFrame(state: LayoutDfsState): LayoutStackFrame {
@@ -1136,8 +1161,8 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
           val boxing = if (styleReady) nodeStyle.values.get(StyleKeys.BOX_SIZING) else BoxSizing.BorderBox.value
 
           // Content-sized text snaps outward so it keeps the width it was measured at; other boxes round both edges.
-          val fx = nv.x.orZero()
-          val fy = nv.y.orZero()
+          val fx = nv.x.orZero() + frame.offsetX
+          val fy = nv.y.orZero() + frame.offsetY
           val fw = nv.width.orZero()
           val fh = nv.height.orZero()
           val isText = node.isTextHost
@@ -1381,6 +1406,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)
               )
+              pushOutOfFlow(dfs, tree, tree.childIndices[childStart + i], child, 0f, 0f)
               continue
             }
           }

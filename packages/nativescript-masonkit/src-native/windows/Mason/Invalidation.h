@@ -5,6 +5,7 @@
 #include <utility>
 #include <winrt/NativeScript.Mason.h>
 #include "ChildContent.h"
+#include "Focus.h"
 #include "LeafCommon.h"
 #include "Node.h"
 #include "StyleKeys.h"

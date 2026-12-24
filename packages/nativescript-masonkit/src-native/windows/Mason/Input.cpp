@@ -263,6 +263,7 @@ namespace winrt::NativeScript::Mason::implementation
     Input::Input()
     {
         m_node = nsm::Mason::Instance().CreateNode(false);
+        winrt::get_self<implementation::Node>(m_node)->MarkControl();
         RequestedTheme(mux::ElementTheme::Light);
         m_events = std::make_shared<mason_form::Events>();
         m_events->value = [this]() -> hstring
@@ -648,6 +649,7 @@ namespace winrt::NativeScript::Mason::implementation
         m_visual.styleDirty = true;
         const auto dirty = mason_leaf::DirtyWords(d0, d1, d2, d3);
         if (mason_leaf::AnyDirty(dirty, mason_leaf::kControlKeys)) SyncTextStyle(false);
+        if (mason_leaf::AnyDirty(dirty, mason_leaf::kLayoutKeys)) InvalidateMeasure();
         mason_leaf::StyleSynced(get_strong().as<mux::UIElement>(), m_node, dirty);
     }
 
@@ -885,7 +887,9 @@ namespace winrt::NativeScript::Mason::implementation
         m_control.Measure(Size{ (std::max)(0.0f, available.Width - left - right), (std::max)(0.0f, available.Height - top - bottom) });
         // A bare checkbox or radio is as big as its CSS box. Reporting the control's size would
         // make XAML arrange the panel at that size and clip it to the smaller box.
-        if (Bare()) return Size{ 0, 0 };
+        // The same goes for a measure from before its Mason parent's last layout.
+        const auto parent = Parent();
+        if (Bare() || (parent && parent.try_as<nsm::IMasonElement>())) return Size{ 0, 0 };
         const auto desired = m_control.DesiredSize();
         return Size{ desired.Width + left + right, desired.Height + top + bottom };
     }

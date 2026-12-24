@@ -63,7 +63,7 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 840
+  const val STYLE_BUFFER_SIZE = 856
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents

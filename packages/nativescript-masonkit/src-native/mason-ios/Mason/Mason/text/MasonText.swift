@@ -610,6 +610,8 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   private var inlineBoxes: [ObjectIdentifier: UIView] = [:]
 
   internal func syncInlineBoxViews() {
+    // The text that draws this one holds its boxes.
+    if let host = node.layoutParent?.textHost, host.engine.shouldFlattenTextContainer(self) { return }
     let wanted = engine.inlineBoxViews()
     if wanted.isEmpty && inlineBoxes.isEmpty { return }
     let wantedIds = Set(wanted.map { ObjectIdentifier($0) })

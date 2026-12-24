@@ -644,7 +644,6 @@ final class MasonFocusRing {
 
   init() {
     layer.fillColor = nil
-    layer.lineWidth = 2
     layer.zPosition = .greatestFiniteMagnitude
   }
 

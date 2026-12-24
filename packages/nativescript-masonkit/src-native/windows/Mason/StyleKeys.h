@@ -5,7 +5,7 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 840;
+    inline constexpr uint32_t kStyleBufferSize = 856;
 
     inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
     inline constexpr int8_t kDisplayModeContents = 4; // display: contents

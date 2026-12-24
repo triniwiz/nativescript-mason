@@ -1,4 +1,5 @@
 #pragma once
+#include "StyleKeys.h"
 #include "Node.g.h"
 #include <array>
 #include <cstring>
@@ -75,8 +76,16 @@ namespace winrt::NativeScript::Mason::implementation
         void Destroy();
 
         // Internal accessors (not projected).
+        static constexpr uint8_t kInlineBlock = 2; // DisplayMode::Box
         ::CMasonNode* NodePtr() const noexcept { return m_node; }
         ::CMason* MasonPtr() const noexcept { return m_mason; }
+        // A form control is an inline-block that keeps its own width as a block.
+        void MarkControl()
+        {
+            uint8_t* style = mason_style_prepare_mut_ptr(m_mason, m_node);
+            style[mason_style_keys::kItemIsReplaced] = 1;
+            style[mason_style_keys::kDisplayMode] = kInlineBlock;
+        }
         const uint8_t* StyleData(uint32_t& size) const noexcept
         {
             uintptr_t len = 0;

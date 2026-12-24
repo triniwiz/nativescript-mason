@@ -838,8 +838,12 @@ open class TextView @JvmOverloads constructor(
   // The inline boxes in this text are its child views; the text only leaves room for them.
   private fun syncInlineBoxViews() {
     if (node.itemizesChildren) return
+    // The text that draws this one holds its boxes.
+    if (node.layoutParent?.textHost?.engine?.shouldFlattenTextContainer(this) == true) return
     val wanted = ArrayList<View>()
     engine.forEachInlineBox(currentText) { box, _ -> (box.view as? View)?.let { wanted.add(it) } }
+    // A fixed box already in its host stays there.
+    for (box in engine.outOfFlow) if (box.fixedOriginalParent == null) (box.view as? View)?.let { wanted.add(it) }
     if (wanted.isEmpty() && childCount == 0) return
     var changed = false
     for (i in childCount - 1 downTo 0) {

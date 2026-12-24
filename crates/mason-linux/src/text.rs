@@ -109,7 +109,7 @@ pub struct TextState {
     layout_width: Cell<i32>,
     pub dirty: Cell<bool>,
     /// (byte index of the replacement char, widget, size)
-    boxes: RefCell<Vec<(i32, gtk::Widget, (f32, f32))>>,
+    boxes: RefCell<Vec<BoxAt>>,
     /// Byte ranges of nested texts, outermost first, for hit testing.
     pub ranges: RefCell<Vec<(u32, u32, Element)>>,
 }
@@ -228,7 +228,9 @@ fn attach(el: &Element, entry: &Entry) {
         }
         Entry::Box(widget) => {
             Element::release_widget(widget);
-            widget.set_parent(&top_host(el));
+            let host = top_host(el);
+            widget.set_parent(&host);
+            host.mark_children_dirty();
         }
     }
 }
@@ -335,6 +337,7 @@ fn adopt_boxes(host: &Element, text: &Element) {
                         b.unparent();
                     }
                     b.set_parent(host);
+                    host.mark_children_dirty();
                 }
             }
             Entry::Text(t) => adopt_boxes(host, &t),
@@ -770,14 +773,23 @@ fn push_text(out: &mut String, text: &str, white_space: u8, prev_space: &mut boo
     }
 }
 
+/// A box in the text: its byte, its margin box, and how far its baseline is above the bottom.
+#[derive(Clone)]
+pub struct BoxAt {
+    index: i32,
+    widget: gtk::Widget,
+    size: (f32, f32),
+    descent: f32,
+}
+
 struct Built {
     text: String,
     attrs: pango::AttrList,
-    boxes: Vec<(i32, gtk::Widget, (f32, f32))>,
+    boxes: Vec<BoxAt>,
     ranges: Vec<(u32, u32, Element)>,
 }
 
-fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
+fn box_size(widget: &gtk::Widget, avail: f32) -> ((f32, f32), f32) {
     let node = Element::child_node(widget);
     let width = if avail > 0.0 {
         AvailableSpace::Definite(avail)
@@ -800,8 +812,11 @@ fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
     let l = engine::layout(node.id());
     let m = &l.margin;
     (
-        l.size.width + m.left + m.right,
-        l.size.height + m.top + m.bottom,
+        (
+            l.size.width + m.left + m.right,
+            l.size.height + m.top + m.bottom,
+        ),
+        mason().inline_baseline(node.id()) + m.bottom,
     )
 }
 
@@ -856,16 +871,16 @@ fn build(host: &Element, avail: f32) -> Built {
                     walk(&t, &child_style, host_ws, b, prev_space, avail, true);
                 }
                 Entry::Box(w) => {
-                    if !w.is_visible() {
+                    if !w.is_visible() || crate::content::is_out_of_flow(&w) {
                         continue;
                     }
                     let index = b.text.len() as i32;
                     b.text.push(OBJECT);
                     *prev_space = false;
-                    let (bw, bh) = box_size(&w, avail);
+                    let ((bw, bh), descent) = box_size(&w, avail);
                     let logical = pango::Rectangle::new(
                         0,
-                        -(bh * pango::SCALE as f32) as i32,
+                        -((bh - descent) * pango::SCALE as f32) as i32,
                         (bw * pango::SCALE as f32) as i32,
                         (bh * pango::SCALE as f32) as i32,
                     );
@@ -875,7 +890,12 @@ fn build(host: &Element, avail: f32) -> Built {
                         index as u32,
                         index as u32 + OBJECT.len_utf8() as u32,
                     );
-                    b.boxes.push((index, w, (bw, bh)));
+                    b.boxes.push(BoxAt {
+                        index,
+                        widget: w,
+                        size: (bw, bh),
+                        descent,
+                    });
                 }
             }
         }
@@ -1385,7 +1405,13 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
         .as_ref()
         .map(|s| s.boxes.borrow().clone())
         .unwrap_or_default();
-    for (index, widget, (bw, bh)) in boxes {
+    for BoxAt {
+        index,
+        widget,
+        size: (bw, bh),
+        descent,
+    } in boxes
+    {
         if widget.parent().as_ref() != Some(el.upcast_ref()) {
             continue;
         }
@@ -1408,8 +1434,8 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
                 content.y()
                     + dy
                     + oy
-                    + pos.y() as f32 / unit
-                    + (pos.height() as f32 / unit - bh).max(0.0),
+                    + baseline_at(&layout, bands.as_deref(), index)
+                    - (bh - descent),
             ),
         };
         let node = Element::child_node(&widget);
@@ -1699,6 +1725,22 @@ fn index_pos(
         ),
         None => (layout.index_to_pos(index), 0.0, 0.0),
     }
+}
+
+/// The baseline of the line a byte is on, in the band holding it.
+fn baseline_at(layout: &pango::Layout, bands: Option<&[Band]>, index: i32) -> f32 {
+    let band = bands.and_then(|b| b.iter().rev().find(|band| band.start as i32 <= index));
+    let (layout, index) = match band {
+        Some(band) => (&band.layout, index - band.start as i32),
+        None => (layout, index),
+    };
+    let mut iter = layout.iter();
+    while iter
+        .line_readonly()
+        .is_some_and(|line| line.start_index() + line.length() <= index)
+        && iter.next_line()
+    {}
+    iter.baseline() as f32 / pango::SCALE as f32
 }
 
 /// The paragraph as it was last laid out.

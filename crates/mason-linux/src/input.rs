@@ -7,6 +7,7 @@ use crate::text::resolve_style;
 use gtk::gdk;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
+use mason_core::style::{DisplayMode, StyleKeys};
 use std::cell::{Cell, RefCell};
 
 pub const TEXT: i32 = 0;
@@ -213,6 +214,10 @@ pub fn init(el: &Element, area: bool) {
     el.input_state_mut().replace(state);
     rebuild_control(el);
     let node = el.node();
+    // An inline-block that keeps its own width as a block.
+    let style = engine::style_mut(&node);
+    style[StyleKeys::ITEM_IS_REPLACED as usize] = 1;
+    style[StyleKeys::DISPLAY_MODE as usize] = DisplayMode::Box as u8;
     mason().set_measure(node.id(), Some(measure), el.as_ptr() as *mut _);
 }
 

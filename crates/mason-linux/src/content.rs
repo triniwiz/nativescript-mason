@@ -108,9 +108,27 @@ fn is_plain_text(el: &Element) -> bool {
     el.kind() == Kind::Text
 }
 
-fn signature(el: &Element) -> u8 {
+pub fn is_out_of_flow(widget: &gtk::Widget) -> bool {
+    Element::from_widget(widget).is_some_and(|el| runs::flow_of(el.style().0) == Flow::OutOfFlow)
+}
+
+/// An inline element its out-of-flow children are placed in is laid out as a box.
+fn joins_text(el: &Element) -> bool {
     let style = el.style().0;
-    runs::flow_of(style) as u8 | (u8::from(is_plain_text(el) && runs::joins_text(style)) << 4)
+    is_plain_text(el)
+        && runs::joins_text(style)
+        && !(runs::is_positioned(style)
+            && el
+                .imp()
+                .content
+                .borrow()
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Widget(w) if is_out_of_flow(w))))
+}
+
+fn signature(el: &Element) -> u8 {
+    runs::flow_of(el.style().0) as u8 | (u8::from(joins_text(el)) << 4)
 }
 
 fn layout_of(el: &Element) -> (bool, Grouping) {
@@ -233,6 +251,12 @@ pub fn style_synced(el: &Element, dirty: u128) {
     if let Some(container) = el.imp().container.upgrade() {
         if el.imp().signature.get() != signature(el) {
             queue(&container);
+            if let Some(host) = el.parent().and_downcast::<Element>() {
+                if !host.lays_out_children() {
+                    text::request_rebuild(&host);
+                    host.mark_children_dirty();
+                }
+            }
         }
     }
     let anonymous = {
@@ -301,7 +325,11 @@ fn entry_of(item: &Item, in_button: bool) -> Entry {
     match item {
         Item::Run(run) | Item::Break(_, run) => Entry::Run(run.clone()),
         Item::Widget(widget) => match Element::from_widget(widget) {
-            Some(el) if is_plain_text(&el) && (in_button || runs::joins_text(el.style().0)) => {
+            Some(el)
+                if is_plain_text(&el)
+                    && !is_out_of_flow(widget)
+                    && (in_button || joins_text(&el)) =>
+            {
                 Entry::Text(el)
             }
             _ => Entry::Box(widget.clone()),
@@ -395,6 +423,11 @@ fn apply(el: &Element) {
     };
     if removed {
         crate::aria::content_changed(el);
+    }
+    if let Some(container) = el.imp().container.upgrade() {
+        if el.imp().signature.get() != signature(el) {
+            queue(&container);
+        }
     }
 }
 

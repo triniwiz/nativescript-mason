@@ -94,6 +94,7 @@ namespace winrt::NativeScript::Mason::implementation
             winrt::NativeScript::Mason::TextNode run{ nullptr };
             winrt::NativeScript::Mason::Text text{ nullptr };
             winrt::xaml::UIElement box{ nullptr };
+            bool outOfFlow{ false };
         };
         void SetEntries(std::vector<Entry> entries);
         void ReleaseEntries(std::vector<Entry> const& keep);
@@ -179,6 +180,8 @@ namespace winrt::NativeScript::Mason::implementation
             bool isBreak{ false };
             Text const* owner{ nullptr };
             winrt::xaml::UIElement box{ nullptr };
+            // An absolute or fixed box takes no room in the text.
+            bool outOfFlow{ false };
             bool operator==(BuiltRun const&) const = default;
         };
 
@@ -205,6 +208,7 @@ namespace winrt::NativeScript::Mason::implementation
         void HookInput();
         void SetPressed(winrt::Windows::Foundation::IInspectable const& target);
         void ArrangeBoxes();
+        bool ArrangeOutOfFlow(winrt::xaml::UIElement const& child);
         bool HoldsHover() const;
         void CollectStops(std::vector<winrt::NativeScript::Mason::Text>& out) const;
         void CollectOrder(std::vector<winrt::xaml::UIElement>& out) const;
