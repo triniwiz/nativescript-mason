@@ -52,4 +52,9 @@ pub mod property {
     pub const ROW_GAP: u8 = 47;
     pub const COLUMN_GAP: u8 = 48;
     pub const FLEX_BASIS: u8 = 49;
+    pub const OUTLINE: u8 = 50;
+    pub const OUTLINE_WIDTH: u8 = 51;
+    pub const OUTLINE_STYLE: u8 = 52;
+    pub const OUTLINE_COLOR: u8 = 53;
+    pub const OUTLINE_OFFSET: u8 = 54;
 }

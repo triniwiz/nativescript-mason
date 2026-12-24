@@ -446,6 +446,11 @@ describe('every CSS name mason claims is actually registered', () => {
     'place-content',
     'place-self',
     'list-style',
+    'outline',
+    'outline-width',
+    'outline-style',
+    'outline-color',
+    'outline-offset',
   ];
 
   it.each(EXPECTED)('%s', (cssName) => {

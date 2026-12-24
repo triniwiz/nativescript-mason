@@ -174,6 +174,12 @@ declare module '@nativescript/core/ui/styling/style' {
     maskBorderRepeat: string;
     maskBorderMode: string;
     caretColor: string | Color;
+    /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+    outline: string;
+    outlineWidth: string | number;
+    outlineStyle: string;
+    outlineColor: string | Color;
+    outlineOffset: string | number;
   }
 }
 
@@ -296,6 +302,12 @@ interface Style {
   maskBorderRepeat: string;
   maskBorderMode: string;
   caretColor: string | Color;
+  /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+  outline: string;
+  outlineWidth: string | number;
+  outlineStyle: string;
+  outlineColor: string | Color;
+  outlineOffset: string | number;
 }
 
 interface IViewBase {
@@ -405,6 +417,12 @@ interface IViewBase {
   maskBorderRepeat: string;
   maskBorderMode: string;
   caretColor: string | Color;
+  /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+  outline: string;
+  outlineWidth: string | number;
+  outlineStyle: string;
+  outlineColor: string | Color;
+  outlineOffset: string | number;
   /** `none` leaves the element itself out of hit testing; children set back to `auto` still take touches. Inherited. */
   pointerEvents: 'auto' | 'none';
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */

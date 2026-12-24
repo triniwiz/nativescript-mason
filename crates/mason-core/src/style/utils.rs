@@ -19,6 +19,8 @@ use taffy::{CalcHandle, CompactLength, Dimension, MaxTrackSizingFunction, Rect, 
 // <style-keys:codes> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
 pub const CALC_TYPE: i8 = 10;            // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 pub const DISPLAY_MODE_CONTENTS: i8 = 4; // display: contents
+pub const OUTLINE_STYLE_AUTO: i8 = 1;
+pub const OUTLINE_STYLE_NONE: i8 = 10; // written by the author; 0 is unset and keeps the focus ring
 // </style-keys:codes>
 
 /// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so

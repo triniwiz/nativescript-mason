@@ -52,5 +52,10 @@ public enum StyleWrite {
     public static let ROW_GAP: UInt8 = 47
     public static let COLUMN_GAP: UInt8 = 48
     public static let FLEX_BASIS: UInt8 = 49
+    public static let OUTLINE: UInt8 = 50
+    public static let OUTLINE_WIDTH: UInt8 = 51
+    public static let OUTLINE_STYLE: UInt8 = 52
+    public static let OUTLINE_COLOR: UInt8 = 53
+    public static let OUTLINE_OFFSET: UInt8 = 54
   }
 }

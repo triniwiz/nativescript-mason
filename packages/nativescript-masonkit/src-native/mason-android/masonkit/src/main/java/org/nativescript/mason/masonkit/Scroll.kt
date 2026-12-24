@@ -192,6 +192,9 @@ class Scroll @JvmOverloads constructor(
     ViewUtils.repaintIfTextClipped(this, style)
   }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     ViewUtils.dispatchDraw(this, canvas, style, beforeChildren = { c ->
       c.withSave {
@@ -206,6 +209,7 @@ class Scroll @JvmOverloads constructor(
         // as in View, or every bullet silently disappears.
         ListMarkers.draw(this@Scroll, style, this)
         super.dispatchDraw(this)
+        Outline.flush(style, this)
       }
     }
   }

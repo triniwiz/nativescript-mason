@@ -44,6 +44,8 @@ public struct StyleKeys {
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents
+  public static let OUTLINE_STYLE_AUTO: Int8 = 1
+  public static let OUTLINE_STYLE_NONE: Int8 = 10 // written by the author; 0 is unset and keeps the focus ring
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -373,6 +375,10 @@ public struct StyleKeys {
   public static let GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   public static let FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
   public static let ORDER = 832 // i32 (832-835)
+  public static let OUTLINE_WIDTH = 836 // f32 (836-839)
+  public static let OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
+  public static let OUTLINE_OFFSET = 844 // f32 (844-847)
+  public static let OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -518,6 +524,7 @@ public struct StateKeys: Equatable {
   public static let gridLanesDirection = StateKeys(86)
   public static let fitTolerance = StateKeys(87)
   public static let order = StateKeys(88)
+  public static let outline = StateKeys(89)
   // </style-keys:state>
 
   /// Union of all text-relevant keys that may differ in a pseudo buffer.
@@ -3098,6 +3105,7 @@ public class MasonStyle: NSObject {
   /// Background or opacity changed without a relayout: re-decide how the shadow is drawn.
   internal func refreshShadowMode(_ viewLayer: CALayer) {
     if shadowLayerAdded && !mShadowLayer.isHidden { mShadowLayer.updateMode(viewLayer: viewLayer) }
+    outlineLayer?.opacity = viewLayer.opacity
   }
   
   public var boxShadow: String = "" {
@@ -3156,8 +3164,13 @@ public class MasonStyle: NSObject {
       shadowLayerAdded = false
       shadowLayerParent = nil
     }
+    outlineLayer?.removeFromSuperlayer()
     mFilterStorage?.layer.removeFromSuperlayer()
   }
+
+  /// Set once the element or one of its pseudo-classes has an `outline`.
+  internal var usesOutline = false
+  internal var outlineLayer: MasonOutlineLayer?
 
   /// Reset shadow-layer bookkeeping when the layer was pulled externally.
   /// Idempotent; does NOT touch the layer (the caller already removed it).
@@ -3170,6 +3183,7 @@ public class MasonStyle: NSObject {
   internal func updateShadowLayer(for bounds: CGRect) {
     guard let view = node.view else { return }
     syncShadowLayer(view, viewBounds: bounds)
+    syncOutline(view)
     mFilterStorage?.syncOutputGeometry()
   }
   
@@ -3230,6 +3244,7 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.PADDING_TOP...StyleWrite.Property.PADDING_LEFT: setOrAppendState(.padding); return true
     case StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP: setOrAppendState(.gap); return true
     case StyleWrite.Property.FLEX_BASIS: setOrAppendState(.flexBasis); return true
+    case StyleWrite.Property.OUTLINE...StyleWrite.Property.OUTLINE_OFFSET: outlineChanged(); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius
@@ -3277,6 +3292,7 @@ public class MasonStyle: NSObject {
     let state = StateKeys(low: halves[0], high: halves[1])
     if state != .none {
       if state.contains(.borderRadius) { CSSBorderRenderer.syncBorderRadiusFromBuffer(self) }
+      if state.contains(.outline) { outlineChanged() }
       let border = MasonStyle.borderStates.union(.borderRadius)
       if (state.low & border.low) != 0 || (state.high & border.high) != 0 {
         mBorderRender.invalidateCache()

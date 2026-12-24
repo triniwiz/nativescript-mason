@@ -59,6 +59,8 @@ namespace mason_leaf
     inline constexpr StyleDirty kTextKeys = StateFlags({ { st::kDirection, st::kDirection }, { st::kInvalidateText, st::kTextJustify }, { st::kFontSize, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch }, { st::kTextIndent, st::kLineClamp }, { st::kTextOrientation, st::kTextOrientation } });
     inline constexpr StyleDirty kControlKeys = StateFlags({ { st::kInvalidateText, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch } });
 
+    inline constexpr StyleDirty kOutlineKeys = StateFlags({ { st::kOutline, st::kOutline } });
+
     inline bool AnyDirty(StyleDirty const& dirty, StyleDirty const& mask)
     {
         return ((dirty[0] & mask[0]) | (dirty[1] & mask[1]) | (dirty[2] & mask[2]) | (dirty[3] & mask[3])) != 0;
@@ -176,5 +178,6 @@ namespace mason_leaf
         if (AnyDirty(dirty, kLayoutKeys)) StyleChanged(element, node);
         else element.InvalidateArrange();
         mason_content::StyleSynced(element, node);
+        if (AnyDirty(dirty, kOutlineKeys)) mason_focus::ApplyStop(element);
     }
 }

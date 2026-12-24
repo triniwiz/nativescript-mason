@@ -17,6 +17,7 @@ pub mod mask;
 pub mod math;
 pub mod nine_slice;
 pub mod nine_slice_keys;
+pub mod outline;
 pub mod path;
 pub mod shadow;
 pub mod shadow_keys;

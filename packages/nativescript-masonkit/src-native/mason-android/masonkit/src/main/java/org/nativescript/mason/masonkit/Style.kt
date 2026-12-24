@@ -67,6 +67,8 @@ object StyleKeys {
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents
+  const val OUTLINE_STYLE_AUTO: Byte = 1
+  const val OUTLINE_STYLE_NONE: Byte = 10 // written by the author; 0 is unset and keeps the focus ring
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -396,6 +398,10 @@ object StyleKeys {
   const val GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   const val FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
   const val ORDER = 832 // i32 (832-835)
+  const val OUTLINE_WIDTH = 836 // f32 (836-839)
+  const val OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
+  const val OUTLINE_OFFSET = 844 // f32 (844-847)
+  const val OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -513,6 +519,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val GRID_LANES_DIRECTION = flag(86)
     val FIT_TOLERANCE = flag(87)
     val ORDER = flag(88)
+    val OUTLINE = flag(89)
     // </style-keys:state>
 
     /**
@@ -1449,6 +1456,7 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal fun applyTransformToView() {
     val v = node.view as? View ?: return
     val fns = mTransformFns
+    if (usesOutline) outlineChanged()
 
     if (fns.isEmpty()) {
       applyPivot(v, false)
@@ -2992,6 +3000,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       in StyleWrite.Property.PADDING_TOP..StyleWrite.Property.PADDING_LEFT -> setOrAppendState(StateKeys.PADDING)
       StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP -> setOrAppendState(StateKeys.GAP)
       StyleWrite.Property.FLEX_BASIS -> setOrAppendState(StateKeys.FLEX_BASIS)
+      in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET -> outlineChanged()
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
@@ -2999,6 +3008,26 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
     return true
   }
+
+  /** Set once the element or one of its pseudo-classes has an `outline`. */
+  internal var usesOutline = false
+    set(value) {
+      field = value
+      if (value) Outline.used = true
+    }
+  internal var pendingOutlines: ArrayList<View>? = null
+
+  internal fun outlineChanged() {
+    usesOutline = true
+    ((node.view as? View)?.parent as? View)?.invalidate()
+  }
+
+  internal fun outlineByte(): Int =
+    resolvePseudoByte(StyleKeys.OUTLINE_STYLE, StyleKeys.OUTLINE_STYLE, values.get(StyleKeys.OUTLINE_STYLE), StateKeys.OUTLINE).toInt()
+
+  internal fun outlineInt(key: Int): Int = resolvePseudoInt(key, key, values.getInt(key), StateKeys.OUTLINE)
+
+  internal fun outlineFloat(key: Int): Float = resolvePseudoFloat(key, key, values.getFloat(key), StateKeys.OUTLINE)
 
   /** Parses [value] in mason-core into [buffer]: this style's or one of its pseudo-class buffers. */
   internal fun writeStyle(buffer: ByteBuffer, property: Int, value: String): Boolean {
@@ -3033,6 +3062,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (state[0] != 0L || state[1] != 0L) {
       setOrAppendState(StateKeys(state[0], state[1]))
       invalidateBorderRenderer()
+      if (state[1] and StateKeys.OUTLINE.high != 0L) outlineChanged()
     }
     if (rest.isNullOrEmpty()) return emptyList()
     return rest.split(RECORD_SEPARATOR).mapNotNull { declaration ->

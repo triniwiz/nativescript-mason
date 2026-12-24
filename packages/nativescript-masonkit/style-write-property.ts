@@ -52,4 +52,9 @@ export const enum StyleWriteProperty {
   RowGap = 47,
   ColumnGap = 48,
   FlexBasis = 49,
+  Outline = 50,
+  OutlineWidth = 51,
+  OutlineStyle = 52,
+  OutlineColor = 53,
+  OutlineOffset = 54,
 }

@@ -56,5 +56,10 @@ namespace mason_style_write
         inline constexpr uint8_t kRowGap = 47;
         inline constexpr uint8_t kColumnGap = 48;
         inline constexpr uint8_t kFlexBasis = 49;
+        inline constexpr uint8_t kOutline = 50;
+        inline constexpr uint8_t kOutlineWidth = 51;
+        inline constexpr uint8_t kOutlineStyle = 52;
+        inline constexpr uint8_t kOutlineColor = 53;
+        inline constexpr uint8_t kOutlineOffset = 54;
     }
 }

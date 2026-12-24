@@ -53,5 +53,10 @@ object StyleWrite {
     const val ROW_GAP = 47
     const val COLUMN_GAP = 48
     const val FLEX_BASIS = 49
+    const val OUTLINE = 50
+    const val OUTLINE_WIDTH = 51
+    const val OUTLINE_STYLE = 52
+    const val OUTLINE_COLOR = 53
+    const val OUTLINE_OFFSET = 54
   }
 }

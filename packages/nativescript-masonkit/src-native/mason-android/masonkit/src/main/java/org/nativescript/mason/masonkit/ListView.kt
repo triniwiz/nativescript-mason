@@ -56,6 +56,9 @@ class ListView @JvmOverloads constructor(
     ViewUtils.repaintIfTextClipped(this, style)
   }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     // Draw children's outset box shadows at parent level, after this view's own
     // background/border so an opaque parent background can't paint over them.
@@ -63,6 +66,7 @@ class ListView @JvmOverloads constructor(
       ViewUtils.drawChildrenOutsetShadows(this, c)
     }) {
       super.dispatchDraw(it)
+      Outline.flush(style, it)
     }
   }
 

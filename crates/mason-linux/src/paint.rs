@@ -223,11 +223,92 @@ pub fn snapshot_element(el: &Element, s: &gtk::Snapshot) {
         }
         crate::mask::Plan::Mask => crate::mask::masked(el, s, &g, |s| paint_box(el, s, &g)),
     }
+    if is_root(el) {
+        paint_outline(el, s);
+    }
     if is_root(el) && crate::focus::ring_in(el).as_ref() == Some(el) {
         let mut outline = g.border_box();
         let (sx, sy) = crate::scroll::viewport_offset(el);
         outline.offset(sx, sy);
         paint_focus_ring(s, outline);
+    }
+}
+
+struct Outline {
+    width: f32,
+    offset: f32,
+    /// A border style code.
+    style: u8,
+    color: u32,
+}
+
+fn outline_of(el: &Element) -> Option<Outline> {
+    use mason_core::style::{OUTLINE_STYLE_AUTO, OUTLINE_STYLE_NONE};
+    let css = el.style();
+    let style = css.u8(StyleKeys::OUTLINE_STYLE);
+    let width = css.f32(StyleKeys::OUTLINE_WIDTH);
+    if style == 0 || style == OUTLINE_STYLE_NONE as u8 || width <= 0.0 {
+        return None;
+    }
+    let auto = style == OUTLINE_STYLE_AUTO as u8;
+    let color = match css.u32(StyleKeys::OUTLINE_COLOR) {
+        0xdead_beef if auto => FOCUS_COLOR,
+        0xdead_beef => current_color(el),
+        argb => argb,
+    };
+    Some(Outline { width, offset: css.f32(StyleKeys::OUTLINE_OFFSET), style: if auto { 4 } else { style }, color })
+}
+
+/// The CSS `outline` around `el`, in its own coordinates.
+fn paint_outline(el: &Element, s: &gtk::Snapshot) {
+    let Some(outline) = outline_of(el).filter(|_| el.node_id().is_some()) else {
+        return;
+    };
+    let style = el.style();
+    if el.is_contents() || style.u8(StyleKeys::DISPLAY) == 0 || style.u8(StyleKeys::VISIBILITY) != 0 {
+        return;
+    }
+    let g = BoxGeometry::of(el);
+    if matches!(crate::mask::plan(el, &g), crate::mask::Plan::None) {
+        draw_outline(s, &g, &outline);
+    }
+}
+
+fn draw_outline(s: &gtk::Snapshot, g: &BoxGeometry, o: &Outline) {
+    // never smaller than the ring itself, however negative the offset
+    let least = -(g.w.min(g.h) / 2.0 - o.width).max(0.0);
+    let by = o.offset.max(least) + o.width;
+    let grown = |r: f32| if r > 0.0 { (r + by).max(0.0) } else { 0.0 };
+    let around = BoxGeometry {
+        w: g.w + by * 2.0,
+        h: g.h + by * 2.0,
+        radii: g.radii.map(|(x, y)| (grown(x), grown(y))),
+        border: [o.width; 4],
+        padding: [0.0; 4],
+    };
+    s.save();
+    s.translate(&graphene::Point::new(-by, -by));
+    paint_sides(s, &around, [(o.style, o.color, o.width); 4]);
+    s.restore();
+}
+
+/// Draws the outlines of children already painted, over the in-flow siblings after them.
+fn flush_outlines(el: &Element, s: &gtk::Snapshot, pending: &mut Vec<Element>) {
+    for child in pending.drain(..) {
+        let Some(m) = child.compute_transform(el) else {
+            continue;
+        };
+        s.save();
+        s.transform_matrix(&m);
+        let opacity = child.opacity();
+        if opacity < 1.0 {
+            s.push_opacity(opacity);
+        }
+        paint_outline(&child, s);
+        if opacity < 1.0 {
+            s.pop();
+        }
+        s.restore();
     }
 }
 
@@ -254,8 +335,18 @@ fn paint_inner_ring(el: &Element, s: &gtk::Snapshot) {
     if host == focused {
         paint_focus_ring(s, BoxGeometry::of(&host).border_box());
     } else {
+        let outline = outline_of(&focused);
         for rect in crate::text::rects_of(&host, &focused) {
-            paint_focus_ring(s, gsk::RoundedRect::from_rect(rect, 0.0));
+            match &outline {
+                Some(o) => {
+                    s.save();
+                    s.translate(&graphene::Point::new(rect.x(), rect.y()));
+                    let g = BoxGeometry { w: rect.width(), h: rect.height(), radii: [(0.0, 0.0); 4], border: [0.0; 4], padding: [0.0; 4] };
+                    draw_outline(s, &g, o);
+                    s.restore();
+                }
+                None => paint_focus_ring(s, gsk::RoundedRect::from_rect(rect, 0.0)),
+            }
         }
     }
     s.restore();
@@ -392,9 +483,14 @@ fn snapshot_children(el: &Element, s: &gtk::Snapshot) {
     if !ordered {
         children.sort_by_key(|(z, _)| *z);
     }
+    let mut outlined: Vec<Element> = Vec::new();
     for (_, c) in children {
         if !c.is_visible() || !c.is_child_visible() {
             continue;
+        }
+        let child = c.downcast_ref::<Element>();
+        if !outlined.is_empty() && child.map_or(true, |e| e.style().u8(StyleKeys::POSITION) != 0) {
+            flush_outlines(el, s, &mut outlined);
         }
         // GTK caches a widget's node; one that draws a backdrop has to paint fresh every frame
         match c.downcast_ref::<Element>() {
@@ -416,7 +512,11 @@ fn snapshot_children(el: &Element, s: &gtk::Snapshot) {
             }
             _ => el.snapshot_child(&c, s),
         }
+        if let Some(child) = child.filter(|e| e.style().u8(StyleKeys::OUTLINE_STYLE) != 0) {
+            outlined.push(child.clone());
+        }
     }
+    flush_outlines(el, s, &mut outlined);
     if el.overflow_clips() || is_root(el) {
         paint_inner_ring(el, s);
     }

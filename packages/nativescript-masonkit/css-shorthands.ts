@@ -701,6 +701,20 @@ export function splitGrid(value: string): string[] {
   return rowFlow ? ['none', fixed.join(' '), 'none', `row${dense}`, size, 'auto'] : [fixed.join(' '), 'none', 'none', `column${dense}`, 'auto', size];
 }
 
+const LINE_WIDTH = /^(thin|medium|thick|[+-]?[\d.].*|(calc|min|max|clamp)\(.*)$/i;
+
+/** `outline`: width, style and color in any order. */
+export function splitOutline(value: string): string[] {
+  const parts: (string | undefined)[] = [undefined, undefined, undefined];
+  for (const token of tokenizeCss(value)) {
+    const lower = token.toLowerCase();
+    const at = LINE_WIDTH.test(token) ? 0 : lower === 'auto' || (lower !== 'hidden' && BORDER_STYLES.has(lower)) ? 1 : 2;
+    if (parts[at] !== undefined) throw new Error(`Invalid outline "${value}"`);
+    parts[at] = token;
+  }
+  return [parts[0] ?? 'medium', parts[1] ?? 'none', parts[2] ?? 'currentcolor'];
+}
+
 const FLEX_FACTOR = /^\+?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const FLEX_BASIS_KEYWORD = new Set(['auto', 'content', 'min-content', 'max-content', 'fit-content']);
 

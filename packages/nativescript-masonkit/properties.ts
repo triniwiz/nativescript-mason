@@ -58,7 +58,7 @@ import { FontWeight } from '@nativescript/core/ui/styling/font-common';
 import { installKeyframes, interpolatePositionList, interpolateSizeList, registerKeyframeProperty } from './css-keyframes';
 import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
 import { transformConverter } from '@nativescript/core/ui/styling/css-transform';
-import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGrid, splitGridTemplate, splitGap, splitMargin, splitOverflow, splitPadding } from './css-shorthands';
+import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGrid, splitGridTemplate, splitGap, splitMargin, splitOutline, splitOverflow, splitPadding } from './css-shorthands';
 import { cssLength, isCssLength, toCamelCase } from './css-shorthands';
 import type { CssLength, LonghandValue } from './css-shorthands';
 import { splitListStyle, splitPlace } from './css-shorthands';
@@ -2679,6 +2679,56 @@ export const caretColorProperty = new CssProperty<Style, string>({
   },
 });
 
+export const outlineWidthProperty = new CssProperty<Style, string>({
+  name: 'outlineWidth',
+  cssName: 'outline-width',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineWidth = newValue;
+    }
+  },
+});
+
+export const outlineStyleProperty = new CssProperty<Style, string>({
+  name: 'outlineStyle',
+  cssName: 'outline-style',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineStyle = newValue;
+    }
+  },
+});
+
+export const outlineColorProperty = new CssProperty<Style, string>({
+  name: 'outlineColor',
+  cssName: 'outline-color',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineColor = newValue;
+    }
+  },
+});
+
+export const outlineOffsetProperty = new CssProperty<Style, string>({
+  name: 'outlineOffset',
+  cssName: 'outline-offset',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineOffset = newValue;
+    }
+  },
+});
+
+const outlineShorthand: MasonShorthand = { cssName: 'outline', longhands: [outlineWidthProperty, outlineStyleProperty, outlineColorProperty], split: splitOutline };
+
+export const outlineProperty = masonShorthandProperty(outlineShorthand, function (this: Style) {
+  return `${this.outlineWidth ?? 'medium'} ${this.outlineStyle ?? 'none'} ${this.outlineColor ?? 'currentcolor'}`;
+});
+
 objectPositionProperty.register(Style);
 borderTopStyleProperty.register(Style);
 borderRightStyleProperty.register(Style);
@@ -2733,6 +2783,11 @@ textCombineUprightProperty.register(Style);
 textSpacingTrimProperty.register(Style);
 unicodeBidiProperty.register(Style);
 caretColorProperty.register(Style);
+outlineWidthProperty.register(Style);
+outlineStyleProperty.register(Style);
+outlineColorProperty.register(Style);
+outlineOffsetProperty.register(Style);
+outlineProperty.register(Style);
 
 registerAlongsideCore(backgroundImageProperty);
 
@@ -3105,4 +3160,4 @@ for (const entry of logicalShorthands) {
   }).register(Style);
 }
 
-export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, gridTemplateShorthand, gridShorthand, flexFlowShorthand, flexShorthand];
+export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, gridTemplateShorthand, gridShorthand, flexFlowShorthand, flexShorthand, outlineShorthand];

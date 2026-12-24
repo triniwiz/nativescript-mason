@@ -438,6 +438,7 @@ public class MasonNode: NSObject {
     if autoDirty {
       mason_node_mark_dirty(mason.nativePtr, nativePtr)
     }
+    if style.usesOutline && updated != orig { style.outlineChanged() }
     if style.hasPseudoMask && updated != orig { style.maskChanged() }
     if style.hasPseudoBorderImage && updated != orig { style.borderImageChanged() }
   }
@@ -500,7 +501,9 @@ public class MasonNode: NSObject {
   public func applyPseudoStyle(_ flags: UInt16, _ property: Int, _ value: String) -> Bool {
     let buffer = preparePseudoBufferRaw(flags)
     guard let bytes = buffer.baseAddress else { return false }
-    return style.writeStyle(bytes, buffer.count, UInt8(truncatingIfNeeded: property), value)
+    let property = UInt8(truncatingIfNeeded: property)
+    if property >= StyleWrite.Property.OUTLINE, property <= StyleWrite.Property.OUTLINE_OFFSET { style.usesOutline = true }
+    return style.writeStyle(bytes, buffer.count, property, value)
   }
 
   /// Returns true when any active pseudo buffer explicitly set the given StateKeys.

@@ -54,6 +54,8 @@ enum StyleKeys {
 
   CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   DISPLAY_MODE_CONTENTS = 4, // display: contents
+  OUTLINE_STYLE_AUTO = 1,
+  OUTLINE_STYLE_NONE = 10, // written by the author; 0 is unset and keeps the focus ring
 
   DISPLAY = 0,
   POSITION = 1,
@@ -383,6 +385,10 @@ enum StyleKeys {
   GAP_COLUMN_CALC_LENGTH = 824, // f32 (824-827)
   FIT_TOLERANCE_VALUE = 828, // f32 (828-831)
   ORDER = 832, // i32 (832-835)
+  OUTLINE_WIDTH = 836, // f32 (836-839)
+  OUTLINE_COLOR = 840, // u32 (840-843), the unset color follows the text
+  OUTLINE_OFFSET = 844, // f32 (844-847)
+  OUTLINE_STYLE = 848, // as BORDER_*_STYLE and OUTLINE_STYLE_*
   // </style-keys:offsets>
 }
 
@@ -989,6 +995,7 @@ class StateKeys {
   static readonly GRID_LANES_DIRECTION = StateKeys.flag(86);
   static readonly FIT_TOLERANCE = StateKeys.flag(87);
   static readonly ORDER = StateKeys.flag(88);
+  static readonly OUTLINE = StateKeys.flag(89);
   // </style-keys:state>
 
   static readonly DISPLAY_AND_MODE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE);
@@ -1143,6 +1150,11 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'font-stretch': StyleWriteProperty.FontStretch,
   'font-variant-numeric': StyleWriteProperty.FontVariantNumeric,
   'fit-tolerance': StyleWriteProperty.FitTolerance,
+  outline: StyleWriteProperty.Outline,
+  'outline-width': StyleWriteProperty.OutlineWidth,
+  'outline-style': StyleWriteProperty.OutlineStyle,
+  'outline-color': StyleWriteProperty.OutlineColor,
+  'outline-offset': StyleWriteProperty.OutlineOffset,
 };
 
 const MATH_VALUE_KEYS: Partial<Record<StyleWriteProperty, StyleKeys>> = {
@@ -1198,6 +1210,11 @@ const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
   [StyleWriteProperty.RowGap]: StateKeys.GAP,
   [StyleWriteProperty.ColumnGap]: StateKeys.GAP,
   [StyleWriteProperty.FlexBasis]: StateKeys.FLEX_BASIS,
+  [StyleWriteProperty.Outline]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineWidth]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineStyle]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineColor]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineOffset]: StateKeys.OUTLINE,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1283,6 +1300,12 @@ function splitTopLevelSpaces(value: string): string[] {
   }
   if (cur.length) out.push(cur);
   return out;
+}
+
+function argbToCss(argb: number): string {
+  const a = (argb >>> 24) & 0xff;
+  const rgb = `${(argb >>> 16) & 0xff}, ${(argb >>> 8) & 0xff}, ${argb & 0xff}`;
+  return a === 255 ? `rgb(${rgb})` : `rgba(${rgb}, ${(a / 255).toFixed(2)})`;
 }
 
 /** `currentcolor`, the decoration color's unset value (Constants.UNSET_COLOR on Android). */
@@ -7758,17 +7781,56 @@ export class Style {
     return this.unicodeBidi;
   }
 
+  get outline(): string {
+    return `${this.outlineWidth} ${this.outlineStyle} ${this.outlineColor}`;
+  }
+
+  set outline(value: string) {
+    this.applyStyleWrite('outline', StyleWriteProperty.Outline, value);
+  }
+
+  get outlineWidth(): string {
+    const width = this.style_view ? getFloat32(this.style_view, StyleKeys.OUTLINE_WIDTH) : -1;
+    return width < 0 ? 'medium' : `${layout.toDeviceIndependentPixels(width)}px`;
+  }
+
+  set outlineWidth(value: string | number) {
+    this.applyStyleWrite('outline-width', StyleWriteProperty.OutlineWidth, value);
+  }
+
+  get outlineStyle(): string {
+    const code = this.style_view ? getUint8(this.style_view, StyleKeys.OUTLINE_STYLE) : 0;
+    return code === 1 ? 'auto' : (BORDER_STYLE_VALUES[code] ?? 'none');
+  }
+
+  set outlineStyle(value: string) {
+    this.applyStyleWrite('outline-style', StyleWriteProperty.OutlineStyle, value);
+  }
+
+  get outlineColor(): string {
+    const argb = this.style_view ? getUint32(this.style_view, StyleKeys.OUTLINE_COLOR) : DECORATION_COLOR_UNSET;
+    return argb === DECORATION_COLOR_UNSET ? 'currentcolor' : argbToCss(argb);
+  }
+
+  set outlineColor(value: string | Color) {
+    this.applyStyleWrite('outline-color', StyleWriteProperty.OutlineColor, value instanceof Color ? value.hex : value);
+  }
+
+  get outlineOffset(): string {
+    return `${this.style_view ? layout.toDeviceIndependentPixels(getFloat32(this.style_view, StyleKeys.OUTLINE_OFFSET)) : 0}px`;
+  }
+
+  set outlineOffset(value: string | number) {
+    this.applyStyleWrite('outline-offset', StyleWriteProperty.OutlineOffset, value);
+  }
+
   get caretColor(): string {
     if (!this.style_view) return 'auto';
     const state = getUint8(this.style_view, StyleKeys.CARET_COLOR_STATE);
     if (!state) return 'auto';
     const argb = getUint32(this.style_view, StyleKeys.CARET_COLOR);
     if (argb === 0) return 'auto';
-    const a = (argb >>> 24) & 0xff;
-    const r = (argb >>> 16) & 0xff;
-    const g = (argb >>> 8) & 0xff;
-    const b = argb & 0xff;
-    return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(2)})`;
+    return argbToCss(argb);
   }
 
   set caretColor(value: string | number) {
@@ -7858,6 +7920,8 @@ export class Style {
       unicodeBidi: this.unicodeBidi,
       hyphens: this.hyphens,
       caretColor: this.caretColor,
+      outline: this.outline,
+      outlineOffset: this.outlineOffset,
       wordSpacing: this.wordSpacing,
       fontStretch: this.fontStretch,
       textIndent: this.textIndent,

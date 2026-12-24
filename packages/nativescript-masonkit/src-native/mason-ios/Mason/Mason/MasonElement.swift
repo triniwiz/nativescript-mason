@@ -1599,6 +1599,10 @@ class MasonElementHelpers: NSObject {
         }
         continue
       }
+      if let outline = layer as? MasonOutlineLayer {
+        if outline.masonStyle?.node.view?.superview !== container { outline.removeFromSuperlayer() }
+        continue
+      }
       guard let shadow = layer as? MasonShadowLayer else { continue }
       let ownerView = shadow.masonStyle?.node.view
       if ownerView == nil || ownerView?.superview !== container {

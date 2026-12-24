@@ -4,7 +4,7 @@ import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottom
 import { PercentLength as CorePercentLength } from '@nativescript/core/ui/styling/length-shared';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { coreHost, masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
-import { toCamelCase, borderRadiusCorners, composeBorderRadius, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitGrid, splitGridTemplate, splitMargin, splitOverflow, splitPadding, tokenizeCss, splitPlace, splitMarginPair, splitPaddingPair, splitSize, splitListStyle } from './css-shorthands';
+import { toCamelCase, borderRadiusCorners, composeBorderRadius, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitGrid, splitGridTemplate, splitMargin, splitOutline, splitOverflow, splitPadding, tokenizeCss, splitPlace, splitMarginPair, splitPaddingPair, splitSize, splitListStyle } from './css-shorthands';
 import { backgroundAttachmentProperty, backgroundClipProperty, backgroundOriginProperty, backgroundImageProperty, backgroundPositionProperty, backgroundRepeatProperty, backgroundSizeProperty, masonShorthands, placeShorthands, shorthandConverter } from './properties';
 
 function entry(cssName: string) {
@@ -466,6 +466,20 @@ describe('MasonKit-owned shorthands', () => {
 
   it.each(['1 2 3 4', '10px 20px', 'grow', '-1', '1 10px 2', '1 auto auto'])('flex rejects "%s"', (value) => {
     expect(() => splitFlex(value)).toThrow();
+  });
+
+  it.each([
+    ['none', ['medium', 'none', 'currentcolor']],
+    ['2px solid #3b82f6', ['2px', 'solid', '#3b82f6']],
+    ['rgb(1, 2, 3) auto thick', ['thick', 'auto', 'rgb(1, 2, 3)']],
+    ['0', ['0', 'none', 'currentcolor']],
+    ['calc(1px + 0.1em) dotted', ['calc(1px + 0.1em)', 'dotted', 'currentcolor']],
+  ])('outline: %s', (value, parts) => {
+    expect(splitOutline(value)).toEqual(parts);
+  });
+
+  it.each(['1px 2px', 'solid dashed', 'red blue'])('outline rejects "%s"', (value) => {
+    expect(() => splitOutline(value)).toThrow();
   });
 
   it('flex with only a basis sets the basis on a Mason view', () => {

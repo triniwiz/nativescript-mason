@@ -809,6 +809,19 @@ class BorderRenderer(private val style: Style) {
     path.close()
   }
 
+  /** Adds the border box's shape grown by [by] on every side to [into]; a square corner stays square. */
+  internal fun addOutsetPath(into: Path, by: Float, width: Float, height: Float, scratch: Path) {
+    val s = cssRadiusScale(width, height)
+    fun grown(radius: Float) = if (radius > 0f) (radius * s + by).coerceAtLeast(0f) else 0f
+    scratch.reset()
+    appendOutline(
+      scratch, 0f, 0f, width + by * 2, height + by * 2,
+      grown(topLeftCorner.x), grown(topLeftCorner.y), grown(topRightCorner.x), grown(topRightCorner.y),
+      grown(bottomRightCorner.x), grown(bottomRightCorner.y), grown(bottomLeftCorner.x), grown(bottomLeftCorner.y)
+    )
+    into.addPath(scratch, -by, -by)
+  }
+
   // Insetting a convex corner shrinks its radius; a concave one (scoop, notch) keeps it.
   private fun insetCorner(radius: Float, by: Float, exponent: Float): Float =
     if (exponent < 0f) radius else (radius - by).coerceAtLeast(0f)

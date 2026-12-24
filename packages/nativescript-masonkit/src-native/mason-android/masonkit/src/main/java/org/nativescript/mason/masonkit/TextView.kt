@@ -324,9 +324,13 @@ open class TextView @JvmOverloads constructor(
     isChildrenDrawingOrderEnabled = ordered
   }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     if (!node.itemizesChildren) {
       super.dispatchDraw(canvas)
+      Outline.flush(style, canvas)
       return
     }
     updateItemOrder()
@@ -334,6 +338,7 @@ open class TextView @JvmOverloads constructor(
     canvas.withSave {
       Style.applyOverflowClip(style, this, node, width.toFloat(), height.toFloat(), includeBorderRadius = true)
       super.dispatchDraw(this)
+      Outline.flush(style, this)
     }
   }
 

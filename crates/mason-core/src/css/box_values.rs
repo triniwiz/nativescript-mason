@@ -474,7 +474,7 @@ pub struct BorderParts {
     pub color: Option<Option<CssColor>>,
 }
 
-fn width_of<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, f32> {
+pub(super) fn width_of<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, f32> {
     let location = i.current_source_location();
     if let Ok(w) = i.try_parse(|i| {
         let location = i.current_source_location();
@@ -493,7 +493,7 @@ fn width_of<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, f32> {
         _ => Err(location.new_custom_error(())),
     }
 }
-fn style_of<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, u8> {
+pub(super) fn style_of<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, u8> {
     let location = i.current_source_location();
     let ident = i.expect_ident()?;
     BORDER_STYLES

@@ -153,6 +153,11 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "text-decoration-style" => (property::TEXT_DECORATION_STYLE, StateKeys::DECORATION_STYLE),
         "text-decoration-color" => (property::TEXT_DECORATION_COLOR, StateKeys::DECORATION_COLOR),
         "text-decoration-thickness" => (property::TEXT_DECORATION_THICKNESS, StateKeys::DECORATION_THICKNESS),
+        "outline" => (property::OUTLINE, StateKeys::OUTLINE),
+        "outline-width" => (property::OUTLINE_WIDTH, StateKeys::OUTLINE),
+        "outline-style" => (property::OUTLINE_STYLE, StateKeys::OUTLINE),
+        "outline-color" => (property::OUTLINE_COLOR, StateKeys::OUTLINE),
+        "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
         _ => return None,
     })
 }

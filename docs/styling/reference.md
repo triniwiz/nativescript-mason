@@ -78,6 +78,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `object-position` | keywords, lengths, percentages | no | Images | [Effects](/styling/effects#object-fit-and-object-position) |
 | `opacity` | 0 to 1 | no | | [Effects](/styling/effects#opacity-and-visibility) |
 | `order` | an integer | no | Flex and grid items | [Flexbox](/styling/flexbox) |
+| `outline`, `outline-width`, `outline-style`, `outline-color`, `outline-offset` | width, style (a border style or `auto`), color | no | Elements with a box of their own | [Outlines](/styling/backgrounds-borders#outlines) |
 | `overflow`, `overflow-x`, `overflow-y` | `visible`, `hidden`, `clip`, `scroll`, `auto` | no | `overflow-inline` and `overflow-block` map by writing mode | [Scrolling](/guide/scrolling) |
 | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left` | length, percentage | no | | [Box model](/styling/box-model) |
 | `padding-block`, `padding-inline`, `padding-block-start`, `padding-block-end`, `padding-inline-start`, `padding-inline-end` | as `padding` | no | Logical | [Box model](/styling/box-model) |
@@ -112,7 +113,6 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 
 These have no effect on MasonKit elements today:
 
-- `outline` and its longhands (use a spread `box-shadow` for focus rings)
 - `font-weight: bolder` / `lighter`, `font-style: oblique <angle>`
 - `perspective` and 3D rendering (3D transform functions are flattened to 2D, and iOS ignores most of them)
 - `transition`

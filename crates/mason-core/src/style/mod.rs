@@ -5,8 +5,8 @@ use crate::style::utils::{
     length_percentage_auto_to_type_value, length_percentage_from_type_value,
     length_percentage_to_type_value, set_style_data_bool, set_style_data_f32, set_style_data_i32,
     set_style_data_i8, set_style_data_u32, set_style_data_u8,
-    DISPLAY_MODE_CONTENTS,
 };
+pub use crate::style::utils::{DISPLAY_MODE_CONTENTS, OUTLINE_STYLE_AUTO, OUTLINE_STYLE_NONE};
 use crate::utils::{
     align_content_from_enum, align_content_to_enum, align_items_from_enum, align_items_to_enum,
     align_self_from_enum, align_self_to_enum, boxing_size_from_enum, boxing_size_to_enum,
@@ -794,6 +794,10 @@ pub enum StyleKeys {
     GAP_COLUMN_CALC_LENGTH = 824,     // f32 (824-827)
     FIT_TOLERANCE_VALUE = 828,        // f32 (828-831)
     ORDER = 832,                      // i32 (832-835)
+    OUTLINE_WIDTH = 836,              // f32 (836-839)
+    OUTLINE_COLOR = 840,              // u32 (840-843), the unset color follows the text
+    OUTLINE_OFFSET = 844,             // f32 (844-847)
+    OUTLINE_STYLE = 848,              // as BORDER_*_STYLE and OUTLINE_STYLE_*
     // </style-keys:offsets>
 }
 
@@ -934,6 +938,7 @@ bitflags! {
         const GRID_LANES_DIRECTION = 1u128 << 86;
         const FIT_TOLERANCE = 1u128 << 87;
         const ORDER = 1u128 << 88;
+        const OUTLINE = 1u128 << 89;
         // </style-keys:state>
     }
 }
@@ -1105,6 +1110,8 @@ impl Style {
         set_style_data_u32(buffer, StyleKeys::BACKGROUND_COLOR, 0);
 
         set_style_data_u32(buffer, StyleKeys::DECORATION_COLOR, UNSET_COLOR);
+        set_style_data_u32(buffer, StyleKeys::OUTLINE_COLOR, UNSET_COLOR);
+        set_style_data_f32(buffer, StyleKeys::OUTLINE_WIDTH, -1.); // medium
 
         // default ratio to NAN
         set_style_data_f32(buffer, StyleKeys::ASPECT_RATIO, f32::NAN);

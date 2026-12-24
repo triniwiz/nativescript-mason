@@ -1055,7 +1055,10 @@ open class Node internal constructor(
       // Keep a JVM-side cached copy of the pseudo-mask to avoid unsafe
       // direct-buffer reads on hot paths (see pseudoMask getter).
       pseudoMaskCache = updated and 0xFFFF
-      if (orig != updated) style.styleVersion++
+      if (orig != updated) {
+        style.styleVersion++
+        if (style.usesOutline) style.outlineChanged()
+      }
       if (autoDirty) {
         dirty()
       }
@@ -1126,7 +1129,9 @@ open class Node internal constructor(
 
   /** Parses a [StyleWrite.Property] value into a pseudo-class buffer; the caller marks it set. */
   fun applyPseudoStyle(flags: Int, property: Int, value: String): Boolean =
-    style.writeStyle(preparePseudoBuffer(flags), property, value)
+    style.writeStyle(preparePseudoBuffer(flags), property, value).also {
+      if (property in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET) style.usesOutline = true
+    }
 
   fun preparePseudoBuffer(flags: Int): ByteBuffer {
     try {

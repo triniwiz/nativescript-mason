@@ -187,7 +187,18 @@ The shorthand takes a source (an image URL, an SVG data URL or a gradient), slic
 
 ### Outlines
 
-`outline` is not supported. Use a `box-shadow` with spread (`0 0 0 2px #3b82f6`) for a focus ring.
+```css
+button:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+```
+
+An outline is drawn outside the border box, follows `border-radius` and takes no space, so adding one never moves anything. `outline` takes a width, a style and a color in any order; `outline-width`, `outline-style`, `outline-color` and `outline-offset` set them apart, and a negative offset draws inside the box. The styles are those of a border plus `auto`, which draws the platform's focus color. The color defaults to the text color.
+
+An element's own `outline` replaces the ring it gets on keyboard focus, and `outline: none` removes it.
+
+An outline goes around elements with a box of their own. A link inside a line of text gets one only while it has keyboard focus, in place of its ring.
 
 ## Box shadows
 
