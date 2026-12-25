@@ -701,6 +701,11 @@ class TextEngine(val container: TextContainer) {
       builder = builder.setUseLineSpacingFromFallbacks(true)
     }
 
+    // The pool hands out builders with a platform TextView's settings still on them.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+      builder = builder.setUseBoundsForWidth(false).setShiftDrawingOffsetForStartOverhang(false)
+    }
+
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       builder = builder.setJustificationMode(
         if (justified) justificationMode(style.resolvedTextAlign, style.resolvedTextJustify)
