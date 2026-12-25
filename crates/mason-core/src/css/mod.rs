@@ -23,5 +23,6 @@ pub mod path;
 pub mod scroll_snap;
 pub mod shadow;
 pub mod shadow_keys;
+pub mod table;
 pub mod transform;
 pub mod transform_keys;

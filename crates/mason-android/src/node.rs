@@ -1929,6 +1929,30 @@ pub extern "system" fn NodeNativeResnapScrollNormal(
     native_resnap_scroll(mason, node, x, y, max_x, max_y)
 }
 
+#[no_mangle]
+pub extern "system" fn nativeTableBackdrop(
+    env: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+) -> jfloatArray {
+    if mason == 0 || node == 0 {
+        return std::ptr::null_mut();
+    }
+    let cells = unsafe {
+        let mason = &*(mason as *mut Mason);
+        mason.table_backdrop((*(node as *mut NodeRef)).id())
+    };
+    let Some(values) = cells.map(|c| c.concat()) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(array) = env.new_float_array(values.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    let _ = env.set_float_array_region(&array, 0, &values);
+    array.into_raw()
+}
+
 fn native_inline_margins(mason: jlong, node: jlong, basis: jfloat, vertical: jboolean) -> jlong {
     if mason == 0 || node == 0 {
         return 0;

@@ -42,6 +42,7 @@ fn push_margin(b: &mut Built, host: &Element, width: f32) {
     insert(&b.attrs, pango::AttrShape::new(&room, &room), start, b.text.len() as u32);
 }
 pub(crate) const BASELINE_QUERY: f32 = -4.0;
+const FIRST_BASELINE: f32 = -5.0;
 /// font-variant-numeric bits and the OpenType features they turn on.
 const NUMERIC_FEATURES: [(u8, &str); 8] = [
     (1, "lnum"),
@@ -1257,7 +1258,7 @@ fn last_baseline(layout: &pango::Layout) -> f32 {
     baseline as f32 / pango::SCALE as f32
 }
 
-extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, _ah: f32) -> i64 {
+extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, ah: f32) -> i64 {
     let widget: gtk::Widget = unsafe { from_glib_none(data as *mut gtk::ffi::GtkWidget) };
     let Ok(el) = widget.downcast::<Element>() else {
         return engine::pack(0.0, 0.0);
@@ -1270,7 +1271,12 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, 
             (kw * pango::SCALE as f32) as i32
         };
         let layout = layout_for(&el, width, kw);
-        return engine::pack(last_baseline(&layout), BASELINE_QUERY);
+        let baseline = if ah == FIRST_BASELINE {
+            layout.baseline() as f32 / pango::SCALE as f32
+        } else {
+            last_baseline(&layout)
+        };
+        return engine::pack(baseline, BASELINE_QUERY);
     }
     let (w, h) = measure_inline(&el, kw, aw, kh);
     engine::pack(w, h)

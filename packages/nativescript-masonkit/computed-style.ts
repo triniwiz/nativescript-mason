@@ -48,6 +48,11 @@ const INITIAL: Record<string, string> = {
   mixBlendMode: 'normal',
   containerType: 'normal',
   containerName: 'none',
+  verticalAlign: 'baseline',
+  borderCollapse: 'separate',
+  borderSpacing: '0px',
+  captionSide: 'top',
+  tableLayout: 'auto',
 };
 
 const BLACK = 0xff000000;

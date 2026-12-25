@@ -52,6 +52,8 @@ public class Scroll: UIScrollView, UIScrollViewDelegate,MasonEventTarget, MasonE
       return
     }
 
+    if style.drawTableBackdrop(on: self, in: context) { return }
+
     style.mBorderRender.resolve(for: bounds)
     let hasRadii = style.mBorderRender.hasRadii()
 

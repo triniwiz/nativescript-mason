@@ -751,7 +751,7 @@ public class TextEngine: NSObject {
   
   static func measure(_ engine: TextEngine, _ isInLine: Bool, isBlock: Bool = false, _ known: CGSize?, _ available: CGSize) -> CGSize {
     if available.width == TextEngine.baselineQuery, let known {
-      return CGSize(width: engine.baselineFromTop(of: known), height: TextEngine.baselineQuery)
+      return CGSize(width: engine.baselineFromTop(of: known, first: available.height == TextEngine.firstBaseline), height: TextEngine.baselineQuery)
     }
     if let known = known, (!isInLine || isBlock), !known.width.isNaN, known.width >= 0, !known.height.isNaN, known.height >= 0 {
       return known
@@ -999,6 +999,16 @@ public class TextEngine: NSObject {
     CTFramesetterCreateWithAttributedString(fixedLineSpacing(text))
   }
 
+  /// How far text with a line-height of its own, more than its line's, reaches from the baseline.
+  private static func tallExtents(_ run: CTRun) -> (above: CGFloat, below: CGFloat)? {
+    let attrs = CTRunGetAttributes(run) as NSDictionary
+    guard let height = attrs[Constants.LINE_BOX_KEY] as? CGFloat, let value = attrs[kCTFontAttributeName] else { return nil }
+    let font = value as! CTFont
+    let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
+    let half = (height - ascent - descent) / 2
+    return (ascent + half, descent + half)
+  }
+
   /// CSS grows a line to hold an inline box taller than its line-height; CoreText keeps a fixed
   /// line box one line-height from the next and lets the box overlap it. Each line's baseline
   /// (`origins` are CoreText's), how far its line box reaches above and below it, and how far a
@@ -1015,10 +1025,14 @@ public class TextEngine: NSObject {
     for line in lines {
       var box: (above: CGFloat, below: CGFloat)?
       for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-        guard (CTRunGetAttributes(run) as NSDictionary)[Constants.VIEW_PLACEHOLDER_KEY] != nil else { continue }
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
-        CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil)
+        if let tall = Self.tallExtents(run) {
+          (ascent, descent) = tall
+        } else {
+          guard (CTRunGetAttributes(run) as NSDictionary)[Constants.VIEW_PLACEHOLDER_KEY] != nil else { continue }
+          CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil)
+        }
         box = (max(box?.above ?? 0, ascent), max(box?.below ?? 0, descent))
       }
       boxes.append(box)
@@ -1599,8 +1613,11 @@ public class TextEngine: NSObject {
     return max(min(centred, descenderGuard), ascenderGuard) + baselineOffset
   }
 
-  private func singleLineBaselineY(ascent: CGFloat, descent: CGFloat, in drawBounds: CGRect, bounds: CGRect) -> CGFloat {
+  private func singleLineBaselineY(_ ctLine: CTLine, ascent: CGFloat, descent: CGFloat, in drawBounds: CGRect, bounds: CGRect) -> CGFloat {
     let topBaselineY: CGFloat
+    let tall = (CTLineGetGlyphRuns(ctLine) as? [CTRun] ?? []).compactMap(Self.tallExtents).reduce(nil) { (all: (above: CGFloat, below: CGFloat)?, run) in
+      (max(all?.above ?? 0, run.above), max(all?.below ?? 0, run.below))
+    }
     if let provider = container as? SingleLineTextBaselineProviding {
       topBaselineY = provider.singleLineTextBaselineY(ascent: ascent, descent: descent, in: drawBounds)
     } else {
@@ -1612,14 +1629,21 @@ public class TextEngine: NSObject {
       }()
       let fixed = (attrs[.paragraphStyle] as? NSParagraphStyle)?.maximumLineHeight ?? 0
       let line = verticalWritingMode != 0 ? drawBounds : lineRect(in: drawBounds, height: fixed > 0 ? fixed : ascent + descent)
-      topBaselineY = singleLineBaselineFromTop(ascent: ascent, descent: descent, capHeight: capHeight, baselineOffset: baselineOffset, in: line)
+      if let tall {
+        let fixedLine = lineRect(in: drawBounds, height: tall.above + tall.below)
+        topBaselineY = singleLineBaselineFromTop(ascent: tall.above, descent: tall.below, capHeight: 0, baselineOffset: baselineOffset, in: fixedLine)
+      } else {
+        topBaselineY = singleLineBaselineFromTop(ascent: ascent, descent: descent, capHeight: capHeight, baselineOffset: baselineOffset, in: line)
+      }
     }
 
     return Self.coreTextSingleLineBaselineY(fromTop: topBaselineY, in: bounds)
   }
 
-  /// `rect` with room on every side for the text shadows.
-  private func withShadows(_ rect: CGRect) -> CGRect {
+  /// `rect` with room on every side for the text shadows and the glyphs taller than their line.
+  private func withInk(_ box: CGRect) -> CGRect {
+    let taller = tallerInk()
+    let rect = taller > 0 ? box.insetBy(dx: -taller, dy: -taller) : box
     let shadows = style.resolvedTextShadows
     if shadows.isEmpty { return rect }
     let out = TextShadow.outsets(shadows)
@@ -1632,7 +1656,7 @@ public class TextEngine: NSObject {
     if let padding = textFramePadding() {
       drawBounds = drawBounds.inset(by: padding)
       context.saveGState()
-      context.clip(to: withShadows(drawBounds))
+      context.clip(to: withInk(drawBounds))
     }
 
     let line = CTLineCreateWithAttributedString(text)
@@ -1642,7 +1666,7 @@ public class TextEngine: NSObject {
     var leading: CGFloat = 0
     let _ = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
 
-    let baselineY = singleLineBaselineY(ascent: ascent, descent: descent, in: drawBounds, bounds: bounds)
+    let baselineY = singleLineBaselineY(line, ascent: ascent, descent: descent, in: drawBounds, bounds: bounds)
     let lineWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
     // A CTLine has no paragraph indent: text-indent narrows the line from its start side.
     let indent = textIndent(basis: drawBounds.width)
@@ -2041,21 +2065,23 @@ public class TextEngine: NSObject {
 
   /// mason-core's `BASELINE_QUERY`: an available width asking for the last baseline.
   static let baselineQuery: CGFloat = -4
+  /// The available height of one for the first baseline instead.
+  static let firstBaseline: CGFloat = -5
 
-  /// The last line's baseline from the top of a content box `size` big in pixels, where it is drawn.
-  private func baselineFromTop(of size: CGSize) -> CGFloat {
+  /// The first or last line's baseline from the top of a content box `size` big in pixels, where it is drawn.
+  private func baselineFromTop(of size: CGSize, first: Bool) -> CGFloat {
     let scale = CGFloat(NSCMason.scale)
     let padding = textFramePadding() ?? .zero
     let height = size.height / scale + padding.top + padding.bottom
     let width = size.width / scale + padding.left + padding.right
-    guard let fromBottom = lastBaselineFromBottom(width: width, height: height) else { return .nan }
+    guard let fromBottom = baselineFromBottom(width: width, height: height, first: first) else { return .nan }
     return (height - fromBottom - padding.top) * scale
   }
 
   /// How far the glyphs are lifted above the line's baseline to centre them in the line box.
   private var glyphRaise: CGFloat { (node.getDefaultAttributes()[.baselineOffset] as? CGFloat) ?? 0 }
 
-  private func lastBaselineFromBottom(width: CGFloat, height: CGFloat) -> CGFloat? {
+  private func baselineFromBottom(width: CGFloat, height: CGFloat, first: Bool) -> CGFloat? {
     let text = buildAttributedString(forMeasurement: false)
     guard text.length > 0 else { return nil }
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
@@ -2064,11 +2090,12 @@ public class TextEngine: NSObject {
       if let padding = textFramePadding() { drawBounds = drawBounds.inset(by: padding) }
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
-      _ = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), &ascent, &descent, nil)
-      return singleLineBaselineY(ascent: ascent, descent: descent, in: drawBounds, bounds: bounds) + glyphRaise
+      let line = CTLineCreateWithAttributedString(text)
+      _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+      return singleLineBaselineY(line, ascent: ascent, descent: descent, in: drawBounds, bounds: bounds) + glyphRaise
     }
     guard let layout = layOutLines(text, bounds: bounds) else { return nil }
-    return layout.origins[layout.count - 1].y + layout.textBaseY + glyphRaise
+    return layout.origins[first ? 0 : layout.count - 1].y + layout.textBaseY + glyphRaise
   }
 
   private func layOutLines(_ text: NSAttributedString, bounds: CGRect) -> LineLayout? {
@@ -2241,10 +2268,14 @@ public class TextEngine: NSObject {
         var lineDescent: CGFloat = 0
         for run in CTLineGetGlyphRuns(line0) as! [CTRun] {
           let runAttributes = CTRunGetAttributes(run) as NSDictionary
-          guard runAttributes[kCTRunDelegateAttributeName as String] != nil else { continue }
           var runAscent: CGFloat = 0
           var runDescent: CGFloat = 0
-          CTRunGetTypographicBounds(run, CFRangeMake(0, 0), &runAscent, &runDescent, nil)
+          if let tall = Self.tallExtents(run) {
+            (runAscent, runDescent) = tall
+          } else {
+            guard runAttributes[kCTRunDelegateAttributeName as String] != nil else { continue }
+            CTRunGetTypographicBounds(run, CFRangeMake(0, 0), &runAscent, &runDescent, nil)
+          }
           lineAscent = max(lineAscent, runAscent)
           lineDescent = max(lineDescent, runDescent)
         }
@@ -2302,7 +2333,7 @@ public class TextEngine: NSObject {
     #endif
 
     context.saveGState()
-    context.clip(to: withShadows(bounds))
+    context.clip(to: withInk(bounds))
 
     // vertical-lr: glyphs still turn clockwise but lines stack from the left, so mirror
     // each line's block position within the content box (CoreText y-up).
@@ -2576,6 +2607,8 @@ public class TextEngine: NSObject {
     let overflow = lineOverflow() / 2
     let lines = verticalWritingMode != 0 ? CGSize(width: overflow, height: 0) : CGSize(width: 0, height: overflow)
     var size = lines
+    let taller = tallerInk()
+    if verticalWritingMode != 0 { size.width += taller } else { size.height += taller }
     let shadows = style.resolvedTextShadows
     if !shadows.isEmpty {
       let out = TextShadow.outsets(shadows)
@@ -2583,6 +2616,23 @@ public class TextEngine: NSObject {
       size.height += max(out.top, out.bottom)
     }
     return (lines, size)
+  }
+
+  /// How much taller than the element's own font a font inside its fixed lines is.
+  private func tallerInk() -> CGFloat {
+    let text = buildAttributedString(forMeasurement: false)
+    guard text.length > 0, let value = node.getDefaultAttributes()[.font], CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() else { return 0 }
+    let own = value as! CTFont
+    let height = CTFontGetAscent(own) + CTFontGetDescent(own)
+    var tallest = height
+    text.enumerateAttribute(.font, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+      guard let value, CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID(),
+        range.length < text.length, text.attribute(Constants.LINE_BOX_KEY, at: range.location, effectiveRange: nil) == nil
+      else { return }
+      let font = value as! CTFont
+      tallest = max(tallest, CTFontGetAscent(font) + CTFontGetDescent(font))
+    }
+    return tallest - height
   }
 
   func lineOverflow() -> CGFloat {
@@ -2956,12 +3006,25 @@ public class TextEngine: NSObject {
 
     TextEngine.applyWordSpacing(composed)
 
+    // CoreText takes a paragraph's style from its first run, which may come from an inline element.
+    if composed.length > 0, !isDrawnByParent,
+      let own = node.getDefaultAttributes()[.paragraphStyle] as? NSParagraphStyle, own.maximumLineHeight > 0
+    {
+      let whole = NSRange(location: 0, length: composed.length)
+      composed.enumerateAttribute(Constants.LINE_BOX_KEY, in: whole) { value, range, _ in
+        guard let height = value as? CGFloat else { return }
+        composed.addAttribute(.paragraphStyle, value: own, range: range)
+        if height <= own.maximumLineHeight + 0.5 { composed.removeAttribute(Constants.LINE_BOX_KEY, range: range) }
+      }
+    }
+
     // The paragraph's line box raises its glyphs to centre them (getDefaultAttributes). Runs
     // merged in from inline elements sit on the same lines, so they get the same raise.
-    if let raise = node.getDefaultAttributes()[.baselineOffset] as? CGFloat, raise != 0, composed.length > 0 {
+    let raise = glyphRaise
+    if composed.length > 0 {
       let whole = NSRange(location: 0, length: composed.length)
       composed.enumerateAttributes(in: whole) { attrs, range, _ in
-        if attrs[.baselineOffset] == nil && attrs[Constants.VIEW_PLACEHOLDER_KEY] == nil {
+        if (attrs[.baselineOffset] as? CGFloat ?? 0) != raise && attrs[Constants.VIEW_PLACEHOLDER_KEY] == nil {
           composed.addAttribute(.baselineOffset, value: raise, range: range)
         }
       }
@@ -3052,19 +3115,28 @@ public class TextEngine: NSObject {
     // A fixed line-height is the text's line box, not its font's ascent and descent: send what
     // a line without boxes reaches, so Mason stacks the lines as CoreText does.
     var lineBox: (ascent: CGFloat, descent: CGFloat)?
+    let raise = glyphRaise
     if let text = cachedAttributedString, text.length > 0,
       let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
-      paragraph.maximumLineHeight > 0, paragraph.minimumLineHeight == paragraph.maximumLineHeight,
+      paragraph.maximumLineHeight > 0, paragraph.minimumLineHeight == paragraph.maximumLineHeight
+    {
+      var hasTall = false
       let plain = lines.prefix(shown).first(where: { line in
         !(CTLineGetGlyphRuns(line) as? [CTRun] ?? []).contains {
-          (CTRunGetAttributes($0) as NSDictionary)[Constants.VIEW_PLACEHOLDER_KEY] != nil
+          let attrs = CTRunGetAttributes($0) as NSDictionary
+          if attrs[Constants.LINE_BOX_KEY] != nil { hasTall = true }
+          return attrs[Constants.VIEW_PLACEHOLDER_KEY] != nil || attrs[Constants.LINE_BOX_KEY] != nil
         }
       })
-    {
-      var ascent: CGFloat = 0
-      var descent: CGFloat = 0
-      CTLineGetTypographicBounds(plain, &ascent, &descent, nil)
-      lineBox = (ascent + max(0, paragraph.maximumLineHeight - ascent - descent), descent)
+      if let plain {
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        CTLineGetTypographicBounds(plain, &ascent, &descent, nil)
+        lineBox = (ascent + max(0, paragraph.maximumLineHeight - ascent - descent), descent)
+      } else if hasTall, let value = node.getDefaultAttributes()[.font], CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() {
+        let descent = min(CTFontGetDescent(value as! CTFont), paragraph.maximumLineHeight)
+        lineBox = (paragraph.maximumLineHeight - descent, descent)
+      }
     }
 
     for line in lines.prefix(shown) {
@@ -3078,7 +3150,7 @@ public class TextEngine: NSObject {
         
         let attrs = CTRunGetAttributes(run) as NSDictionary
         if let lineBox, attrs[Constants.VIEW_PLACEHOLDER_KEY] == nil {
-          (ascent, descent) = lineBox
+          (ascent, descent) = Self.tallExtents(run).map { ($0.above + raise, $0.below - raise) } ?? lineBox
         }
         
         // Check if this is an inline child placeholder
@@ -3106,7 +3178,7 @@ public class TextEngine: NSObject {
             segment.tag = LineBreak
           } else {
             segment.tag = Text
-            segment.text = CMasonInlineTextSegment(width: Float(width * scale).rounded(.up), ascent: Float(ascent * scale).rounded(.up), descent: Float(descent * scale).rounded(.up), flags: UInt8(bitPattern: style.resolvedWhiteSpace.rawValue))
+            segment.text = CMasonInlineTextSegment(width: Float(width * scale), ascent: Float(ascent * scale).rounded(.up), descent: Float(descent * scale).rounded(.up), flags: UInt8(bitPattern: style.resolvedWhiteSpace.rawValue))
           }
 
           segments.append(segment)

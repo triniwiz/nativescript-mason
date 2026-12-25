@@ -63,10 +63,23 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 888
+  const val STYLE_BUFFER_SIZE = 896
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents
+  const val TABLE_PART_TABLE: Byte = 1
+  const val TABLE_PART_HEADER_GROUP: Byte = 2
+  const val TABLE_PART_ROW_GROUP: Byte = 3
+  const val TABLE_PART_FOOTER_GROUP: Byte = 4
+  const val TABLE_PART_ROW: Byte = 5
+  const val TABLE_PART_CELL: Byte = 6
+  const val TABLE_PART_CAPTION: Byte = 7
+  const val TABLE_PART_COLUMN: Byte = 8
+  const val TABLE_PART_COLUMN_GROUP: Byte = 9
+  const val TABLE_COLLAPSE: Byte = 1 // border-collapse: collapse
+  const val TABLE_CAPTION_BOTTOM: Byte = 2 // caption-side: bottom
+  const val TABLE_FIXED: Byte = 4 // table-layout: fixed
+  const val TABLE_CELLS_MIDDLE: Byte = 8 // cells without a vertical-align are centred, as in an HTML table
   const val OUTLINE_STYLE_AUTO: Byte = 1
   const val OUTLINE_STYLE_NONE: Byte = 10 // written by the author; 0 is unset and keeps the focus ring
   const val SCROLL_SNAP_X: Byte = 1
@@ -173,7 +186,7 @@ object StyleKeys {
   const val ALIGN = 175
   const val BOX_SIZING = 176
   const val OVERFLOW = 177
-  const val ITEM_IS_TABLE = 178
+  const val TABLE_PART = 178 // TABLE_PART_*, with a display of block
   const val ITEM_IS_REPLACED = 179
   const val DISPLAY_MODE = 180
   const val FORCE_INLINE = 181
@@ -225,7 +238,8 @@ object StyleKeys {
   const val FONT_METRICS_CAP_HEIGHT_OFFSET = 293 // f32 (293-296)
   const val VERTICAL_ALIGN_OFFSET_OFFSET = 297 // f32 (297-300)
   const val VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301
-  const val VERTICAL_ALIGN_ENUM_OFFSET = 302 // f32 (302-305)
+  const val VERTICAL_ALIGN_ENUM_OFFSET = 302
+  const val VERTICAL_ALIGN_SET = 303 // written by the author
   const val FIRST_BASELINE_OFFSET = 306 // f32 (306-309)
   const val Z_INDEX = 310 // i32 (310-313)
   const val ITEM_IS_LIST = 314
@@ -425,6 +439,11 @@ object StyleKeys {
   const val SCROLL_MARGIN_RIGHT = 872 // f32 (872-875)
   const val SCROLL_MARGIN_BOTTOM = 876 // f32 (876-879)
   const val SCROLL_MARGIN_LEFT = 880 // f32 (880-883)
+  const val TABLE_FLAGS = 884 // TABLE_* bits
+  const val COL_SPAN = 885 // 0 is 1
+  const val ROW_SPAN = 886 // 0 is 1, 255 to the end of the row group
+  const val BORDER_SPACING_X = 887 // f32 (887-890)
+  const val BORDER_SPACING_Y = 891 // f32 (891-894)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -486,7 +505,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val ALIGN = flag(29)
     val BOX_SIZING = flag(30)
     val OVERFLOW = flag(31)
-    val ITEM_IS_TABLE = flag(32)
+    val TABLE_PART = flag(32)
     val ITEM_IS_REPLACED = flag(33)
     val DISPLAY_MODE = flag(34)
     val FORCE_INLINE = flag(35)
@@ -591,7 +610,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       JUSTIFY_ITEMS or JUSTIFY_SELF or JUSTIFY_CONTENT or INSET or MARGIN or PADDING or
       BORDER or FLEX_GROW or FLEX_SHRINK or FLEX_BASIS or SIZE or MIN_SIZE or MAX_SIZE or
       GAP or ASPECT_RATIO or GRID_AUTO_FLOW or GRID_COLUMN or GRID_ROW or SCROLLBAR_WIDTH or
-      ALIGN or BOX_SIZING or OVERFLOW or ITEM_IS_TABLE or ITEM_IS_REPLACED or DISPLAY_MODE or
+      ALIGN or BOX_SIZING or OVERFLOW or TABLE_PART or ITEM_IS_REPLACED or DISPLAY_MODE or
       FORCE_INLINE or MIN_CONTENT_WIDTH or MIN_CONTENT_HEIGHT or MAX_CONTENT_WIDTH or
       MAX_CONTENT_HEIGHT or ORDER or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
       SCROLL_SNAP or TEXT_LAYOUT
@@ -2154,6 +2173,34 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
   }
 
+  /**
+   * Where a row, a row group or a column paints its background when its table has space between the
+   * cells: x, y, width and height for each. Null when it paints all of its box.
+   */
+  internal fun tableBackdrop(): FloatArray? {
+    if (!isValueInitialized || node.nativePtr == 0L) return null
+    return when (values.get(StyleKeys.TABLE_PART)) {
+      0.toByte(), StyleKeys.TABLE_PART_TABLE, StyleKeys.TABLE_PART_CELL, StyleKeys.TABLE_PART_CAPTION -> null
+      else -> NativeHelpers.nativeNodeTableBackdrop(node.mason.nativePtr, node.nativePtr)
+    }
+  }
+
+  /** The columns and rows a cell takes; 255 rows are all that are left in its group. */
+  internal fun setCellSpan(columns: Int, rows: Int) {
+    if (values.get(StyleKeys.COL_SPAN) == columns.toByte() && values.get(StyleKeys.ROW_SPAN) == rows.toByte()) return
+    val buffer = writableValue
+    buffer.put(StyleKeys.COL_SPAN, columns.toByte())
+    buffer.put(StyleKeys.ROW_SPAN, rows.toByte())
+    setOrAppendState(StateKeys.TABLE_PART)
+  }
+
+  /** Centres the cells without a `vertical-align` of their own, as an HTML table does. */
+  internal fun centerCells() {
+    val buffer = writableValue
+    buffer.put(StyleKeys.TABLE_FLAGS, (buffer.get(StyleKeys.TABLE_FLAGS).toInt() or StyleKeys.TABLE_CELLS_MIDDLE.toInt()).toByte())
+    setOrAppendState(StateKeys.TABLE_PART)
+  }
+
   /** `display: contents`: no box, so nothing of its own is drawn, clipped or hit. */
   internal val isContents: Boolean
     get() = isValueInitialized && values.get(StyleKeys.DISPLAY_MODE) == DisplayMode.Contents.value
@@ -2211,6 +2258,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       prepareMut()
       values.put(StyleKeys.DISPLAY_MODE, displayMode.value)
       values.put(StyleKeys.DISPLAY, display)
+      values.put(StyleKeys.TABLE_PART, 0)
 
       setOrAppendState(StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE))
 
@@ -3033,6 +3081,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.FLEX_BASIS -> setOrAppendState(StateKeys.FLEX_BASIS)
       in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET -> outlineChanged()
       in StyleWrite.Property.SCROLL_SNAP_TYPE..StyleWrite.Property.SCROLL_MARGIN_LEFT -> setOrAppendState(StateKeys.SCROLL_SNAP)
+      in StyleWrite.Property.BORDER_COLLAPSE..StyleWrite.Property.TABLE_LAYOUT -> setOrAppendState(StateKeys.TABLE_PART)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()

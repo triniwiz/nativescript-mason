@@ -422,8 +422,8 @@ open class TextView @JvmOverloads constructor(
     return if (lineCount == 1 && contentH > 0) minOf(contentH, textHeight) / 2f - glyphCenter() + shift else shift
   }
 
-  /** The last line's baseline from the top of a [width] by [height] content box, where it is drawn. */
-  private fun baselineFromTop(width: Float, height: Float): Float {
+  /** The first or last line's baseline from the top of a [width] by [height] content box, where it is drawn. */
+  private fun baselineFromTop(width: Float, height: Float, first: Boolean): Float {
     if (engine.isVerticalWritingMode) return Float.NaN
     // Same rounding as the measure, so a width a float error under it reuses that layout.
     val contentWidth = ceilConstraint(width)
@@ -434,7 +434,7 @@ open class TextView @JvmOverloads constructor(
     }
     val layout = floatAwareStaticLayout ?: cachedStaticLayout
     if (layout == null || layout.lineCount == 0) return height - style.paint.fontMetricsInt.descent
-    return verticalOffset(layout, height.toInt()) + layout.getLineBaseline(layout.lineCount - 1)
+    return verticalOffset(layout, height.toInt()) + layout.getLineBaseline(if (first) 0 else layout.lineCount - 1)
   }
 
   private fun drawResolvedLayout(c: Canvas, layout: android.text.Layout, decorations: Boolean) {
@@ -1595,7 +1595,7 @@ open class TextView @JvmOverloads constructor(
     availableWidth: Float, availableHeight: Float
   ): Long {
     if (availableWidth == MeasureOutput.BASELINE_QUERY) {
-      return MeasureOutput.make(baselineFromTop(knownWidth, knownHeight), MeasureOutput.BASELINE_QUERY)
+      return MeasureOutput.make(baselineFromTop(knownWidth, knownHeight, availableHeight == MeasureOutput.FIRST_BASELINE), MeasureOutput.BASELINE_QUERY)
     }
     return engine.measure(textPaint, knownWidth, knownHeight, availableWidth, availableHeight)
   }

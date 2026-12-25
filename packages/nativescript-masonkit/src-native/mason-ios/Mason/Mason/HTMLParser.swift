@@ -260,6 +260,31 @@ public class HTMLParser: NSObject {
 
   // MARK: - Tree Builder
 
+  private static let tableGroups: Set<String> = ["thead", "tbody", "tfoot"]
+  private static let tableParents: Set<String> = tableGroups.union(["table", "tr", "colgroup"])
+
+  /// What each part of a table ends when it starts, up to the table it is in.
+  private static let closesInTable: [String: Set<String>] = {
+    let cell: Set<String> = ["td", "th", "caption", "colgroup"]
+    let group = tableGroups.union(["tr", "caption", "colgroup"])
+    return ["td": cell, "th": cell, "tr": ["tr", "caption", "colgroup"],
+            "thead": group, "tbody": group, "tfoot": group,
+            "colgroup": tableGroups.union(["caption", "colgroup"])]
+  }()
+
+  private static let tableStyles: [String: String] = [
+    "table": "display:table;border-spacing:2px",
+    "caption": "display:table-caption;text-align:center",
+    "thead": "display:table-header-group",
+    "tbody": "display:table-row-group",
+    "tfoot": "display:table-footer-group",
+    "tr": "display:table-row",
+    "td": "display:table-cell;padding:1px",
+    "th": "display:table-cell;padding:1px;text-align:center;font-weight:bold",
+    "col": "display:table-column",
+    "colgroup": "display:table-column-group",
+  ]
+
   private func buildTree(_ tokens: [Token]) -> [MasonNode] {
     var roots: [MasonNode] = []
     var stack: [(name: String, node: MasonNode)] = []
@@ -274,6 +299,10 @@ public class HTMLParser: NSObject {
         if Self.droppedElements.contains(name) {
           if !selfClosing && !Self.voidElements.contains(name) { i = Self.indexAfterClose(of: name, in: tokens, from: i) }
           continue
+        }
+        if let ended = Self.closesInTable[name], let table = stack.lastIndex(where: { $0.name == "table" }),
+           let open = stack[table...].firstIndex(where: { ended.contains($0.name) }) {
+          stack.removeSubrange(open...)
         }
         let node = createElement(name: name, attributes: attributes)
 
@@ -313,7 +342,7 @@ public class HTMLParser: NSObject {
         if inPre, stack.last?.name == "pre", i >= 2, case .openTag("pre", _, _) = tokens[i - 2] {
           if trimmed.hasPrefix("\r\n") { trimmed.removeFirst(2) } else if trimmed.hasPrefix("\n") { trimmed.removeFirst() }
         }
-        if trimmed.isEmpty && !text.isEmpty, let parent = stack.last,
+        if trimmed.isEmpty && !text.isEmpty, let parent = stack.last, !Self.tableParents.contains(parent.name),
            [Display.Block, Display.Inline, Display.InlineBlock].contains(parent.node.style.display) {
           trimmed = " "
         }
@@ -472,6 +501,11 @@ public class HTMLParser: NSObject {
     case "li":
       element = mason.createTextView(type: .Li)
 
+    case "table", "caption", "thead", "tbody", "tfoot", "tr", "td", "th", "col", "colgroup":
+      let part = mason.createView()
+      applyTableUaDefaults(part, name: name, attributes: attributes)
+      element = part
+
     // Self-closing / special elements
     case "br":
       element = mason.createBr()
@@ -538,6 +572,29 @@ public class HTMLParser: NSObject {
     let padding = style.padding
     style.padding = MasonRect(padding.top, padding.right, padding.bottom, MasonLengthPercentage.Points(40 * scale))
     style.listStyleType = ordered ? .Decimal : .Disc
+  }
+
+  /// The browser UA styles of the parts of a table, as in web.ts, and the columns and rows they span.
+  private func applyTableUaDefaults(_ view: MasonUIView, name: String, attributes: [String: String]) {
+    let style = view.node.style
+    applyDeclarations(Self.tableStyles[name] ?? "", to: style)
+    let isCell = name == "td" || name == "th"
+    let columns = Self.span(attributes[isCell ? "colspan" : name.hasPrefix("col") ? "span" : ""])
+    let toEnd = isCell && Int(attributes["rowspan"] ?? "") == 0
+    let rows = isCell ? (toEnd ? 255 : Self.span(attributes["rowspan"])) : 1
+    guard name == "table" || columns > 1 || rows > 1 else { return }
+    style.prepareMut()
+    if name == "table" {
+      style.setUInt8(StyleKeys.TABLE_FLAGS, style.getUInt8(StyleKeys.TABLE_FLAGS) | UInt8(StyleKeys.TABLE_CELLS_MIDDLE))
+    } else {
+      style.setUInt8(StyleKeys.COL_SPAN, UInt8(columns))
+      style.setUInt8(StyleKeys.ROW_SPAN, UInt8(rows))
+    }
+    style.setOrAppendState(StateKeys.tablePart)
+  }
+
+  private static func span(_ value: String?) -> Int {
+    return min(max(Int(value ?? "") ?? 1, 1), 254)
   }
 
   private func applyAttributes(_ attributes: [String: String], to element: MasonElement) {

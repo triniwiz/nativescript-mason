@@ -41,6 +41,7 @@
 		F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */; };
 		F1A0B0E14F20000100ABCDEF /* PositioningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */; };
 		F1A057AC4F20000100ABCDEF /* StackingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A057AC3F20000100ABCDEF /* StackingTests.swift */; };
+		F1A057AC4F20000100ABCD20 /* TableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A057AC3F20000100ABCD20 /* TableTests.swift */; };
 		F1A0B0E24F20000100ABCDEF /* OverflowHitTestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */; };
 		F1A0B0E34F20000100ABCDEF /* ButtonAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */; };
 		3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41561339005938EA8646AD34 /* FlexTextElementTests.swift */; };
@@ -59,6 +60,7 @@
 		F12BE0252F544160008C6B6B /* MasonShadowLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */; };
 		F12BE0252F544161008C6B6B /* MasonOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0242F544161008C6B6B /* MasonOutline.swift */; };
 		F12BE0352F544161008C6B6B /* MasonScrollSnap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0342F544161008C6B6B /* MasonScrollSnap.swift */; };
+		F12BE0412F544161008C6B6B /* TableBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0402F544161008C6B6B /* TableBackdrop.swift */; };
 		F12BE0352F544161008C6C01 /* MasonTextSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0342F544161008C6C01 /* MasonTextSelection.swift */; };
 		F12BE0352F544161008C6B7D /* MasonGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12BE0342F544161008C6B7C /* MasonGeometry.swift */; };
 		F134016D2ECE04CE00D6CFD9 /* Background.swift in Sources */ = {isa = PBXBuildFile; fileRef = F134016C2ECE04CB00D6CFD9 /* Background.swift */; };
@@ -227,6 +229,7 @@
 		F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputEventsTests.swift; sourceTree = "<group>"; };
 		F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositioningTests.swift; sourceTree = "<group>"; };
 		F1A057AC3F20000100ABCDEF /* StackingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackingTests.swift; sourceTree = "<group>"; };
+		F1A057AC3F20000100ABCD20 /* TableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableTests.swift; sourceTree = "<group>"; };
 		F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverflowHitTestTests.swift; sourceTree = "<group>"; };
 		F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonAccessibilityTests.swift; sourceTree = "<group>"; };
 		41561339005938EA8646AD34 /* FlexTextElementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlexTextElementTests.swift; sourceTree = "<group>"; };
@@ -245,6 +248,7 @@
 		F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonShadowLayer.swift; sourceTree = "<group>"; };
 		F12BE0242F544161008C6B6B /* MasonOutline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonOutline.swift; sourceTree = "<group>"; };
 		F12BE0342F544161008C6B6B /* MasonScrollSnap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonScrollSnap.swift; sourceTree = "<group>"; };
+		F12BE0402F544161008C6B6B /* TableBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableBackdrop.swift; sourceTree = "<group>"; };
 		F12BE0342F544161008C6C01 /* MasonTextSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonTextSelection.swift; sourceTree = "<group>"; };
 		F12BE0342F544161008C6B7C /* MasonGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonGeometry.swift; sourceTree = "<group>"; };
 		F134016C2ECE04CB00D6CFD9 /* Background.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Background.swift; sourceTree = "<group>"; };
@@ -447,6 +451,7 @@
 				F12BE0242F544160008C6B6B /* MasonShadowLayer.swift */,
 				F12BE0242F544161008C6B6B /* MasonOutline.swift */,
 				F12BE0342F544161008C6B6B /* MasonScrollSnap.swift */,
+				F12BE0402F544161008C6B6B /* TableBackdrop.swift */,
 				F12BE0342F544161008C6C01 /* MasonTextSelection.swift */,
 				F12BE0342F544161008C6B7C /* MasonGeometry.swift */,
 				F12BE0222F5425D0008C6B6B /* BoxShadowRenderer.swift */,
@@ -542,6 +547,7 @@
 				F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */,
 				F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */,
 				F1A057AC3F20000100ABCDEF /* StackingTests.swift */,
+				F1A057AC3F20000100ABCD20 /* TableTests.swift */,
 				F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */,
 				F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */,
 				41561339005938EA8646AD34 /* FlexTextElementTests.swift */,
@@ -896,6 +902,7 @@
 				F12BE0252F544160008C6B6B /* MasonShadowLayer.swift in Sources */,
 				F12BE0252F544161008C6B6B /* MasonOutline.swift in Sources */,
 				F12BE0352F544161008C6B6B /* MasonScrollSnap.swift in Sources */,
+				F12BE0412F544161008C6B6B /* TableBackdrop.swift in Sources */,
 				F12BE0352F544161008C6C01 /* MasonTextSelection.swift in Sources */,
 				F12BE0352F544161008C6B7D /* MasonGeometry.swift in Sources */,
 				F134016D2ECE04CE00D6CFD9 /* Background.swift in Sources */,
@@ -939,6 +946,7 @@
 				F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */,
 				F1A0B0E14F20000100ABCDEF /* PositioningTests.swift in Sources */,
 				F1A057AC4F20000100ABCDEF /* StackingTests.swift in Sources */,
+				F1A057AC4F20000100ABCD20 /* TableTests.swift in Sources */,
 				F1A0B0E24F20000100ABCDEF /* OverflowHitTestTests.swift in Sources */,
 				F1A0B0E34F20000100ABCDEF /* ButtonAccessibilityTests.swift in Sources */,
 				3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */,

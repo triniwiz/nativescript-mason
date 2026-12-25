@@ -5,10 +5,23 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 888;
+    inline constexpr uint32_t kStyleBufferSize = 896;
 
     inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
     inline constexpr int8_t kDisplayModeContents = 4; // display: contents
+    inline constexpr int8_t kTablePartTable = 1;
+    inline constexpr int8_t kTablePartHeaderGroup = 2;
+    inline constexpr int8_t kTablePartRowGroup = 3;
+    inline constexpr int8_t kTablePartFooterGroup = 4;
+    inline constexpr int8_t kTablePartRow = 5;
+    inline constexpr int8_t kTablePartCell = 6;
+    inline constexpr int8_t kTablePartCaption = 7;
+    inline constexpr int8_t kTablePartColumn = 8;
+    inline constexpr int8_t kTablePartColumnGroup = 9;
+    inline constexpr int8_t kTableCollapse = 1; // border-collapse: collapse
+    inline constexpr int8_t kTableCaptionBottom = 2; // caption-side: bottom
+    inline constexpr int8_t kTableFixed = 4; // table-layout: fixed
+    inline constexpr int8_t kTableCellsMiddle = 8; // cells without a vertical-align are centred, as in an HTML table
     inline constexpr int8_t kOutlineStyleAuto = 1;
     inline constexpr int8_t kOutlineStyleNone = 10; // written by the author; 0 is unset and keeps the focus ring
     inline constexpr int8_t kScrollSnapX = 1;
@@ -115,7 +128,7 @@ namespace mason_style_keys
     inline constexpr uint32_t kAlign = 175;
     inline constexpr uint32_t kBoxSizing = 176;
     inline constexpr uint32_t kOverflow = 177;
-    inline constexpr uint32_t kItemIsTable = 178;
+    inline constexpr uint32_t kTablePart = 178; // TABLE_PART_*, with a display of block
     inline constexpr uint32_t kItemIsReplaced = 179;
     inline constexpr uint32_t kDisplayMode = 180;
     inline constexpr uint32_t kForceInline = 181;
@@ -167,7 +180,8 @@ namespace mason_style_keys
     inline constexpr uint32_t kFontMetricsCapHeightOffset = 293; // f32 (293-296)
     inline constexpr uint32_t kVerticalAlignOffsetOffset = 297; // f32 (297-300)
     inline constexpr uint32_t kVerticalAlignIsPercentOffset = 301;
-    inline constexpr uint32_t kVerticalAlignEnumOffset = 302; // f32 (302-305)
+    inline constexpr uint32_t kVerticalAlignEnumOffset = 302;
+    inline constexpr uint32_t kVerticalAlignSet = 303; // written by the author
     inline constexpr uint32_t kFirstBaselineOffset = 306; // f32 (306-309)
     inline constexpr uint32_t kZIndex = 310; // i32 (310-313)
     inline constexpr uint32_t kItemIsList = 314;
@@ -367,6 +381,11 @@ namespace mason_style_keys
     inline constexpr uint32_t kScrollMarginRight = 872; // f32 (872-875)
     inline constexpr uint32_t kScrollMarginBottom = 876; // f32 (876-879)
     inline constexpr uint32_t kScrollMarginLeft = 880; // f32 (880-883)
+    inline constexpr uint32_t kTableFlags = 884; // TABLE_* bits
+    inline constexpr uint32_t kColSpan = 885; // 0 is 1
+    inline constexpr uint32_t kRowSpan = 886; // 0 is 1, 255 to the end of the row group
+    inline constexpr uint32_t kBorderSpacingX = 887; // f32 (887-890)
+    inline constexpr uint32_t kBorderSpacingY = 891; // f32 (891-894)
 }
 
 // Bit numbers of the 128-bit style dirty mask.
@@ -404,7 +423,7 @@ namespace mason_state_keys
     inline constexpr uint32_t kAlign = 29;
     inline constexpr uint32_t kBoxSizing = 30;
     inline constexpr uint32_t kOverflow = 31;
-    inline constexpr uint32_t kItemIsTable = 32;
+    inline constexpr uint32_t kTablePart = 32;
     inline constexpr uint32_t kItemIsReplaced = 33;
     inline constexpr uint32_t kDisplayMode = 34;
     inline constexpr uint32_t kForceInline = 35;

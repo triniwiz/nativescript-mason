@@ -66,6 +66,35 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
   }
 
   companion object {
+    private val TABLE_GROUPS = setOf("thead", "tbody", "tfoot")
+    private val TABLE_PARENTS = TABLE_GROUPS + setOf("table", "tr", "colgroup")
+    private val ENDED_BY_CELL = setOf("td", "th", "caption", "colgroup")
+    private val ENDED_BY_GROUP = TABLE_GROUPS + setOf("tr", "caption", "colgroup")
+
+    /** What each part of a table ends when it starts, up to the table it is in. */
+    private val CLOSES_IN_TABLE = mapOf(
+      "td" to ENDED_BY_CELL,
+      "th" to ENDED_BY_CELL,
+      "tr" to setOf("tr", "caption", "colgroup"),
+      "thead" to ENDED_BY_GROUP,
+      "tbody" to ENDED_BY_GROUP,
+      "tfoot" to ENDED_BY_GROUP,
+      "colgroup" to TABLE_GROUPS + setOf("caption", "colgroup"),
+    )
+
+    private val TABLE_STYLES = mapOf(
+      "table" to "display:table;border-spacing:2px",
+      "caption" to "display:table-caption;text-align:center",
+      "thead" to "display:table-header-group",
+      "tbody" to "display:table-row-group",
+      "tfoot" to "display:table-footer-group",
+      "tr" to "display:table-row",
+      "td" to "display:table-cell;padding:1px",
+      "th" to "display:table-cell;padding:1px;text-align:center;font-weight:bold",
+      "col" to "display:table-column",
+      "colgroup" to "display:table-column-group",
+    )
+
     // Single shared splitter reused for every space-delimited shorthand
     // (gap, inset, flex, grid-auto-flow, text-decoration, …).
     private val WHITESPACE = Regex("\\s+")
@@ -307,6 +336,13 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
             if (!token.selfClosing && token.name in RAW_TEXT_ELEMENTS) dropped++
             continue
           }
+          CLOSES_IN_TABLE[token.name]?.let { ended ->
+            val table = stack.indexOfLast { it.first == "table" }
+            if (table >= 0) {
+              val open = (table until stack.size).firstOrNull { stack[it].first in ended }
+              if (open != null) stack.subList(open, stack.size).clear()
+            }
+          }
           val node = createElement(token.name, token.attributes)
 
           val parent = stack.lastOrNull()
@@ -350,7 +386,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
           if (previous is Token.OpenTag && previous.name == "pre") {
             text = text.removePrefix("\r\n").removePrefix("\n")
           }
-          if (text.isEmpty() && token.content.isNotEmpty() && parent != null &&
+          if (text.isEmpty() && token.content.isNotEmpty() && parent != null && parent.first !in TABLE_PARENTS &&
             parent.second.style.display.let { it == Display.Block || it == Display.Inline || it == Display.InlineBlock }
           ) {
             text = " "
@@ -475,6 +511,22 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     }
   }
 
+  /** The browser UA styles of the parts of a table, as in web.ts, and the columns and rows they span. */
+  private fun applyTableUaDefaults(style: Style, name: String, attributes: Map<String, String>) {
+    applyDeclarations(TABLE_STYLES.getValue(name), style)
+    val isCell = name == "td" || name == "th"
+    when {
+      name == "table" -> style.centerCells()
+      isCell -> {
+        val toEnd = attributes["rowspan"]?.trim()?.toIntOrNull() == 0
+        style.setCellSpan(spanOf(attributes["colspan"]), if (toEnd) 255 else spanOf(attributes["rowspan"]))
+      }
+      name == "col" || name == "colgroup" -> style.setCellSpan(spanOf(attributes["span"]), 1)
+    }
+  }
+
+  private fun spanOf(value: String?): Int = (value?.trim()?.toIntOrNull() ?: 1).coerceIn(1, 254)
+
   private fun createElement(name: String, attributes: Map<String, String>): Node {
     val element: Element = when (name) {
       // Container / block-level elements
@@ -513,6 +565,9 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
       "ul" -> mason.createView(context).also { applyListUaDefaults(it, ordered = false) }
       "ol" -> mason.createView(context).also { applyListUaDefaults(it, ordered = true) }
       "li" -> mason.createTextView(context, TextType.Li)
+
+      "table", "caption", "thead", "tbody", "tfoot", "tr", "td", "th", "col", "colgroup" ->
+        mason.createView(context).also { applyTableUaDefaults(it.node.style, name, attributes) }
 
       // Self-closing / special elements
       "br" -> mason.createBr(context)

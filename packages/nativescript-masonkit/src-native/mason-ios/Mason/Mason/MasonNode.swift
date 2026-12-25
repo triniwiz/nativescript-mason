@@ -1082,6 +1082,9 @@ public class MasonNode: NSObject {
     if lineBox == 0 && (!TextEngine.isInlineTextType(type) || isAnonymous || isOwnParagraph) {
       lineBox = normalBlockLineHeight
     }
+    if view is MasonText && style.display == .Inline {
+      attrs[Constants.LINE_BOX_KEY] = lineBox > 0 ? lineBox : normalBlockLineHeight
+    }
     if lineBox > 0 {
       paragraphStyle.minimumLineHeight = lineBox
       paragraphStyle.maximumLineHeight = lineBox
@@ -1275,7 +1278,9 @@ extension MasonNode {
     guard !isAnonymous, MasonViewKind.isTextContainer(view), style.isValueInitialized else { return false }
     switch style.display {
     case .Flex, .InlineFlex, .Grid, .InlineGrid, .GridLanes, .InlineGridLanes: break
-    default: return false
+    default:
+      let part = style.getInt8(StyleKeys.TABLE_PART)
+      if part < StyleKeys.TABLE_PART_TABLE || part > StyleKeys.TABLE_PART_ROW { return false }
     }
     return author.contains { !($0 is MasonTextNode) && !($0.view is MasonBr.FakeView) }
   }

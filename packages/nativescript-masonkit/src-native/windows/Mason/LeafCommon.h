@@ -69,6 +69,8 @@ namespace mason_leaf
 
     // An available width asking a text leaf for its last baseline (mason-core BASELINE_QUERY).
     inline constexpr float kBaselineQuery = -4.0f;
+    // The available height of one for the first baseline instead.
+    inline constexpr float kFirstBaseline = -5.0f;
 
     // The known size, else the available space. XAML clamps DesiredSize to the constraint, so the
     // engine's -1 (min-content) and -2 (max-content) are measured unconstrained instead.

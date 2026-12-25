@@ -15,6 +15,12 @@ describe('parseHtml', () => {
     expect(parseHtml('<p>a<br>b<img src="x.png"/>c</p>')).toEqual([{ tag: 'p', attrs: {}, children: ['a', { tag: 'br', attrs: {}, children: [] }, 'b', { tag: 'img', attrs: { src: 'x.png' }, children: [] }, 'c'] }]);
   });
 
+  it('closes table parts implicitly', () => {
+    const shape = (nodes: any[]): string => nodes.map((n) => (typeof n === 'string' ? n : `${n.tag}(${shape(n.children)})`)).join(' ');
+    expect(shape(parseHtml('<table><caption>c<colgroup><col><thead><tr><th>a<th>b<tbody><tr><td>1<td><table><tr><td>x</table>2<tr><td>3<tfoot><tr><td>4</table>'))).toBe('table(caption(c) colgroup(col()) thead(tr(th(a) th(b))) tbody(tr(td(1) td(table(tr(td(x))) 2)) tr(td(3))) tfoot(tr(td(4))))');
+    expect(shape(parseHtml('<p>a<table><tr><td><p>b</table>'))).toBe('p(a) table(tr(td(p(b))))');
+  });
+
   it('closes an open p and li implicitly', () => {
     expect(parseHtml('<p>one<p>two').map((n) => (n as any).children)).toEqual([['one'], ['two']]);
     const list = parseHtml('<ul><li>a<li>b</ul>')[0] as any;

@@ -129,7 +129,7 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
         aboveOutDescent = outDescent
       }
       val line = LineScan.of(text, start, end)
-      if (line.hasBoxes) boxLineTop = top
+      if (line.hasBoxes || line.isMixed) boxLineTop = top
       return line
     }
 
@@ -191,10 +191,62 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
     var hasBoxes = false
       private set
 
+    /** Text of different line-heights shares the line, which makes room for them all. */
+    var isMixed = false
+      private set
+    /** The line's own line-height when it isn't [isMixed]: spans of the other lines are asked too. */
+    var lineHeight: LineHeightBox? = null
+      private set
+    private var above = 0f
+    private var below = 0f
+
+    /** The height of a mixed line, with [out] the metrics that put its baseline in place. */
+    fun mixedHeight(paint: TextPaint, out: Paint.FontMetricsInt): Float {
+      if (metricsPaint !== paint) {
+        metricsPaint = paint
+        measureMixed(paint)
+      }
+      out.ascent = -above.roundToInt()
+      out.descent = below.roundToInt()
+      out.top = out.ascent
+      out.bottom = out.descent
+      return above + below
+    }
+
+    private fun measureMixed(paint: TextPaint) {
+      above = 0f
+      below = 0f
+      val spanned = text as? Spanned ?: return
+      for (box in spanned.getSpans(start, end, LineHeightBox::class.java)) {
+        var i = maxOf(start, spanned.getSpanStart(box))
+        val last = minOf(end, spanned.getSpanEnd(box))
+        while (i < last) {
+          val next = spanned.nextSpanTransition(i, last, MetricAffectingSpan::class.java)
+          val spans = spanned.getSpans(i, next, MetricAffectingSpan::class.java)
+          if (spans.none { it is InlineBox }) {
+            runPaint.set(paint)
+            spans.forEach { it.updateMeasureState(runPaint) }
+            val font = runPaint.fontMetrics
+            val half = (box.heightOf(font, paint) - (font.descent - font.ascent)) / 2f
+            above = maxOf(above, half - font.ascent)
+            below = maxOf(below, half + font.descent)
+          }
+          i = next
+        }
+      }
+    }
+
     var boxAscent = 0
       private set
     var boxDescent = 0
       private set
+
+    fun growToFitBoxes(m: Paint.FontMetricsInt) {
+      m.ascent = minOf(m.ascent, boxAscent)
+      m.descent = maxOf(m.descent, boxDescent)
+      m.top = m.ascent
+      m.bottom = m.descent
+    }
 
     fun lineMetrics(paint: TextPaint, out: Paint.FontMetricsInt) {
       if (metricsPaint !== paint) {
@@ -240,7 +292,12 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
       hasBoxes = false
       boxAscent = 0
       boxDescent = 0
+      isMixed = false
+      lineHeight = null
       val spanned = text as? Spanned ?: return
+      val heights = spanned.getSpans(start, end, LineHeightBox::class.java)
+      lineHeight = heights.firstOrNull()
+      isMixed = heights.any { !it.isAsTallAs(heights[0]) }
       for (box in spanned.getSpans(start, end, InlineBox::class.java)) {
         hasBoxes = true
         boxAscent = minOf(boxAscent, box.ascent)
@@ -271,7 +328,16 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
     val descent: Int
   }
 
-  class FixedLineHeightSpan(private val heightDip: Float) : LineHeightSpan.WithDensity {
+  interface LineHeightBox {
+    fun heightOf(font: Paint.FontMetrics, paint: TextPaint): Float
+    fun isAsTallAs(other: LineHeightBox): Boolean
+  }
+
+  class FixedLineHeightSpan(private val heightDip: Float) : LineHeightSpan.WithDensity, LineHeightBox {
+    override fun heightOf(font: Paint.FontMetrics, paint: TextPaint) = heightDip * paint.density
+
+    override fun isAsTallAs(other: LineHeightBox) = other is FixedLineHeightSpan && other.heightDip == heightDip
+
     private val boxes = LineBoxes()
 
     override fun chooseHeight(
@@ -285,23 +351,26 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
     ) {
       val m = fm ?: return
       if (m.descent - m.ascent <= 0) return
-      val height = heightDip * (paint?.density ?: 1f)
       val line = boxes.enterLine(text, start, end, spanstartv, lineHeight)
-      if (paint != null) resetToTextMetrics(line, paint, m)
-      boxes.apply(m, spanstartv, lineHeight, height)
-      if (line.hasBoxes) growToFitBoxes(line, m)
+      apply(line, boxes, spanstartv, lineHeight, m, paint)
     }
 
-    private fun resetToTextMetrics(line: LineScan, paint: TextPaint, m: Paint.FontMetricsInt) {
+    internal fun apply(line: LineScan, boxes: LineBoxes, spanstartv: Int, v: Int, m: Paint.FontMetricsInt, paint: TextPaint?) {
+      val own = line.lineHeight
+      when {
+        line.isMixed && paint != null -> boxes.apply(m, spanstartv, v, line.mixedHeight(paint, m))
+        own is NormalLineHeightSpan && paint != null -> return own.apply(line, boxes, spanstartv, v, m, paint)
+        else -> {
+          if (paint != null) resetToTextMetrics(line, boxes, paint, m)
+          boxes.apply(m, spanstartv, v, ((own as? FixedLineHeightSpan)?.heightDip ?: heightDip) * (paint?.density ?: 1f))
+        }
+      }
+      if (line.hasBoxes) line.growToFitBoxes(m)
+    }
+
+    private fun resetToTextMetrics(line: LineScan, boxes: LineBoxes, paint: TextPaint, m: Paint.FontMetricsInt) {
       if (line.hasBoxes) paint.getFontMetricsInt(m)
       else if (boxes.afterBoxLine) line.lineMetrics(paint, m)
-    }
-
-    private fun growToFitBoxes(line: LineScan, m: Paint.FontMetricsInt) {
-      m.ascent = minOf(m.ascent, line.boxAscent)
-      m.descent = maxOf(m.descent, line.boxDescent)
-      m.top = m.ascent
-      m.bottom = m.descent
     }
 
     override fun chooseHeight(
@@ -318,7 +387,11 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
 
   /** line-height: normal: a single-font line gets its exact ascent + descent; mixed fonts keep StaticLayout's height. */
   class NormalLineHeightSpan(private val fontSizeDip: Float, private val typeface: android.graphics.Typeface?) :
-    LineHeightSpan.WithDensity {
+    LineHeightSpan.WithDensity, LineHeightBox {
+    override fun heightOf(font: Paint.FontMetrics, paint: TextPaint) = font.descent - font.ascent
+
+    override fun isAsTallAs(other: LineHeightBox) = other is NormalLineHeightSpan && other.fontSizeDip == fontSizeDip
+
     private val boxes = LineBoxes()
     private var density = 0f
     private var exact = 0f
@@ -354,10 +427,22 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
     ) {
       val m = fm ?: return
       if (m.descent - m.ascent <= 0 || fontSizeDip <= 0f || paint == null) return
-      resolve(paint)
       val line = boxes.enterLine(text, start, end, spanstartv, lineHeight)
+      apply(line, boxes, spanstartv, lineHeight, m, paint)
+    }
+
+    internal fun apply(line: LineScan, boxes: LineBoxes, spanstartv: Int, v: Int, m: Paint.FontMetricsInt, paint: TextPaint) {
+      val own = line.lineHeight
+      if (line.isMixed) {
+        boxes.apply(m, spanstartv, v, line.mixedHeight(paint, m))
+        if (line.hasBoxes) line.growToFitBoxes(m)
+        return
+      }
+      if (own is FixedLineHeightSpan) return own.apply(line, boxes, spanstartv, v, m, paint)
+      if (own is NormalLineHeightSpan && own !== this) return own.apply(line, boxes, spanstartv, v, m, paint)
+      resolve(paint)
       if (boxes.afterBoxLine) line.lineMetrics(paint, m) else boxes.restoreCarried(m)
-      boxes.apply(m, spanstartv, lineHeight, normalLineHeight(m.ascent, m.descent, intAscent, intDescent, exact))
+      boxes.apply(m, spanstartv, v, normalLineHeight(m.ascent, m.descent, intAscent, intDescent, exact))
     }
 
     override fun chooseHeight(

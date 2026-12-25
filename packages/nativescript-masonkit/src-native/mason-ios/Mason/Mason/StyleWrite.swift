@@ -70,5 +70,9 @@ public enum StyleWrite {
     public static let SCROLL_MARGIN_RIGHT: UInt8 = 65
     public static let SCROLL_MARGIN_BOTTOM: UInt8 = 66
     public static let SCROLL_MARGIN_LEFT: UInt8 = 67
+    public static let BORDER_COLLAPSE: UInt8 = 68
+    public static let BORDER_SPACING: UInt8 = 69
+    public static let CAPTION_SIDE: UInt8 = 70
+    public static let TABLE_LAYOUT: UInt8 = 71
   }
 }

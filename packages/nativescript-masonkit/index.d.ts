@@ -31,7 +31,7 @@ export type SizeLength = { width: Length; height: Length };
 
 export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
-export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents';
+export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents' | 'table' | 'inline-table' | 'table-header-group' | 'table-row-group' | 'table-footer-group' | 'table-row' | 'table-cell' | 'table-caption' | 'table-column' | 'table-column-group';
 
 export type MixBlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 
@@ -213,6 +213,14 @@ declare module '@nativescript/core/ui/styling/style' {
     scrollMarginBlock: string | number;
     scrollMarginBlockStart: string | number;
     scrollMarginBlockEnd: string | number;
+    /** `collapse` shares the borders between a table's cells, which then have no spacing. */
+    borderCollapse: 'separate' | 'collapse';
+    /** The space between a table's columns, and its rows when there are two values. */
+    borderSpacing: string | number;
+    /** Set on the table or its caption. */
+    captionSide: 'top' | 'bottom';
+    /** `fixed` sizes a table's columns from its first row and columns, without looking at the content. */
+    tableLayout: 'auto' | 'fixed';
     /** `<property> <duration> <timing function> <delay>`, comma separated. */
     transition: string;
     transitionProperty: string;
@@ -373,6 +381,14 @@ interface Style {
   scrollMarginBlock: string | number;
   scrollMarginBlockStart: string | number;
   scrollMarginBlockEnd: string | number;
+  /** `collapse` shares the borders between a table's cells, which then have no spacing. */
+  borderCollapse: 'separate' | 'collapse';
+  /** The space between a table's columns, and its rows when there are two values. */
+  borderSpacing: string | number;
+  /** Set on the table or its caption. */
+  captionSide: 'top' | 'bottom';
+  /** `fixed` sizes a table's columns from its first row and columns, without looking at the content. */
+  tableLayout: 'auto' | 'fixed';
   /** `<property> <duration> <timing function> <delay>`, comma separated. */
   transition: string;
   transitionProperty: string;
@@ -520,6 +536,14 @@ interface IViewBase {
   scrollMarginBlock: string | number;
   scrollMarginBlockStart: string | number;
   scrollMarginBlockEnd: string | number;
+  /** `collapse` shares the borders between a table's cells, which then have no spacing. */
+  borderCollapse: 'separate' | 'collapse';
+  /** The space between a table's columns, and its rows when there are two values. */
+  borderSpacing: string | number;
+  /** Set on the table or its caption. */
+  captionSide: 'top' | 'bottom';
+  /** `fixed` sizes a table's columns from its first row and columns, without looking at the content. */
+  tableLayout: 'auto' | 'fixed';
   /** `<property> <duration> <timing function> <delay>`, comma separated. */
   transition: string;
   transitionProperty: string;

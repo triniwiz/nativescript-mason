@@ -229,6 +229,16 @@ export const displayProperty = new CssProperty<Style, Display>({
       case 'grid-lanes':
       case 'inline-grid-lanes':
       case 'contents':
+      case 'table':
+      case 'inline-table':
+      case 'table-header-group':
+      case 'table-row-group':
+      case 'table-footer-group':
+      case 'table-row':
+      case 'table-cell':
+      case 'table-caption':
+      case 'table-column':
+      case 'table-column-group':
         return value;
       // The legacy boxes `line-clamp` utilities ask for.
       case '-webkit-box':
@@ -1994,10 +2004,10 @@ export const textOverFlowProperty = new CssProperty<Style, 'clip' | 'ellipsis' |
   },
 });
 
+// No defaultValue: `baseline` must still reach a cell in a table that centres them.
 export const verticalAlignProperty = new CssProperty<Style, VerticalAlign>({
   name: 'verticalAlign',
   cssName: 'vertical-align',
-  defaultValue: 'baseline',
   valueChanged: (target, oldValue, newValue) => {
     if (newValue && appliedInSetNative(target, verticalAlignProperty)) return;
     const view = getViewStyle(target.viewRef);
@@ -3308,16 +3318,16 @@ const borderColorLogicalLonghands = logicalBoxGroup('sides', borderColorLonghand
 export const radiusLogicalLonghands = logicalBoxGroup('corners', radiusLonghands, ['border-start-start-radius', 'border-start-end-radius', 'border-end-end-radius', 'border-end-start-radius'], 0);
 export const overflowLogicalLonghands = logicalBoxGroup('axes', [overflowXProperty, overflowYProperty], ['overflow-inline', 'overflow-block'], 'visible');
 
-function scrollSnapLonghand(cssName: string) {
+function writtenLonghand(cssName: string) {
   const property = new CssProperty<Style, string>({ name: toCamelCase(cssName), cssName });
   property.register(Style);
   return property;
 }
-const physicalSides = (prefix: string) => ['top', 'right', 'bottom', 'left'].map((side) => scrollSnapLonghand(`${prefix}-${side}`));
+const physicalSides = (prefix: string) => ['top', 'right', 'bottom', 'left'].map((side) => writtenLonghand(`${prefix}-${side}`));
 const scrollPaddingLonghands = physicalSides('scroll-padding');
 const scrollMarginLonghands = physicalSides('scroll-margin');
 /** Written to the element's style as they are, in setNative (common.ts). */
-export const scrollSnapLonghands = [...['scroll-snap-type', 'scroll-snap-align', 'scroll-snap-stop'].map(scrollSnapLonghand), ...scrollPaddingLonghands, ...scrollMarginLonghands];
+export const writtenLonghands = [...['scroll-snap-type', 'scroll-snap-align', 'scroll-snap-stop', 'border-collapse', 'border-spacing', 'caption-side', 'table-layout'].map(writtenLonghand), ...scrollPaddingLonghands, ...scrollMarginLonghands];
 const scrollPaddingLogicalLonghands = logicalBoxGroup('sides', scrollPaddingLonghands, sideNames('scroll-padding', ''), 'auto') as unknown as Sides;
 const scrollMarginLogicalLonghands = logicalBoxGroup('sides', scrollMarginLonghands, sideNames('scroll-margin', ''), 0) as unknown as Sides;
 

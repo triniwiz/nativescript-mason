@@ -23,12 +23,13 @@ The heading and paragraph are blocks. Inside the paragraph, the text, `<b>` and 
 | `inline-block` | An atomic inline box: sits in a line like text, sized and padded like a block |
 | `flex`, `inline-flex` | [Flex container](/styling/flexbox), block-level or inline-level |
 | `grid`, `inline-grid` | [Grid container](/styling/grid), block-level or inline-level |
+| `table`, `inline-table`, `table-row`, `table-cell`, ... | [Tables](/styling/tables) and their parts |
 | `contents` | No box of its own: the children lay out as children of the parent |
 | `none` | Not laid out or drawn |
 
 An element with `display: contents` draws no background, border or shadow, ignores its size, padding and margin, and lets touches through to what's beneath; its children behave as usual and still inherit from it. A text element has to draw its text somewhere, so there `contents` acts as `inline`.
 
-`flow-root`, `list-item` and `table` values aren't supported. Lists draw their markers without `list-item`; see [Lists](/elements/lists).
+`flow-root` and `list-item` aren't supported. Lists draw their markers without `list-item`; see [Lists](/elements/lists).
 
 ## Inline flow
 

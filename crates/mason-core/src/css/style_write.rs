@@ -5,6 +5,7 @@ use super::decoration;
 use super::outline;
 use super::scroll_snap;
 use super::style_write_keys::property;
+use super::table;
 use crate::style::arena::STYLE_BUFFER_SIZE;
 use crate::style::StyleKeys;
 
@@ -54,6 +55,7 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
         property::SCROLL_SNAP_TYPE..=property::SCROLL_MARGIN_LEFT => {
             scroll_snap::apply(prop, css, basis, buf)
         }
+        property::BORDER_COLLAPSE..=property::TABLE_LAYOUT => table::apply(prop, css, basis, buf),
         _ => box_values::apply(prop, css, basis, current_argb, buf),
     }
 }

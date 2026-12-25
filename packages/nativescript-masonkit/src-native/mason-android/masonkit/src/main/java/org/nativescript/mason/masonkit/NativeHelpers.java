@@ -125,6 +125,10 @@ public class NativeHelpers {
   @CriticalNative
   static native long nativeNodeInlineMargins(long mason, long node, float basis, boolean vertical);
 
+  // A table track's cells as x, y, width and height; null when its background fills its box.
+  @FastNative
+  static native float[] nativeNodeTableBackdrop(long mason, long node);
+
   // How far a sticky box laid out at (x, y) in the scroller is held, packed as the scroll offsets are.
   @CriticalNative
   static native long nativeNodeStickyShift(

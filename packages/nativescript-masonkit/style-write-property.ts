@@ -70,4 +70,8 @@ export const enum StyleWriteProperty {
   ScrollMarginRight = 65,
   ScrollMarginBottom = 66,
   ScrollMarginLeft = 67,
+  BorderCollapse = 68,
+  BorderSpacing = 69,
+  CaptionSide = 70,
+  TableLayout = 71,
 }

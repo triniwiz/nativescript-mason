@@ -284,6 +284,15 @@ impl Element {
         !self.kind().is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
     }
 
+    /// Where a table's row or column paints its background; see `Mason::table_backdrop`.
+    pub fn table_backdrop(&self) -> Option<Vec<graphene::Rect>> {
+        if self.style().i8(StyleKeys::TABLE_PART) <= mason_core::style::TABLE_PART_TABLE {
+            return None;
+        }
+        let cells = engine::mason().table_backdrop(self.node_id()?)?;
+        Some(cells.iter().map(|[x, y, w, h]| graphene::Rect::new(*x, *y, *w, *h)).collect())
+    }
+
     pub fn set_pointer_events(&self, value: i32) {
         self.imp().pointer_events.set(value);
     }

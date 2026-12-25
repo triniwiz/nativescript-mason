@@ -272,6 +272,18 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   }
 
   private func layerPaint() -> LayerPaint? {
+    if let cells = style.tableBackdrop() {
+      // Gradients and images are drawn, clipped to the cells.
+      guard style.mBackground.layers.isEmpty else { return nil }
+      var paint = LayerPaint()
+      let color = style.resolvedBackgroundColor
+      if color != 0, !cells.isEmpty {
+        let path = CGMutablePath()
+        path.addRects(cells)
+        paint.sides = [(UIColor.cgColorFromARGB(color), path)]
+      }
+      return paint
+    }
     if _cachedHasFilter || hasListMarkers || style.hasBorderImage { return nil }
     if _cachedHasBoxShadow && style.boxShadows.contains(where: { $0.inset }) { return nil }
     var paint = LayerPaint()
@@ -427,6 +439,8 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     guard let context = UIGraphicsGetCurrentContext() else {
       return
     }
+
+    if style.drawTableBackdrop(on: self, in: context) { return }
 
     style.mBorderRender.resolve(for: bounds)
     let hasRadii = style.mBorderRender.hasRadii()

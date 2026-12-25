@@ -90,6 +90,9 @@ mod scratch {
 }
 
 use scratch::ScratchVec;
+
+// Runs are measured one by one; their sum can end up a hair wider than the whole line.
+const WRAP_SLACK: f32 = 0.05;
 scratch::pooled!(LineItem, Line, PreparedItem, Id, (Id, f32, f32));
 
 /// Represents an item in a line during inline layout
@@ -597,7 +600,7 @@ impl InlineFormattingContext {
     fn would_overflow(&self, width: f32) -> bool {
         !self.current_line.is_empty()
             && self.available_width.is_finite()
-            && self.current_line.total_width() + width > self.available_width
+            && self.current_line.total_width() + width > self.available_width + WRAP_SLACK
     }
 
     fn wrap_line(&mut self) {
@@ -629,7 +632,7 @@ impl InlineFormattingContext {
         // have a finite available width, split it across multiple lines so
         // that a single measured run cannot create a single giant line.
         if self.available_width.is_finite()
-            && width > self.available_width
+            && width > self.available_width + WRAP_SLACK
             && self.available_width > 0.0
         {
             let mut remaining = width;
@@ -1140,10 +1143,57 @@ impl Tree {
         self.box_baseline(child_id).unwrap_or(0.0)
     }
 
+    /// Distance from the top of a box `size` big to its first baseline, which flex and grid items
+    /// and table cells line up on. `basis` is the width its percentages resolve against.
+    pub(crate) fn first_baseline(
+        &self,
+        id: Id,
+        size: Size<f32>,
+        basis: Option<f32>,
+    ) -> Option<f32> {
+        let node = &self.nodes()[id];
+        let style = node.style();
+        if style.table_part() == crate::style::TABLE_PART_TABLE {
+            return Some(size.height - node.baseline());
+        }
+        let inner = self.inner();
+        let children = inner.boxes(id);
+        let is_leaf = children.map_or(true, Vec::is_empty);
+        if node.has_measure && (node.is_text_container() || is_leaf) {
+            let padding = style.get_padding().resolve_or_zero(basis, resolve_calc);
+            let border = style.get_border().resolve_or_zero(None, resolve_calc);
+            let top = padding.top + border.top;
+            let content = Size {
+                width: size.width - padding.left - padding.right - border.left - border.right,
+                height: size.height - top - padding.bottom - border.bottom,
+            };
+            let measure = self.node_data().get(id)?.copy_measure();
+            if let Some(baseline) = measure.first_baseline(content) {
+                return Some(top + baseline);
+            }
+        }
+        children?.iter().find_map(|&child| {
+            let node = &self.nodes()[child];
+            let style = node.style();
+            let layout = &node.unrounded_layout;
+            if style.get_display() == Display::None
+                || style.get_position().is_out_of_flow()
+                || layout.size.height <= 0.0
+            {
+                return None;
+            }
+            let baseline = self.first_baseline(child, layout.size, Some(size.width))?;
+            Some(layout.location.y + baseline)
+        })
+    }
+
     fn box_baseline(&self, id: Id) -> Option<f32> {
         let node = &self.nodes()[id];
         let style = node.style();
         let layout = &node.unrounded_layout;
+        if style.table_part() == crate::style::TABLE_PART_TABLE {
+            return Some(node.baseline());
+        }
         let leaf_baseline = || {
             let top = layout.padding.top + layout.border.top;
             let content = taffy::Size {
@@ -1735,19 +1785,20 @@ impl Tree {
 
         // For text containers with measure functions, use the measure function
         // This allows native platforms to measure text. An inline-flex or inline-grid
-        // box with children still needs flex/grid layout in the DisplayMode::Box path below.
-        let is_flex_or_grid_box = matches!(
-            self.nodes()[child_id].style().display_mode(),
-            DisplayMode::Box
-        ) && matches!(
-            self.nodes()[child_id].style().get_display(),
-            Display::Flex | Display::Grid | Display::GridLanes
-        ) && self
-            .inner()
-            .boxes(child_id)
-            .is_some_and(|c| !c.is_empty());
+        // or inline-table box with children is laid out in the DisplayMode::Box path below.
+        let lays_out_items = {
+            let inner = self.inner();
+            let style = inner.nodes[child_id].style();
+            style.display_mode() == DisplayMode::Box
+                && (style.table_part() == crate::style::TABLE_PART_TABLE
+                    || matches!(
+                        style.get_display(),
+                        Display::Flex | Display::Grid | Display::GridLanes
+                    ))
+                && inner.boxes(child_id).is_some_and(|c| !c.is_empty())
+        };
 
-        if is_text_container && has_measure && !is_flex_or_grid_box {
+        if is_text_container && has_measure && !lays_out_items {
             // First, measure all children of this text container
             let (abs_grandchild_ids, grandchild_ids): (Vec<Id>, Vec<Id>) = self
                 .inner()
@@ -2173,7 +2224,9 @@ impl Tree {
         // margins).  Without this, block children in mixed-content containers
         // would shrink-to-fit like inline-blocks.
         let child_style = self.nodes()[child_id].style().clone();
-        let child_width_auto = child_style.width().is_auto();
+        // A table is as wide as its content needs.
+        let is_table = child_style.table_part() == crate::style::TABLE_PART_TABLE;
+        let child_width_auto = child_style.width().is_auto() && !is_table;
         let stretched_width = if child_width_auto {
             if let AvailableSpace::Definite(avail) = available_width {
                 let child_margin = child_style
@@ -2216,7 +2269,7 @@ impl Tree {
         }
 
         if let AvailableSpace::Definite(value) = available_width {
-            if layout.size.width > value {
+            if layout.size.width > value && !is_table {
                 layout.size.width = value;
             }
             // Don't clamp content_size for scroll/auto/hidden overflow containers —
@@ -2851,6 +2904,7 @@ impl Tree {
                         }
                     }
                 }
+                self.leave_captions_out(placements.iter().map(|p| p.0));
             } else {
                 drop(segments);
                 drop(nd);
@@ -3167,6 +3221,7 @@ impl Tree {
                 }
             }
         }
+        self.leave_captions_out(placements.iter().map(|p| p.0));
 
         // For scroll/overflow containers, ensure content_size reflects the true
         // content extent from IFC, not the clamped layout size. This is critical

@@ -1643,6 +1643,27 @@ pub extern "C" fn mason_node_inline_margins(
     }
 }
 
+/// Where a row, row group or column of a table with space between its cells paints its background:
+/// `x, y, width, height` in its box for each of up to `capacity` cells. Returns how many there are,
+/// -1 when it paints all of its box.
+#[no_mangle]
+pub extern "C" fn mason_node_table_backdrop(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    out: *mut f32,
+    capacity: usize,
+) -> i32 {
+    if mason.is_null() || node.is_null() || (out.is_null() && capacity != 0) {
+        return -1;
+    }
+    let cells = unsafe { (*mason).0.table_backdrop((*node).0.id()) };
+    let Some(cells) = cells else { return -1 };
+    for (i, cell) in cells.iter().take(capacity).enumerate() {
+        unsafe { std::ptr::copy_nonoverlapping(cell.as_ptr(), out.add(i * 4), 4) };
+    }
+    cells.len() as i32
+}
+
 /// How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
 /// without the scrolling, once that is scrolled to the offset. `port` as for snapping.
 #[no_mangle]

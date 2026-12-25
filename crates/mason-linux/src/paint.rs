@@ -452,44 +452,21 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         crate::backdrop::paint(el, s, g, &css.backdrop);
     }
 
-    let has_blends = css.layers.iter().any(|l| l.blend != 0);
-    if has_blends {
-        // Kept from what is around the box.
-        s.push_opacity(1.0);
-        begin_blends(s, css.layers.iter().rev().map(|l| l.blend));
-    }
-    let bg = style.u32(StyleKeys::BACKGROUND_COLOR);
-    let color_clip = css.layers.last().map_or(0, |l| l.clip.min(2));
-    if bg >> 24 != 0 && !crate::input::draws_native_mark(el) {
-        let area = g.area(color_clip);
-        push_clip(s, &area, g.is_rounded());
-        s.append_color(&rgba(bg), area.bounds());
-        s.pop();
-    }
-    if let Some(brush) = &css.brush {
-        push_clip(s, &outline, g.is_rounded());
-        draw_image(
-            el,
-            s,
-            brush,
-            *outline.bounds(),
-            css.brush_fit,
-            css.brush_align,
-        );
-        s.pop();
-    }
-    // the first layer is on top
-    for layer in css.layers.iter().rev() {
-        match layer.blend {
-            0 => paint_layer(el, s, layer, g),
-            mode => blended(s, mode, |s| paint_layer(el, s, layer, g)),
+    // Behind the cells of a table's row or column, which has no border then.
+    let paints = style.u32(StyleKeys::BACKGROUND_COLOR) >> 24 != 0 || !css.layers.is_empty() || g.border != [0.0; 4];
+    let cells = paints.then(|| el.table_backdrop()).flatten();
+    match &cells {
+        Some(cells) => {
+            for cell in cells {
+                s.push_clip(cell);
+                paint_background(el, s, g, &css, Some(cell));
+                s.pop();
+            }
         }
-    }
-    if has_blends {
-        s.pop();
+        None => paint_background(el, s, g, &css, None),
     }
 
-    for shadow in css.shadows.iter().filter(|sh| sh.inset) {
+    for shadow in css.shadows.iter().filter(|sh| sh.inset && cells.is_none()) {
         s.append_inset_shadow(
             &g.padding_box(),
             &rgba(shadow.argb),
@@ -500,6 +477,7 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         );
     }
     match &css.border_image {
+        _ if cells.is_some() => {}
         Some(ns) => crate::mask::draw_nine_slice(el, ns, g, &mut crate::mask::GskPainter { el, s }),
         None => paint_border(s, &style, g),
     }
@@ -526,6 +504,54 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     }
     crate::scroll::snapshot_indicators(el, s, g);
     for _ in 0..pushes {
+        s.pop();
+    }
+}
+
+/// The background color and layers, or the part of them behind a table `cell`.
+fn paint_background(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry, css: &crate::css::CssState, cell: Option<&graphene::Rect>) {
+    let style = el.style();
+    let outline = g.border_box();
+    let has_blends = css.layers.iter().any(|l| l.blend != 0);
+    if has_blends {
+        // Kept from what is around the box.
+        s.push_opacity(1.0);
+        begin_blends(s, css.layers.iter().rev().map(|l| l.blend));
+    }
+    let bg = style.u32(StyleKeys::BACKGROUND_COLOR);
+    let color_clip = css.layers.last().map_or(0, |l| l.clip.min(2));
+    if bg >> 24 != 0 && !crate::input::draws_native_mark(el) {
+        match cell {
+            // A cell that spans reaches out of the box.
+            Some(cell) => s.append_color(&rgba(bg), cell),
+            None => {
+                let area = g.area(color_clip);
+                push_clip(s, &area, g.is_rounded());
+                s.append_color(&rgba(bg), area.bounds());
+                s.pop();
+            }
+        }
+    }
+    if let Some(brush) = &css.brush {
+        push_clip(s, &outline, g.is_rounded());
+        draw_image(
+            el,
+            s,
+            brush,
+            *outline.bounds(),
+            css.brush_fit,
+            css.brush_align,
+        );
+        s.pop();
+    }
+    // the first layer is on top
+    for layer in css.layers.iter().rev() {
+        match layer.blend {
+            0 => paint_layer(el, s, layer, g),
+            mode => blended(s, mode, |s| paint_layer(el, s, layer, g)),
+        }
+    }
+    if has_blends {
         s.pop();
     }
 }

@@ -61,6 +61,17 @@ describe('the element registry', () => {
     'ul',
     'ol',
     'li',
+    // tables
+    'table',
+    'caption',
+    'thead',
+    'tbody',
+    'tfoot',
+    'tr',
+    'td',
+    'th',
+    'col',
+    'colgroup',
     // phrasing
     'span',
     'a',

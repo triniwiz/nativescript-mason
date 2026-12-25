@@ -61,6 +61,24 @@ class ViewUtils {
       if (style.mBackground?.hasTextClip == true) view.invalidate()
     }
 
+    /** The background of a table's row or column, behind each of its [cells]; it has no border. */
+    private fun drawTableBackdrop(
+      view: android.view.View, canvas: Canvas, style: Style, cells: FloatArray, boxDx: Float, boxDy: Float
+    ) {
+      val background = style.mBackground ?: return
+      if (background.color == null && background.layers.isEmpty()) return
+      for (i in cells.indices step 4) canvas.withSave {
+        canvas.translate(boxDx, boxDy)
+        val (x, y) = cells[i] to cells[i + 1]
+        canvas.clipRect(x, y, x + cells[i + 2], y + cells[i + 3])
+        // A cell that spans reaches out of the box.
+        background.color?.let(canvas::drawColor)
+        if (background.layers.isNotEmpty()) {
+          drawBackgroundLayers(view, canvas, style, background, view.width.toFloat(), view.height.toFloat(), boxDx, boxDy, TextClipPass.ALL)
+        }
+      }
+    }
+
     /** The background color and layers in [pass], bottom layer first, each clipped to its box. */
     internal fun drawBackgroundLayers(
       view: android.view.View,
@@ -240,6 +258,13 @@ class ViewUtils {
         superDraw(canvas)
         return
       }
+      style.tableBackdrop()?.let { cells ->
+        drawTableBackdrop(view, canvas, style, cells, boxDx, boxDy)
+        beforeChildren?.invoke(canvas)
+        superDraw(canvas)
+        return
+      }
+
       if (borderless) style.mBorderRenderer.updateCache(width, height)
 
       val boxSave = canvas.save()

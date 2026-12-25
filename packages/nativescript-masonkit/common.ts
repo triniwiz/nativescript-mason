@@ -87,7 +87,7 @@ import {
   gridLanesDirectionProperty,
   fitToleranceProperty,
   orderProperty,
-  scrollSnapLonghands,
+  writtenLonghands,
   gridAutoRowsProperty,
   gridColumnEndProperty,
   gridColumnProperty,
@@ -4348,7 +4348,7 @@ for (const { property, group, slot, physical } of logicalLonghands) {
 }
 
 // Logical borders, corners and overflow: see logical-boxes.ts.
-for (const property of scrollSnapLonghands) {
+for (const property of writtenLonghands) {
   (ViewBase.prototype as any)[property.setNative] = function (this: any, value: unknown) {
     const style = this._styleHelper;
     if (style) style[property.name] = value;

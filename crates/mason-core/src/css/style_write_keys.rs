@@ -70,4 +70,8 @@ pub mod property {
     pub const SCROLL_MARGIN_RIGHT: u8 = 65;
     pub const SCROLL_MARGIN_BOTTOM: u8 = 66;
     pub const SCROLL_MARGIN_LEFT: u8 = 67;
+    pub const BORDER_COLLAPSE: u8 = 68;
+    pub const BORDER_SPACING: u8 = 69;
+    pub const CAPTION_SIDE: u8 = 70;
+    pub const TABLE_LAYOUT: u8 = 71;
 }

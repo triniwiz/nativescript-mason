@@ -1,4 +1,4 @@
-use crate::node::BASELINE_QUERY;
+use crate::node::{BASELINE_QUERY, FIRST_BASELINE};
 use taffy::{AvailableSpace, Size};
 
 const UNBOUNDED: f32 = 1_000_000.0;
@@ -495,8 +495,8 @@ impl PreparedText {
         }
     }
 
-    /// TextView.baselineFromTop: the last line's baseline in a content box `content` big.
-    fn baseline_from_top(&self, content: Size<Option<f32>>) -> f32 {
+    /// TextView.baselineFromTop: the first or last line's baseline in a content box `content` big.
+    fn baseline_from_top(&self, content: Size<Option<f32>>, first: bool) -> f32 {
         let width = content
             .width
             .filter(|&w| ceil_constraint(w) > 0.0)
@@ -519,13 +519,17 @@ impl PreparedText {
             }
             _ => shift,
         };
-        offset + lines.last().map_or(0, |line| line.baseline) as f32
+        let line = if first { lines.first() } else { lines.last() };
+        offset + line.map_or(0, |line| line.baseline) as f32
     }
 
     pub fn measure(&self, known: Size<Option<f32>>, available: Size<AvailableSpace>) -> Size<f32> {
         if available.width == AvailableSpace::Definite(BASELINE_QUERY) {
             return Size {
-                width: self.baseline_from_top(known),
+                width: self.baseline_from_top(
+                    known,
+                    available.height == AvailableSpace::Definite(FIRST_BASELINE),
+                ),
                 height: BASELINE_QUERY,
             };
         }
