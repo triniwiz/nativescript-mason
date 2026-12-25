@@ -575,7 +575,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       TEXT_TRANSFORM or DECORATION_LINE or DECORATION_COLOR or DECORATION_STYLE or DECORATION_THICKNESS or
       LETTER_SPACING or TEXT_JUSTIFY or BACKGROUND_COLOR or LINE_HEIGHT or
       TEXT_ALIGN or TEXT_OVERFLOW or TEXT_SHADOWS or
-      WORD_SPACING or WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or
+      WORD_SPACING or DIRECTION or WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or
       TEXT_INDENT or LINE_CLAMP or TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT or TEXT_SPACING_TRIM
 
     /**
@@ -586,7 +586,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val TEXT_LAYOUT: StateKeys = FONT_SIZE or FONT_WEIGHT or FONT_STYLE or FONT_FAMILY or
       FONT_VARIANT_NUMERIC or TEXT_WRAP or WHITE_SPACE or TEXT_TRANSFORM or LETTER_SPACING or
       TEXT_JUSTIFY or LINE_HEIGHT or TEXT_ALIGN or TEXT_OVERFLOW or WORD_SPACING or
-      WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or TEXT_INDENT or LINE_CLAMP or
+      DIRECTION or WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or TEXT_INDENT or LINE_CLAMP or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT or TEXT_SPACING_TRIM
 
     /**
@@ -615,7 +615,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       MAX_CONTENT_HEIGHT or ORDER or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
       SCROLL_SNAP or TEXT_LAYOUT
 
-    val TREE_HINTS: StateKeys = FLOAT or DISPLAY_MODE or ORDER or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
+    val TREE_HINTS: StateKeys = DIRECTION or FLOAT or DISPLAY_MODE or ORDER or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT
 
     fun hasFlag(low: Long, high: Long, flag: StateKeys): Boolean =
@@ -4823,6 +4823,7 @@ class Style internal constructor(@Transient internal var node: Node) {
   private var memoStamp = 0
   private var memoMask = 0
   private var memoWritingMode: Byte = 0
+  private var memoDirection = Direction.Inherit
   private var memoUnicodeBidi: Byte = 0
   private var memoHyphens: Byte = 0
   private var memoTextOrientation: Byte = 0
@@ -5506,6 +5507,56 @@ class Style internal constructor(@Transient internal var node: Node) {
 
   internal val resolvedWordSpacingType: Byte
     get() = values.get(StyleKeys.WORD_SPACING_TYPE)
+
+  /** The element's direction: its own, else the nearest ancestor's. Inherit when none sets one. */
+  internal val resolvedDirection: Direction
+    get() {
+      if (memoHas(MEMO_DIRECTION)) return memoDirection
+      val own = direction
+      val value = if (own == Direction.Inherit) parentStyleWithTextValues?.resolvedDirection ?: own else own
+      memoDirection = value
+      memoPut(MEMO_DIRECTION)
+      return value
+    }
+
+  internal val isRightToLeft: Boolean
+    get() = resolvedDirection == Direction.RTL
+
+  /** Whether the box's content starts at its right and scrolls to the left. */
+  internal val scrollsFromRight: Boolean
+    get() = resolvedWritingMode.toInt().let { if (it == 0) isRightToLeft else it == 1 }
+
+  /** The direction of a control's text; its first strong character decides when no element sets one. */
+  internal val controlTextDirection: Int
+    get() = when (resolvedDirection) {
+      Direction.RTL -> android.view.View.TEXT_DIRECTION_RTL
+      Direction.LTR -> android.view.View.TEXT_DIRECTION_LTR
+      else -> android.view.View.TEXT_DIRECTION_FIRST_STRONG
+    }
+
+  /** The side a control's text starts at, as a horizontal gravity. */
+  internal val controlGravity: Int
+    get() {
+      val start = if (isRightToLeft) android.view.Gravity.RIGHT else android.view.Gravity.START
+      val end = if (isRightToLeft) android.view.Gravity.LEFT else android.view.Gravity.END
+      return when (resolvedTextAlign) {
+        TextAlign.Center -> android.view.Gravity.CENTER_HORIZONTAL
+        TextAlign.Left -> if (isRightToLeft) end else start
+        TextAlign.Right -> if (isRightToLeft) start else end
+        TextAlign.End -> end
+        else -> start
+      }
+    }
+
+  /** text-align as StaticLayout takes it: relative to the paragraph's direction. */
+  internal val layoutAlignment: android.text.Layout.Alignment
+    get() = when (resolvedTextAlign) {
+      TextAlign.Left -> if (isRightToLeft) android.text.Layout.Alignment.ALIGN_OPPOSITE else android.text.Layout.Alignment.ALIGN_NORMAL
+      TextAlign.Right -> if (isRightToLeft) android.text.Layout.Alignment.ALIGN_NORMAL else android.text.Layout.Alignment.ALIGN_OPPOSITE
+      TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
+      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
+      else -> android.text.Layout.Alignment.ALIGN_NORMAL
+    }
 
   internal val resolvedWritingMode: Byte
     get() {
@@ -6193,6 +6244,7 @@ private const val MEMO_LINE_CLAMP = 32
 private const val MEMO_TEXT_ORIENTATION = 64
 private const val MEMO_TEXT_COMBINE = 128
 private const val MEMO_TEXT_SPACING_TRIM = 256
+private const val MEMO_DIRECTION = 512
 
 // Logical side groups: their state key, ORDER offset and logical slot count (see StyleKeys.LOGICAL_SEQ).
 private val INLINE_BOX_STATES = StateKeys.MARGIN or StateKeys.PADDING or StateKeys.BORDER or StateKeys.SIZE

@@ -22,7 +22,7 @@ use taffy::{
     compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_lanes_layout,
     compute_grid_layout, compute_hidden_layout, compute_leaf_layout, compute_root_layout,
     round_layout, style::Clear, AbsoluteAxis, AvailableSpace, BlockContext, CacheTree, ClearState, CoreStyle,
-    DetailedGridInfo, Display, Float, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput,
+    DetailedGridInfo, Direction, Display, Float, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput,
     LayoutPartialTree, MaybeResolve, NodeId, PrintTree, Rect, ResolveOrZero, RoundTree, Size,
     SizingMode, SubgridTracks, TraversePartialTree, TraverseTree,
 };
@@ -2383,7 +2383,7 @@ impl Tree {
         res
     }
 
-    /// Cache keys ignore the inherited writing mode and text-orientation, so when
+    /// Cache keys ignore the inherited writing mode, text-orientation and direction, so when
     /// `id`'s resolved values differ from the ones its caches were built for, clear
     /// them for it and every descendant inheriting them. O(1) unless one changed.
     pub(crate) fn sync_writing_mode(tree: &mut TreeInner, id: Id) {
@@ -2399,19 +2399,23 @@ impl Tree {
             .copied()
             .flatten()
             .and_then(|parent| tree.nodes.get(parent))
-            .map_or((crate::style::WritingMode::HorizontalTb, 0), |parent| {
-                (parent.cached_writing_mode, parent.cached_text_orientation)
-            });
-        let resolved = Self::writing_mode_in(node, inherited);
-        if (node.cached_writing_mode, node.cached_text_orientation) == resolved {
+            .map_or(Flow::default(), Flow::cached);
+        let resolved = Flow::of(node, inherited);
+        if Flow::cached(node) == resolved && node.style().inherited_direction == inherited.direction
+        {
             return;
         }
         let mut side = block_measure_cache();
-        let mut stack = vec![(id, resolved)];
-        while let Some((current, resolved)) = stack.pop() {
+        let mut stack = vec![(id, inherited)];
+        while let Some((current, inherited)) = stack.pop() {
             let node = &mut tree.nodes[current];
-            (node.cached_writing_mode, node.cached_text_orientation) = resolved;
-            node.inner_style_mut().writing_mode = resolved.0;
+            let resolved = Flow::of(node, inherited);
+            node.cached_writing_mode = resolved.mode;
+            node.cached_text_orientation = resolved.text;
+            node.cached_direction = resolved.direction;
+            let style = node.inner_style_mut();
+            style.writing_mode = resolved.mode;
+            style.inherited_direction = inherited.direction;
             node.mark_dirty();
             side.remove(&block_key(tree.uid, current));
             if let Some(children) = tree.children.get(current) {
@@ -2419,26 +2423,14 @@ impl Tree {
                     let Some(node) = tree.nodes.get(child) else {
                         continue;
                     };
-                    let next = Self::writing_mode_in(node, resolved);
-                    if (node.cached_writing_mode, node.cached_text_orientation) != next {
-                        stack.push((child, next));
+                    if Flow::cached(node) != Flow::of(node, resolved)
+                        || node.style().inherited_direction != resolved.direction
+                    {
+                        stack.push((child, resolved));
                     }
                 }
             }
         }
-    }
-
-    fn writing_mode_in(
-        node: &Node,
-        (mode, text): (crate::style::WritingMode, u8),
-    ) -> (crate::style::WritingMode, u8) {
-        let style = node.style();
-        let orientation = style.get_text_orientation().unwrap_or(text & 3);
-        let combine = style.get_text_combine_upright().unwrap_or(text >> 2);
-        (
-            style.get_writing_mode().unwrap_or(mode),
-            orientation | combine << 2,
-        )
     }
 
     pub fn detach(&mut self, child: Id) {
@@ -2802,7 +2794,8 @@ impl Tree {
             let floats = style.get_float() != Float::None;
             let writing_mode = style.get_writing_mode().is_some()
                 || style.get_text_orientation().is_some()
-                || style.get_text_combine_upright().is_some();
+                || style.get_text_combine_upright().is_some()
+                || style.own_direction().is_some();
             let overflow = style.get_overflow();
             let scrolls = matches!(
                 overflow.x,
@@ -3036,7 +3029,8 @@ impl Tree {
             keyword_limited = style.has_keyword_limits();
             sets_writing_mode = style.get_writing_mode().is_some()
                 || style.get_text_orientation().is_some()
-                || style.get_text_combine_upright().is_some();
+                || style.get_text_combine_upright().is_some()
+                || style.own_direction().is_some();
             let overflow = style.get_overflow();
             sets_scroll_container = matches!(
                 overflow.x,
@@ -3376,6 +3370,50 @@ fn mark_ignores_offered_height(tree: &mut TreeInner, root: Id) {
                 })
             });
         tree.nodes[id].ignores_offered_height = free;
+    }
+}
+
+/// The inherited properties that change how a box's text and children flow.
+#[derive(Clone, Copy, PartialEq)]
+struct Flow {
+    mode: crate::style::WritingMode,
+    /// text-orientation in the low 2 bits, text-combine-upright above them.
+    text: u8,
+    direction: Direction,
+}
+
+impl Default for Flow {
+    fn default() -> Self {
+        Self {
+            mode: crate::style::WritingMode::HorizontalTb,
+            text: 0,
+            direction: Direction::Ltr,
+        }
+    }
+}
+
+impl Flow {
+    fn cached(node: &Node) -> Self {
+        Self {
+            mode: node.cached_writing_mode,
+            text: node.cached_text_orientation,
+            direction: node.cached_direction,
+        }
+    }
+
+    fn of(node: &Node, inherited: Self) -> Self {
+        let style = node.style();
+        let orientation = style
+            .get_text_orientation()
+            .unwrap_or(inherited.text & 3);
+        let combine = style
+            .get_text_combine_upright()
+            .unwrap_or(inherited.text >> 2);
+        Self {
+            mode: style.get_writing_mode().unwrap_or(inherited.mode),
+            text: orientation | combine << 2,
+            direction: style.own_direction().unwrap_or(inherited.direction),
+        }
     }
 }
 
@@ -4487,7 +4525,13 @@ impl LayoutBlockContainer for Tree {
             // the rest keep bubbling up via `output.oof_candidates`.
             // (A vertical container ran this pass in its own frame.)
             if inputs.run_mode == taffy::RunMode::PerformLayout && !laid_out_in_frame {
+                let rtl = tree.inner().has_writing_modes
+                    && tree.inner().nodes[id].cached_direction == Direction::Rtl;
+                let waiting = rtl.then(|| output.oof_candidates.clone());
                 taffy::compute_oof_layout(tree, node_id, &mut output);
+                if let Some(waiting) = waiting {
+                    crate::writing_mode::reach_left_overflow(tree, id, &waiting, &mut output);
+                }
             }
 
             output

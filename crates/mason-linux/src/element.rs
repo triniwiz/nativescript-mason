@@ -741,6 +741,7 @@ impl Element {
         }
         crate::scroll::sync(self);
         if crate::scroll::window_of(self).is_some() {
+            crate::scroll::keep_window_place(self);
             crate::scroll::snap_after_layout(self);
         }
         let (ox, oy) = crate::scroll::offset(self);

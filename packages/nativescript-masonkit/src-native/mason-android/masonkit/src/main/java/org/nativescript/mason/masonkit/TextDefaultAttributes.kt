@@ -3,7 +3,7 @@ package org.nativescript.mason.masonkit
 import org.nativescript.fontmanager.FontFace
 import org.nativescript.fontmanager.FontStyle
 import org.nativescript.fontmanager.FontWeight
-import org.nativescript.mason.masonkit.enums.TextAlign
+import org.nativescript.mason.masonkit.enums.Direction
 import org.nativescript.mason.masonkit.enums.VerticalAlign
 
 class TextDefaultAttributes {
@@ -245,13 +245,7 @@ class TextDefaultAttributes {
       lineHeight = style.resolvedLineHeight
       lineHeightType = style.resolvedLineHeightType
     }
-    textAlign = (if (inherits(StyleKeys.TEXT_ALIGN_STATE)) parent?.textAlign else null) ?: when (style.resolvedTextAlign) {
-      TextAlign.Left, TextAlign.Start -> android.text.Layout.Alignment.ALIGN_NORMAL
-      TextAlign.Right, TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
-      // Justify is handled by justificationMode.
-      else -> android.text.Layout.Alignment.ALIGN_NORMAL
-    }
+    textAlign = (if (inherits(StyleKeys.TEXT_ALIGN_STATE) && style.direction == Direction.Inherit) parent?.textAlign else null) ?: style.layoutAlignment
     verticalAlign = if (!style.isValueInitialized) {
       VerticalAlign.Baseline
     } else {

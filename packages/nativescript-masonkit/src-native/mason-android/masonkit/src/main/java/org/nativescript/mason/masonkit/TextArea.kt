@@ -18,6 +18,7 @@ import org.nativescript.mason.masonkit.events.EventOptions
 import org.nativescript.mason.masonkit.input.TextInput
 import org.nativescript.mason.masonkit.input.TextInputOwner
 import kotlin.math.max
+import org.nativescript.mason.masonkit.enums.Direction
 
 @SuppressLint("AppCompatCustomView")
 class TextArea @JvmOverloads constructor(
@@ -197,7 +198,7 @@ class TextArea @JvmOverloads constructor(
       style.background = "#FFFFFF"
       style.border = "1 solid #767676"
       style.borderRadius = "4"
-      style.textAlign = TextAlign.Left
+      style.textAlign = TextAlign.Start
       style.syncFontMetrics()
     }
 
@@ -314,6 +315,14 @@ class TextArea @JvmOverloads constructor(
     onChange(StateKeys.FONT_COLOR.low, StateKeys.FONT_COLOR.high)
   }
 
+  private var syncedDirection = Direction.Inherit
+
+  override fun syncDirection() {
+    if (syncedDirection == style.resolvedDirection) return
+    syncedDirection = style.resolvedDirection
+    onChange(StateKeys.DIRECTION.low, StateKeys.DIRECTION.high)
+  }
+
   override fun onChange(low: Long, high: Long) {
     val fontColor = StateKeys.hasFlag(low, high, StateKeys.FONT_COLOR)
     val fontSize = StateKeys.hasFlag(low, high, StateKeys.FONT_SIZE)
@@ -321,7 +330,8 @@ class TextArea @JvmOverloads constructor(
       StateKeys.hasFlag(low, high, StateKeys.FONT_WEIGHT) ||
         StateKeys.hasFlag(low, high, StateKeys.FONT_STYLE) ||
         StateKeys.hasFlag(low, high, StateKeys.FONT_FAMILY)
-    val textAlign = StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN)
+    val textAlign = StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN) ||
+      StateKeys.hasFlag(low, high, StateKeys.DIRECTION)
 
     if (fontColor) {
       cursorPaint.color = style.resolvedColor
@@ -339,7 +349,8 @@ class TextArea @JvmOverloads constructor(
     }
 
     if (textAlign) {
-      gravity = resolveGravity(style.resolvedTextAlign)
+      baseDirection = style.controlTextDirection
+      gravity = Gravity.TOP or style.controlGravity
     }
 
     if (fontSize || font || textAlign) {
@@ -366,14 +377,5 @@ class TextArea @JvmOverloads constructor(
     node.mason.dispatch(event)
 
     return !event.defaultPrevented
-  }
-
-  private fun resolveGravity(value: TextAlign): Int {
-    val horizontal = when (value) {
-      TextAlign.Right, TextAlign.End -> Gravity.END
-      TextAlign.Center -> Gravity.CENTER_HORIZONTAL
-      else -> Gravity.START
-    }
-    return Gravity.TOP or horizontal
   }
 }

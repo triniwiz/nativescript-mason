@@ -2,7 +2,7 @@ import { applyAllNativeSetters } from '@nativescript/core/ui/core/properties';
 import { displayDensity } from './display-density';
 import type { Style as MasonStyle } from './style';
 import { hasStyleDefault } from './style';
-import { inlineNative_, isMasonView_, uaText_ } from './symbols';
+import { inlineNative_, isMasonView_, logicallySet_, uaText_ } from './symbols';
 
 /** What a new element of a type starts with: its user-agent style. */
 export interface ElementDefaults {
@@ -63,7 +63,7 @@ function defaultsOf(view: MasonElement): ElementDefaults | undefined {
  * own text styles (a heading's weight, a button's alignment) also win over an inherited value.
  */
 export function restoreDefault(view: MasonElement, name: string, source: number | undefined): void {
-  if (creating || !view?.[isMasonView_] || view[inlineNative_]?.has(name)) return;
+  if (creating || !view?.[isMasonView_] || view[inlineNative_]?.has(name) || view[logicallySet_]?.has(name)) return;
   if (source === 1 ? !view[uaText_] : source) return;
   const defaults = defaultsOf(view);
   if (defaults) (view._styleHelper as MasonStyle)?.restoreDefault(name, defaults, !!source);

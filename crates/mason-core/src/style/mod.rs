@@ -1025,6 +1025,8 @@ pub struct Style {
     pub(crate) keyword_limits: [Option<f32>; 4],
     // The box's resolved (inherited) writing mode, which maps its logical sides.
     pub(crate) writing_mode: WritingMode,
+    // The direction it takes from its parent when it sets none.
+    pub(crate) inherited_direction: Direction,
 }
 
 impl Clone for Style {
@@ -1041,6 +1043,7 @@ impl Clone for Style {
             hidden: self.hidden,
             keyword_limits: self.keyword_limits,
             writing_mode: self.writing_mode,
+            inherited_direction: self.inherited_direction,
         }
     }
 }
@@ -1357,6 +1360,7 @@ impl Style {
             hidden: false,
             keyword_limits: [None; 4],
             writing_mode: WritingMode::HorizontalTb,
+            inherited_direction: Direction::Ltr,
         }
     }
 
@@ -2667,9 +2671,14 @@ impl Style {
         set_style_data_i8(self.data_mut(), StyleKeys::ALIGN, text_align_to_enum(value))
     }
 
+    /// The box's direction: its own, else the one inherited from its parent.
     pub fn get_direction(&self) -> Direction {
+        self.own_direction().unwrap_or(self.inherited_direction)
+    }
+
+    /// The direction set on this node, or None when it inherits from its parent.
+    pub fn own_direction(&self) -> Option<Direction> {
         direction_from_enum(get_style_data_i8(self.data(), StyleKeys::DIRECTION))
-            .unwrap_or(Direction::Ltr)
     }
 
     pub fn set_direction(&mut self, value: Direction) {

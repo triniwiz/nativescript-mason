@@ -152,6 +152,25 @@ describe('TextArea', () => {
   });
 });
 
+describe('text inside a <textarea>', () => {
+  const text = (data: string) => ({ data, nodeType: 3 });
+
+  it('is its default value', () => {
+    const textarea = new TextArea() as any;
+    const second = text(' two');
+    textarea.insertBefore(second, null);
+    textarea.insertBefore(text('one'), second);
+    expect(textarea.value).toBe('one two');
+    expect(textarea.defaultValue).toBe('one two');
+    textarea.removeChild(second);
+    expect(textarea.value).toBe('one');
+    textarea.value = 'typed';
+    textarea.textContent = 'other';
+    expect(textarea.value).toBe('typed');
+    expect(textarea.defaultValue).toBe('other');
+  });
+});
+
 describe('CSS appearance', () => {
   it.each([
     ['none', 'none'],
@@ -493,9 +512,6 @@ describe('hidden input', () => {
     expect(input.name).toBe('token');
     expect(input.cssPseudoClasses.has('checked')).toBe(false);
 
-    expect(native.setType.mock.calls.map(([value]) => value.toString())).toEqual([
-      'org.nativescript.mason.masonkit.Input.Type.Hidden',
-      'org.nativescript.mason.masonkit.Input.Type.Text',
-    ]);
+    expect(native.setType.mock.calls.map(([value]) => value.toString())).toEqual(['org.nativescript.mason.masonkit.Input.Type.Hidden', 'org.nativescript.mason.masonkit.Input.Type.Text']);
   });
 });

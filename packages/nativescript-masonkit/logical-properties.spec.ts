@@ -5,7 +5,7 @@ import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { coreHost, masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
 import { installMasonSizeUnits, logicalBoxGroups, logicalLonghands } from './properties';
 import { installLogicalBoxes } from './logical-boxes';
-import { remapLogicalBoxes_ } from './symbols';
+import { logicallySet_, remapLogicalBoxes_ } from './symbols';
 import { setCssUnitContext } from './units';
 
 const expand = (name: string, value: string) => _expandCssShorthand(name, value);
@@ -286,6 +286,28 @@ describe('logical borders, corners and overflow on a Mason view', () => {
     view[remapLogicalBoxes_]();
     expect(color(writes.borderTopColor)).toBe('pink');
     expect(color(writes.borderLeftColor)).toBe('blue');
+  });
+
+  it('own the physical sides they write, which the element defaults leave alone', () => {
+    const { under, view, style } = boxHost();
+    applyRules(style, [['border-inline-start-width', '3px']]);
+    expect([...view[logicallySet_]]).toEqual(['borderLeftWidth']);
+    under.style.direction = 'rtl';
+    view[remapLogicalBoxes_]();
+    expect([...view[logicallySet_]]).toEqual(['borderRightWidth']);
+    (style as any)['css:border-inline-start-width'] = unsetValue;
+    expect([...view[logicallySet_]]).toEqual([]);
+  });
+
+  it('a physical declaration that is removed gives the side back to the logical one', () => {
+    const { style, writes } = boxHost();
+    applyRules(style, [
+      ['border-inline-start-style', 'dashed'],
+      ['border-left-style', 'solid'],
+    ]);
+    expect(writes.borderLeftStyle).toBe('solid');
+    (style as any)['css:border-left-style'] = unsetValue;
+    expect(writes.borderLeftStyle).toBe('dashed');
   });
 
   it('removing a logical declaration restores the physical side', () => {

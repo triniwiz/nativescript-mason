@@ -194,6 +194,8 @@ public class MasonNode: NSObject {
     if let view = MasonViewKind.textContainer(node.view) {
       // Notify all text style changes to ensure paint is fully updated
       view.onStyleChange(state)
+    } else if MasonViewKind.isField(node.view) {
+      (node.view as? StyleChangeListener)?.onStyleChange(state.low, state.high)
     }
 
     // Iterate children (only layout children, not author children)
@@ -214,6 +216,10 @@ public class MasonNode: NSObject {
   /// A box's own style change, forwarded to the text below it: only what
   /// descendants inherit, and nothing when that leaves no change.
   static func invalidateDescendantTextViews(inheritedBy node: MasonNode, _ low: UInt64, _ high: UInt64) {
+    // Loose text is cut by its block's text-overflow.
+    if StateKeys(low: low, high: high).contains(.textOverflow) {
+      for child in node.children where child.isAnonymous { invalidateDescendantTextViews(child, .textOverflow) }
+    }
     let low = low & ~notInheritedTextKeys.low
     let high = high & ~notInheritedTextKeys.high
     if low == 0 && high == 0 { return }
@@ -1110,7 +1116,7 @@ public class MasonNode: NSObject {
       // TextEngine spreads each line's slack itself: CoreText also widens letters.
       paragraphStyle.alignment = .natural
     case .Start:
-      let isLTR = masonLayoutIsLeftToRight()
+      let isLTR = style.startsAtLeft
       if(isLTR){
         paragraphStyle.alignment = .left
       }else {
@@ -1118,7 +1124,7 @@ public class MasonNode: NSObject {
       }
       break
     case .End:
-      let isLTR = masonLayoutIsLeftToRight()
+      let isLTR = style.startsAtLeft
       if(isLTR){
         paragraphStyle.alignment = .right
       }else {
@@ -1129,7 +1135,7 @@ public class MasonNode: NSObject {
     
     // Base writing direction from unicode-bidi + direction
     let bidi = Int(style.resolvedUnicodeBidi)
-    let direction = style.direction
+    let direction = style.resolvedDirection
     
     switch bidi {
     case 1, 2, 4: // embed, bidi-override, isolate-override → force direction

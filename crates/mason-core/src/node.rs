@@ -21,7 +21,7 @@ use crate::pass_lock::RwLock;
 use parking_lot::Mutex;
 use slotmap::SecondaryMap;
 use std::sync::Arc;
-use taffy::{AvailableSpace, ClearState, Layout, Size};
+use taffy::{AvailableSpace, ClearState, Direction, Layout, Size};
 
 use crate::style::arena::{StyleArena, StyleHandle};
 use crate::style::utils::{
@@ -642,6 +642,7 @@ pub struct Node {
     pub(crate) cached_writing_mode: WritingMode,
     /// text-orientation in the low 2 bits, text-combine-upright above them.
     pub(crate) cached_text_orientation: u8,
+    pub(crate) cached_direction: Direction,
     pub(crate) inline_measure_cache: InlineMeasureCache,
     pub(crate) subtree_analysis: Option<SubtreeAnalysis>,
     pub(crate) unrounded_layout: Layout,
@@ -670,6 +671,7 @@ impl Node {
             cache: Default::default(),
             cached_writing_mode: WritingMode::HorizontalTb,
             cached_text_orientation: 0,
+            cached_direction: Direction::Ltr,
             inline_measure_cache: InlineMeasureCache::new(),
             subtree_analysis: None,
             unrounded_layout: Default::default(),
@@ -695,6 +697,7 @@ impl Node {
             cache: Default::default(),
             cached_writing_mode: WritingMode::HorizontalTb,
             cached_text_orientation: 0,
+            cached_direction: Direction::Ltr,
             inline_measure_cache: InlineMeasureCache::new(),
             subtree_analysis: None,
             unrounded_layout: Default::default(),

@@ -119,8 +119,9 @@ internal object ListMarkers {
     // negative, fm.descent positive on Android).
     val baselineY = cy - (fm.ascent + fm.descent) / 2f
 
-    // The marker shape's right edge sits at child.left - gap.
-    val markerRight = child.left.toFloat() - gap
+    // The marker sits a gap before the item's start edge.
+    val rtl = child.style.isRightToLeft
+    val markerRight = if (rtl) child.right + gap + markerSize else child.left - gap
 
     when (listTypeByte) {
       ListStyleType.Disc.value -> {
@@ -143,8 +144,8 @@ internal object ListMarkers {
 
       else -> {
         val text = text(listTypeByte, position + 1).ifEmpty { "•" }
-        val textWidth = basePaint.measureText(text)
-        canvas.drawText(text, markerRight - textWidth, baselineY, markerPaint)
+        val x = if (rtl) child.right + gap else markerRight - basePaint.measureText(text)
+        canvas.drawTextRun(text, 0, text.length, 0, text.length, x, baselineY, rtl, markerPaint)
       }
     }
   }

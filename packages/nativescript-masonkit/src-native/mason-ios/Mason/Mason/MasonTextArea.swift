@@ -120,7 +120,7 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 			style.background = "#FFFFFF"
 			style.border = "1 solid #767676"
 			style.borderRadius = "4"
-			style.textAlign = TextAlign.Left
+			style.textAlign = TextAlign.Start
 			style.syncFontMetrics()
 		}
 
@@ -275,7 +275,7 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 		let fontColor = state.contains(.color)
 		let fontSize = state.contains(.fontSize)
 		let fontChange = state.contains(.fontWeight) || state.contains(.fontStyle) || state.contains(.fontFamily)
-		let textAlign = state.contains(.textAlign)
+		let textAlign = state.contains(.textAlign) || state.contains(.direction)
 
 #if canImport(UIKit)
 		if state.contains(.textShadow) {
@@ -292,24 +292,8 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 		}
 
 		if textAlign {
-			switch style.resolvedTextAlign {
-			case .Auto:
-				textAlignment = .natural
-			case .Left:
-				textAlignment = .left
-			case .Right:
-				textAlignment = .right
-			case .Center:
-				textAlignment = .center
-			case .Justify:
-				textAlignment = .justified
-			case .Start:
-				let isLTR = masonLayoutIsLeftToRight()
-				textAlignment = isLTR ? .left : .right
-			case .End:
-				let isLTR = masonLayoutIsLeftToRight()
-				textAlignment = isLTR ? .right : .left
-			}
+			textAlignment = style.controlTextAlignment
+			writingDirection = style.writingDirection
 		}
 
 		if fontColor || fontSize || fontChange || textAlign {

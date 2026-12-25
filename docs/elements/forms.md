@@ -108,6 +108,7 @@ A multi-line field with `value`, `defaultValue`, `placeholder`, `rows` (default 
 
 ```html
 <textarea rows="4" placeholder="What happened?"></textarea>
+<textarea>Text between the tags is the default value.</textarea>
 ```
 
 ## Events

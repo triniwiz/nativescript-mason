@@ -1324,7 +1324,10 @@ class MasonElementHelpers: NSObject {
       // Only grow past the resolved size for overflow:visible content. With
       // hidden/clip/scroll/auto, keep the resolved size so content clips instead.
       let overflow = nodeOverflow
-      if(overflow.x == .Visible && !hasWidthConstraint && realLayout.contentWidth > realLayout.width){
+      // Unwrapped lines are drawn past the box instead (see TextEngine.inkOverflow).
+      let engine = (view as? MasonText)?.engine
+      let spills = engine.map { !$0.canWrap && $0.verticalWritingMode == 0 } ?? false
+      if(overflow.x == .Visible && !spills && !hasWidthConstraint && realLayout.contentWidth > realLayout.width){
         var grown = CGFloat(realLayout.contentWidth.isNaN ? 0 : realLayout.contentWidth/NSCMason.scale)
         // Rust measures the runs as one line; wrapping text only overflows by
         // what CoreText can't break (a long word).
@@ -1590,9 +1593,9 @@ class MasonElementHelpers: NSObject {
       default:      scrollHeight = bh
       }
       let newContentSize = CGSize(width: scrollWidth, height: scrollHeight)
-      // vertical-rl content starts at the right (mason-core moves its left overflow into the
+      // vertical-rl and right-to-left content starts at the right (mason-core moves its left overflow into the
       // content box): the horizontal offset keeps its distance from the end, starting there.
-      let fromEnd = node.style.resolvedWritingMode == 1
+      let fromEnd = node.style.scrollsFromRight
 
       if let scroll = node.view as? Scroll {
         let oldEnd = max(0, scroll.contentSize.width - bw) - scroll.contentOffset.x
@@ -1699,6 +1702,7 @@ internal enum MasonViewKind {
   private static var cache: [ObjectIdentifier: UInt8] = [:]
   private static let elementBit: UInt8 = 1
   private static let textBit: UInt8 = 2
+  private static let fieldBit: UInt8 = 4
 
   @inline(__always)
   private static func bits(_ obj: AnyObject) -> UInt8 {
@@ -1707,6 +1711,7 @@ internal enum MasonViewKind {
     var b: UInt8 = 0
     if obj is MasonElement { b |= elementBit }
     if obj is TextContainer { b |= textBit }
+    if obj is MasonInput || obj is MasonTextArea { b |= fieldBit }
     cache[key] = b
     return b
   }
@@ -1724,6 +1729,11 @@ internal enum MasonViewKind {
   static func isTextContainer(_ obj: AnyObject?) -> Bool {
     guard let obj = obj else { return false }
     return bits(obj) & textBit != 0
+  }
+
+  static func isField(_ obj: AnyObject?) -> Bool {
+    guard let obj = obj else { return false }
+    return bits(obj) & fieldBit != 0
   }
 
   static func textContainer(_ obj: AnyObject?) -> TextContainer? {

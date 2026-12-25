@@ -90,10 +90,10 @@ function uaKind(type: InputType): UaKind {
 }
 
 const UA_STYLES: Record<UaKind, Record<string, string | number>> = {
-  field: controlStyle(1, 2, CONTROL_BORDER, 4, 'transparent', 'left'),
+  field: controlStyle(1, 2, CONTROL_BORDER, 4, 'transparent', 'start'),
   button: BUTTON_STYLE,
   swatch: controlStyle(5, 4, CONTROL_BORDER, 4, '#efefef', 'center'),
-  bare: controlStyle(0, 0, 'none', 0, 'transparent', 'left'),
+  bare: controlStyle(0, 0, 'none', 0, 'transparent', 'start'),
 };
 
 function sameStyleValue(a: unknown, b: unknown): boolean {

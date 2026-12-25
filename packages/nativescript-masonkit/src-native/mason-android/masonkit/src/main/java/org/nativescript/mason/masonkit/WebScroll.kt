@@ -110,7 +110,7 @@ object WebScroll {
         val portW = host.width - bl - node.computedBorderRight.orZero() - ScrollSnap.padding(node, 1)
         val portH = host.height - bt - node.computedBorderBottom.orZero() - ScrollSnap.padding(node, 2)
         val style = node.style
-        val rtl = style.direction == org.nativescript.mason.masonkit.enums.Direction.RTL
+        val rtl = style.isRightToLeft
         val along = if (rtl) flipped(inline) else inline
         val (modeX, modeY) = when (style.resolvedWritingMode.toInt()) {
           1 -> flipped(block) to along

@@ -631,7 +631,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
         let (cw, ch) = crate::scroll::client_size(&el);
         let (mx, my) = crate::scroll::max_offset(&el);
         return match which {
-            0 => x as f64,
+            0 => crate::scroll::web_left(&el, x as f64, false),
             1 => y as f64,
             2 => cw + mx,
             3 => ch + my,
@@ -646,7 +646,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let (ew, eh) = el.scroll_extent();
     let (bw, bh) = el.layout_size();
     match which {
-        0 => h.map_or(0.0, |a| a.value()),
+        0 => h.map_or(0.0, |a| crate::scroll::web_left(&el, a.value(), false)),
         1 => v.map_or(0.0, |a| a.value()),
         2 => ew as f64,
         3 => eh as f64,
@@ -672,6 +672,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_relative(el: W, left: f64, top: f64, s
 fn scroll_element(el: &Element, left: f64, top: f64, smooth: bool, relative: bool) {
     if crate::scroll::active(el) || crate::scroll::window_of(el).is_some() {
         el.flush_layout();
+        let left = crate::scroll::web_left(el, left, true);
         crate::scroll::web_scroll_to(el, left, top, smooth, relative);
     }
 }

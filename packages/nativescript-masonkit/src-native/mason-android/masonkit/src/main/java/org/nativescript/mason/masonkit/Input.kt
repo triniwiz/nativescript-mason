@@ -51,6 +51,7 @@ import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+import org.nativescript.mason.masonkit.enums.Direction
 
 // How finely a range with `step="any"` slides.
 private const val FREE_RANGE_STEPS = 1000
@@ -756,7 +757,7 @@ class Input @JvmOverloads constructor(
       style.border = if (kind == UaStyle.Bare) "" else "1 solid #767676"
       style.borderRadius = if (kind == UaStyle.Field || kind == UaStyle.Button) "4" else ""
       style.textAlign = when (kind) {
-        UaStyle.Field -> TextAlign.Left
+        UaStyle.Field -> TextAlign.Start
         UaStyle.Button -> TextAlign.Center
         else -> TextAlign.Auto
       }
@@ -1053,12 +1054,9 @@ class Input @JvmOverloads constructor(
       // Also undoes the monospace face that setInputType forces for passwords.
       field.typeface = android.graphics.Typeface.DEFAULT
     }
-    val horizontal = when (style.textAlign) {
-      TextAlign.Center -> android.view.Gravity.CENTER_HORIZONTAL
-      TextAlign.Right, TextAlign.End -> android.view.Gravity.END
-      else -> android.view.Gravity.START
-    }
-    field.gravity = horizontal or android.view.Gravity.CENTER_VERTICAL
+    if (field is TextInput) field.baseDirection = style.controlTextDirection
+    else field.textDirection = style.controlTextDirection
+    field.gravity = style.controlGravity or android.view.Gravity.CENTER_VERTICAL
   }
 
   var value: String
@@ -1504,6 +1502,14 @@ class Input @JvmOverloads constructor(
     return MeasureOutput.make(sizeWidth, sizeHeight)
   }
 
+  private var syncedDirection = Direction.Inherit
+
+  override fun syncDirection() {
+    if (syncedDirection == style.resolvedDirection) return
+    syncedDirection = style.resolvedDirection
+    onChange(StateKeys.DIRECTION.low, StateKeys.DIRECTION.high)
+  }
+
   override fun onChange(low: Long, high: Long) {
     val fontColor = StateKeys.hasFlag(low, high, StateKeys.FONT_COLOR)
     val fontSize = StateKeys.hasFlag(low, high, StateKeys.FONT_SIZE)
@@ -1515,7 +1521,8 @@ class Input @JvmOverloads constructor(
         StateKeys.hasFlag(low, high, StateKeys.FONT_FAMILY)
 
 
-    val textAlign = StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN)
+    val textAlign = StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN) ||
+      StateKeys.hasFlag(low, high, StateKeys.DIRECTION)
 
     when (type) {
       Type.Text, Type.Email, Type.Password, Type.Tel, Type.Url, Type.Number, Type.Search, Type.Time, Type.DatetimeLocal, Type.Month, Type.Week -> {
@@ -1545,9 +1552,11 @@ class Input @JvmOverloads constructor(
       Type.Checkbox -> {}
       Type.Date -> {
         if (fontSize || fontColor || font || textAlign) {
-          syncTextStyle(dateInput.dayInput.text.toString(), dateInput.dayInput)
-          syncTextStyle(dateInput.monthInput.text.toString(), dateInput.monthInput)
-          syncTextStyle(dateInput.yearInput.text.toString(), dateInput.yearInput)
+          dateInput.setFromCode {
+            syncTextStyle(dateInput.dayInput.text.toString(), dateInput.dayInput)
+            syncTextStyle(dateInput.monthInput.text.toString(), dateInput.monthInput)
+            syncTextStyle(dateInput.yearInput.text.toString(), dateInput.yearInput)
+          }
         }
       }
 

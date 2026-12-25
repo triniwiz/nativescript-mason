@@ -403,6 +403,11 @@ uint8_t mason_node_get_text_spacing_trim(CMason *mason, CMasonNode *node);
 
 uint8_t mason_node_get_white_space(CMason *mason, CMasonNode *node);
 
+/**
+ * 1 when the box's content starts at its right and scrolls to the left.
+ */
+uint8_t mason_node_scrolls_from_right(CMason *mason, CMasonNode *node);
+
 uint8_t mason_node_get_direction(CMason *mason, CMasonNode *node);
 
 void mason_node_get_unrounded_size(CMason *mason, CMasonNode *node, float *width, float *height);
