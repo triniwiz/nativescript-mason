@@ -144,6 +144,38 @@ public class MasonNode: NSObject {
   public var onNodeDetached: (() -> Void)? = nil
   
   
+  /// The user's text size as a factor, for this node and what it holds; 0 takes the parent's.
+  internal private(set) var textScale: Float = 0
+  // Whether any node has one: most apps never do, and font sizes are read all the time.
+  private static var scalesText = false
+
+  internal var resolvedTextScale: Float {
+    guard MasonNode.scalesText else { return 1 }
+    var current: MasonNode? = self
+    while let node = current {
+      if node.textScale > 0 { return node.textScale }
+      current = node.parent
+    }
+    return 1
+  }
+
+  internal func applyTextScale(_ scale: Float) {
+    guard scale != textScale, scale > 0 || textScale > 0 else { return }
+    let old = resolvedTextScale
+    textScale = scale
+    if scale > 0 { MasonNode.scalesText = true }
+    guard resolvedTextScale != old else { return }
+    refreshTextScale()
+  }
+
+  private func refreshTextScale() {
+    invalidateDefaultAttributes()
+    if style.isValueInitialized { style.syncFontMetrics() }
+    (view as? StyleChangeListener)?.onStyleChange(StateKeys.fontSize.low, StateKeys.fontSize.high)
+    markDirty()
+    for child in children where child.textScale == 0 { child.refreshTextScale() }
+  }
+
   static func invalidateDescendantTextViews(_ node: MasonNode, _ state: StateKeys) {
     // Early exit if node has no initialized text values
     // if (!node.style.isTextValueInitialized) {
@@ -859,7 +891,7 @@ public class MasonNode: NSObject {
     
     if let font = fontFace.font {
       // Font
-      let fontSize = style.resolvedFontSize
+      let fontSize = style.textSize
       let weight = style.resolvedFontWeight
       let fontStyle = style.resolvedInternalFontStyle
       var font = ctFont(from: font, fontSize: CGFloat(fontSize), weight: NSCUIFontWeight(weight), style: fontStyle)
@@ -988,7 +1020,7 @@ public class MasonNode: NSObject {
     if(lineHeightType == 1){
       lineBox = CGFloat(lineHeight)
     } else if(lineHeight > 0){
-      lineBox = CGFloat(lineHeight) * CGFloat(style.resolvedFontSize)
+      lineBox = CGFloat(lineHeight) * CGFloat(style.textSize)
     }
     // `normal` on block text: every line gets the box a single line is measured with
     // (TextEngine.measureUncached), not CoreText's tighter natural line pitch. An anonymous

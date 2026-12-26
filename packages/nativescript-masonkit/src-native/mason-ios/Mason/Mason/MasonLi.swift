@@ -15,6 +15,7 @@ import AppKit
 @objcMembers
 public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElementObjc, StyleChangeListener {
   func onStyleChange(_ low: UInt64, _ high: UInt64) {
+    if StateKeys(low: low, high: high).contains(.fontSize) { cachedBaseline = nil }
     MasonNode.invalidateDescendantTextViews(node, low, high)
   }
 
@@ -107,6 +108,7 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
   private var cachedBaseline: CGFloat?
   private var cachedListStyleType: ListStyleType?
   private var metricsPosition: Int = -2  // tracks which position metrics were computed for
+  private var metricsTextSize: Float = 0
   private var metricsOrdered: Bool?      // tracks ordered state metrics were computed for
 
   public override func layoutSubviews() {
@@ -156,7 +158,7 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
     cachedBaseline = nil
 
     // Only recalculate if metrics are stale (measure function may have already computed them)
-    if metricsPosition != position || metricsOrdered != isOrdered {
+    if metricsPosition != position || metricsOrdered != isOrdered || metricsTextSize != style.textSize {
       calculateMarkerMetrics()
     }
 
@@ -188,14 +190,10 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
       return
     }
 
-    let font = style.font
-    if font?.font == nil {
-      font?.loadSync(nil)
-    }
-
-    let fontSize = font?.uiFont?.pointSize ?? CGFloat(Constants.DEFAULT_FONT_SIZE)
-    let ascent = font?.uiFont?.ascender ?? fontSize * 0.8
-    let descent = font?.uiFont?.descender ?? fontSize * 0.2
+    let font = style.textFont
+    let fontSize = font.pointSize
+    let ascent = font.ascender
+    let descent = font.descender
     let textHeight = ascent - descent
 
     markerSize = Float(fontSize * 0.35)
@@ -207,8 +205,8 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
       width = 0
 
     case .Custom:
-      if !marker.isEmpty, let ctFont = font?.font {
-        let attributes: [NSAttributedString.Key: Any] = [.font: ctFont]
+      if !marker.isEmpty {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
         let attributed = NSAttributedString(string: marker, attributes: attributes)
         let line = CTLineCreateWithAttributedString(attributed)
         width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
@@ -218,14 +216,14 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
       width = CGFloat(markerSize)
 
     case .Decimal:
-      if position > -1, let ctFont = font?.font {
+      if position > -1 {
         let text = "\(position + 1)."
-        let attributes: [NSAttributedString.Key: Any] = [.font: ctFont]
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
         let attributed = NSAttributedString(string: text, attributes: attributes)
         let line = CTLineCreateWithAttributedString(attributed)
         width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-      } else if let ctFont = font?.font {
-        let attributes: [NSAttributedString.Key: Any] = [.font: ctFont]
+      } else {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
         let attributed = NSAttributedString(string: "0.", attributes: attributes)
         let line = CTLineCreateWithAttributedString(attributed)
         width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
@@ -237,6 +235,7 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
     markerHeight = Float(textHeight)
     metricsPosition = position
     metricsOrdered = isOrdered
+    metricsTextSize = style.textSize
   }
 
 
@@ -246,8 +245,8 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
     let listType = resolvedListStyleType()
     guard listType != .None else { return }
 
-    let fontSize = CGFloat(style.font?.uiFont?.pointSize ?? CGFloat(Constants.DEFAULT_FONT_SIZE))
-    let font = style.font?.uiFont ?? UIFont.systemFont(ofSize: fontSize)
+    let font = style.textFont
+    let fontSize = font.pointSize
     let ascent = font.ascender
     let descent = font.descender
 
@@ -343,9 +342,8 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
     // Check if this is a MasonText (custom text container)
     if MasonViewKind.isTextContainer(view) {
       let textFrame = view.convert(view.bounds, to: self)
-      if let element = view as? MasonElement,
-         let font = element.style.font?.uiFont {
-        return textFrame.minY + font.ascender
+      if let element = view as? MasonElement {
+        return textFrame.minY + element.style.textFont.ascender
       }
     }
 
@@ -417,7 +415,7 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
       }
 
       // Only recalculate if metrics are stale
-      if self.metricsPosition != self.position || self.metricsOrdered != self.isOrdered {
+      if self.metricsPosition != self.position || self.metricsOrdered != self.isOrdered || self.metricsTextSize != self.style.textSize {
         self.calculateMarkerMetrics()
       }
 

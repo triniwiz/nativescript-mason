@@ -691,6 +691,8 @@ declare class NSObject implements NSObjectProtocol {
 
 	mason_setTabIndex(index: number): void;
 
+	mason_setTextScale(scale: number): void;
+
 	mason_compute(): void;
 
 	mason_computeMaxContent(): void;

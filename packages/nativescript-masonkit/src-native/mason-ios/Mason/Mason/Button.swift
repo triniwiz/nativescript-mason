@@ -204,6 +204,7 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
 
   private func setup(){
     isOpaque = false
+    contentMode = .redraw
     style.setStyleChangeListener(listener: self)
     
     let scale = NSCMason.scale
