@@ -1530,10 +1530,7 @@ impl Tree {
     fn measure_inline_child(&mut self, child_id: Id, inputs: LayoutInput) -> LayoutOutput {
         let mut output = self.lay_out_inline_child(child_id, inputs);
         self.keep_out_of_flow(child_id, inputs, &mut output);
-        let sits_on_baseline = self.nodes()[child_id].style().vertical_align().align
-            == VerticalAlign::Baseline
-            && !self.is_pure_inline(child_id);
-        if sits_on_baseline {
+        if self.nodes()[child_id].style().vertical_align().align == VerticalAlign::Baseline {
             let baseline = self.get_child_baseline(child_id);
             self.nodes_mut()[child_id].set_baseline(baseline);
         }

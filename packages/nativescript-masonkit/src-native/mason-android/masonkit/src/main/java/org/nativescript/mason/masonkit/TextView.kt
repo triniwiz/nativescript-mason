@@ -164,6 +164,11 @@ open class TextView @JvmOverloads constructor(
   override lateinit var node: Node
     internal set
 
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
+
 
   constructor(context: Context, mason: Mason) : this(context, null, true) {
     setup(mason)

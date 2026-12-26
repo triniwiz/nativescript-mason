@@ -2,7 +2,7 @@
 //! written into it, with the encodings the TS `Style` setters use; the rest come back for the
 //! platform's own setters (backgrounds, masks, shadows, filters, transforms, fonts, grid).
 
-use super::background::parse_with;
+use super::background::{parse_with, BLEND_MODES};
 use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
 use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS, STACKING_ISOLATE, STACKING_Z_INDEX};
 use super::color::{parse_color, CssColor};
@@ -548,6 +548,11 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             set_stacking(buf, STACKING_Z_INDEX, z.is_some());
             done(StateKeys::Z_INDEX)
         }
+        "mix-blend-mode" => {
+            let mode = BLEND_MODES.iter().position(|m| m.eq_ignore_ascii_case(v));
+            buf[K::MIX_BLEND_MODE as usize] = or_ignore!(mode) as u8;
+            done(StateKeys::Z_INDEX)
+        }
         "isolation" => {
             let isolate = or_ignore!(keyword(v, &[("auto", 0), ("isolate", 1)]));
             set_stacking(buf, STACKING_ISOLATE, isolate != 0);
@@ -846,6 +851,20 @@ mod tests {
             ("background".into(), "url(\"a;b.png\")".into()),
             ("width".into(), "10px".into()),
         ]);
+    }
+
+    #[test]
+    fn writes_blend_modes() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let mut write = |block: &str| {
+            let applied = apply_block(block, &BASIS, 0, &mut buf);
+            assert!(applied.rest.is_empty(), "{block}");
+            buf[K::MIX_BLEND_MODE as usize]
+        };
+        assert_eq!(write("mix-blend-mode: Multiply"), 1);
+        assert_eq!(write("mix-blend-mode: plus-lighter"), 1);
+        assert_eq!(write("mix-blend-mode: luminosity"), 15);
+        assert_eq!(write("mix-blend-mode: normal"), 0);
     }
 
     #[test]

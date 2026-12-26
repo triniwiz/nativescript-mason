@@ -85,6 +85,7 @@ pub fn layer_of(
         repeat: (repeat.x as u8, repeat.y as u8),
         origin: box_code(origin),
         clip: box_code(clip),
+        blend: 0,
     }
 }
 
@@ -98,7 +99,7 @@ pub fn layers(bg: &BackgroundStyle, viewport: (f32, f32)) -> Vec<Layer> {
             if matches!(l.image, Image::None) {
                 return None;
             }
-            Some(layer_of(l.image, &l.position, &l.size, &l.repeat, l.origin, l.clip, viewport))
+            Some(Layer { blend: l.blend, ..layer_of(l.image, &l.position, &l.size, &l.repeat, l.origin, l.clip, viewport) })
         })
         .collect()
 }

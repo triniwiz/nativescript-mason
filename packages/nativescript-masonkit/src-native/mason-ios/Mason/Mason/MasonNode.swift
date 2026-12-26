@@ -282,6 +282,7 @@ public class MasonNode: NSObject {
   internal weak var fixedOriginalSuperview: UIView? = nil
   // Painted in the element it stacks in, see MasonStacking.swift; its parent put it at liftedOrigin.
   internal var isLifted = false
+  internal var blendMode = 0
   internal var liftedOrigin: CGPoint = .zero
   // Root-relative origin of a fixed box, re-applied when the root view moves.
   internal var fixedRootOrigin: CGPoint = .zero

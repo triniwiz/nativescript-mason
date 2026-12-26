@@ -2525,8 +2525,8 @@ class TextEngine(val container: TextContainer) {
   internal fun shouldFlattenTextContainer(container: TextContainer): Boolean {
     if (node.itemizesChildren || container.node.itemizesChildren) return false
     if (!container.node.style.isValueInitialized) return true
-    // A filter needs the element's own painted box to work on.
-    if (container.node.style.resolvedFilterString.isNotEmpty()) return false
+    // A filter or a blend mode needs the element's own painted box to work on.
+    if (container.node.style.resolvedFilterString.isNotEmpty() || container.node.blendMode != 0) return false
     if (container.node.isOutOfFlowBox || container.node.holdsOutOfFlow) return false
     // Blockquotes: prefer flattening to render a CSS-like left bar, but only
     // when it's safe to represent as an inline decoration. If the blockquote

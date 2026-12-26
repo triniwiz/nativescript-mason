@@ -481,7 +481,7 @@ extension MasonElement {
       if(at <= -1){
         uiView.addSubview(view)
       }else {
-        uiView.insertSubview(view, at: at)
+        uiView.insertSubview(view, at: MasonStacking.subviewIndex(at, in: uiView))
       }
     }
     

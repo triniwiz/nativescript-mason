@@ -1427,8 +1427,8 @@ public class TextEngine: NSObject {
 
     // An inline-block (a button, say) is an atomic box, never merged into the text.
     if style.display == .InlineBlock { return false }
-    // A filter needs the element's own painted box to work on.
-    if !style.resolvedFilterString.isEmpty { return false }
+    // A filter or a blend mode needs the element's own painted box to work on.
+    if !style.resolvedFilterString.isEmpty || container.node.blendMode != 0 { return false }
     if container.node.isOutOfFlowBox || container.node.holdsOutOfFlow { return false }
     
     // A background image/gradient needs a real box; a plain color is painted per

@@ -1,7 +1,7 @@
 //! `z-index` and stacking contexts.
 //!
-//! A box with a `z-index` paints among the children of the nearest element around it that is a
-//! stacking context. When that isn't its parent it is lifted there, as a fixed box is to the root.
+//! A box with a `z-index` or a blend mode paints among the children of the nearest element around
+//! it that is a stacking context. When that isn't its parent it is lifted there, as a fixed box is to the root.
 
 use crate::element::{element_of, Element};
 use crate::engine::StyleView;
@@ -18,8 +18,9 @@ const FIXED: u8 = 3;
 const STICKY: u8 = 4;
 
 thread_local! {
-    /// The elements with a `z-index`.
+    /// The elements with a `z-index`, a blend mode or `isolation: isolate`.
     static NUMBERED: RefCell<Vec<glib::WeakRef<Element>>> = const { RefCell::new(Vec::new()) };
+    static BLENDS: Cell<bool> = const { Cell::new(false) };
     static STALE: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -28,6 +29,7 @@ pub struct StackingState {
     is_known: Cell<bool>,
     is_context: Cell<bool>,
     order: Cell<i64>,
+    blend: Cell<u8>,
     /// Painted in the element it stacks in rather than in its parent.
     pub is_lifted: Cell<bool>,
 }
@@ -58,9 +60,23 @@ pub fn z_index(el: &Element) -> i32 {
     if is_numbered(el) { el.style().i32(StyleKeys::Z_INDEX) } else { 0 }
 }
 
+/// Index into the core's `BLEND_MODES`, 0 for `normal`.
+pub fn blend_mode(el: &Element) -> u8 {
+    el.style().u8(StyleKeys::MIX_BLEND_MODE)
+}
+
+pub fn any_blends() -> bool {
+    BLENDS.with(Cell::get)
+}
+
+fn is_isolated(el: &Element) -> bool {
+    blend_mode(el) != 0 || el.style().u8(StyleKeys::STACKING) & STACKING_ISOLATE as u8 != 0
+}
+
 fn has_effects(el: &Element) -> bool {
     let css = el.css_ref();
-    scroll::outer(el).opacity() < 1.0
+    is_isolated(el)
+        || scroll::outer(el).opacity() < 1.0
         || css.transform(1.0, 1.0).is_some()
         || !css.filters.is_empty()
         || !css.backdrop.is_empty()
@@ -73,9 +89,7 @@ pub fn is_positioned(el: &Element) -> bool {
 }
 
 fn is_context(el: &Element) -> bool {
-    let style = el.style();
-    style.u8(StyleKeys::STACKING) & STACKING_ISOLATE as u8 != 0
-        || matches!(style.u8(StyleKeys::POSITION), FIXED | STICKY)
+    matches!(el.style().u8(StyleKeys::POSITION), FIXED | STICKY)
         || is_numbered(el)
         || has_effects(el)
 }
@@ -87,7 +101,7 @@ fn confines(el: &Element) -> bool {
 
 /// The element `el` paints in when that isn't its parent.
 pub fn host(el: &Element) -> Option<Element> {
-    if z_index(el) == 0 || matches!(el.style().u8(StyleKeys::POSITION), FIXED | STICKY) {
+    if z_index(el) == 0 && !is_isolated(el) || matches!(el.style().u8(StyleKeys::POSITION), FIXED | STICKY) {
         return None;
     }
     let widget = scroll::outer(el);
@@ -107,11 +121,18 @@ pub fn host(el: &Element) -> Option<Element> {
 /// Call when a style changed.
 pub fn style_changed(el: &Element) {
     let state = &el.imp().stacking;
-    if has_z_index(&el.style()) && !state.is_known.replace(true) {
+    let blend = blend_mode(el);
+    if (has_z_index(&el.style()) || is_isolated(el)) && !state.is_known.replace(true) {
         NUMBERED.with(|n| n.borrow_mut().push(el.downgrade()));
     }
     let order = crate::order::key(el.upcast_ref());
     let context = is_context(el);
+    if state.blend.replace(blend) != blend {
+        BLENDS.with(|b| b.set(true));
+        // Inline text of its own mode isn't merged into its parent's.
+        std::iter::successors(el.parent(), |w| w.parent()).take(2).for_each(|w| w.queue_draw());
+        invalidate();
+    }
     let moved = state.order.replace(order) != order;
     if moved {
         let above = std::iter::successors(el.parent(), |w| w.parent()).find(|w| w.is::<Element>());

@@ -41,3 +41,23 @@ describe('isolation', () => {
     expect([under.style.isolation, under.style.hasZIndex]).toEqual(['auto', true]);
   });
 });
+
+describe('mix-blend-mode', () => {
+  it('reads back what CSS sets', () => {
+    const { view, style } = masonHost({ nativeViewProtected: {} });
+    const read = (value: string) => {
+      (style as any)['mix-blend-mode'] = value;
+      return (view.style as any).mixBlendMode;
+    };
+    expect(['multiply', 'luminosity', 'normal'].map(read)).toEqual(['multiply', 'luminosity', 'normal']);
+  });
+
+  it('leaves the z-index alone', () => {
+    const { under } = masonHost({ nativeViewProtected: {} });
+    under.style.zIndex = 4;
+    under.style.mixBlendMode = 'screen';
+    expect([under.style.mixBlendMode, under.style.zIndex, under.style.hasZIndex]).toEqual(['screen', 4, true]);
+    under.style.mixBlendMode = undefined;
+    expect(under.style.mixBlendMode).toBe('normal');
+  });
+});

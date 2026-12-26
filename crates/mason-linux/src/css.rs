@@ -71,6 +71,8 @@ pub struct Layer {
     pub origin: u8,
     /// as origin, 4 text.
     pub clip: u8,
+    /// Index into the core's `BLEND_MODES`.
+    pub blend: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -133,10 +135,9 @@ impl CssState {
                 self.matrix_origin.0 as f32 * width,
                 self.matrix_origin.1 as f32 * height,
             );
-            let matrix = graphene::Matrix::from_2d(m[0], m[1], m[2], m[3], m[4], m[5]);
             let t = gsk::Transform::new()
                 .translate(&graphene::Point::new(ox, oy))
-                .matrix(&matrix)
+                .transform(transform_2d(&m).as_ref())
                 .translate(&graphene::Point::new(-ox, -oy));
             return Some(t);
         }
@@ -157,6 +158,13 @@ impl CssState {
         }
         Some(out.translate(&graphene::Point::new(-ox, -oy)))
     }
+}
+
+/// A transform made from a matrix counts as 3D, which GTK's software renderer doesn't draw. One
+/// that is parsed doesn't.
+fn transform_2d(m: &[f64; 6]) -> Option<gsk::Transform> {
+    let [a, b, c, d, x, y] = m;
+    gsk::Transform::parse(&format!("matrix({a:.9}, {b:.9}, {c:.9}, {d:.9}, {x:.9}, {y:.9})")).ok()
 }
 
 /// `offset:argb,offset:argb` (offsets 0-1).

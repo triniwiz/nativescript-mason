@@ -13,6 +13,8 @@ import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
 import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
+import { BLEND_MODES } from './blend-mode';
+import type { MixBlendMode } from './blend-mode';
 import type { DimensionLength, GridAutoFlow, GridLanesDirection, Length, LengthAuto, ListStyleType, SizeLimit, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
@@ -279,7 +281,7 @@ enum StyleKeys {
   FIT_TOLERANCE_TYPE = 415, // 0 normal (1em), 1 length, 2 percent, 3 infinite
   STACKING = 416, // STACKING_* bits
   CONTAIN = 417, // CONTAIN_* bits
-  // 418 free.
+  MIX_BLEND_MODE = 418, // index into the CSS blend mode list
   FONT_VARIANT_NUMERIC = 419, // bitmask
   FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -6685,6 +6687,18 @@ export class Style {
     if (this.setStacking(StyleKeys.STACKING_ISOLATE, value === 'isolate')) this.commitState(StateKeys.Z_INDEX);
   }
 
+  get mixBlendMode(): MixBlendMode {
+    return BLEND_MODES[getUint8(this.style_view, StyleKeys.MIX_BLEND_MODE)] ?? 'normal';
+  }
+
+  set mixBlendMode(value: MixBlendMode) {
+    const mode = Math.max(0, BLEND_MODES.indexOf(value));
+    if (getUint8(this.style_view, StyleKeys.MIX_BLEND_MODE) === mode) return;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.MIX_BLEND_MODE, mode);
+    this.commitState(StateKeys.Z_INDEX);
+  }
+
   /** The axes its content has no say in, for `container-type`. */
   set sizeContainment(axes: 'none' | 'inline' | 'both') {
     const bits = axes === 'both' ? StyleKeys.CONTAIN_INLINE_SIZE | StyleKeys.CONTAIN_BLOCK_SIZE : axes === 'inline' ? StyleKeys.CONTAIN_INLINE_SIZE : 0;
@@ -8073,6 +8087,7 @@ export class Style {
       filter: this.filter,
       zIndex: this.zIndex,
       isolation: this.isolation,
+      mixBlendMode: this.mixBlendMode,
       backgroundColor: this.backgroundColor,
       objectPosition: this.objectPosition,
       borderStyle: this.borderStyle,

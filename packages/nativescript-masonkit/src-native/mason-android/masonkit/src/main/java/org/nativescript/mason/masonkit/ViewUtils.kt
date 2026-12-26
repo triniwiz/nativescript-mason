@@ -171,18 +171,17 @@ class ViewUtils {
     private fun drawChildOutsetShadows(parent: ViewGroup, canvas: Canvas) {
       for (i in 0 until parent.childCount) {
         val child = parent.getChildAt(i)
-        if (MasonStacking.orderOf(child) == 0L) drawOutsetShadow(child, canvas)
+        if (MasonStacking.orderOf(child) != 0L) continue
+        canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) { drawOutsetShadow(child, this) }
       }
     }
 
-    fun drawOutsetShadow(child: android.view.View, canvas: Canvas) {
-      if (child.width <= 0 || child.height <= 0) return
-      val style = (child as? Element)?.style ?: return
+    private fun drawOutsetShadow(view: android.view.View, canvas: Canvas) {
+      if (view.width <= 0 || view.height <= 0) return
+      val style = (view as? Element)?.style ?: return
       if (!style.hasOutsetBoxShadow() || isMasked(style) || style.isContents) return
-      canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) {
-        style.mBorderRenderer.updateCache(child.width.toFloat(), child.height.toFloat())
-        style.mBoxShadowRenderer.drawOutsetShadows(child, this, child.width.toFloat(), child.height.toFloat(), style.mBorderRenderer)
-      }
+      style.mBorderRenderer.updateCache(view.width.toFloat(), view.height.toFloat())
+      style.mBoxShadowRenderer.drawOutsetShadows(view, canvas, view.width.toFloat(), view.height.toFloat(), style.mBorderRenderer)
     }
 
     private fun render(
@@ -210,9 +209,19 @@ class ViewUtils {
       val width = view.width.toFloat()
       val height = view.height.toFloat()
 
+      // A scrolled container draws in content coordinates; its own box (backdrop,
+      // background, inset shadow, border) stays with the viewport. TextArea
+      // compensates for its own scroll before calling in.
+      val boxDx = if (view is TextArea) 0f else view.scrollX.toFloat()
+      val boxDy = if (view is TextArea) 0f else view.scrollY.toFloat()
+
       // drop-shadow() shadows the whole element, background and border included: the filter
       // records this draw without itself, then paints the shadows and the recording.
       val filterSource = view.getTag(R.id.tag_filter_source) as? Boolean ?: false
+      // The parent draws the shadows of plain children, under them all.
+      if (!filterSource && style.node.paintOrder != 0L) {
+        canvas.withTranslation(boxDx, boxDy) { drawOutsetShadow(view, this) }
+      }
       if (!filterSource && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         resolveFilter(style)
         val filter = style.mFilter
@@ -233,11 +242,6 @@ class ViewUtils {
       }
       if (borderless) style.mBorderRenderer.updateCache(width, height)
 
-      // A scrolled container draws in content coordinates; its own box (backdrop,
-      // background, inset shadow, border) stays with the viewport. TextArea
-      // compensates for its own scroll before calling in.
-      val boxDx = if (view is TextArea) 0f else view.scrollX.toFloat()
-      val boxDy = if (view is TextArea) 0f else view.scrollY.toFloat()
       val boxSave = canvas.save()
       if (boxDx != 0f || boxDy != 0f) canvas.translate(boxDx, boxDy)
 

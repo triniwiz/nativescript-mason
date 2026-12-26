@@ -72,6 +72,7 @@ final class MasonOutlineLayer: CALayer {
     position = layer.position
     transform = layer.transform
     zPosition = layer.zPosition
+    compositingFilter = layer.compositingFilter
     opacity = layer.opacity
     guard let border = masonStyle?.mBorderRender else { return }
     border.resolve(for: bounds)

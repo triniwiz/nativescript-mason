@@ -11,6 +11,29 @@ import UIKit
 import AppKit
 #endif
 
+/// The layer of an element, whose shadow and outline are layers beside it.
+public class MasonElementLayer: CALayer {
+  private var elementStyle: MasonStyle? { (delegate as? MasonElement)?.style }
+
+  public override var opacity: Float {
+    didSet { if oldValue != opacity { elementStyle?.followLayer(self) } }
+  }
+
+  public override var transform: CATransform3D {
+    didSet { if !CATransform3DEqualToTransform(oldValue, transform) { elementStyle?.followLayer(self) } }
+  }
+
+  public override func add(_ anim: CAAnimation, forKey key: String?) {
+    super.add(anim, forKey: key)
+    elementStyle?.followAnimation(anim, forKey: key)
+  }
+
+  public override func removeAnimation(forKey key: String) {
+    super.removeAnimation(forKey: key)
+    elementStyle?.followRemoval(ofAnimation: key)
+  }
+}
+
 /// A sublayer that renders CSS box-shadow effects outside the view's bounds.
 /// Under an opaque element each shadow is a Core Animation shadow on its own caster
 /// sublayer. CSS never paints an outset shadow under the element, so a see-through one
@@ -112,6 +135,7 @@ class MasonShadowLayer: CALayer {
     if anchorPoint != newAnchor { anchorPoint = newAnchor }
     if position != viewLayer.position { position = viewLayer.position }
     if !CATransform3DEqualToTransform(transform, viewLayer.transform) { transform = viewLayer.transform }
+    if opacity != viewLayer.opacity { opacity = viewLayer.opacity }
     
     let shadowsHash = style.boxShadows.hashValue
     // The radius can arrive after the first layout; the casters and image follow it.
@@ -129,7 +153,7 @@ class MasonShadowLayer: CALayer {
   /// Casters when the element covers the shadow under it, the cleared-out image otherwise.
   func updateMode(viewLayer: CALayer) {
     guard let style = masonStyle, cachedBounds.width > 0, cachedBounds.height > 0 else { return }
-    let useImage = viewLayer.opacity < 1 || !style.paintsOpaqueBorderBox
+    let useImage = viewLayer.opacity < 1 || viewLayer.compositingFilter != nil || !style.paintsOpaqueBorderBox
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }

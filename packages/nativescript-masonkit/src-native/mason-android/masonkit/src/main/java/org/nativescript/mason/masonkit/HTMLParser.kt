@@ -92,7 +92,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     /** Resolves parsed inline viewport units again against the current window. */
     internal fun refreshViewportStyles(mason: Mason) {
       if (viewportStyles.isEmpty()) return
-      for ((element, block) in viewportStyles.entries.toList()) {
+      for ((element, block) in held(viewportStyles.entries)) {
         val parser = HTMLParser(mason, element.view.context)
         element.configure { style -> parser.applyDeclarations(block, style) }
       }

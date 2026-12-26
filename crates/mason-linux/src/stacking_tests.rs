@@ -202,3 +202,82 @@ fn a_lifted_box_leaves_the_page_laid_out_at_its_width() {
         window.destroy();
     });
 }
+
+fn paint(el: &Element, argb: u32) {
+    let at = StyleKeys::BACKGROUND_COLOR as usize;
+    crate::engine::style_mut(&el.node())[at..at + 4].copy_from_slice(&argb.to_le_bytes());
+    el.style_synced(u128::MAX);
+}
+
+/// The painted colour at each point, as software rendering gives it.
+fn colors<const N: usize>(root: &Element, points: [(usize, usize); N]) -> [u32; N] {
+    use gtk::{gdk, gsk};
+    let s = gtk::Snapshot::new();
+    root.parent().expect("a parent").snapshot_child(root, &s);
+    let renderer = gsk::CairoRenderer::new();
+    renderer.realize(gdk::Surface::NONE).expect("a renderer");
+    let area = gtk::graphene::Rect::new(0.0, 0.0, 300.0, 300.0);
+    let texture = renderer.render_texture(s.to_node().expect("a painted page"), Some(&area));
+    renderer.unrealize();
+    let mut bytes = vec![0u8; 300 * 300 * 4];
+    texture.download(&mut bytes, 300 * 4);
+    points.map(|(x, y)| u32::from_le_bytes(bytes[(y * 300 + x) * 4..][..4].try_into().unwrap()))
+}
+
+const CYAN: u32 = 0xff00_ffff;
+const YELLOW: u32 = 0xffff_ff00;
+const GREEN: u32 = 0xff00_ff00;
+const RED: u32 = 0xffff_0000;
+const WHITE: u32 = 0xffff_ffff;
+
+#[test]
+fn a_blended_box_mixes_with_what_its_context_painted_before() {
+    on_gtk(|| {
+        let root = page();
+        paint(&root, WHITE);
+        let bar = tile(&root, "height: 40px");
+        paint(&bar, CYAN);
+        let blended = tile(&bar, "height: 60px; mix-blend-mode: multiply");
+        paint(&blended, YELLOW);
+        let window = show(&root);
+        assert_eq!(blended.parent().as_ref(), Some(root.upcast_ref()));
+        assert_eq!(colors(&root, [(10, 10), (10, 50)]), [GREEN, YELLOW]);
+        css(&bar, "isolation: isolate");
+        paint(&bar, 0);
+        spin();
+        assert_eq!(blended.parent().as_ref(), Some(bar.upcast_ref()));
+        assert_eq!(colors(&root, [(10, 10)]), [YELLOW]);
+        window.destroy();
+    });
+}
+
+#[test]
+fn boxes_over_a_blended_one_stay_over_it() {
+    on_gtk(|| {
+        let root = page();
+        let bar = tile(&root, "height: 40px");
+        let blended = tile(&bar, "height: 60px; mix-blend-mode: multiply");
+        let over = tile(&root, "isolation: isolate; height: 40px");
+        let window = show(&root);
+        assert_eq!(top(&window, 10.0, 50.0), over);
+        assert_eq!(top(&window, 10.0, 10.0), blended);
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_turned_and_faded_box_is_painted_where_it_is() {
+    on_gtk(|| {
+        let root = page();
+        paint(&root, WHITE);
+        let bar = tile(&root, "margin: 100px; width: 100px; height: 20px");
+        paint(&bar, RED);
+        bar.css().matrix = Some([0.0, 1.0, -1.0, 0.0, 0.0, 0.0]);
+        bar.css().matrix_origin = (0.5, 0.5);
+        let window = show(&root);
+        assert_eq!(colors(&root, [(150, 65), (105, 110)]), [RED, WHITE]);
+        bar.set_opacity(0.0);
+        assert_eq!(colors(&root, [(150, 65)]), [WHITE]);
+        window.destroy();
+    });
+}

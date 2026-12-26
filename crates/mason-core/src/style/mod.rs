@@ -681,7 +681,7 @@ pub enum StyleKeys {
     FIT_TOLERANCE_TYPE = 415,   // 0 normal (1em), 1 length, 2 percent, 3 infinite
     STACKING = 416, // STACKING_* bits
     CONTAIN = 417, // CONTAIN_* bits
-    // 418 free.
+    MIX_BLEND_MODE = 418, // index into the CSS blend mode list
     FONT_VARIANT_NUMERIC = 419, // bitmask
     FONT_VARIANT_NUMERIC_STATE = 420,
 

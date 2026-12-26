@@ -45,6 +45,7 @@ const INITIAL: Record<string, string> = {
   cursor: 'auto',
   userSelect: 'auto',
   isolation: 'auto',
+  mixBlendMode: 'normal',
   containerType: 'normal',
   containerName: 'none',
 };

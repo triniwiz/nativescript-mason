@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -194,5 +195,100 @@ class StackingInstrumentedTest {
       tile.append("text")
       show(tile)
     }, { assertSame(tile, root.elementFromPoint(5f, 5f)) })
+  }
+
+  private fun Page.colorAt(x: Int, y: Int): Int {
+    val scale = Mason.shared.scale
+    val view = root as View
+    val bitmap = createBitmap(view.width, view.height)
+    view.draw(Canvas(bitmap))
+    return bitmap.getPixel((x * scale).toInt(), (y * scale).toInt())
+  }
+
+  private fun assertNear(expected: Int, color: Int) {
+    val apart = listOf(0, 8, 16).maxOf { kotlin.math.abs((expected shr it and 0xff) - (color shr it and 0xff)) }
+    assertTrue("${Integer.toHexString(expected)} but was ${Integer.toHexString(color)}", apart <= 2)
+  }
+
+  @Test
+  fun aBlendedBoxMixesWithWhatItsContextPaintedBefore() {
+    lateinit var bar: Element
+    page({
+      val blended = box("width: 100px; height: 60px; mix-blend-mode: multiply", Color.YELLOW)
+      bar = box("height: 40px", Color.CYAN, blended)
+      show(bar)
+    }, {
+      assertEquals(Color.GREEN, colorAt(10, 10))
+      assertEquals("past its parent, over the white page", Color.YELLOW, colorAt(10, 50))
+      bar.style.applyDeclarations("isolation: isolate")
+    }, {
+      assertEquals(Color.GREEN, colorAt(10, 10))
+      assertEquals(Color.YELLOW, colorAt(10, 50))
+      bar.style.backgroundColor = Color.TRANSPARENT
+    }, { assertEquals("nothing to mix with", Color.YELLOW, colorAt(10, 10)) })
+  }
+
+  @Test
+  fun boxesOverABlendedOneStayOverIt() {
+    lateinit var over: Element
+    page({
+      val blended = box("width: 100px; height: 60px; mix-blend-mode: multiply", Color.YELLOW)
+      over = box("position: relative; height: 40px", Color.RED)
+      show(box("height: 40px", Color.CYAN, blended), over)
+    }, {
+      assertEquals(Color.GREEN, colorAt(10, 10))
+      top(over, 10, 50)
+    })
+  }
+
+  @Test
+  fun opacityFadesTheShadowAndWhatSticksOut() {
+    lateinit var tile: Element
+    page({
+      val badge = box("position: absolute; left: 90px; top: 0; width: 30px; height: 10px", Color.BLUE)
+      tile = box("position: relative; margin: 20px; width: 100px; height: 40px", Color.RED, badge)
+      tile.style.boxShadow = "0 0 0 10px black"
+      show(tile)
+    }, {
+      assertEquals(Color.BLACK, colorAt(15, 40))
+      (tile as View).alpha = 0.5f
+    }, {
+      assertEquals(0.5f, (tile as View).alpha)
+      assertNear(Color.rgb(127, 127, 127), colorAt(15, 40))
+      assertNear(Color.rgb(127, 127, 255), colorAt(135, 25))
+      (tile as View).alpha = 0f
+    }, {
+      assertEquals(Color.WHITE, colorAt(15, 40))
+      assertEquals(Color.WHITE, colorAt(135, 25))
+      (tile as View).alpha = 1f
+    }, {
+      // The platform clips the first software drawing after an alpha of 0.
+      colorAt(0, 0)
+      assertEquals(Color.BLACK, colorAt(15, 40))
+      assertEquals(Color.BLUE, colorAt(135, 25))
+    })
+  }
+
+  @Test
+  fun aShadowTurnsWithItsElement() {
+    page({
+      val tile = box("margin: 100px; width: 100px; height: 20px", Color.RED)
+      tile.style.boxShadow = "0 0 0 5px black"
+      tile.style.transform = "rotate(90deg)"
+      show(tile)
+    }, {
+      assertEquals(Color.BLACK, colorAt(150, 57))
+      assertEquals(Color.WHITE, colorAt(97, 110))
+    })
+  }
+
+  @Test
+  fun anAutoBoxThatOverflowsClips() {
+    page({
+      show(box("width: 50px; height: 40px; overflow: auto", Color.RED, box("width: 80px; height: 40px", Color.BLUE)))
+    }, {
+      assertEquals(Color.BLUE, colorAt(40, 10))
+      assertEquals(Color.WHITE, colorAt(60, 10))
+    })
   }
 }

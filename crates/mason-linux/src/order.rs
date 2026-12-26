@@ -70,9 +70,35 @@ pub fn restore(el: &Element) {
     }
 }
 
+/// The indices from the root down to where `widget` is written.
+fn path(widget: &gtk::Widget) -> Vec<usize> {
+    let mut path = Vec::new();
+    let mut at = widget.clone();
+    while let Some(parent) = positioning::parent_of(&at) {
+        path.push(children(&parent).iter().position(|c| *c == at).unwrap_or(0));
+        at = parent;
+    }
+    path.reverse();
+    path
+}
+
+/// A lifted box after the child of `el` it is written in.
+fn place_lifted(el: &Element, painted: &mut Vec<gtk::Widget>) {
+    let mut lifted: Vec<gtk::Widget> = painted.iter().filter(|c| stacking::is_lifted(c)).cloned().collect();
+    painted.retain(|c| !lifted.contains(c));
+    lifted.sort_by_cached_key(|c| std::cmp::Reverse(path(c)));
+    for widget in lifted {
+        let branch = std::iter::successors(positioning::parent_of(&widget), positioning::parent_of)
+            .find(|w| positioning::parent_of(w).as_ref() == Some(el.upcast_ref()));
+        let at = branch.and_then(|b| painted.iter().position(|c| *c == b)).map_or(painted.len(), |i| i + 1);
+        painted.insert(at, widget);
+    }
+}
+
 pub fn arrange(el: &Element) {
     let document = authored(el);
     let mut painted = document.clone();
+    place_lifted(el, &mut painted);
     painted.sort_by_cached_key(key);
     put(el, &painted);
     let order = if painted == document {

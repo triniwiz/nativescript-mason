@@ -140,13 +140,15 @@ A box with a `z-index` is ordered within the nearest ancestor that is a stacking
 These make an element a stacking context, which keeps every `z-index` inside it to itself:
 
 - a `z-index` other than `auto`, where it applies
-- `isolation: isolate`
+- `isolation: isolate`, or a `mix-blend-mode` other than `normal`
 - `position: fixed` or `sticky`
 - an `opacity` below 1, a `transform`, `filter`, `backdrop-filter`, `mask` or `clip-path`
 
 The outermost Mason element is one as well. Use `isolation: isolate` on a component whose own layers shouldn't mix with the page's.
 
 An element that clips or scrolls (`overflow` other than `visible`) also keeps the boxes inside it, even where the web would let their order reach further out. Boxes in a line of text stay in that text.
+
+Boxes with the same `z-index` paint in the order they are written, wherever they are in the context.
 
 ::: info
 Windows orders `z-index` among siblings only for now.

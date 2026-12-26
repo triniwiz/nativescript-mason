@@ -1018,13 +1018,39 @@ with the positioned ones, else 0. `z-index: auto` and `0` differ, so the style b
 A box with a `z-index` whose parent isn't a stacking context is *lifted*: its view moves to the
 nearest ancestor that is one, or that clips or scrolls, with the machinery of `position: fixed`.
 Its node, layout, events and accessibility stay where it was written. iOS and Android lift only
-a box that reaches outside its parent, or has a negative `z-index`; Linux decides by style.
+a box that reaches outside its parent, has a negative `z-index` or blends, and then every ordered
+box of the same context that overlaps a lifted one, so that it stays over or under it. Lifted
+boxes of one order paint in document order. Linux decides by style.
 
 | Platform | File | Order | Trap |
 | --- | --- | --- | --- |
 | iOS | `MasonStacking.swift` | `layer.zPosition` | transforms reach the layer a turn late: read them from the style |
 | Android | `MasonStacking.kt` | `getChildDrawingOrder` | a `<div>` is a `Scroll`, so it needs `OrdersChildren` too |
 | Linux | `stacking.rs`, `order.rs` | GTK sibling order | reordering while allocating makes GTK measure without allocating: `settle_measured` before painting |
+
+### Blending and opacity groups
+
+`MIX_BLEND_MODE` in the style buffer is an index into `BLEND_MODES` (`background.rs`), and shares
+the `Z_INDEX` state bit, so a change goes through the stacking code.
+
+- iOS: `layer.compositingFilter`. Core Animation blends a layer with its superlayer's group only,
+  which is why a blended box is lifted into its context.
+- Android: `drawChildAndOutline` draws the child into a `saveLayer` with the mode; a context that
+  holds a blended box gets a plain one. A `saveLayer` without bounds is as large as the view and
+  clips what sticks out of it.
+- Linux: `push_blend`, with the groups opened before anything is painted (`begin_blends`). GTK's
+  shader mixes translucent sources too dark, so they are laid over the grey the mode leaves alone
+  (`neutral`). It aborts on a blend of nothing with nothing.
+
+Android clips a translucent view to its bounds. `Opacity.kt` gives the platform an alpha of 1 and
+lets the parent fade the element when its shadow or a descendant sticks out. An ordered element
+draws its own outset shadow, so that it follows the transform; the parent draws those of plain
+ones. On iOS the shadow is a layer beside the element: `MasonElementLayer` hands it the element's
+opacity, transform and animations.
+
+GTK takes a transform made from a matrix for a 3D one, which its software renderer draws as a pink
+box: parse it (`transform_2d`). Its GL renderer before 4.18 turns groups in a rotated element
+twice, see `turns_groups_twice`.
 
 ## Container queries
 
