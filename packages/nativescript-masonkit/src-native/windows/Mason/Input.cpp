@@ -67,6 +67,20 @@ namespace
         catch (...) { return 0.0; }
     }
 
+#ifndef NS_XAML_UWP
+    muxc::TextBox EditorOf(mux::DependencyObject const& root)
+    {
+        const int32_t count = mux::Media::VisualTreeHelper::GetChildrenCount(root);
+        for (int32_t i = 0; i < count; ++i)
+        {
+            auto child = mux::Media::VisualTreeHelper::GetChild(root, i);
+            if (auto box = child.try_as<muxc::TextBox>()) return box;
+            if (auto box = EditorOf(child)) return box;
+        }
+        return nullptr;
+    }
+#endif
+
     std::optional<double> ParseNumber(winrt::hstring const& s)
     {
         const std::wstring_view all{ s };
@@ -326,6 +340,7 @@ namespace winrt::NativeScript::Mason::implementation
             ApplyValue(m_events->reported);
             return true;
         };
+        m_events->limitStep = [this] { LimitStep(); };
         AddHandler(mux::UIElement::PointerPressedEvent(), winrt::box_value(muxi::PointerEventHandler([this](auto&&, muxi::PointerRoutedEventArgs const& args) { PressAround(args); })), false);
         mason_events::TakeHits(get_strong().as<mux::UIElement>());
         Rebuild();
@@ -442,6 +457,23 @@ namespace winrt::NativeScript::Mason::implementation
             toggle.Checked(toggled);
             toggle.Unchecked(toggled);
         }
+#ifndef NS_XAML_UWP
+        if (auto number = m_control.try_as<muxc::NumberBox>())
+        {
+            // On the editor inside, to run before the box takes the wheel.
+            auto token = std::make_shared<winrt::event_token>();
+            *token = number.Loaded([weak = get_weak(), token](winrt::Windows::Foundation::IInspectable const& sender, auto&&)
+            {
+                auto editor = EditorOf(sender.as<mux::DependencyObject>());
+                if (!editor) return;
+                sender.as<muxc::NumberBox>().Loaded(*token);
+                editor.AddHandler(mux::UIElement::PointerWheelChangedEvent(), winrt::box_value(muxi::PointerEventHandler([weak](auto&&, auto&&)
+                {
+                    if (auto self = weak.get()) self->LimitStep();
+                })), true);
+            });
+        }
+#endif
         m_events->Wire(m_control);
         Enable(m_enabled);
         mason_focus::Sync(get_strong().as<mux::UIElement>());
@@ -844,6 +876,31 @@ namespace winrt::NativeScript::Mason::implementation
         slider.StepFrequency(step);
         slider.SmallChange(bounds.step > 0.0 ? step : (std::max)(range / 100.0, 1e-9));
         slider.LargeChange((std::max)(step, range / 10.0));
+    }
+
+    // The box has limits only while it steps: a typed value outside them stays, and is invalid.
+    void Input::LimitStep()
+    {
+#ifndef NS_XAML_UWP
+        auto number = m_control ? m_control.try_as<muxc::NumberBox>() : nullptr;
+        if (!number || m_readOnly) return;
+        const auto low = ParseNumber(m_min);
+        auto high = ParseNumber(m_max);
+        if (!low && !high) return;
+        if (low && high && *high < *low) return;
+        const double step = Bounds(m_min, m_max, m_step).step;
+        // The last step below the maximum.
+        if (high && step > 0.0)
+        {
+            const double base = low.value_or(0.0);
+            high = std::round((base + std::floor((*high - base) / step + 1e-9) * step) * 1e10) / 1e10;
+        }
+        constexpr double kNone = (std::numeric_limits<double>::max)();
+        auto queue = number.DispatcherQueue();
+        if (!queue || !queue.TryEnqueue([number] { number.Minimum(-kNone); number.Maximum(kNone); })) return;
+        number.Minimum(low.value_or(-kNone));
+        number.Maximum(high.value_or(kNone));
+#endif
     }
 
     void Input::SetBounds(hstring const& min, hstring const& max, hstring const& step)

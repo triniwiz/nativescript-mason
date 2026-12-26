@@ -38,6 +38,7 @@ namespace
 
     // Whether the last input was a key, which is what makes a focus :focus-visible.
     bool g_keyboard = true;
+    bool g_asked = false;
     bool g_visible = false;
     uint64_t g_change = 0;
     winrt::weak_ref<mux::UIElement> g_focused;
@@ -216,7 +217,11 @@ namespace
     bool FocusElement(mux::UIElement const& element, mux::FocusState state)
     {
         auto stop = CanFocus(element) ? StopOf(element) : nullptr;
-        return stop && Take(stop, state);
+        if (!stop) return false;
+        g_asked = true;
+        const bool taken = Take(stop, state);
+        g_asked = false;
+        return taken;
     }
 
     void DropFocus(mux::UIElement const& from)
@@ -405,6 +410,8 @@ namespace mason_focus
     }
 
     bool IsFocusable(mux::UIElement const& element) { return CanFocus(element); }
+
+    bool IsAsked() { return g_asked; }
 
     bool HasFocus(mux::UIElement const& element) { return g_focused.get() == element; }
 
