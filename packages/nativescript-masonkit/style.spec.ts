@@ -450,6 +450,9 @@ describe('Windows CSS-string shorthands', () => {
     ['font-stretch', StyleWriteProperty.FontStretch, 78n],
     ['font-variant-numeric', StyleWriteProperty.FontVariantNumeric, 71n],
     ['fit-tolerance', StyleWriteProperty.FitTolerance, 87n],
+    ['outline', StyleWriteProperty.Outline, 89n],
+    ['outline-width', StyleWriteProperty.OutlineWidth, 89n],
+    ['outline-offset', StyleWriteProperty.OutlineOffset, 89n],
   ])('routes %s to mason-core', (name, code, state) => {
     const calls = withApplyStyle(true);
     const t = styleUnderTest();

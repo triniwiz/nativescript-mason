@@ -219,6 +219,7 @@ open class View @JvmOverloads constructor(
     // so markers appear in the parent's padding zone (left of the content area).
     ListMarkers.draw(this, style, c)
     super.dispatchDraw(c)
+    Outline.flush(style, c)
   }
 
   // The mask and clip-path cover the whole draw: own box, content and children (see Mask.kt).
@@ -233,6 +234,9 @@ open class View @JvmOverloads constructor(
     super.onDescendantInvalidated(child, target)
     ViewUtils.repaintIfTextClipped(this, style)
   }
+
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
 
   override fun dispatchDraw(canvas: Canvas) {
     ViewUtils.dispatchDraw(
@@ -251,6 +255,7 @@ open class View @JvmOverloads constructor(
    */
   protected fun dispatchDrawChildren(canvas: Canvas) {
     super.dispatchDraw(canvas)
+    Outline.flush(style, canvas)
   }
 
 

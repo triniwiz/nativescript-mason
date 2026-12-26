@@ -4,7 +4,7 @@
 
 use super::background::parse_with;
 use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
-use crate::style::utils::CALC_TYPE;
+use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS};
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
@@ -153,6 +153,11 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "text-decoration-style" => (property::TEXT_DECORATION_STYLE, StateKeys::DECORATION_STYLE),
         "text-decoration-color" => (property::TEXT_DECORATION_COLOR, StateKeys::DECORATION_COLOR),
         "text-decoration-thickness" => (property::TEXT_DECORATION_THICKNESS, StateKeys::DECORATION_THICKNESS),
+        "outline" => (property::OUTLINE, StateKeys::OUTLINE),
+        "outline-width" => (property::OUTLINE_WIDTH, StateKeys::OUTLINE),
+        "outline-style" => (property::OUTLINE_STYLE, StateKeys::OUTLINE),
+        "outline-color" => (property::OUTLINE_COLOR, StateKeys::OUTLINE),
+        "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
         _ => return None,
     })
 }
@@ -161,7 +166,7 @@ fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
     table.iter().find(|(k, _)| value.eq_ignore_ascii_case(k)).map(|(_, v)| *v)
 }
 
-const DISPLAY: [(&str, (i8, i8)); 10] = [
+const DISPLAY: [(&str, (i8, i8)); 11] = [
     ("none", (0, 0)),
     ("flex", (1, 0)),
     ("grid", (2, 0)),
@@ -172,6 +177,7 @@ const DISPLAY: [(&str, (i8, i8)); 10] = [
     ("inline-grid", (2, 2)),
     ("grid-lanes", (8, 0)),
     ("inline-grid-lanes", (8, 2)),
+    ("contents", (3, DISPLAY_MODE_CONTENTS)),
 ];
 const POSITION: [(&str, i8); 5] = [("static", 0), ("relative", 1), ("absolute", 2), ("fixed", 3), ("sticky", 4)];
 const OVERFLOW: [(&str, i8); 5] = [("visible", 0), ("hidden", 1), ("scroll", 2), ("clip", 3), ("auto", 4)];
@@ -216,7 +222,6 @@ const TEXT_TRANSFORM: [(&str, i8); 7] = [
 const TEXT_WRAP: [(&str, u8); 5] = [("wrap", 0), ("stable", 0), ("nowrap", 1), ("balance", 2), ("pretty", 3)];
 const TEXT_JUSTIFY: [(&str, i8); 5] = [("none", -1), ("auto", 0), ("inter-word", 1), ("inter-character", 2), ("distribute", 3)];
 const TEXT_ALIGN: [(&str, i8); 6] = [("left", 1), ("right", 2), ("center", 3), ("justify", 4), ("start", 5), ("end", 6)];
-const LIST_STYLE_TYPE: [(&str, u8); 5] = [("none", 0), ("disc", 2), ("circle", 3), ("square", 4), ("decimal", 5)];
 const OBJECT_FIT: [(&str, u8); 5] = [("contain", 0), ("cover", 1), ("fill", 2), ("none", 3), ("scale-down", 4)];
 const FONT_WEIGHT: [(&str, i32); 2] = [("normal", 400), ("bold", 700)];
 const FONT_STYLE: [(&str, i8); 3] = [("normal", 0), ("italic", 1), ("oblique", 2)];
@@ -520,6 +525,11 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             put_u32(buf, K::Z_INDEX, z as u32);
             done(StateKeys::Z_INDEX)
         }
+        "order" => {
+            let order = or_ignore!(v.parse::<i32>().ok());
+            put_u32(buf, K::ORDER, order as u32);
+            done(StateKeys::ORDER)
+        }
         "color" => {
             match or_ignore!(parse_with(v, parse_color)) {
                 CssColor::Argb(argb) => {
@@ -611,7 +621,7 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::TEXT_ALIGN)
         }
         "list-style-type" => {
-            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &LIST_STYLE_TYPE)));
+            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &super::list_marker::TYPES)));
             put_i8(buf, K::LIST_STYLE_TYPE_STATE, 1);
             done(StateKeys::LIST_STYLE_TYPE)
         }

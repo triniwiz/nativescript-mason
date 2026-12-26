@@ -612,6 +612,7 @@ pub(crate) struct SubtreeAnalysis {
     pub(crate) has_children: bool,
     pub(crate) has_mixed_content: bool,
     pub(crate) all_inline: bool,
+    pub(crate) all_out_of_flow: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1246,6 +1247,11 @@ impl Node {
                 copy_keys!(Z_INDEX, ITEM_IS_LIST);
             }
 
+            if is_pseudo_set!(SK::ORDER) {
+                let order = src.get_order();
+                dst.set_order(order);
+            }
+
             // List style
             if is_pseudo_set!(SK::LIST_STYLE_POSITION) {
                 copy_keys!(LIST_STYLE_POSITION, LIST_STYLE_TYPE);
@@ -1356,6 +1362,7 @@ pub(crate) fn remove_unreferenced_subtree(
         forget_block_measure(tree.uid, id);
         tree.parents.remove(id);
         tree.hoisted_children.remove(id);
+        tree.inline_out_of_flow.remove(id);
         tree.float_context.remove(id);
         node_data.remove(id);
         tree.structure_dirty = true;

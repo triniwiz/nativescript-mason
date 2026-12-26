@@ -76,6 +76,22 @@ class InlineBoxBaselineInstrumentedTest {
   }
 
   @Test
+  fun textInputSitsOnItsTextBaseline() {
+    val mason = Mason()
+    val div = mason.createView(context)
+    val input = mason.createInput(context, Input.Type.Text).apply {
+      value = "HHH"
+      style.fontSize = 24f
+      style.border = "none"
+      style.setPadding(4f, 30f, 4f, 4f)
+    }
+    div.append("HHH ")
+    div.append(input)
+
+    assertOnBaseline(div, input)
+  }
+
+  @Test
   fun inlineDivSitsOnItsLinksBaseline() {
     val mason = Mason()
     val p = mason.createTextView(context, TextType.P)

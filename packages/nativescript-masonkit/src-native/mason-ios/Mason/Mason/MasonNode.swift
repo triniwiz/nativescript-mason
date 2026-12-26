@@ -116,6 +116,11 @@ public class MasonNode: NSObject {
   // Set once an anonymous node is linked under this one (sticky). Without one,
   // the author children are exactly `children`, so no walk is needed.
   private var hasAnonymousChild = false
+
+  /// Out-of-flow boxes don't break a line. The ones met inside a run are laid out right after it:
+  /// on the run container, where each sat among the run's children.
+  private var runGaps: [Int] = []
+  private var plannedBesideLine = false
   // Inline-run bookkeeping, see normalizeInlineRuns.
   fileprivate var normalizingRuns = false
   // Radians an inline box is turned to follow vertical text, on top of its own transform.
@@ -304,6 +309,10 @@ public class MasonNode: NSObject {
   @objc public var touchAction: Int = 7
   /// CSS `pointer-events`: 1 (`none`) leaves the element itself out of hit testing.
   @objc public var pointerEvents: Int = 0
+
+  internal var takesPointer: Bool {
+    pointerEvents != MasonPointerEventsValue.none && !style.isContents
+  }
   /// `Int32.min` without a `tabindex`.
   internal var tabIndex = Int(Int32.min)
   internal var drawsFocusRing = true
@@ -434,6 +443,7 @@ public class MasonNode: NSObject {
     if autoDirty {
       mason_node_mark_dirty(mason.nativePtr, nativePtr)
     }
+    if style.usesOutline && updated != orig { style.outlineChanged() }
     if style.hasPseudoMask && updated != orig { style.maskChanged() }
     if style.hasPseudoBorderImage && updated != orig { style.borderImageChanged() }
   }
@@ -496,7 +506,9 @@ public class MasonNode: NSObject {
   public func applyPseudoStyle(_ flags: UInt16, _ property: Int, _ value: String) -> Bool {
     let buffer = preparePseudoBufferRaw(flags)
     guard let bytes = buffer.baseAddress else { return false }
-    return style.writeStyle(bytes, buffer.count, UInt8(truncatingIfNeeded: property), value)
+    let property = UInt8(truncatingIfNeeded: property)
+    if property >= StyleWrite.Property.OUTLINE, property <= StyleWrite.Property.OUTLINE_OFFSET { style.usesOutline = true }
+    return style.writeStyle(bytes, buffer.count, property, value)
   }
 
   /// Returns true when any active pseudo buffer explicitly set the given StateKeys.
@@ -644,11 +656,24 @@ public class MasonNode: NSObject {
   // MARK: - Helpers
   
   private func collectAuthorChildren(into out: inout [MasonNode], from nodes: [MasonNode]) {
-    for child in nodes {
-      if child.isAnonymous {
+    var index = 0
+    while index < nodes.count {
+      let child = nodes[index]
+      index += 1
+      if !child.isAnonymous {
+        out.append(child)
+      } else if child.runGaps.isEmpty {
         collectAuthorChildren(into: &out, from: child.children)
       } else {
-        out.append(child)
+        var gap = 0
+        for (i, member) in child.children.enumerated() {
+          while gap < child.runGaps.count, child.runGaps[gap] == i, index < nodes.count {
+            out.append(nodes[index])
+            index += 1
+            gap += 1
+          }
+          out.append(member)
+        }
       }
     }
   }
@@ -1025,7 +1050,8 @@ public class MasonNode: NSObject {
     // `normal` on block text: every line gets the box a single line is measured with
     // (TextEngine.measureUncached), not CoreText's tighter natural line pitch. An anonymous
     // container is the block box around a div's own text.
-    if lineBox == 0 && (!TextEngine.isInlineTextType(type) || isAnonymous) {
+    let isOwnParagraph = view is MasonText && style.display != .Inline
+    if lineBox == 0 && (!TextEngine.isInlineTextType(type) || isAnonymous || isOwnParagraph) {
       lineBox = normalBlockLineHeight
     }
     if lineBox > 0 {
@@ -1163,11 +1189,11 @@ extension MasonNode {
     updateItemization(incoming: child)
     if establishesInlineRuns() {
       runsEstablished = true
-      let lastIsRun = children.last.map { isRunContainer($0) } ?? false
-      if joinsInlineRun(child, runOpen: lastIsRun) {
+      if joinsInlineRun(child, runOpen: openRunIndex() != nil) {
         appendToRun(child)
         return
       }
+      child.plannedBesideLine = leavesLine(child)
     }
     if (child is MasonTextNode) {
       let container = if isTextHost {
@@ -1297,13 +1323,29 @@ extension MasonNode {
     }
   }
 
+  private func isOutOfFlow(_ child: MasonNode) -> Bool {
+    if child is MasonTextNode || child.view is MasonBr.FakeView { return false }
+    let position = child.style.position
+    return position == .Absolute || position == .Fixed
+  }
+
+  /// Out-of-flow boxes and floats sit in no line, and the text around them stays one text.
+  private func leavesLine(_ child: MasonNode) -> Bool {
+    if isOutOfFlow(child) { return true }
+    return !(child is MasonTextNode || child.view is MasonBr.FakeView) && child.style.float != .None
+  }
+
+  internal var isOutOfFlowBox: Bool { style.isValueInitialized && isOutOfFlow(self) }
+
+  /// Whether out-of-flow children are placed in this box.
+  internal var holdsOutOfFlow: Bool { style.position != .Static && children.contains { $0.isOutOfFlowBox } }
+
   /// Whether `child` takes part in an inline run here. `display: none` children stay where
   /// they are (they don't split a run, and don't start one).
   private func joinsInlineRun(_ child: MasonNode, runOpen: Bool) -> Bool {
     if child is MasonTextNode || child.view is MasonBr.FakeView { return true }
     let s = child.style
-    if s.position == .Absolute || s.position == .Fixed { return false }
-    if s.float != .None { return false }
+    if leavesLine(child) { return false }
     switch s.display {
     case .Inline, .InlineBlock, .InlineFlex, .InlineGrid, .InlineGridLanes: return true
     case .None: return runOpen
@@ -1327,7 +1369,7 @@ extension MasonNode {
 
   private enum RunItem {
     case direct(MasonNode)
-    case run([MasonNode])
+    case run([MasonNode], gaps: [Int])
   }
 
   /// Re-groups this node's children, in `author` order, into runs and direct children.
@@ -1338,18 +1380,35 @@ extension MasonNode {
     var plan: [RunItem] = []
     plan.reserveCapacity(author.count)
     var run: [MasonNode]? = nil
+    var gaps: [Int] = []
+    var passed: [MasonNode] = []
+    func closeRun() {
+      if let open = run {
+        plan.append(.run(open, gaps: gaps))
+        plan.append(contentsOf: passed.map { .direct($0) })
+      }
+      run = nil
+      gaps = []
+      passed = []
+    }
     for child in author {
       let joins = inlineRuns ? joinsInlineRun(child, runOpen: run != nil) : child is MasonTextNode
       if joins {
         if run == nil { run = [] }
+        while gaps.count < passed.count { gaps.append(run!.count) }
         run!.append(child)
+        continue
+      }
+      let besideLine = inlineRuns && leavesLine(child)
+      child.plannedBesideLine = besideLine
+      if besideLine && run != nil {
+        passed.append(child)
       } else {
-        if let open = run { plan.append(.run(open)) }
-        run = nil
+        closeRun()
         plan.append(.direct(child))
       }
     }
-    if let open = run { plan.append(.run(open)) }
+    closeRun()
     runsEstablished = inlineRuns
     if !force && layoutMatches(plan, inlineRuns) { return }
     normalizingRuns = true
@@ -1366,7 +1425,8 @@ extension MasonNode {
       switch item {
       case .direct(let node):
         if node !== current { return false }
-      case .run(let members):
+      case .run(let members, let gaps):
+        if gaps != current.runGaps { return false }
         if !isRunContainer(current) || current.style.display != runDisplay(inlineRuns) { return false }
         if members.count != current.children.count { return false }
         for (j, member) in members.enumerated() where member !== current.children[j] { return false }
@@ -1383,11 +1443,12 @@ extension MasonNode {
       switch item {
       case .direct(let node):
         next.append(node)
-      case .run(let members):
+      case .run(let members, let gaps):
         let anon = spare.isEmpty
           ? getOrCreateAnonymousTextContainer(false, checkLast: false)
           : spare.removeFirst()
         fillRun(anon, members, inlineRuns)
+        anon.runGaps = gaps
         next.append(anon)
       }
     }
@@ -1440,11 +1501,19 @@ extension MasonNode {
     container.engine.invalidateInlineSegments()
   }
 
-  /// Run container to append an inline-level child to: the last child if it is one.
+  /// The run at the end of the children, looking past out-of-flow boxes and floats.
+  private func openRunIndex() -> Int? {
+    guard let index = children.lastIndex(where: { $0.isAnonymous || !leavesLine($0) }) else { return nil }
+    return isRunContainer(children[index]) ? index : nil
+  }
+
+  /// Run container to append an inline-level child to.
   private func runForAppend() -> MasonNode {
     let anon: MasonNode
-    if let last = children.last, isRunContainer(last) {
-      anon = last
+    if let index = openRunIndex() {
+      anon = children[index]
+      let passed = children.count - 1 - index - anon.runGaps.count
+      if passed > 0 { anon.runGaps += Array(repeating: anon.children.count, count: passed) }
     } else {
       anon = getOrCreateAnonymousTextContainer(true, checkLast: false)
     }
@@ -1501,12 +1570,15 @@ extension MasonNode {
   /// Called when this node's display, position or float changes.
   internal func onFlowTypeChanged() {
     if isAnonymous || normalizingRuns { return }
+    if let host = layoutParent, host.isTextHost { MasonViewKind.textContainer(host.view)?.engine.invalidateInlineSegments() }
     updateItemization()
     if runsEstablished != establishesInlineRuns() { normalizeInlineRuns() }
     guard let owner = parent, !owner.isTextHost, !owner.normalizingRuns else { return }
     let inRun = layoutParent?.isAnonymous == true
     let shouldJoin = owner.establishesInlineRuns() && owner.joinsInlineRun(self, runOpen: inRun)
-    if inRun != shouldJoin { owner.normalizeInlineRuns() }
+    let moved = !shouldJoin && owner.hasAnonymousChild && owner.runsEstablished
+      && plannedBesideLine != owner.leavesLine(self)
+    if inRun != shouldJoin || moved { owner.normalizeInlineRuns() }
   }
 
   internal func getOrCreateAnonymousTextContainer(_ append: Bool = true, checkLast: Bool = true) -> MasonNode {

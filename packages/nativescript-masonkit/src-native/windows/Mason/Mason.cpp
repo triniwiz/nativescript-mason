@@ -296,6 +296,18 @@ namespace winrt::NativeScript::Mason::implementation
         return mason_scroll::ClientSize(element, true);
     }
 
+    winrt::xaml::UIElement Mason::HostRoot(winrt::xaml::UIElement const& element)
+    {
+        auto wrap = mason_scroll::MakeRootWrap();
+        nsm::Css::ReparentChild(wrap, element, 0);
+        return wrap;
+    }
+
+    void Mason::ReleaseRoot(winrt::xaml::UIElement const& element)
+    {
+        if (element) mason_scroll::UnwrapRoot(element);
+    }
+
     void Mason::ScrollTo(winrt::xaml::UIElement const& element, double left, double top, bool smooth)
     {
         mason_scroll::ScrollTo(element, left, top, smooth);

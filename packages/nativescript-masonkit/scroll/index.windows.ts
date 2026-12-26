@@ -3,7 +3,7 @@ import { ViewBase } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
 import { isMasonView_, native_, style_ } from '../symbols';
-import { createScroller } from './scroller';
+import { createScroller, rootNativeView } from './scroller';
 
 @CSSType('Scroll')
 export class Scroll extends ViewBase {
@@ -43,7 +43,7 @@ export class Scroll extends ViewBase {
     // scrolling nor clipping, like a browser: skip the ScrollViewer (which always clips
     // its viewport) and hand back the Mason content view directly.
     if (!this._visibleOverflowScrolls) {
-      return this._view as any;
+      return rootNativeView(this._view, this.parent);
     }
     return createScroller(this._view);
   }

@@ -1186,7 +1186,7 @@ class MasonElementHelpers: NSObject {
       }
     }
 
-    let skipped = (view as? MasonElement)?.node.pointerEvents == MasonPointerEventsValue.none
+    let skipped = (view as? MasonElement)?.node.takesPointer == false
     return contains(view, point) && !skipped ? view : nil
   }
   
@@ -1260,6 +1260,20 @@ class MasonElementHelpers: NSObject {
     }
   }
 
+  /// Where the flattened elements around an absolute box put it in the text that draws them.
+  private static func flattenedOffset(_ node: MasonNode) -> CGPoint {
+    var offset = CGPoint.zero
+    guard node.isOutOfFlowBox, node.style.position != .Fixed else { return offset }
+    var parent = node.layoutParent
+    while let at = parent, let text = MasonViewKind.textContainer(at.view),
+          let host = MasonViewKind.textContainer(at.layoutParent?.view), host.engine.shouldFlattenTextContainer(text) {
+      offset.x += CGFloat(at.computedLayout.x / NSCMason.scale)
+      offset.y += CGFloat(at.computedLayout.y / NSCMason.scale)
+      parent = at.layoutParent
+    }
+    return offset
+  }
+
   /// Applies `layout` to `view`: frame, clipping, mask, shadow and scroll content size.
   private static func applyBox(_ node: MasonNode, _ view: UIView, _ layout: MasonLayout) {
     var isTextView = false
@@ -1267,7 +1281,7 @@ class MasonElementHelpers: NSObject {
     var hasWidthConstraint: Bool = false
     var hasHeightConstraint: Bool = false
     // One read each: these getters decode the style buffer every call.
-    let nodeOverflow = node.style.overflow
+    let nodeOverflow = node.style.isContents ? MasonPoint(.Visible, .Visible) : node.style.overflow
     if let view = view as? MasonText, !view.node.itemizesChildren {
       isTextView = true
       realLayout = view.node.computedLayout
@@ -1280,9 +1294,11 @@ class MasonElementHelpers: NSObject {
     
     let heightIsNan = realLayout.height.isNaN
     
-    let x = CGFloat(realLayout.x.isNaN ? 0 : realLayout.x/NSCMason.scale)
+    let shift = flattenedOffset(node)
+
+    let x = CGFloat(realLayout.x.isNaN ? 0 : realLayout.x/NSCMason.scale) + shift.x
     
-    let y = CGFloat(realLayout.y.isNaN ? 0 : realLayout.y/NSCMason.scale)
+    let y = CGFloat(realLayout.y.isNaN ? 0 : realLayout.y/NSCMason.scale) + shift.y
     
     var width = CGFloat(widthIsNan ? 0 : realLayout.width/NSCMason.scale)
     
@@ -1597,6 +1613,10 @@ class MasonElementHelpers: NSObject {
         if ownerView == nil || (ownerView !== container && ownerView?.superview !== container) {
           output.removeFromSuperlayer()
         }
+        continue
+      }
+      if let outline = layer as? MasonOutlineLayer {
+        if outline.masonStyle?.node.view?.superview !== container { outline.removeFromSuperlayer() }
         continue
       }
       guard let shadow = layer as? MasonShadowLayer else { continue }

@@ -42,6 +42,94 @@ final class InlineBoxAfterTextTests: XCTestCase {
     return p
   }
 
+  func testOutOfFlowSpanInFlattenedLinkCoversItsPositionedAncestor() {
+    let card = mason.createView(), title = mason.createTextView(type: .P)
+    let link = mason.createTextView(type: .A), cover = mason.createTextView(type: .Span)
+    kept += [card, title, link, cover]
+    let scale = NSCMason.scale
+    card.style.display = .Block
+    card.style.position = .Relative
+    card.style.size = MasonSize(.Points(200 * scale), .Points(100 * scale))
+    title.style.margin = MasonRect(.Points(20 * scale), .Points(0), .Points(0), .Points(30 * scale))
+    cover.style.position = .Absolute
+    cover.style.inset = MasonRect(.Points(0), .Points(0), .Points(0), .Points(0))
+    card.addView(title)
+    title.append(text: "Read ")
+    title.addView(link)
+    link.addView(cover)
+    link.append(text: "more")
+    card.computeWithSize(400 * scale, 400 * scale)
+    title.layoutIfNeeded()
+    XCTAssertTrue(cover.superview === title)
+    XCTAssertEqual(drawnString(title), "Read more")
+    XCTAssertEqual(cover.convert(cover.bounds, to: card), CGRect(x: 0, y: 0, width: 200, height: 100))
+  }
+
+  func testFloatSitsBesideItsLineAndTheTextWraps() {
+    let div = mason.createView(), heading = mason.createView(), pin = mason.createView()
+    kept += [div, heading, pin]
+    div.style.display = .Block
+    div.style.size = MasonSize(.Points(300), .Auto)
+    heading.style.display = .Block
+    heading.style.size = MasonSize(.Points(300), .Points(30))
+    pin.style.display = .Block
+    pin.style.float = .Right
+    pin.style.size = MasonSize(.Points(80), .Points(12))
+    let node = div.node
+    node.appendChild(heading.node)
+    node.appendChild(MasonTextNode(mason: mason, data: "one "))
+    node.appendChild(pin.node)
+    node.appendChild(MasonTextNode(mason: mason, data: "two"))
+    XCTAssertEqual(node.children.count, 3)
+    div.computeWithSize(300, 1000)
+    let line = node.children[1]
+    XCTAssertEqual(pin.node.computedLayout.x, 220)
+    XCTAssertEqual(pin.node.computedLayout.y, 30)
+    XCTAssertEqual(line.computedLayout.y, 30)
+    let floats = MasonViewKind.textContainer(line.view)!.engine.floatExclusionRects()
+    let scale = CGFloat(NSCMason.scale)
+    XCTAssertEqual(floats, [CGRect(x: 220 / scale, y: 0, width: 80 / scale, height: 12 / scale)])
+
+    pin.style.float = .None
+    XCTAssertEqual(node.children.count, 4)
+    pin.style.float = .Left
+    XCTAssertEqual(node.children.count, 3)
+  }
+
+  func testOutOfFlowChildStaysInTheLine() {
+    let div = mason.createView(), pin = mason.createView(), end = mason.createTextView(type: .B)
+    kept += [div, pin, end]
+    div.style.display = .Block
+    pin.style.display = .Block
+    pin.style.position = .Absolute
+    end.append(text: "end")
+    let node = div.node
+    node.appendChild(MasonTextNode(mason: mason, data: "one "))
+    node.appendChild(pin.node)
+    node.appendChild(MasonTextNode(mason: mason, data: "two "))
+    node.appendChild(end.node)
+    func order() -> [String] {
+      node.getChildren().map { ($0 as? MasonTextNode)?.data ?? ($0 === pin.node ? "pin" : "end") }
+    }
+    XCTAssertEqual(node.children.count, 2)
+    XCTAssertTrue(node.children[1] === pin.node)
+    XCTAssertEqual(order(), ["one ", "pin", "two ", "end"])
+
+    node.addChildAt(MasonTextNode(mason: mason, data: "zero "), 0)
+    XCTAssertEqual(order(), ["zero ", "one ", "pin", "two ", "end"])
+    XCTAssertEqual(node.children.count, 2)
+
+    pin.style.position = .Relative
+    XCTAssertEqual(node.children.count, 3)
+    pin.style.position = .Absolute
+    XCTAssertEqual(node.children.count, 2)
+    XCTAssertEqual(order(), ["zero ", "one ", "pin", "two ", "end"])
+
+    node.removeChild(pin.node)
+    XCTAssertEqual(node.children.count, 1)
+    XCTAssertEqual(order(), ["zero ", "one ", "two ", "end"])
+  }
+
   private func drawnString(_ p: MasonText) -> String {
     return p.engine.buildAttributedString().string
   }
@@ -59,6 +147,27 @@ final class InlineBoxAfterTextTests: XCTestCase {
     var inked = 0
     for i in 0..<(width * height) where data[i * 4 + 3] > 128 { inked += 1 }
     return inked
+  }
+
+  /// A line of controls shares one text baseline; those without text sit on their bottom edge.
+  func testControlsAlignOnTheirTextBaseline() {
+    let root = mason.createView()
+    let label = button(tall: true)
+    let field = mason.createInput(.Text)
+    let check = mason.createInput(.Checkbox)
+    kept.append(contentsOf: [root, field, check])
+    field.style.fontSize = 24
+    [label, field, check].forEach { root.addView($0) }
+    root.computeWithSize(1200, -1)
+
+    let scale = CGFloat(NSCMason.scale)
+    func baseline(_ view: UIView & MasonElement) -> CGFloat {
+      view.convert(CGPoint(x: 0, y: view.bounds.height), to: root).y - CGFloat(view.node.inlineBaseline) / scale
+    }
+    XCTAssertGreaterThan(field.node.inlineBaseline, 0)
+    XCTAssertEqual(check.node.inlineBaseline, 0)
+    XCTAssertEqual(baseline(field), baseline(label), accuracy: 1)
+    XCTAssertEqual(baseline(check), baseline(label), accuracy: 1)
   }
 
   func test_text_then_appended_box_keeps_the_text() {
@@ -95,6 +204,61 @@ final class InlineBoxAfterTextTests: XCTestCase {
     XCTAssertNotNil(attrs[.font], "the space has the text's font")
     XCTAssertNotNil(attrs[.foregroundColor], "the space has the text's colour")
     XCTAssertNotNil(attrs[.paragraphStyle], "the space has the paragraph's style")
+  }
+
+  func test_a_space_between_two_boxes_stays_one_space() {
+    let p = paragraph { p in
+      p.mason_addChildAt(node: mason.createTextNode(" "), 0)
+      p.addView(button(), at: 1)
+      p.mason_addChildAt(node: mason.createTextNode(" "), 2)
+      p.addView(button(), at: 3)
+    }
+    XCTAssertEqual(p.engine.buildAttributedString().string, "\u{FFFC} \u{FFFC}")
+  }
+
+  /// The lowest inked row of `root` in the given columns.
+  private func inkBottom(_ columns: CGRect, in root: UIView) -> CGFloat {
+    let width = Int(ceil(root.bounds.width)), height = Int(ceil(root.bounds.height)), density = 4
+    var pixels = [UInt8](repeating: 0, count: width * height * density * density * 4)
+    let context = CGContext(data: &pixels, width: width * density, height: height * density, bitsPerComponent: 8,
+                            bytesPerRow: width * density * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.translateBy(x: 0, y: CGFloat(height * density))
+    context.scaleBy(x: CGFloat(density), y: -CGFloat(density))
+    root.layer.render(in: context)
+    let from = Int(columns.minX) * density, to = min(Int(columns.maxX), width) * density
+    for y in stride(from: height * density - 1, through: 0, by: -1) {
+      for x in from..<to where pixels[(y * width * density + x) * 4 + 3] > 128 { return CGFloat(y) / CGFloat(density) }
+    }
+    return -1
+  }
+
+  /// Text in an inline-block sits on the line's baseline, and the line grows no taller for it.
+  func testInlineBlockTextSharesTheLinesBaseline() {
+    let scale = CGFloat(NSCMason.scale)
+    let plain = mason.createView(), line = mason.createView(), root = mason.createView()
+    let box = mason.createView(), span = mason.createTextView(type: .Span)
+    kept.append(contentsOf: [plain, line, root, box, span])
+    plain.append(text: "HHH")
+    for view in [box, span] as [any MasonElement] { view.style.display = .InlineBlock }
+    box.append(text: "HHH")
+    span.append(text: "HHH")
+    line.append(text: "HHH ")
+    line.addView(box)
+    line.addView(span)
+    root.addView(plain)
+    root.addView(line)
+    root.computeWithSize(900, -1)
+    root.frame = CGRect(x: 0, y: 0, width: 300, height: CGFloat(root.layout().height) / scale)
+    root.layoutIfNeeded()
+    [plain, line, box, span].forEach { ($0 as UIView).layoutIfNeeded() }
+
+    XCTAssertEqual(span.layout().height, plain.layout().height, accuracy: 0.5)
+    XCTAssertEqual(line.layout().height, plain.layout().height, accuracy: 1)
+    let text = inkBottom(CGRect(x: 0, y: 0, width: 20, height: 0), in: root)
+    XCTAssertGreaterThan(text, 20)
+    XCTAssertEqual(inkBottom(box.convert(box.bounds, to: root), in: root), text, accuracy: 0.5)
+    XCTAssertEqual(inkBottom(span.convert(span.bounds, to: root), in: root), text, accuracy: 0.5)
   }
 
   func test_a_box_taller_than_the_line_height_still_draws_the_text_before_it() {

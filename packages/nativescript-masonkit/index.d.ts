@@ -15,6 +15,11 @@ export type Length = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthP
 
 export type LengthAuto = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthPxUnit | CoreTypes.LengthPercentUnit | 'auto' | `${number}px` | `${number}%` | `${number}dip` | `${number}dppx`;
 
+/** `min-` and `max-` sizes also take the sizing keywords. */
+export type ListStyleType = 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal' | 'decimal-leading-zero' | 'lower-alpha' | 'lower-latin' | 'upper-alpha' | 'upper-latin' | 'lower-roman' | 'upper-roman' | 'lower-greek';
+
+export type SizeLimit = LengthAuto | 'min-content' | 'max-content' | 'fit-content' | `fit-content(${string})` | 'stretch';
+
 export type DimensionKeyword = 'min-content' | 'max-content' | 'fit-content' | 'stretch' | 'content' | `fit-content(${string})`;
 
 export type DimensionLength = LengthAuto | DimensionKeyword;
@@ -23,7 +28,7 @@ export type SizeLength = { width: Length; height: Length };
 
 export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
-export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes';
+export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents';
 
 export type BoxSizing = 'border-box' | 'content-box';
 
@@ -68,12 +73,12 @@ declare module '@nativescript/core/ui/styling/style' {
     flexWrap: FlexWrap;
     flex: string | 'auto' | 'none' | number | 'initial';
     flexFlow: string;
-    minWidth: LengthAuto;
-    minHeight: LengthAuto;
+    minWidth: SizeLimit;
+    minHeight: SizeLimit;
     width: DimensionLength;
     height: DimensionLength;
-    maxWidth: LengthAuto;
-    maxHeight: LengthAuto;
+    maxWidth: SizeLimit;
+    maxHeight: SizeLimit;
     left: LengthAuto;
     right: LengthAuto;
     top: LengthAuto;
@@ -171,6 +176,12 @@ declare module '@nativescript/core/ui/styling/style' {
     maskBorderRepeat: string;
     maskBorderMode: string;
     caretColor: string | Color;
+    /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+    outline: string;
+    outlineWidth: string | number;
+    outlineStyle: string;
+    outlineColor: string | Color;
+    outlineOffset: string | number;
   }
 }
 
@@ -182,12 +193,12 @@ interface Style {
   flexWrap: FlexWrap;
   flex: string | 'auto' | 'none' | number | 'initial';
   flexFlow: string;
-  minWidth: LengthAuto;
-  minHeight: LengthAuto;
+  minWidth: SizeLimit;
+  minHeight: SizeLimit;
   width: DimensionLength;
   height: DimensionLength;
-  maxWidth: LengthAuto;
-  maxHeight: LengthAuto;
+  maxWidth: SizeLimit;
+  maxHeight: SizeLimit;
   left: LengthAuto;
   right: LengthAuto;
   top: LengthAuto;
@@ -202,7 +213,7 @@ interface Style {
   paddingRight: Length;
   paddingTop: Length;
   paddingBottom: Length;
-  listStyleType: 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal';
+  listStyleType: ListStyleType;
   gridGap: Gap;
   gap: Gap;
   rowGap: Length;
@@ -293,6 +304,12 @@ interface Style {
   maskBorderRepeat: string;
   maskBorderMode: string;
   caretColor: string | Color;
+  /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+  outline: string;
+  outlineWidth: string | number;
+  outlineStyle: string;
+  outlineColor: string | Color;
+  outlineOffset: string | number;
 }
 
 interface IViewBase {
@@ -306,8 +323,8 @@ interface IViewBase {
   flexFlow: string;
   width: DimensionLength;
   height: DimensionLength;
-  maxWidth: LengthAuto;
-  maxHeight: LengthAuto;
+  maxWidth: SizeLimit;
+  maxHeight: SizeLimit;
   left: Length;
   right: Length;
   top: Length;
@@ -402,6 +419,12 @@ interface IViewBase {
   maskBorderRepeat: string;
   maskBorderMode: string;
   caretColor: string | Color;
+  /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+  outline: string;
+  outlineWidth: string | number;
+  outlineStyle: string;
+  outlineColor: string | Color;
+  outlineOffset: string | number;
   /** `none` leaves the element itself out of hit testing; children set back to `auto` still take touches. Inherited. */
   pointerEvents: 'auto' | 'none';
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */

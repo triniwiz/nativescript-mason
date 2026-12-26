@@ -112,7 +112,14 @@ pub fn is_visible(el: &Element) -> bool {
 }
 
 pub fn draws_ring(el: &Element) -> bool {
-    is_visible(el) && state(el).ring.get() && !is_input(el)
+    if !is_visible(el) || is_input(el) {
+        return false;
+    }
+    match el.style().u8(StyleKeys::OUTLINE_STYLE) {
+        0 => state(el).ring.get(),
+        // inline text has no box to outline, so the ring stands in
+        style => style != mason_core::style::OUTLINE_STYLE_NONE as u8 && host_of(el).is_some(),
+    }
 }
 
 pub fn set_ring(el: &Element, on: bool) {

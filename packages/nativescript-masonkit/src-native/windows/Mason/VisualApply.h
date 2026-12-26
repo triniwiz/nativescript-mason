@@ -14,14 +14,17 @@
 #include "Decoration.h"
 #include "RoundedMask.h"
 #include "BoxShadow.h"
+#include "Outline.h"
 #include "FilterEffects.h"
 #include "RootScale.h"
 #include "VisualState.h"
 #include "Node.h"
+#include "StyleKeys.h"
 
 namespace mason_events
 {
     bool IsPointerNone(winrt::Windows::Foundation::IInspectable const& element);
+    void SyncHitBrush(winrt::xaml::UIElement const& element);
 }
 
 namespace mason_visual
@@ -452,6 +455,13 @@ namespace mason_visual
         uint32_t size = 0;
         const uint8_t* data = StyleBytes(node, size);
         if (!data) return;
+        // display: contents has no box: every style below reads as unset.
+        const bool contents = size > mason_style_keys::kDisplayMode && data[mason_style_keys::kDisplayMode] == mason_style_keys::kDisplayModeContents;
+        if (contents)
+        {
+            size = 0;
+            mason_events::SyncHitBrush(element);
+        }
 
         auto readU32 = [&](uint32_t off) -> uint32_t {
             uint32_t v = 0;
@@ -502,7 +512,7 @@ namespace mason_visual
         const bool roundGradient = round && gradient && state.gradient;
         const bool roundSolid = round && !gradient && AlphaOf(bg) > 0;
         // url() backgrounds are painted with their colour underneath (CssMask.h).
-        const bool imageBackground = panel && comp != nullptr && sized && mason_cssmask::HasBackground(element);
+        const bool imageBackground = !contents && panel && comp != nullptr && sized && mason_cssmask::HasBackground(element);
         const bool hasBackground = panel && (gradient || imageBackground || AlphaOf(bg) > 0);
         // Masked backgrounds are already rounded; anything else rounds with a clip.
         const bool needsClip = hasBackground && rounded && sized && !roundGradient && !roundSolid && !imageBackground;
@@ -543,6 +553,7 @@ namespace mason_visual
         const float scale = RasterScale(element);
         // An SVG drawn with currentColor repaints when the colour changes (a theme switch).
         const uint32_t textColor = mason_cssmask::UsesCurrentColor(element) ? CurrentColor(element) : 0;
+        const auto outline = mason_outline::Read(data, size, width, height, [&] { return CurrentColor(element); });
         // Input reaches what's beneath a pointer-events: none box unless it has a background.
         const bool hitThrough = AlphaOf(bg) == 0 && mason_events::IsPointerNone(element);
         const std::array<uint32_t, AppliedState::kInputs> inputs{
@@ -554,6 +565,7 @@ namespace mason_visual
             static_cast<uint32_t>(static_cast<uint8_t>(bLS)) | (static_cast<uint32_t>(static_cast<uint8_t>(bRS)) << 8)
                 | (static_cast<uint32_t>(static_cast<uint8_t>(bTS)) << 16) | (static_cast<uint32_t>(static_cast<uint8_t>(bBS)) << 24),
             textColor,
+            Bits(outline.width), Bits(outline.reach), outline.color, static_cast<uint32_t>(outline.style),
         };
         auto remember = [&]()
         {
@@ -691,7 +703,18 @@ namespace mason_visual
             else if (overflowClip && comp)
             {
                 mucomp::CompositionGeometry geo{ nullptr };
-                if (!visibleX && !visibleY)
+                if (outline.Drawn())
+                {
+                    const auto rect = D2D1::RectF(visibleX ? -kOpen : 0.0f, visibleY ? -kOpen : 0.0f,
+                        visibleX ? width + kOpen : width, visibleY ? height + kOpen : height);
+                    if (auto box = mason_shape::Path(mason_shape::Factory(), rect, !visibleX && !visibleY ? radii : mason_shape::Radii{}))
+                    {
+                        auto source = winrt::make<mason_shape::GeometrySource>(
+                            mason_outline::Unclipped(box.as<ID2D1Geometry>(), outline, width, height, radii));
+                        geo = comp.CreatePathGeometry(mucomp::CompositionPath(source));
+                    }
+                }
+                else if (!visibleX && !visibleY)
                 {
                     geo = mason_shape::Geometry(comp, width, height, radii);
                 }
@@ -721,6 +744,8 @@ namespace mason_visual
             DrawBorder(element, border, width, height, scale, state);
         }
         state.border = anyBorder;
+
+        if (outline.Drawn() || state.outlineSprite) mason_outline::Draw(element, outline, width, height, radii, scale, state);
 
         if (shadowVersion || state.shadow)
         {

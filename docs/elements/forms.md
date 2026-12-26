@@ -33,7 +33,7 @@
 | `file` | Button that opens the system file picker. `accept` (default `*/*`) filters types, `multiple` allows several files. |
 | `button`, `submit`, `reset` | Push button; `value` is its label. |
 
-Text-like inputs and buttons are `inline-block` and draw default field or button chrome (padding, border, radius) that your CSS overrides.
+Text-like inputs and buttons are `inline-block` and draw default field or button chrome (padding, border, radius) that your CSS overrides. They don't inherit the font size, weight or style around them, as in browsers: set those on the control itself.
 
 ## Properties
 

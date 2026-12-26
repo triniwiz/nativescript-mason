@@ -1277,7 +1277,7 @@ namespace winrt::NativeScript::Mason::implementation
 
     void Text::SetEntries(std::vector<Entry> entries)
     {
-        const auto same = [](Entry const& a, Entry const& b) { return !a.box == !b.box && KeyOf(a) == KeyOf(b); };
+        const auto same = [](Entry const& a, Entry const& b) { return !a.box == !b.box && a.outOfFlow == b.outOfFlow && KeyOf(a) == KeyOf(b); };
         if (std::equal(m_runs.begin(), m_runs.end(), entries.begin(), entries.end(), same)) return;
         ReleaseEntries(entries);
         const EntryKeys known(m_runs);
@@ -1616,6 +1616,7 @@ namespace winrt::NativeScript::Mason::implementation
                 BuiltRun b;
                 b.owner = owner;
                 b.box = entry.box;
+                b.outOfFlow = entry.outOfFlow;
                 out.push_back(std::move(b));
                 continue;
             }
@@ -1769,6 +1770,7 @@ namespace winrt::NativeScript::Mason::implementation
         m_pieces.clear();
         for (auto const& b : runs)
         {
+            if (b.outOfFlow) continue;
             if (b.box)
             {
                 mason_dwrite::Box box;
@@ -2020,7 +2022,6 @@ namespace winrt::NativeScript::Mason::implementation
         const mason_dwrite::FloatLayout* around = nullptr;
         if (!m_inlineOwner)
         {
-            SyncFloatParent();
             auto floats = FloatExclusions(c);
             if (floats == c.measuredFloats) c.floatRelayouts = 0;
             else if (c.floatRelayouts < kFloatRelayouts)
@@ -2251,60 +2252,23 @@ namespace winrt::NativeScript::Mason::implementation
         return m_drawnValid && m_sprite && !m_sprite->lines.empty() ? &m_sprite->lines : nullptr;
     }
 
-    void Text::SyncFloatParent()
-    {
-        // The Mason element laying this text out holds the floats beside it.
-        auto& c = *m_measureCache;
-        auto parent = Parent();
-        auto element = parent ? parent.try_as<nsm::IMasonElement>() : nullptr;
-        auto node = element ? element.Node() : nullptr;
-        if (c.floatParent.get() != node) c.floatParent = node ? winrt::make_weak(node) : winrt::weak_ref<nsm::Node>{};
-    }
-
     std::vector<mason_dwrite::Exclusion> Text::FloatExclusions(MeasureCache const& c)
     {
         std::vector<mason_dwrite::Exclusion> out;
-        auto parent = c.floatParent.get();
         auto node = c.node.get();
-        if (!parent || !node) return out;
+        if (!node) return out;
         auto* own = winrt::get_self<implementation::Node>(node);
-        auto* box = winrt::get_self<implementation::Node>(parent);
-        // Nor are lines in another writing mode than the floats', or a text that floats itself.
-        const uint8_t vertical = mason_node_get_writing_mode(own->MasonPtr(), own->NodePtr());
-        if (vertical != mason_node_get_writing_mode(box->MasonPtr(), box->NodePtr())) return out;
-        uint32_t len = 0;
-        const uint8_t* style = own->StyleData(len);
-        if (style && len > mason_style_keys::kFloat && style[mason_style_keys::kFloat] != 0) return out;
         thread_local std::vector<float> raw(40);
-        size_t count = static_cast<size_t>(mason_node_get_float_exclusions(box->MasonPtr(), box->NodePtr(), raw.data(), raw.size()));
-        if (count < 5) return out;
+        size_t count = static_cast<size_t>(mason_node_get_float_exclusions(own->MasonPtr(), own->NodePtr(), raw.data(), raw.size()));
         if (count > raw.size())
         {
             raw.resize(count);
-            count = (std::min)(static_cast<size_t>(mason_node_get_float_exclusions(box->MasonPtr(), box->NodePtr(), raw.data(), raw.size())), raw.size());
+            count = (std::min)(static_cast<size_t>(mason_node_get_float_exclusions(own->MasonPtr(), own->NodePtr(), raw.data(), raw.size())), raw.size());
         }
-        // Runs of [left, top, width, height, side] in the container's content box, moved into this one.
-        float x = 0.0f, y = 0.0f, left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
-        own->ContentOrigin(x, y);
-        box->ContentInsets(left, top, right, bottom);
-        float dx = x - left, dy = y - top;
-        if (vertical)
-        {
-            dx = y - top;
-            dy = x - left;
-            if (vertical == 1)
-            {
-                float ownLeft = 0.0f, ownTop = 0.0f, ownRight = 0.0f, ownBottom = 0.0f;
-                own->ContentInsets(ownLeft, ownTop, ownRight, ownBottom);
-                dy = (box->LayoutWidth() - right) - (x - ownLeft + own->LayoutWidth() - ownRight);
-            }
-        }
+        // Runs of [left, top, width, height, side].
         for (size_t i = 0; i + 4 < count; i += 5)
         {
-            const uint8_t side = static_cast<uint8_t>(raw[i + 4] == 1.0f ? 1 : raw[i + 4] == 2.0f ? 2 : 0);
-            // Floats wholly above the text don't touch its lines.
-            if (!side || raw[i + 2] <= 0.0f || raw[i + 3] <= 0.0f || raw[i + 1] + raw[i + 3] - dy <= 0.0f) continue;
-            out.push_back({ raw[i] - dx, raw[i + 1] - dy, raw[i] + raw[i + 2] - dx, raw[i + 1] + raw[i + 3] - dy, side });
+            out.push_back({ raw[i], raw[i + 1], raw[i] + raw[i + 2], raw[i + 1] + raw[i + 3], static_cast<uint8_t>(raw[i + 4]) });
         }
         return out;
     }
@@ -2405,6 +2369,16 @@ namespace winrt::NativeScript::Mason::implementation
         return 1;
     }
 
+    // A numbered marker's text; a bullet for any other type.
+    static std::wstring MarkerText(uint8_t type, int32_t index)
+    {
+        char* text = mason_list_marker_text(type, index);
+        if (!text) return L"\u2022";
+        const winrt::hstring wide = winrt::to_hstring(text);
+        mason_util_destroy_string(text);
+        return std::wstring{ wide };
+    }
+
     bool Text::MarkerOf(uint8_t& type, int32_t& index, bool& inside) const
     {
         type = 0;
@@ -2440,7 +2414,7 @@ namespace winrt::NativeScript::Mason::implementation
         const uint8_t* style = winrt::get_self<implementation::Node>(itemNode)->StyleData(size);
         const uint8_t display = style && size > 0 ? style[0] : 0;
         if (inside && (display == 1 || display == 2)) type = 0;
-        if (type == 5) index = NumberOf(item, parent);
+        if (type >= 5) index = NumberOf(item, parent);
         return true;
     }
 
@@ -2478,8 +2452,8 @@ namespace winrt::NativeScript::Mason::implementation
         case 2: return L"\u2022 ";
         case 3: return L"\u25E6 ";
         case 4: return L"\u25AA ";
-        case 5: return std::to_wstring(index) + L". ";
-        default: return {};
+        case 0: return {};
+        default: return MarkerText(type, index) + L" ";
         }
     }
 
@@ -2519,8 +2493,8 @@ namespace winrt::NativeScript::Mason::implementation
 
         const float fontSize = static_cast<float>(ScaledFontSize(OwnFontSize() > 0.0 ? OwnFontSize() : 14.0));
         const float line = FirstLineHeight();
-        // Room for five digits and more.
-        const float boxW = fontSize * (type == 5 ? (std::max)(3.0f, 0.6f * std::to_wstring(index).size() + 1.0f) : 3.0f);
+        const std::wstring label = type >= 5 ? MarkerText(type, index) : std::wstring{};
+        const float boxW = fontSize * (std::max)(3.0f, 0.8f * label.size() + 0.4f);
         const float boxH = (std::max)(line, fontSize * 1.4f);
         const float gap = fontSize * 0.5f;
         const uint32_t color = m_hasColor ? m_color : 0xFF000000;
@@ -2532,13 +2506,13 @@ namespace winrt::NativeScript::Mason::implementation
             clear();
             return;
         }
-        struct Key { uint8_t type; int32_t index; uint32_t color; float fontSize; float boxH; float scale; } key{ type, type == 5 ? index : 0, color, fontSize, boxH, scale };
+        struct Key { uint8_t type; int32_t index; uint32_t color; float fontSize; float boxH; float scale; } key{ type, type >= 5 ? index : 0, color, fontSize, boxH, scale };
         const std::string k = mason_mask::KeyOf('L', key);
         if (k != m_markerKey)
         {
             const float pxW = std::ceil(boxW * scale), pxH = std::ceil(boxH * scale), pxFont = fontSize * scale;
             auto brush = mason_mask::PaintedBrush(*device, k, pxW, pxH,
-                [type, index, color, pxFont](ID2D1DeviceContext* context, float w, float h)
+                [type, label, color, pxFont](ID2D1DeviceContext* context, float w, float h)
                 {
                     winrt::com_ptr<ID2D1SolidColorBrush> paint;
                     context->CreateSolidColorBrush(mason_mask::Color(color), paint.put());
@@ -2556,7 +2530,7 @@ namespace winrt::NativeScript::Mason::implementation
                             DWRITE_FONT_STRETCH_NORMAL, pxFont, L"en-us", format.put()))) return;
                         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
                         format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                        const std::wstring text = type == 5 ? std::to_wstring(index) + L"." : std::wstring(L"\u2022");
+                        const std::wstring text = label.empty() ? std::wstring(L"\u2022") : label;
                         context->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format.get(), D2D1::RectF(0, 0, w, h), paint.get());
                     }
                 });
@@ -2697,6 +2671,7 @@ namespace winrt::NativeScript::Mason::implementation
         bool afterSpace = true;
         for (auto& b : runs)
         {
+            if (b.outOfFlow) continue;
             if (b.box)
             {
                 afterSpace = false;
@@ -2944,6 +2919,29 @@ namespace winrt::NativeScript::Mason::implementation
         }
     }
 
+    bool Text::ArrangeOutOfFlow(mux::UIElement const& child)
+    {
+        auto node = NodeOfBox(child);
+        auto at = std::find(m_boxNodes.begin(), m_boxNodes.end(), node);
+        const auto built = std::find_if(m_builtRuns.begin(), m_builtRuns.end(), [&](BuiltRun const& b) { return b.box == child; });
+        if (at == m_boxNodes.end() || built == m_builtRuns.end() || !built->outOfFlow) return false;
+        std::vector<winrt::Windows::Foundation::Rect> frames;
+        auto* self = winrt::get_self<implementation::Node>(m_node);
+        self->ShallowFrames(frames);
+        const size_t index = static_cast<size_t>(at - m_boxNodes.begin()) + 1;
+        if (index >= frames.size()) return false;
+        auto rect = frames[index];
+        auto* impl = winrt::get_self<implementation::Node>(node);
+        uint32_t size = 0;
+        const uint8_t* style = impl->StyleData(size);
+        // A fixed box is laid out in the root's frame.
+        const bool fixed = style && size > mason_style_keys::kPosition && style[mason_style_keys::kPosition] == 3;
+        impl->ArrangeX = fixed ? rect.X : self->ArrangeX + rect.X;
+        impl->ArrangeY = fixed ? rect.Y : self->ArrangeY + rect.Y;
+        child.Arrange({ impl->ArrangeX - self->ArrangeX, impl->ArrangeY - self->ArrangeY, rect.Width, rect.Height });
+        return true;
+    }
+
     void Text::ArrangeBoxes()
     {
         if (!m_hostsBoxes) return;
@@ -2973,6 +2971,7 @@ namespace winrt::NativeScript::Mason::implementation
             if (IsOwnChild(child)) continue;
             auto it = std::find(boxes.begin(), boxes.end(), child);
             const size_t index = static_cast<size_t>(it - boxes.begin());
+            if (it == boxes.end() && ArrangeOutOfFlow(child)) continue;
             if (it == boxes.end() || index >= rects.size())
             {
                 child.Arrange({ 0.0f, 0.0f, 0.0f, 0.0f });

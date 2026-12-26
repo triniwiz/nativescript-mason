@@ -1,4 +1,10 @@
+import { masonEngine } from '../panel-helpers';
 import { Xaml } from '../winui';
+
+/** What core puts in the window for an element with no parent: only a Mason parent makes a child scroll. */
+export function rootNativeView(view: any, parent: unknown): any {
+  return parent ? view : masonEngine().HostRoot(view);
+}
 
 /** A vertical ScrollViewer around a Mason element. */
 export function createScroller(content: any): any {

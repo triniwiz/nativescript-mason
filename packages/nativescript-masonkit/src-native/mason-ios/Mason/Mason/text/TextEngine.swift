@@ -568,39 +568,23 @@ public class TextEngine: NSObject {
     return CGFloat(indentValue) / CGFloat(NSCMason.scale)
   }
 
-  /// The rect lines wrap in. A negative indent hangs the first line past the start edge,
-  /// so the rect grows by it there and the other lines take it back as head indent.
-  /// The margin boxes of floats beside this text, in its content box (points, y down). Positions
-  /// come from the last layout pass, so text not yet placed starts at the container's origin.
-  /// Vertical text gets them in its sideways frame, which is the one a vertical container's
-  /// exclusions are in: x along the lines, y across them from the block-start side.
+  /// The margin boxes of floats beside this text, in its content box (points, y down). Vertical
+  /// text gets them in its sideways frame: x along the lines, y across them from the block-start side.
   internal func floatExclusionRects() -> [CGRect] {
-    guard let parent = node.parent else { return [] }
-    let raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason, parent)
-    guard raw.count >= 5 else { return [] }
+    let raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason, node)
     let scale = CGFloat(NSCMason.scale)
-    let own = node.computedLayout
-    let box = parent.computedLayout
-    var offX = CGFloat(own.x - box.paddingLeft - box.borderLeft + own.paddingLeft + own.borderLeft)
-    var offY = CGFloat(own.y - box.paddingTop - box.borderTop + own.paddingTop + own.borderTop)
-    if verticalWritingMode != 0 {
-      let blockStart = verticalWritingMode == 1
-        ? (box.width - box.paddingRight - box.borderRight) - (own.x + own.width) + own.paddingRight + own.borderRight
-        : own.x - box.paddingLeft - box.borderLeft + own.paddingLeft + own.borderLeft
-      offX = CGFloat(own.y - box.paddingTop - box.borderTop + own.paddingTop + own.borderTop)
-      offY = CGFloat(blockStart)
-    }
     var rects: [CGRect] = []
-    rects.reserveCapacity(raw.count / 5)
     var i = 0
     while i + 4 < raw.count {
-      rects.append(CGRect(x: (CGFloat(raw[i]) - offX) / scale, y: (CGFloat(raw[i + 1]) - offY) / scale,
+      rects.append(CGRect(x: CGFloat(raw[i]) / scale, y: CGFloat(raw[i + 1]) / scale,
                           width: CGFloat(raw[i + 2]) / scale, height: CGFloat(raw[i + 3]) / scale))
       i += 5
     }
     return rects
   }
 
+  /// The rect lines wrap in. A negative indent hangs the first line past the start edge,
+  /// so the rect grows by it there and the other lines take it back as head indent.
   internal func wrapRect(width: CGFloat, height: CGFloat, indent: CGFloat) -> CGRect {
     // Upright glyphs are runs of their own, and CoreText misses a line they exactly fill.
     let width = hasUprightGlyphs && width.isFinite ? width + 1 / 64 : width
@@ -1353,6 +1337,7 @@ public class TextEngine: NSObject {
     if style.display == .InlineBlock { return false }
     // A filter needs the element's own painted box to work on.
     if !style.resolvedFilterString.isEmpty { return false }
+    if container.node.isOutOfFlowBox || container.node.holdsOutOfFlow { return false }
     
     // A background image/gradient needs a real box; a plain color is painted per
     // run when flattened, like an inline box's background on the web (and Android).
@@ -1929,6 +1914,9 @@ public class TextEngine: NSObject {
     return (height - fromBottom - padding.top) * scale
   }
 
+  /// How far the glyphs are lifted above the line's baseline to centre them in the line box.
+  private var glyphRaise: CGFloat { (node.getDefaultAttributes()[.baselineOffset] as? CGFloat) ?? 0 }
+
   private func lastBaselineFromBottom(width: CGFloat, height: CGFloat) -> CGFloat? {
     let text = buildAttributedString(forMeasurement: false)
     guard text.length > 0 else { return nil }
@@ -1939,10 +1927,10 @@ public class TextEngine: NSObject {
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
       _ = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(text), &ascent, &descent, nil)
-      return singleLineBaselineY(ascent: ascent, descent: descent, in: drawBounds, bounds: bounds)
+      return singleLineBaselineY(ascent: ascent, descent: descent, in: drawBounds, bounds: bounds) + glyphRaise
     }
     guard let layout = layOutLines(text, bounds: bounds) else { return nil }
-    return layout.origins[layout.count - 1].y + layout.textBaseY
+    return layout.origins[layout.count - 1].y + layout.textBaseY + glyphRaise
   }
 
   private func layOutLines(_ text: NSAttributedString, bounds: CGRect) -> LineLayout? {
@@ -2332,7 +2320,7 @@ public class TextEngine: NSObject {
       bounds: CGRect
     ) {
       let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
-      let glyphRaise = (node.getDefaultAttributes()[.baselineOffset] as? CGFloat) ?? 0
+      let glyphRaise = self.glyphRaise
       
       for run in runs {
         let attrs = CTRunGetAttributes(run) as NSDictionary
@@ -2407,7 +2395,8 @@ public class TextEngine: NSObject {
   /// The views of the inline boxes in the current text.
   internal func inlineBoxViews() -> [UIView] {
     let text = buildAttributedString(forMeasurement: false)
-    var views: [UIView] = []
+    // A fixed box already in its host stays there.
+    var views = outOfFlow.compactMap { $0.fixedOriginalSuperview == nil ? $0.view : nil }
     text.enumerateAttribute(Constants.VIEW_PLACEHOLDER_KEY, in: NSRange(location: 0, length: text.length)) { value, _, _ in
       if let view = (value as? ViewHelper)?.view { views.append(view) }
     }
@@ -2540,6 +2529,7 @@ public class TextEngine: NSObject {
         return TextEngine.collapsibleWhitespace.contains(scalar)
       }
       if child.style.isValueInitialized && child.style.display == .None { continue }
+      if child.isOutOfFlowBox { continue }
       if let textView = MasonViewKind.textContainer(child.view), shouldFlattenTextContainer(textView) {
         if let edge = textView.engine.edgeWhitespace(atStart: atStart) { return edge }
         continue
@@ -2555,6 +2545,9 @@ public class TextEngine: NSObject {
   static func hasLineBreak(_ text: NSAttributedString) -> Bool {
     return (text.string as NSString).range(of: "\n").location != NSNotFound
   }
+
+  /// Out-of-flow boxes met in the built text, flattened elements' included: subviews over it.
+  private(set) var outOfFlow: [MasonNode] = []
 
   /// `nested` builds a flattened child's piece for its parent's text, without the upright
   /// glyphs of vertical text: the parent marks the whole text once.
@@ -2583,6 +2576,7 @@ public class TextEngine: NSObject {
 
     let composed = NSMutableAttributedString()
     var prevEndedWithWhitespace = false
+    var lifted: [MasonNode] = []
 
     for (_, child) in node.children.enumerated() {
       var fragment: NSAttributedString?
@@ -2604,6 +2598,9 @@ public class TextEngine: NSObject {
         fragment = textNode.attributed()
       } else if child.style.isValueInitialized && child.style.display == .None {
         fragment = nil
+      } else if child.isOutOfFlowBox {
+        lifted.append(child)
+        continue
       } else if let textView = MasonViewKind.textContainer(child.view) {
         if shouldFlattenTextContainer(textView) {
           let piece = NSMutableAttributedString(attributedString: TextEngine.withInlineBackground(textView.engine.buildAttributedString(forMeasurement: forMeasurement, nested: true), textView.node.style.resolvedBackgroundColor))
@@ -2619,6 +2616,7 @@ public class TextEngine: NSObject {
               piece.append(NSAttributedString(string: " ", attributes: piece.attributes(at: last, effectiveRange: nil)))
             }
           }
+          lifted += textView.engine.outOfFlow
           // Nested elements marked their own ranges first, so the innermost wins.
           let ref = InlineNodeRef(child)
           piece.enumerateAttribute(TextEngine.inlineNodeKey, in: NSRange(location: 0, length: piece.length)) { value, range, _ in
@@ -2670,29 +2668,16 @@ public class TextEngine: NSObject {
         || (frag.attribute(.attachment, at: 0, effectiveRange: nil) != nil)
 
       if hasAttachment {
-        // If fragment is an attachment placeholder, treat it as a token.
-        // If previous ended with whitespace and fragment's source doesn't start with explicit space,
-        // a single separating space should be preserved by HTML collapse rules only when there was whitespace.
+        // White space before a box is one space, and none at the start of a line.
         if prevEndedWithWhitespace {
-          // ensure one space between previous text and attachment (but avoid adding if previous ends with attachment)
           let lastIndex = composed.length - 1
-          var lastIsAttachment = false
-          if lastIndex >= 0 {
-            if composed.attribute(Constants.VIEW_PLACEHOLDER_KEY, at: lastIndex, effectiveRange: nil) != nil ||
-               composed.attribute(.attachment, at: lastIndex, effectiveRange: nil) != nil {
-              lastIsAttachment = true
-            }
-          }
-          if !lastIsAttachment {
+          let last = lastIndex >= 0 ? composed.attributes(at: lastIndex, effectiveRange: nil) : [:]
+          let needsSpace = lastIndex >= 0 && last[NSAttributedString.Key("BrSpan")] == nil
+            && !(UnicodeScalar((composed.string as NSString).character(at: lastIndex)).map { wsSet.contains($0) } ?? false)
+          if needsSpace {
             // The space keeps the attributes of the text before it, as a space between
             // two runs of text does; bare, it has no font, colour or paragraph style.
-            var sepAttrs = node.getDefaultAttributes()
-            if lastIndex >= 0 {
-              let prev = composed.attributes(at: lastIndex, effectiveRange: nil)
-              if prev[NSAttributedString.Key("BrSpan")] == nil {
-                sepAttrs = prev
-              }
-            }
+            var sepAttrs = last
             if sepAttrs[.font] == nil { sepAttrs[.font] = node.getDefaultAttributes()[.font] }
             if sepAttrs[.paragraphStyle] == nil { sepAttrs[.paragraphStyle] = node.getDefaultAttributes()[.paragraphStyle] }
             composed.append(NSAttributedString(string: " ", attributes: sepAttrs))
@@ -2759,6 +2744,8 @@ public class TextEngine: NSObject {
       // update prevEndedWithWhitespace to endsWithSpace
       prevEndedWithWhitespace = endsWithSpace
     }
+
+    outOfFlow = lifted
 
     // After all fragments, trim single trailing space (HTML collapses trailing block-end whitespace)
     if composed.length > 0 && !preservesSpaces {

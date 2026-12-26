@@ -35,5 +35,31 @@ namespace mason_style_write
         inline constexpr uint8_t kFontStretch = 26;
         inline constexpr uint8_t kFontVariantNumeric = 27;
         inline constexpr uint8_t kFitTolerance = 28;
+        inline constexpr uint8_t kWidth = 29;
+        inline constexpr uint8_t kHeight = 30;
+        inline constexpr uint8_t kMinWidth = 31;
+        inline constexpr uint8_t kMinHeight = 32;
+        inline constexpr uint8_t kMaxWidth = 33;
+        inline constexpr uint8_t kMaxHeight = 34;
+        inline constexpr uint8_t kTop = 35;
+        inline constexpr uint8_t kRight = 36;
+        inline constexpr uint8_t kBottom = 37;
+        inline constexpr uint8_t kLeft = 38;
+        inline constexpr uint8_t kMarginTop = 39;
+        inline constexpr uint8_t kMarginRight = 40;
+        inline constexpr uint8_t kMarginBottom = 41;
+        inline constexpr uint8_t kMarginLeft = 42;
+        inline constexpr uint8_t kPaddingTop = 43;
+        inline constexpr uint8_t kPaddingRight = 44;
+        inline constexpr uint8_t kPaddingBottom = 45;
+        inline constexpr uint8_t kPaddingLeft = 46;
+        inline constexpr uint8_t kRowGap = 47;
+        inline constexpr uint8_t kColumnGap = 48;
+        inline constexpr uint8_t kFlexBasis = 49;
+        inline constexpr uint8_t kOutline = 50;
+        inline constexpr uint8_t kOutlineWidth = 51;
+        inline constexpr uint8_t kOutlineStyle = 52;
+        inline constexpr uint8_t kOutlineColor = 53;
+        inline constexpr uint8_t kOutlineOffset = 54;
     }
 }

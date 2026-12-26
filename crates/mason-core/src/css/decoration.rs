@@ -53,7 +53,7 @@ fn style_code(ident: &str) -> Option<u8> {
     STYLES.iter().position(|s| ident.eq_ignore_ascii_case(s)).map(|p| p as u8)
 }
 
-fn color<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, u32> {
+pub(super) fn color<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, u32> {
     Ok(match parse_color(i)? {
         CssColor::Argb(argb) => argb,
         CssColor::CurrentColor => UNSET_COLOR,

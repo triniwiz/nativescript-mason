@@ -102,4 +102,21 @@ class FontWeightFaceInstrumentedTest {
       Assert.assertEquals("font-weight $weight", advance(weight), advanceOf(AppFonts.typeface(family, weight, false, null)))
     }
   }
+
+  @Test
+  fun aControlDoesNotInheritTheFont() {
+    val mason = Mason()
+    val heading = TextView(context, mason, TextType.H1)
+    heading.style.fontWeight = FontWeight.Bold
+    heading.style.fontStyle = FontStyle.Italic
+    val button = Button(context, mason)
+    val plain = TextView(context, mason, TextType.Span)
+    plain.style.fontWeight = FontWeight.Normal
+    val bold = TextView(context, mason, TextType.Span)
+    listOf(button, plain, bold).forEach { heading.node.appendChild(it.node) }
+    Assert.assertEquals(FontWeight.Normal, button.style.resolvedFontWeight)
+    Assert.assertEquals(FontStyle.Normal, button.style.resolvedFontStyle)
+    Assert.assertEquals(FontWeight.Normal, plain.style.resolvedFontWeight)
+    Assert.assertEquals(FontWeight.Bold, bold.style.resolvedFontWeight)
+  }
 }

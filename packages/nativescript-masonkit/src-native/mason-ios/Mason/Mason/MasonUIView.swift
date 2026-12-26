@@ -45,12 +45,16 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     let opaqueBackground = style.mBackground.map { bg in
       (style.resolvedBackgroundColor >> 24) == 0xFF && bg.layers.isEmpty
     } ?? false
-    isOpaque = opaqueBackground && !style.mBorderRender.hasRadii() && style.boxShadows.isEmpty
+    isOpaque = opaqueBackground && !style.isContents && !style.mBorderRender.hasRadii() && style.boxShadows.isEmpty
   }
   
   private func updateDrawFlagsIfNeeded() {
     guard _drawFlagsDirty else { return }
     _drawFlagsDirty = false
+    guard !style.isContents else {
+      (_cachedHasBackground, _cachedHasBoxShadow, _cachedHasBorder, _cachedHasFilter) = (false, false, false, false)
+      return
+    }
     _cachedHasBackground = !style.mBackground.layers.isEmpty || style.resolvedBackgroundColor != 0
     _cachedHasBoxShadow = !style.boxShadows.isEmpty
     _cachedHasBorder = style.hasBorderImage || style.mBorderRender.hasVisibleBorder
@@ -586,12 +590,13 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
       if view === item { break }
       if view.type == .Li { index += 1 }
     }
-    switch listStyleType(list: list.style, item: item, preflight: list.mason.preflight) {
+    let type = listStyleType(list: list.style, item: item, preflight: list.mason.preflight)
+    switch type {
     case .Disc, .Custom: return "\u{2022} "
     case .Circle: return "\u{25E6} "
     case .Square: return "\u{25AA} "
-    case .Decimal: return "\(index). "
     case .None: return ""
+    default: return type.markerText(index) + " "
     }
   }
 
@@ -681,14 +686,14 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
       let cx = markerRight - half
       context.fill(CGRect(x: cx - half, y: cy - half, width: half * 2, height: half * 2))
 
-    case .Decimal:
-      drawMarkerText("\(position + 1).", font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
-
     case .Custom:
       drawMarkerText("\u{2022}", font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
 
     case .None:
       break
+
+    default:
+      drawMarkerText(listType.markerText(position + 1), font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
     }
 
     context.restoreGState()

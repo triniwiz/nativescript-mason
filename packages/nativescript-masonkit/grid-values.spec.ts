@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
-import { clearCssDiagnostics, getCssDiagnostics, setCssDiagnostics } from './diagnostics';
 import { gridParts } from './properties';
 import { gridAutoFlowFromString, resolveGridTrackUnits } from './style';
 import { setCssUnitContext } from './units';
@@ -53,11 +52,6 @@ describe('grid track lists resolve relative units', () => {
     setCssUnitContext({ rootFontSize: 16, viewportWidth: 400, viewportHeight: 800 });
   });
 
-  afterEach(() => {
-    setCssDiagnostics(false);
-    clearCssDiagnostics();
-  });
-
   it('leaves units the native parser reads alone', () => {
     const value = '[a] 100px 1fr 20% minmax(10dip, 1fr) repeat(auto-fill, minmax(100px, 1fr)) [b]';
     expect(resolveGridTrackUnits(value)).toBe(value);
@@ -81,10 +75,8 @@ describe('grid track lists resolve relative units', () => {
     expect(resolveGridTrackUnits('clamp(1rem, 10vw, 100px)')).toBe('40px');
   });
 
-  it('reports a math function that mixes % with a length', () => {
-    setCssDiagnostics(true);
-    clearCssDiagnostics();
+  it('leaves a math function that mixes % with a length to mason-core', () => {
     expect(resolveGridTrackUnits('calc(100% - 20px) 1fr')).toBe('calc(100% - 20px) 1fr');
-    expect(getCssDiagnostics().some((d) => d.name === 'grid track list')).toBe(true);
+    expect(resolveGridTrackUnits('minmax(min(100%, 20rem), 1fr)')).toBe('minmax(min(100%, 320px), 1fr)');
   });
 });

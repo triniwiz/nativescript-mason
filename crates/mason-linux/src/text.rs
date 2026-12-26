@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 const OBJECT: char = '\u{FFFC}';
-const BASELINE_QUERY: f32 = -4.0;
+pub(crate) const BASELINE_QUERY: f32 = -4.0;
 /// font-variant-numeric bits and the OpenType features they turn on.
 const NUMERIC_FEATURES: [(u8, &str); 8] = [
     (1, "lnum"),
@@ -109,7 +109,7 @@ pub struct TextState {
     layout_width: Cell<i32>,
     pub dirty: Cell<bool>,
     /// (byte index of the replacement char, widget, size)
-    boxes: RefCell<Vec<(i32, gtk::Widget, (f32, f32))>>,
+    boxes: RefCell<Vec<BoxAt>>,
     /// Byte ranges of nested texts, outermost first, for hit testing.
     pub ranges: RefCell<Vec<(u32, u32, Element)>>,
 }
@@ -228,7 +228,9 @@ fn attach(el: &Element, entry: &Entry) {
         }
         Entry::Box(widget) => {
             Element::release_widget(widget);
-            widget.set_parent(&top_host(el));
+            let host = top_host(el);
+            widget.set_parent(&host);
+            host.mark_children_dirty();
         }
     }
 }
@@ -335,6 +337,7 @@ fn adopt_boxes(host: &Element, text: &Element) {
                         b.unparent();
                     }
                     b.set_parent(host);
+                    host.mark_children_dirty();
                 }
             }
             Entry::Text(t) => adopt_boxes(host, &t),
@@ -567,7 +570,7 @@ pub(crate) fn pango_weight(weight: i32) -> pango::Weight {
     }
 }
 
-fn font_desc(style: &TextStyle) -> pango::FontDescription {
+pub(crate) fn font_desc(style: &TextStyle) -> pango::FontDescription {
     let mut desc = pango::FontDescription::new();
     desc.set_family(&crate::fonts::resolve(
         &style.family,
@@ -770,14 +773,23 @@ fn push_text(out: &mut String, text: &str, white_space: u8, prev_space: &mut boo
     }
 }
 
+/// A box in the text: its byte, its margin box, and how far its baseline is above the bottom.
+#[derive(Clone)]
+pub struct BoxAt {
+    index: i32,
+    widget: gtk::Widget,
+    size: (f32, f32),
+    descent: f32,
+}
+
 struct Built {
     text: String,
     attrs: pango::AttrList,
-    boxes: Vec<(i32, gtk::Widget, (f32, f32))>,
+    boxes: Vec<BoxAt>,
     ranges: Vec<(u32, u32, Element)>,
 }
 
-fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
+fn box_size(widget: &gtk::Widget, avail: f32) -> ((f32, f32), f32) {
     let node = Element::child_node(widget);
     let width = if avail > 0.0 {
         AvailableSpace::Definite(avail)
@@ -800,8 +812,11 @@ fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
     let l = engine::layout(node.id());
     let m = &l.margin;
     (
-        l.size.width + m.left + m.right,
-        l.size.height + m.top + m.bottom,
+        (
+            l.size.width + m.left + m.right,
+            l.size.height + m.top + m.bottom,
+        ),
+        mason().inline_baseline(node.id()) + m.bottom,
     )
 }
 
@@ -856,16 +871,16 @@ fn build(host: &Element, avail: f32) -> Built {
                     walk(&t, &child_style, host_ws, b, prev_space, avail, true);
                 }
                 Entry::Box(w) => {
-                    if !w.is_visible() {
+                    if !w.is_visible() || crate::content::is_out_of_flow(&w) {
                         continue;
                     }
                     let index = b.text.len() as i32;
                     b.text.push(OBJECT);
                     *prev_space = false;
-                    let (bw, bh) = box_size(&w, avail);
+                    let ((bw, bh), descent) = box_size(&w, avail);
                     let logical = pango::Rectangle::new(
                         0,
-                        -(bh * pango::SCALE as f32) as i32,
+                        -((bh - descent) * pango::SCALE as f32) as i32,
                         (bw * pango::SCALE as f32) as i32,
                         (bh * pango::SCALE as f32) as i32,
                     );
@@ -875,7 +890,12 @@ fn build(host: &Element, avail: f32) -> Built {
                         index as u32,
                         index as u32 + OBJECT.len_utf8() as u32,
                     );
-                    b.boxes.push((index, w, (bw, bh)));
+                    b.boxes.push(BoxAt {
+                        index,
+                        widget: w,
+                        size: (bw, bh),
+                        descent,
+                    });
                 }
             }
         }
@@ -1033,45 +1053,15 @@ pub struct Band {
     lines: i32,
 }
 
-/// Floats of the containing block as (left, top, right, bottom, side) in this text's content box.
+/// The floats beside this text as (left, top, right, bottom, side) in its content box.
 fn exclusions(el: &Element) -> Vec<(f32, f32, f32, f32, u8)> {
-    if el.style().u8(StyleKeys::FLOAT) != 0 {
-        return Vec::new();
-    }
-    let Some(parent) = Element::mason_parent(el.upcast_ref()) else {
+    let Some(node) = el.try_node() else {
         return Vec::new();
     };
-    let (Some(own), Some(container)) = (el.try_node(), parent.try_node()) else {
-        return Vec::new();
-    };
-    let raw = mason().get_float_exclusions(container.id());
-    if raw.len() < 5 {
-        return Vec::new();
-    }
-    let o = engine::layout(own.id());
-    let c = engine::layout(container.id());
-    let dx = o.location.x + o.border.left + o.padding.left - c.border.left - c.padding.left;
-    let dy = o.location.y + o.border.top + o.padding.top - c.border.top - c.padding.top;
-    raw.chunks_exact(5)
-        .filter_map(|r| {
-            let side = if r[4] == 1.0 {
-                1
-            } else if r[4] == 2.0 {
-                2
-            } else {
-                0
-            };
-            // floats wholly above the text don't touch its lines
-            (side != 0 && r[2] > 0.0 && r[3] > 0.0 && r[1] + r[3] - dy > 0.0).then(|| {
-                (
-                    r[0] - dx,
-                    r[1] - dy,
-                    r[0] + r[2] - dx,
-                    r[1] + r[3] - dy,
-                    side,
-                )
-            })
-        })
+    mason()
+        .get_floats_beside(node.id())
+        .chunks_exact(5)
+        .map(|r| (r[0], r[1], r[0] + r[2], r[1] + r[3], r[4] as u8))
         .collect()
 }
 
@@ -1385,7 +1375,13 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
         .as_ref()
         .map(|s| s.boxes.borrow().clone())
         .unwrap_or_default();
-    for (index, widget, (bw, bh)) in boxes {
+    for BoxAt {
+        index,
+        widget,
+        size: (bw, bh),
+        descent,
+    } in boxes
+    {
         if widget.parent().as_ref() != Some(el.upcast_ref()) {
             continue;
         }
@@ -1408,8 +1404,8 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
                 content.y()
                     + dy
                     + oy
-                    + pos.y() as f32 / unit
-                    + (pos.height() as f32 / unit - bh).max(0.0),
+                    + baseline_at(&layout, bands.as_deref(), index)
+                    - (bh - descent),
             ),
         };
         let node = Element::child_node(&widget);
@@ -1701,6 +1697,22 @@ fn index_pos(
     }
 }
 
+/// The baseline of the line a byte is on, in the band holding it.
+fn baseline_at(layout: &pango::Layout, bands: Option<&[Band]>, index: i32) -> f32 {
+    let band = bands.and_then(|b| b.iter().rev().find(|band| band.start as i32 <= index));
+    let (layout, index) = match band {
+        Some(band) => (&band.layout, index - band.start as i32),
+        None => (layout, index),
+    };
+    let mut iter = layout.iter();
+    while iter
+        .line_readonly()
+        .is_some_and(|line| line.start_index() + line.length() <= index)
+        && iter.next_line()
+    {}
+    iter.baseline() as f32 / pango::SCALE as f32
+}
+
 /// The paragraph as it was last laid out.
 pub fn laid_out(el: &Element) -> Option<String> {
     let layout = el.text_state().as_ref()?.layout.borrow().clone();
@@ -1868,8 +1880,8 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let marker = match kind {
         3 => "◦".to_string(),
         4 => "▪".to_string(),
-        5 => format!("{}.", list_index(el)),
-        _ => "•".to_string(),
+        _ => mason_core::css::list_marker::text(kind, list_index(el))
+            .unwrap_or_else(|| "•".to_string()),
     };
     let layout = el.create_pango_layout(Some(&marker));
     layout.set_font_description(Some(&font_desc(&text_style)));

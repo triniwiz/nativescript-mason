@@ -1,3 +1,4 @@
+use crate::node::NodeType;
 use crate::pass_lock::RawRwLock;
 use crate::writing_mode::LayoutFrame;
 use crate::Style;
@@ -17,11 +18,13 @@ use taffy::{
 /// vertical container's algorithm sees its inline axis as x (see `writing_mode`).
 /// `.2` is the font size (CSS px) the node's `em` margins resolve against.
 /// `.3` is the width a stretched layout root fills, standing in for its auto width.
+/// `.4` tells buttons and images, which keep their own width as blocks, from other elements.
 pub struct StyleGuard<'a>(
     pub(crate) MappedRwLockReadGuard<'a, RawRwLock, Style>,
     pub(crate) LayoutFrame,
     pub(crate) f32,
     pub(crate) Option<f32>,
+    pub(crate) NodeType,
 );
 
 impl<'a> Deref for StyleGuard<'a> {
@@ -43,12 +46,22 @@ impl<'a> CoreStyle for StyleGuard<'a> {
     }
     #[inline(always)]
     fn is_block(&self) -> bool {
+        // An inline-level element isn't one from outside: as a root it shrinks to fit.
         matches!(self.get_display(), Display::Block)
+            && !matches!(
+                self.display_mode(),
+                crate::style::DisplayMode::Box | crate::style::DisplayMode::Inline
+            )
     }
 
     #[inline(always)]
     fn is_compressible_replaced(&self) -> bool {
-        self.get_item_is_replaced()
+        self.get_item_is_replaced() || matches!(self.4, NodeType::Button | NodeType::Image)
+    }
+
+    #[inline(always)]
+    fn is_replaced(&self) -> bool {
+        self.4 == NodeType::Image
     }
 
     #[inline(always)]

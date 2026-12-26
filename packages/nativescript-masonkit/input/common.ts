@@ -1,7 +1,7 @@
 import { booleanConverter, CoercibleProperty, CssProperty, Property, Style } from '@nativescript/core';
 import { ViewBase } from '../common';
 import { InputType } from '..';
-import { native_ } from '../symbols';
+import { uaText_, native_ } from '../symbols';
 
 export const defaultValueProperty = Symbol('input:default:value');
 export const getValueProperty = Symbol('input:get:value');
@@ -148,6 +148,7 @@ export class InputBase extends ViewBase {
     }
   }
 }
+Object.defineProperty(InputBase.prototype, uaText_, { value: true });
 
 const inputValueDescriptor = Object.getOwnPropertyDescriptor(InputBase.prototype, 'value')!;
 

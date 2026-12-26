@@ -219,6 +219,7 @@ namespace mason_panel
                 wf ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent, available.Width,
                 hf ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent, available.Height);
             mason_leaf::FlushAfterCompute();
+            mason_scroll::SyncRoot(self, node);
             if (layer) mason_position::MeasureLayer(layer, available);
             return winrt::get_self<winrt::NativeScript::Mason::implementation::Node>(node)->LayoutSize();
         }

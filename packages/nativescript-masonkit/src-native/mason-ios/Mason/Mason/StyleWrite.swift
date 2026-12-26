@@ -31,5 +31,31 @@ public enum StyleWrite {
     public static let FONT_STRETCH: UInt8 = 26
     public static let FONT_VARIANT_NUMERIC: UInt8 = 27
     public static let FIT_TOLERANCE: UInt8 = 28
+    public static let WIDTH: UInt8 = 29
+    public static let HEIGHT: UInt8 = 30
+    public static let MIN_WIDTH: UInt8 = 31
+    public static let MIN_HEIGHT: UInt8 = 32
+    public static let MAX_WIDTH: UInt8 = 33
+    public static let MAX_HEIGHT: UInt8 = 34
+    public static let TOP: UInt8 = 35
+    public static let RIGHT: UInt8 = 36
+    public static let BOTTOM: UInt8 = 37
+    public static let LEFT: UInt8 = 38
+    public static let MARGIN_TOP: UInt8 = 39
+    public static let MARGIN_RIGHT: UInt8 = 40
+    public static let MARGIN_BOTTOM: UInt8 = 41
+    public static let MARGIN_LEFT: UInt8 = 42
+    public static let PADDING_TOP: UInt8 = 43
+    public static let PADDING_RIGHT: UInt8 = 44
+    public static let PADDING_BOTTOM: UInt8 = 45
+    public static let PADDING_LEFT: UInt8 = 46
+    public static let ROW_GAP: UInt8 = 47
+    public static let COLUMN_GAP: UInt8 = 48
+    public static let FLEX_BASIS: UInt8 = 49
+    public static let OUTLINE: UInt8 = 50
+    public static let OUTLINE_WIDTH: UInt8 = 51
+    public static let OUTLINE_STYLE: UInt8 = 52
+    public static let OUTLINE_COLOR: UInt8 = 53
+    public static let OUTLINE_OFFSET: UInt8 = 54
   }
 }

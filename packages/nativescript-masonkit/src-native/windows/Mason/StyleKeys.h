@@ -5,9 +5,12 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 832;
+    inline constexpr uint32_t kStyleBufferSize = 856;
 
     inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+    inline constexpr int8_t kDisplayModeContents = 4; // display: contents
+    inline constexpr int8_t kOutlineStyleAuto = 1;
+    inline constexpr int8_t kOutlineStyleNone = 10; // written by the author; 0 is unset and keeps the focus ring
 
     inline constexpr uint32_t kDisplay = 0;
     inline constexpr uint32_t kPosition = 1;
@@ -336,6 +339,11 @@ namespace mason_style_keys
     inline constexpr uint32_t kGapRowCalcLength = 820; // f32 (820-823)
     inline constexpr uint32_t kGapColumnCalcLength = 824; // f32 (824-827)
     inline constexpr uint32_t kFitToleranceValue = 828; // f32 (828-831)
+    inline constexpr uint32_t kOrder = 832; // i32 (832-835)
+    inline constexpr uint32_t kOutlineWidth = 836; // f32 (836-839)
+    inline constexpr uint32_t kOutlineColor = 840; // u32 (840-843), the unset color follows the text
+    inline constexpr uint32_t kOutlineOffset = 844; // f32 (844-847)
+    inline constexpr uint32_t kOutlineStyle = 848; // as BORDER_*_STYLE and OUTLINE_STYLE_*
 }
 
 // Bit numbers of the 128-bit style dirty mask.
@@ -429,4 +437,6 @@ namespace mason_state_keys
     inline constexpr uint32_t kVisibility = 85;
     inline constexpr uint32_t kGridLanesDirection = 86;
     inline constexpr uint32_t kFitTolerance = 87;
+    inline constexpr uint32_t kOrder = 88;
+    inline constexpr uint32_t kOutline = 89;
 }

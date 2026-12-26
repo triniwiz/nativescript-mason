@@ -40,9 +40,12 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 832
+  public static let STYLE_BUFFER_SIZE = 856
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+  public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents
+  public static let OUTLINE_STYLE_AUTO: Int8 = 1
+  public static let OUTLINE_STYLE_NONE: Int8 = 10 // written by the author; 0 is unset and keeps the focus ring
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -371,6 +374,11 @@ public struct StyleKeys {
   public static let GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
   public static let GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   public static let FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
+  public static let ORDER = 832 // i32 (832-835)
+  public static let OUTLINE_WIDTH = 836 // f32 (836-839)
+  public static let OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
+  public static let OUTLINE_OFFSET = 844 // f32 (844-847)
+  public static let OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -515,6 +523,8 @@ public struct StateKeys: Equatable {
   public static let visibility = StateKeys(85)
   public static let gridLanesDirection = StateKeys(86)
   public static let fitTolerance = StateKeys(87)
+  public static let order = StateKeys(88)
+  public static let outline = StateKeys(89)
   // </style-keys:state>
 
   /// Union of all text-relevant keys that may differ in a pseudo buffer.
@@ -1003,6 +1013,7 @@ public class MasonStyle: NSObject {
     }
     if changed.contains(StateKeys.display.union(.displayMode).union(.position).union(.float).union(.visibility)) {
       node.onFlowTypeChanged()
+      (node.view as? MasonUIView)?.invalidateDrawFlags()
     }
   }
   
@@ -1386,6 +1397,16 @@ public class MasonStyle: NSObject {
   }
   
   
+  /// CSS `order`: where a flex or grid item goes among its siblings.
+  public var order: Int32 {
+    get { getInt32(StyleKeys.ORDER) }
+    set {
+      prepareMut()
+      setInt32(StyleKeys.ORDER, newValue)
+      setOrAppendState(.order)
+    }
+  }
+
   // MARK: - zIndex
   
   public var zIndex: Int32 {
@@ -1895,6 +1916,12 @@ public class MasonStyle: NSObject {
     case "circle": type = .Circle
     case "square": type = .Square
     case "decimal": type = .Decimal
+    case "decimal-leading-zero": type = .DecimalLeadingZero
+    case "lower-alpha", "lower-latin": type = .LowerAlpha
+    case "upper-alpha", "upper-latin": type = .UpperAlpha
+    case "lower-roman": type = .LowerRoman
+    case "upper-roman": type = .UpperRoman
+    case "lower-greek": type = .LowerGreek
     default: return
     }
     listStyleType = type
@@ -2053,7 +2080,7 @@ public class MasonStyle: NSObject {
     set {
       prepareMut()
       let previous = fontStyle
-      if(previous != newValue){
+      if previous != newValue || getUInt8(StyleKeys.FONT_STYLE_STATE) != StyleState.SET {
         setInt8(StyleKeys.FONT_STYLE_TYPE, newValue.rawValue)
         setUInt8(StyleKeys.FONT_STYLE_STATE, StyleState.SET)
         // reset to slant 0
@@ -2145,11 +2172,11 @@ public class MasonStyle: NSObject {
         newWeightName = "700"
       case 800..<900:
         self.weight = .heavy
-        font.weight = .extraBold
+        newWeight = .extraBold
         newWeightName = "800"
       case 900..<1000:
         self.weight = .black
-        font.weight = .black
+        newWeight = .black
         newWeightName = "900"
       default:
         break
@@ -2246,7 +2273,7 @@ public class MasonStyle: NSObject {
           setFontWeight(weight, nil)
         }
       }
-      if previous != weightName {
+      if previous != weightName || getUInt8(StyleKeys.FONT_WEIGHT_STATE) != StyleState.SET {
         setInt32(StyleKeys.FONT_WEIGHT, Int32(font.weight.rawValue))
         setUInt8(StyleKeys.FONT_WEIGHT_STATE, StyleState.SET)
         invalidateResolvedFontCache()
@@ -2362,6 +2389,8 @@ public class MasonStyle: NSObject {
         return Display(rawValue: getInt8(StyleKeys.DISPLAY))!
       case .Inline:
         return .Inline
+      case .Contents:
+        return .Contents
       case .Box:
         switch Display(rawValue: getInt8(StyleKeys.DISPLAY))! {
         case .Flex:
@@ -2401,6 +2430,10 @@ public class MasonStyle: NSObject {
       case .InlineGridLanes:
         displayMode = .Box
         value = Display.GridLanes.rawValue
+      case .Contents:
+        // Text draws in its own element: without a box it lays out as inline.
+        displayMode = MasonViewKind.isTextContainer(node.view) ? .Inline : .Contents
+        value = Display.Block.rawValue
       }
       prepareMut()
       setInt8(StyleKeys.DISPLAY, value)
@@ -2412,6 +2445,11 @@ public class MasonStyle: NSObject {
       // tree to match.
       node.view?.isHidden = display == .None || hidesView || MasonDetails.isHidden(node)
     }
+  }
+
+  /// `display: contents`: no box, so nothing of its own is drawn, clipped or hit.
+  internal var isContents: Bool {
+    getInt8(StyleKeys.DISPLAY_MODE) == StyleKeys.DISPLAY_MODE_CONTENTS
   }
 
   /// `visibility: hidden` or `collapse`: the view isn't drawn, though a hidden one keeps its box.
@@ -3073,6 +3111,7 @@ public class MasonStyle: NSObject {
   /// Background or opacity changed without a relayout: re-decide how the shadow is drawn.
   internal func refreshShadowMode(_ viewLayer: CALayer) {
     if shadowLayerAdded && !mShadowLayer.isHidden { mShadowLayer.updateMode(viewLayer: viewLayer) }
+    outlineLayer?.opacity = viewLayer.opacity
   }
   
   public var boxShadow: String = "" {
@@ -3100,7 +3139,7 @@ public class MasonStyle: NSObject {
     let hasOutsetShadows = boxShadows.contains { !$0.inset }
     // A mask clips everything outside the element's box, and the shadow lies wholly outside
     // it; hosted in the superview it would escape the mask, so it is hidden instead.
-    guard hasOutsetShadows, !isMasked else {
+    guard hasOutsetShadows, !isMasked, !isContents else {
       if shadowLayerAdded { mShadowLayer.isHidden = true }
       return
     }
@@ -3131,8 +3170,13 @@ public class MasonStyle: NSObject {
       shadowLayerAdded = false
       shadowLayerParent = nil
     }
+    outlineLayer?.removeFromSuperlayer()
     mFilterStorage?.layer.removeFromSuperlayer()
   }
+
+  /// Set once the element or one of its pseudo-classes has an `outline`.
+  internal var usesOutline = false
+  internal var outlineLayer: MasonOutlineLayer?
 
   /// Reset shadow-layer bookkeeping when the layer was pulled externally.
   /// Idempotent; does NOT touch the layer (the caller already removed it).
@@ -3145,6 +3189,7 @@ public class MasonStyle: NSObject {
   internal func updateShadowLayer(for bounds: CGRect) {
     guard let view = node.view else { return }
     syncShadowLayer(view, viewBounds: bounds)
+    syncOutline(view)
     mFilterStorage?.syncOutputGeometry()
   }
   
@@ -3197,6 +3242,15 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.FONT_STRETCH: decorationChanged(.fontStretch); return true
     case StyleWrite.Property.FONT_VARIANT_NUMERIC: decorationChanged(.fontVariantNumeric); return true
     case StyleWrite.Property.FIT_TOLERANCE: setOrAppendState(.fitTolerance); return true
+    case StyleWrite.Property.WIDTH, StyleWrite.Property.HEIGHT: setOrAppendState(.size); return true
+    case StyleWrite.Property.MIN_WIDTH, StyleWrite.Property.MIN_HEIGHT: setOrAppendState(.minSize); return true
+    case StyleWrite.Property.MAX_WIDTH, StyleWrite.Property.MAX_HEIGHT: setOrAppendState(.maxSize); return true
+    case StyleWrite.Property.TOP...StyleWrite.Property.LEFT: setOrAppendState(.inset); return true
+    case StyleWrite.Property.MARGIN_TOP...StyleWrite.Property.MARGIN_LEFT: setOrAppendState(.margin); return true
+    case StyleWrite.Property.PADDING_TOP...StyleWrite.Property.PADDING_LEFT: setOrAppendState(.padding); return true
+    case StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP: setOrAppendState(.gap); return true
+    case StyleWrite.Property.FLEX_BASIS: setOrAppendState(.flexBasis); return true
+    case StyleWrite.Property.OUTLINE...StyleWrite.Property.OUTLINE_OFFSET: outlineChanged(); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius
@@ -3244,6 +3298,7 @@ public class MasonStyle: NSObject {
     let state = StateKeys(low: halves[0], high: halves[1])
     if state != .none {
       if state.contains(.borderRadius) { CSSBorderRenderer.syncBorderRadiusFromBuffer(self) }
+      if state.contains(.outline) { outlineChanged() }
       let border = MasonStyle.borderStates.union(.borderRadius)
       if (state.low & border.low) != 0 || (state.high & border.high) != 0 {
         mBorderRender.invalidateCache()

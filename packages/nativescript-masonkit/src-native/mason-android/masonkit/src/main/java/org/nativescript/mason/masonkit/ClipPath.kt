@@ -719,7 +719,7 @@ internal inline fun Element.dispatchMasonTouch(ev: MotionEvent, dispatch: (Motio
   val view = view
   if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
     if (clipPathRejectsTouch(view, style, ev)) return false
-    if (node.pointerEvents == PointerEvents.NONE && !HitTesting.childTakesPoint(view, ev.x, ev.y)) return false
+    if (!node.takesPointer && !HitTesting.childTakesPoint(view, ev.x, ev.y)) return false
   }
   val wantsStream = PointerDispatch.onTouch(this, ev)
   return dispatch(ev) || wantsStream

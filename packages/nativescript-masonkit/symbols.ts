@@ -24,7 +24,6 @@ export const emptyTextNode_ = Symbol('[[emptyTextNode]]');
 // `common.ts`. Kept on the view so each longhand can recompose the shorthand
 // string the native side actually parses.
 export const borderRadiusCorners_ = Symbol('[[borderRadiusCorners]]');
-export const borderSideColors_ = Symbol('[[borderSideColors]]');
 
 // Overridden `Event.type`, when a host framework's DOM shim relabels the
 // event on its way to JS listeners — see `Event` in `common.ts`.
@@ -44,3 +43,6 @@ export const remapLogicalBoxes_ = Symbol('[[remapLogicalBoxes]]');
 
 /** CSS names a style attribute wrote natively (Windows, Linux): core's lower-priority values skip them. */
 export const inlineNative_ = Symbol('[[inlineNative]]');
+
+/** Set on elements whose user-agent style includes inherited text properties. */
+export const uaText_ = Symbol('[[uaText]]');

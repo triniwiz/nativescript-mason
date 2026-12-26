@@ -99,6 +99,18 @@ open class Node internal constructor(
   @JvmField
   var pointerEvents: Int = PointerEvents.AUTO
 
+  internal val takesPointer: Boolean
+    get() = pointerEvents != PointerEvents.NONE && !style.isContents
+
+  /** The nearest ancestor with a box: `display: contents` elements have none. */
+  internal val boxParent: Node?
+    get() {
+      var node = layoutParent ?: parent
+      while (node != null && node.style.isContents) node = node.layoutParent ?: node.parent
+      return node
+    }
+
+
   // Sticky (only ever set true, never cleared) hint that this node's own
   // view is a TextContainer or some descendant's is, maintained by
   // appendChild. Lets invalidateDescendantTextViews skip walking subtrees
@@ -582,6 +594,36 @@ open class Node internal constructor(
   // anonymous block box, so text wraps across them and the whitespace between them is kept.
   // Other containers (flex, grid) keep one anonymous box per text run: each is an item there.
 
+  // Out-of-flow boxes don't break a line. The ones met inside a run are laid out right after it:
+  // on the run container, where each sat among the run's children.
+  internal var runGaps: IntArray? = null
+  private var plannedBesideLine = false
+
+  private class Run {
+    val members = ArrayList<Node>()
+    var gaps: IntArray? = null
+    var pending = 0
+  }
+
+  private fun isOutOfFlow(child: Node): Boolean {
+    if (child is TextNode || child.view is Br.FakeView) return false
+    val position = child.style.position
+    return position == Position.Absolute || position == Position.Fixed
+  }
+
+  /** Out-of-flow boxes and floats sit in no line, and the text around them stays one text. */
+  private fun leavesLine(child: Node): Boolean {
+    if (isOutOfFlow(child)) return true
+    return child !is TextNode && child.view !is Br.FakeView && child.style.float != org.nativescript.mason.masonkit.enums.Float.None
+  }
+
+  internal val isOutOfFlowBox: Boolean
+    get() = style.isValueInitialized && isOutOfFlow(this)
+
+  /** Whether out-of-flow children are placed in this box. */
+  internal val holdsOutOfFlow: Boolean
+    get() = style.position != Position.Static && children.any { it.isOutOfFlowBox }
+
   private var normalizingRuns = false
   private var runsEstablished = false
 
@@ -688,8 +730,7 @@ open class Node internal constructor(
   private fun joinsInlineRun(child: Node, runOpen: Boolean): Boolean {
     if (child is TextNode || child.view is Br.FakeView) return true
     val s = child.style
-    if (s.position == Position.Absolute || s.position == Position.Fixed) return false
-    if (s.float != org.nativescript.mason.masonkit.enums.Float.None) return false
+    if (leavesLine(child)) return false
     return when (s.display) {
       Display.Inline, Display.InlineBlock, Display.InlineFlex, Display.InlineGrid, Display.InlineGridLanes -> true
       Display.None -> runOpen
@@ -712,17 +753,23 @@ open class Node internal constructor(
     if (normalizingRuns || isTextHost) return
     val inlineRuns = establishesInlineRuns()
     val plan = ArrayList<Any>(author.size)
-    var run: ArrayList<Node>? = null
+    var run: Run? = null
     for (child in author) {
       val joins = if (inlineRuns) joinsInlineRun(child, run != null) else child is TextNode
       if (joins) {
-        val open = run ?: ArrayList<Node>().also {
+        val open = run ?: Run().also {
           run = it
           plan.add(it)
         }
-        open.add(child)
+        if (open.pending > 0) {
+          open.gaps = withGaps(open.gaps, open.pending, open.members.size)
+          open.pending = 0
+        }
+        open.members.add(child)
       } else {
-        run = null
+        val besideLine = inlineRuns && leavesLine(child)
+        child.plannedBesideLine = besideLine
+        if (besideLine) run?.let { it.pending++ } else run = null
         plan.add(child)
       }
     }
@@ -736,6 +783,13 @@ open class Node internal constructor(
     }
   }
 
+  private fun withGaps(gaps: IntArray?, count: Int, at: Int): IntArray {
+    val old = gaps?.size ?: 0
+    val out = gaps?.copyOf(old + count) ?: IntArray(count)
+    out.fill(at, old)
+    return out
+  }
+
   private fun runDisplay(inlineRuns: Boolean) = if (inlineRuns) Display.Block else Display.Inline
 
   private fun layoutMatches(plan: List<Any>, inlineRuns: Boolean): Boolean {
@@ -747,7 +801,9 @@ open class Node internal constructor(
         if (item !== current) return false
       } else {
         if (!isRunContainer(current) || current.style.display != runDisplay(inlineRuns)) return false
-        val members = item as List<*>
+        val run = item as Run
+        if (!run.gaps.contentEquals(current.runGaps)) return false
+        val members = run.members
         if (members.size != current.children.size) return false
         for (j in members.indices) if (members[j] !== current.children[j]) return false
       }
@@ -764,11 +820,11 @@ open class Node internal constructor(
         next.add(item)
         continue
       }
-      @Suppress("UNCHECKED_CAST")
-      val members = item as List<Node>
+      val run = item as Run
       val anon = spare.removeFirstOrNull()
         ?: getOrCreateAnonymousTextContainer(append = false, checkLast = false)
-      fillRun(anon, members, inlineRuns)
+      fillRun(anon, run.members, inlineRuns)
+      anon.runGaps = run.gaps
       next.add(anon)
     }
     for (anon in spare) {
@@ -802,6 +858,7 @@ open class Node internal constructor(
 
   private fun dropRunContainer(anon: Node) {
     anon.children.clear()
+    anon.runGaps = null
     if (anon.nativePtr != 0L) {
       val ref = NativeHelpers.nativeNodeRemoveChild(mason.nativePtr, nativePtr, anon.nativePtr)
       if (ref != 0L) NativeHelpers.nativeNodeDestroy(ref)
@@ -830,11 +887,20 @@ open class Node internal constructor(
     container.engine.invalidateInlineSegments()
   }
 
-  /** Run container to append an inline-level child to: the last child if it is one. */
+  /** The index of the run at the end of the children, looking past boxes beside it; -1 for none. */
+  private fun openRunIndex(): Int {
+    var index = children.size - 1
+    while (index >= 0 && !children[index].isAnonymous && leavesLine(children[index])) index--
+    return if (index >= 0 && isRunContainer(children[index])) index else -1
+  }
+
+  /** Run container to append an inline-level child to. */
   private fun runForAppend(): Node {
-    val last = children.lastOrNull()
-    val anon = if (last != null && isRunContainer(last)) last
+    val index = openRunIndex()
+    val anon = if (index >= 0) children[index]
     else getOrCreateAnonymousTextContainer(append = true, checkLast = false)
+    val passed = if (index >= 0) children.size - 1 - index - (anon.runGaps?.size ?: 0) else 0
+    if (passed > 0) anon.runGaps = withGaps(anon.runGaps, passed, anon.children.size)
     if (anon.style.display != Display.Block) anon.style.display = Display.Block
     return anon
   }
@@ -903,7 +969,8 @@ open class Node internal constructor(
     if (owner.isTextHost || owner.normalizingRuns) return
     val inRun = layoutParent?.isAnonymous == true
     val shouldJoin = if (owner.establishesInlineRuns()) owner.joinsInlineRun(this, inRun) else false
-    if (inRun != shouldJoin) owner.normalizeInlineRuns()
+    val moved = !shouldJoin && owner.children.mayHaveAnonymous && owner.runsEstablished && plannedBesideLine != owner.leavesLine(this)
+    if (inRun != shouldJoin || moved) owner.normalizeInlineRuns()
   }
 
   fun getNativePtr(): Long {
@@ -1043,7 +1110,10 @@ open class Node internal constructor(
       // Keep a JVM-side cached copy of the pseudo-mask to avoid unsafe
       // direct-buffer reads on hot paths (see pseudoMask getter).
       pseudoMaskCache = updated and 0xFFFF
-      if (orig != updated) style.styleVersion++
+      if (orig != updated) {
+        style.styleVersion++
+        if (style.usesOutline) style.outlineChanged()
+      }
       if (autoDirty) {
         dirty()
       }
@@ -1114,7 +1184,9 @@ open class Node internal constructor(
 
   /** Parses a [StyleWrite.Property] value into a pseudo-class buffer; the caller marks it set. */
   fun applyPseudoStyle(flags: Int, property: Int, value: String): Boolean =
-    style.writeStyle(preparePseudoBuffer(flags), property, value)
+    style.writeStyle(preparePseudoBuffer(flags), property, value).also {
+      if (property in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET) style.usesOutline = true
+    }
 
   fun preparePseudoBuffer(flags: Int): ByteBuffer {
     try {
@@ -1365,12 +1437,12 @@ open class Node internal constructor(
     updateItemization(child)
     if (establishesInlineRuns()) {
       runsEstablished = true
-      val last = children.lastOrNull()
-      if (joinsInlineRun(child, last != null && isRunContainer(last))) {
+      if (joinsInlineRun(child, openRunIndex() >= 0)) {
         appendToRun(child)
         TextEngine.recheckPreparedTextOnAttach(this, child)
         return
       }
+      child.plannedBesideLine = leavesLine(child)
     }
     if (child is TextNode) {
       var pending = false

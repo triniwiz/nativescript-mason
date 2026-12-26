@@ -258,6 +258,12 @@ pub extern "C" fn mason_css_apply_style(
     apply(property, &as_str(value).unwrap_or_default(), &basis, current_argb, buf)
 }
 
+/// A calc slot's value and `*_CALC_LENGTH` against `basis`.
+#[no_mangle]
+pub extern "C" fn mason_css_resolve_calc(value: f32, length: f32, basis: f32) -> f32 {
+    mason_core::style::utils::resolve_calc_slot(value, length, basis)
+}
+
 /// A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
 #[no_mangle]
 pub extern "C" fn mason_css_parse_color(value: *const c_char, out_argb: *mut u32) -> u8 {

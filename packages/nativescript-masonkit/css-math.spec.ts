@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { styleKey } from '../../tools/testing/mason-test-kit/style-keys';
 import { masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
 import { evaluateCssMath, evaluateCssMathMixed, substituteCssMath, type CssUnitResolver } from './css-math';
 import { cssLengthToDip, resolveCssMathIn } from './style';
+import { StyleWriteProperty } from './style-write-property';
 import { setCssUnitContext } from './units';
 import './properties';
 
@@ -132,7 +133,8 @@ describe('Mason lengths evaluate math functions with its units', () => {
     expect(evaluateCssMathMixed('calc(50% - 8px)', units)).toEqual({ kind: 'mixed', percent: 50, px: -8 });
     expect(evaluateCssMathMixed('calc((100% - 1rem) / 2)', units)).toEqual({ kind: 'mixed', percent: 50, px: -8 });
     expect(evaluateCssMathMixed('calc(10px + 2px)', units)).toEqual({ kind: 'length', px: 12 });
-    expect(evaluateCssMathMixed('min(100%, 20px)', units)).toBeUndefined();
+    expect(evaluateCssMathMixed('calc(min(100% - 1px, 20px) * 2)', units)).toEqual({ kind: 'deferred' });
+    expect(evaluateCssMathMixed('min(100%, 20)', units)).toBeUndefined();
     expect(evaluateCssMath('calc(50% - 8px)', units)).toBeUndefined();
   });
 
@@ -167,6 +169,25 @@ describe('Mason lengths evaluate math functions with its units', () => {
     expect(t.getInt8(styleKey('INSET_LEFT_TYPE'))).toBe(2);
     expect(s.left.unit).toBe('%');
     expect(s.left.value).toBeCloseTo(0.1, 6);
+  });
+
+  it('hands a min() of % and a length to mason-core', () => {
+    setScreenScale(2);
+    const t = styleUnderTest();
+    const s = t.style as any;
+    const write = (s.applyStyleWrite = vi.fn(() => {
+      t.view.setFloat32(styleKey('MAX_WIDTH_VALUE'), 7, true);
+      t.view.setFloat32(styleKey('MAX_WIDTH_CALC_LENGTH'), NaN, true);
+    }));
+    s.maxWidth = 'min(100% - 2rem, 600px)';
+    expect(write).toHaveBeenCalledWith('', StyleWriteProperty.MaxWidth, 'min(100% - 2rem, 600px)');
+    expect(s.maxWidth).toBe('min(100% - 2rem, 600px)');
+
+    // Nothing to write to, or a value mason-core refuses, leaves 0.
+    s.applyStyleWrite = vi.fn();
+    s.width = 'min(100%, 20px)';
+    expect(t.getFloat32(styleKey('WIDTH_VALUE'))).toBe(0);
+    expect(t.getFloat32(styleKey('WIDTH_CALC_LENGTH'))).toBe(0);
   });
 
   it('a stylesheet calc() mixing % and a length reaches the setter', () => {

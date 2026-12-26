@@ -17,7 +17,10 @@ use taffy::style_helpers::{
 use taffy::{CalcHandle, CompactLength, Dimension, MaxTrackSizingFunction, Rect, Size};
 
 // <style-keys:codes> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-pub const CALC_TYPE: i8 = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+pub const CALC_TYPE: i8 = 10;            // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+pub const DISPLAY_MODE_CONTENTS: i8 = 4; // display: contents
+pub const OUTLINE_STYLE_AUTO: i8 = 1;
+pub const OUTLINE_STYLE_NONE: i8 = 10; // written by the author; 0 is unset and keeps the focus ring
 // </style-keys:codes>
 
 /// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so
@@ -41,7 +44,17 @@ pub fn calc_parts(handle: CalcHandle) -> (f32, f32) {
 #[inline(always)]
 pub fn resolve_calc(handle: CalcHandle, basis: f32) -> f32 {
     let (percent, length) = calc_parts(handle);
-    percent * basis + length
+    resolve_calc_slot(percent, length, basis)
+}
+
+/// As [`resolve_calc`] from a slot's value and `*_CALC_LENGTH`. A NaN length marks an expression
+/// in the math table, with the value as its number.
+#[inline(always)]
+pub fn resolve_calc_slot(value: f32, length: f32, basis: f32) -> f32 {
+    if length.is_nan() {
+        return crate::css::math::resolve(value as u32, basis);
+    }
+    value * basis + length
 }
 
 /// The length part of a calc value, 0 for any other value.
@@ -57,6 +70,9 @@ pub fn calc_length(raw: CompactLength) -> f32 {
 #[inline(always)]
 fn calc_format(raw: CompactLength) -> String {
     let (percent, length) = calc_parts(raw.calc_value());
+    if length.is_nan() {
+        return std::format!("math({percent})");
+    }
     std::format!("calc({:?}% + {:?})", percent * 100.0, length)
 }
 

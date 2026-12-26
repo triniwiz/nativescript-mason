@@ -348,9 +348,17 @@ MAX_HEIGHT_CALC_LENGTH               f32
 GAP_ROW_CALC_LENGTH                  f32
 GAP_COLUMN_CALC_LENGTH               f32
 FIT_TOLERANCE_VALUE                  f32
+ORDER                                i32
+OUTLINE_WIDTH                        f32
+OUTLINE_COLOR                        u32     # the unset color follows the text
+OUTLINE_OFFSET                       f32
+OUTLINE_STYLE                        u8      # as BORDER_*_STYLE and OUTLINE_STYLE_*
 
 [codes]
 CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+DISPLAY_MODE_CONTENTS                i8     4   # display: contents
+OUTLINE_STYLE_AUTO                   i8     1
+OUTLINE_STYLE_NONE                   i8     10  # written by the author; 0 is unset and keeps the focus ring
 
 [state]
 DISPLAY
@@ -441,3 +449,5 @@ TEXT_SPACING_TRIM
 VISIBILITY
 GRID_LANES_DIRECTION
 FIT_TOLERANCE
+ORDER
+OUTLINE

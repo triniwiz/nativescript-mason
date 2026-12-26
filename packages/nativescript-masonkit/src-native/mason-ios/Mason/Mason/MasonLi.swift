@@ -215,19 +215,9 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
     case .Disc, .Circle, .Square:
       width = CGFloat(markerSize)
 
-    case .Decimal:
-      if position > -1 {
-        let text = "\(position + 1)."
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let attributed = NSAttributedString(string: text, attributes: attributes)
-        let line = CTLineCreateWithAttributedString(attributed)
-        width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-      } else {
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let attributed = NSAttributedString(string: "0.", attributes: attributes)
-        let line = CTLineCreateWithAttributedString(attributed)
-        width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-      }
+    default:
+      let attributed = NSAttributedString(string: listType.markerText(position + 1), attributes: [.font: font])
+      width = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), nil, nil, nil))
     }
 
     let gap = fontSize * 0.5
@@ -304,21 +294,17 @@ public class MasonLi: MasonViewBase, MasonEventTarget, MasonElement, MasonElemen
       let squareRect = CGRect(x: x, y: cy - half, width: half * 2, height: half * 2)
       context.fill(squareRect)
 
-    case .Decimal:
-      // Decimal number marker
-      if position > -1 {
-        let text = "\(position + 1)."
-        let attributes: [NSAttributedString.Key: Any] = [
-          .font: font,
-          .foregroundColor: textColor
-        ]
-        let attributed = NSAttributedString(string: text, attributes: attributes)
-        // Draw at baseline
-        attributed.draw(at: CGPoint(x: x, y: baseline - ascent))
-      }
-
     case .None:
       break
+
+    default:
+      if position > -1 {
+        let attributed = NSAttributedString(string: listType.markerText(position + 1), attributes: [
+          .font: font,
+          .foregroundColor: textColor
+        ])
+        attributed.draw(at: CGPoint(x: x, y: baseline - ascent))
+      }
     }
 
     context.restoreGState()

@@ -155,6 +155,7 @@ mod imp {
         // children are still hit.
         fn contains(&self, x: f64, y: f64) -> bool {
             self.pointer_events.get() != 1
+                && !self.obj().is_contents()
                 && self.parent_contains(x, y)
                 && crate::mask::clip_contains(&self.obj(), x, y)
         }
@@ -180,7 +181,8 @@ impl Element {
         imp.kind.set(kind);
         let engine = mason();
         let node = match kind {
-            Kind::Text | Kind::Button => engine.create_text_node(),
+            Kind::Text => engine.create_text_node(),
+            Kind::Button => engine.create_button_node(),
             Kind::Image => engine.create_image_node(),
             Kind::Li => engine.create_list_item_node(),
             Kind::Br => engine.create_line_break_node(),
@@ -253,6 +255,11 @@ impl Element {
     /// The nearest Mason element above this widget.
     pub fn pointer_events(&self) -> i32 {
         self.imp().pointer_events.get()
+    }
+
+    /// `display: contents`: no box, so nothing of its own is drawn or hit.
+    pub fn is_contents(&self) -> bool {
+        !self.kind().is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
     }
 
     pub fn set_pointer_events(&self, value: i32) {
@@ -373,14 +380,14 @@ impl Element {
         }
         let Some(node) = self.try_node() else { return };
         let mut ids = Vec::new();
-        // inline boxes are GTK children too, but the text lays them out
-        let mut child = if self.lays_out_children() {
-            self.first_child()
-        } else {
-            None
-        };
+        // The boxes in a text are GTK children too: it lays out all but the out-of-flow ones.
+        let in_text = !self.lays_out_children();
+        let mut child = self.first_child();
         while let Some(c) = child {
-            if c.is_visible() && !is_internal(&c) {
+            if c.is_visible()
+                && !is_internal(&c)
+                && (!in_text || crate::content::is_out_of_flow(&c))
+            {
                 ids.push(Element::child_node(&c).id());
             }
             child = c.next_sibling();
@@ -605,7 +612,8 @@ impl Element {
             Kind::Input | Kind::TextArea => crate::input::allocate(self, width, height),
             _ => {}
         }
-        if !self.lays_out_children() {
+        let in_text = !self.lays_out_children();
+        if in_text && !matches!(self.kind(), Kind::Text | Kind::Button) {
             return;
         }
         crate::scroll::sync(self);
@@ -618,7 +626,10 @@ impl Element {
         let mut child = self.first_child();
         while let Some(c) = child {
             child = c.next_sibling();
-            if !c.is_visible() || is_internal(&c) {
+            if !c.is_visible()
+                || is_internal(&c)
+                || (in_text && !crate::content::is_out_of_flow(&c))
+            {
                 continue;
             }
             let node = Element::child_node(&c);

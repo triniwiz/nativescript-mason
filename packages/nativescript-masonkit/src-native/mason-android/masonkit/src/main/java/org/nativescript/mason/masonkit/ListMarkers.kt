@@ -21,6 +21,16 @@ import kotlin.math.max
  * mechanism living only in View would silently drop every bullet.
  */
 internal object ListMarkers {
+  @JvmStatic
+  private external fun nativeText(type: Int, index: Int): String?
+
+  /** The text of item [index]'s numbered marker, or "" for a type drawn as a shape. */
+  fun text(type: Byte, index: Int): String = when {
+    type == ListStyleType.Decimal.value -> "$index."
+    type > ListStyleType.Decimal.value -> nativeText(type.toInt(), index) ?: ""
+    else -> ""
+  }
+
   fun draw(container: ViewGroup, containerStyle: Style, canvas: Canvas) {
     var liIndex = 0
     for (i in 0 until container.childCount) {
@@ -59,12 +69,12 @@ internal object ListMarkers {
       if (view === item) break
       if (view.type == TextType.Li) index++
     }
-    return when (resolveListStyleType(list.style, item)) {
+    return when (val type = resolveListStyleType(list.style, item)) {
       ListStyleType.Disc.value, ListStyleType.Custom.value -> "\u2022 "
       ListStyleType.Circle.value -> "\u25E6 "
       ListStyleType.Square.value -> "\u25AA "
-      ListStyleType.Decimal.value -> "$index. "
-      else -> ""
+      ListStyleType.None.value -> ""
+      else -> "${text(type, index)} "
     }
   }
 
@@ -131,14 +141,8 @@ internal object ListMarkers {
         canvas.drawRect(cx - half, cy - half, cx + half, cy + half, markerPaint)
       }
 
-      ListStyleType.Decimal.value -> {
-        val text = "${position + 1}."
-        val textWidth = basePaint.measureText(text)
-        canvas.drawText(text, markerRight - textWidth, baselineY, markerPaint)
-      }
-
-      ListStyleType.Custom.value -> {
-        val text = "•"
+      else -> {
+        val text = text(listTypeByte, position + 1).ifEmpty { "•" }
         val textWidth = basePaint.measureText(text)
         canvas.drawText(text, markerRight - textWidth, baselineY, markerPaint)
       }

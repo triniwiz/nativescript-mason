@@ -1,4 +1,5 @@
 #pragma once
+#include "StyleKeys.h"
 #include "Node.g.h"
 #include <array>
 #include <cstring>
@@ -75,8 +76,26 @@ namespace winrt::NativeScript::Mason::implementation
         void Destroy();
 
         // Internal accessors (not projected).
+        static constexpr uint8_t kInlineBlock = 2; // DisplayMode::Box
+        static constexpr uint8_t kPercent = 2;
         ::CMasonNode* NodePtr() const noexcept { return m_node; }
         ::CMason* MasonPtr() const noexcept { return m_mason; }
+        // A form control is an inline-block that keeps its own width as a block.
+        void MarkControl()
+        {
+            uint8_t* style = mason_style_prepare_mut_ptr(m_mason, m_node);
+            style[mason_style_keys::kItemIsReplaced] = 1;
+            style[mason_style_keys::kDisplayMode] = kInlineBlock;
+        }
+        // `width: 100%; height: 100%`.
+        void Fill()
+        {
+            uint8_t* style = mason_style_prepare_mut_ptr(m_mason, m_node);
+            constexpr float kWhole = 1.0f;
+            style[mason_style_keys::kWidthType] = style[mason_style_keys::kHeightType] = kPercent;
+            std::memcpy(style + mason_style_keys::kWidthValue, &kWhole, sizeof(kWhole));
+            std::memcpy(style + mason_style_keys::kHeightValue, &kWhole, sizeof(kWhole));
+        }
         const uint8_t* StyleData(uint32_t& size) const noexcept
         {
             uintptr_t len = 0;
@@ -96,8 +115,6 @@ namespace winrt::NativeScript::Mason::implementation
         void ChildBoxes(std::vector<std::array<float, 4>>& out);
         // Border plus padding on each side of this node's content box.
         void ContentInsets(float& left, float& top, float& right, float& bottom);
-        // Where this node's content box starts in its parent's border box.
-        void ContentOrigin(float& x, float& y);
         // An inline-level box's baseline from its bottom edge, set by the engine with its line.
         float InlineBaseline() const noexcept
         {

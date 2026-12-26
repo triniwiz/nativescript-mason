@@ -721,9 +721,25 @@ pub extern "C" fn mason_node_get_float_rects_buffer(
     }
 }
 
-/// Writes up to `capacity` floats of the container's float exclusions
-/// (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
-/// into `out` and returns how many there are in total.
+/// Marks a node as a line of its parent's inline content, for one not created anonymous.
+#[no_mangle]
+pub extern "C" fn mason_node_set_anonymous(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    value: bool,
+) {
+    if mason.is_null() || node.is_null() {
+        return;
+    }
+    unsafe {
+        let id = (*node).0.id();
+        (*mason).0.set_anonymous(id, value);
+    }
+}
+
+/// Writes up to `capacity` values of the floats beside the text `node` into `out` and returns
+/// how many there are in total: `[left, top, width, height, side]` margin boxes in its content
+/// box, side 1 for left and 2 for right.
 #[no_mangle]
 pub extern "C" fn mason_node_get_float_exclusions(
     mason: *mut CMason,
@@ -737,7 +753,7 @@ pub extern "C" fn mason_node_get_float_exclusions(
     unsafe {
         let mason = &(*mason).0;
         let node = &(*node).0;
-        let output = mason.get_float_exclusions(node.id());
+        let output = mason.get_floats_beside(node.id());
         if !out.is_null() {
             let n = output.len().min(capacity);
             std::ptr::copy_nonoverlapping(output.as_ptr(), out, n);

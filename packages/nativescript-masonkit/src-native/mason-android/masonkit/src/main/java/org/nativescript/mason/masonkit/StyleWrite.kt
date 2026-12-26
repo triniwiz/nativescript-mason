@@ -32,5 +32,31 @@ object StyleWrite {
     const val FONT_STRETCH = 26
     const val FONT_VARIANT_NUMERIC = 27
     const val FIT_TOLERANCE = 28
+    const val WIDTH = 29
+    const val HEIGHT = 30
+    const val MIN_WIDTH = 31
+    const val MIN_HEIGHT = 32
+    const val MAX_WIDTH = 33
+    const val MAX_HEIGHT = 34
+    const val TOP = 35
+    const val RIGHT = 36
+    const val BOTTOM = 37
+    const val LEFT = 38
+    const val MARGIN_TOP = 39
+    const val MARGIN_RIGHT = 40
+    const val MARGIN_BOTTOM = 41
+    const val MARGIN_LEFT = 42
+    const val PADDING_TOP = 43
+    const val PADDING_RIGHT = 44
+    const val PADDING_BOTTOM = 45
+    const val PADDING_LEFT = 46
+    const val ROW_GAP = 47
+    const val COLUMN_GAP = 48
+    const val FLEX_BASIS = 49
+    const val OUTLINE = 50
+    const val OUTLINE_WIDTH = 51
+    const val OUTLINE_STYLE = 52
+    const val OUTLINE_COLOR = 53
+    const val OUTLINE_OFFSET = 54
   }
 }

@@ -1,11 +1,12 @@
 use crate::style::utils::{
     calc_length, dimension_from_slot, dimension_from_type_value, dimension_to_type_value,
     length_percentage_auto_from_slot, length_percentage_from_slot, get_style_data_bool, get_style_data_f32,
-    get_style_data_i8, get_style_data_u8, length_percentage_auto_from_type_value,
+    get_style_data_i32, get_style_data_i8, get_style_data_u8, length_percentage_auto_from_type_value,
     length_percentage_auto_to_type_value, length_percentage_from_type_value,
     length_percentage_to_type_value, set_style_data_bool, set_style_data_f32, set_style_data_i32,
     set_style_data_i8, set_style_data_u32, set_style_data_u8,
 };
+pub use crate::style::utils::{DISPLAY_MODE_CONTENTS, OUTLINE_STYLE_AUTO, OUTLINE_STYLE_NONE};
 use crate::utils::{
     align_content_from_enum, align_content_to_enum, align_items_from_enum, align_items_to_enum,
     align_self_from_enum, align_self_to_enum, boxing_size_from_enum, boxing_size_to_enum,
@@ -53,6 +54,14 @@ pub(crate) fn dimension_to_length_percentage_auto(value: Dimension) -> LengthPer
         CompactLength::AUTO_TAG => LengthPercentageAuto::auto(),
         _ => LengthPercentageAuto::auto(),
     }
+}
+
+fn is_sizing_keyword(value: Dimension) -> bool {
+    !value.into_raw().is_plain_calc()
+        && !matches!(
+            value.tag(),
+            CompactLength::LENGTH_TAG | CompactLength::PERCENT_TAG | CompactLength::AUTO_TAG
+        )
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
@@ -784,6 +793,11 @@ pub enum StyleKeys {
     GAP_ROW_CALC_LENGTH = 820,        // f32 (820-823)
     GAP_COLUMN_CALC_LENGTH = 824,     // f32 (824-827)
     FIT_TOLERANCE_VALUE = 828,        // f32 (828-831)
+    ORDER = 832,                      // i32 (832-835)
+    OUTLINE_WIDTH = 836,              // f32 (836-839)
+    OUTLINE_COLOR = 840,              // u32 (840-843), the unset color follows the text
+    OUTLINE_OFFSET = 844,             // f32 (844-847)
+    OUTLINE_STYLE = 848,              // as BORDER_*_STYLE and OUTLINE_STYLE_*
     // </style-keys:offsets>
 }
 
@@ -923,6 +937,8 @@ bitflags! {
         const VISIBILITY = 1u128 << 85;
         const GRID_LANES_DIRECTION = 1u128 << 86;
         const FIT_TOLERANCE = 1u128 << 87;
+        const ORDER = 1u128 << 88;
+        const OUTLINE = 1u128 << 89;
         // </style-keys:state>
     }
 }
@@ -971,6 +987,9 @@ pub struct Style {
     // Generates no box, like `display: none`, while leaving the author's `display` alone
     // (a closed <details>' content).
     pub(crate) hidden: bool,
+    // Lengths the sizing keywords in min-width, min-height, max-width and max-height resolve to,
+    // set by the container before it lays this box out.
+    pub(crate) keyword_limits: [Option<f32>; 4],
     // The box's resolved (inherited) writing mode, which maps its logical sides.
     pub(crate) writing_mode: WritingMode,
 }
@@ -987,6 +1006,7 @@ impl Clone for Style {
             device_scale: self.device_scale.clone(),
             handle: self.handle,
             hidden: self.hidden,
+            keyword_limits: self.keyword_limits,
             writing_mode: self.writing_mode,
         }
     }
@@ -1090,6 +1110,8 @@ impl Style {
         set_style_data_u32(buffer, StyleKeys::BACKGROUND_COLOR, 0);
 
         set_style_data_u32(buffer, StyleKeys::DECORATION_COLOR, UNSET_COLOR);
+        set_style_data_u32(buffer, StyleKeys::OUTLINE_COLOR, UNSET_COLOR);
+        set_style_data_f32(buffer, StyleKeys::OUTLINE_WIDTH, -1.); // medium
 
         // default ratio to NAN
         set_style_data_f32(buffer, StyleKeys::ASPECT_RATIO, f32::NAN);
@@ -1293,6 +1315,7 @@ impl Style {
             device_scale: None,
             handle,
             hidden: false,
+            keyword_limits: [None; 4],
             writing_mode: WritingMode::HorizontalTb,
         }
     }
@@ -1494,7 +1517,7 @@ impl Style {
 
     pub fn set_grid_template_areas_css(&mut self, value: &str) {
         self.prepare_mut();
-        if value.is_empty() {
+        if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_areas_raw = Default::default();
             self.grid_mut().grid_template_areas = vec![];
             if self.grid().grid_template_rows_raw.is_none() {
@@ -1637,6 +1660,33 @@ impl Style {
 
     pub fn display_mode(&self) -> DisplayMode {
         display_mode_from_enum(get_style_data_i8(self.data(), StyleKeys::DISPLAY_MODE)).unwrap()
+    }
+
+    /// `display: contents`: no box of its own, its children lay out as its parent's.
+    #[inline(always)]
+    pub fn is_contents(&self) -> bool {
+        get_style_data_i8(self.data(), StyleKeys::DISPLAY_MODE) == DISPLAY_MODE_CONTENTS
+            && self.get_display() != Display::None
+    }
+
+    /// Whether this box can be laid out in another place than its tree position.
+    pub(crate) fn reorders_boxes(&self) -> bool {
+        self.is_contents() || self.get_order() != 0 || self.get_float() != Float::None
+    }
+
+    pub fn set_contents(&mut self) {
+        self.set_display(Display::Block);
+        set_style_data_i8(self.data_mut(), StyleKeys::DISPLAY_MODE, DISPLAY_MODE_CONTENTS);
+    }
+
+    #[inline(always)]
+    pub fn get_order(&self) -> i32 {
+        get_style_data_i32(self.data(), StyleKeys::ORDER)
+    }
+
+    pub fn set_order(&mut self, value: i32) {
+        self.prepare_mut();
+        set_style_data_i32(self.data_mut(), StyleKeys::ORDER, value);
     }
 
     pub fn set_display_mode(&mut self, value: DisplayMode) {
@@ -2875,8 +2925,9 @@ impl Style {
     }
 
     pub fn set_grid_template_rows_css(&mut self, value: &str) {
-        if value.is_empty() {
+        if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_rows = vec![];
+            self.grid_mut().grid_template_row_names = vec![];
             self.grid_mut().grid_template_rows_raw = None;
         } else if let Ok(template) =
             crate::utils::parse_grid_template(value, self.get_device_scale())
@@ -2891,8 +2942,9 @@ impl Style {
     }
 
     pub fn set_grid_template_columns_css(&mut self, value: &str) {
-        if value.is_empty() {
+        if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_columns = vec![];
+            self.grid_mut().grid_template_column_names = vec![];
             self.grid_mut().grid_template_columns_raw = None;
         } else if let Ok(template) =
             crate::utils::parse_grid_template(value, self.get_device_scale())
@@ -3772,11 +3824,42 @@ impl Style {
     }
 
     pub fn get_min_size(&self) -> Size<Dimension> {
-        self.with_logical_size(self.physical_min_size(), 1)
+        self.limit_keywords(self.declared_min_size(), 0)
     }
 
     pub fn get_max_size(&self) -> Size<Dimension> {
+        self.limit_keywords(self.declared_max_size(), 2)
+    }
+
+    fn declared_min_size(&self) -> Size<Dimension> {
+        self.with_logical_size(self.physical_min_size(), 1)
+    }
+
+    fn declared_max_size(&self) -> Size<Dimension> {
         self.with_logical_size(self.physical_max_size(), 2)
+    }
+
+    /// The min-width, min-height, max-width and max-height that are sizing keywords.
+    pub(crate) fn keyword_limit_values(&self) -> [Option<Dimension>; 4] {
+        let (min, max) = (self.declared_min_size(), self.declared_max_size());
+        [min.width, min.height, max.width, max.height].map(|v| is_sizing_keyword(v).then_some(v))
+    }
+
+    pub(crate) fn has_keyword_limits(&self) -> bool {
+        let limits = self.keyword_limit_values();
+        limits.iter().any(Option::is_some)
+    }
+
+    #[inline(always)]
+    fn limit_keywords(&self, size: Size<Dimension>, slot: usize) -> Size<Dimension> {
+        let resolve = |value: Dimension, slot: usize| match self.keyword_limits[slot] {
+            Some(length) if is_sizing_keyword(value) => Dimension::length(length),
+            _ => value,
+        };
+        Size {
+            width: resolve(size.width, slot),
+            height: resolve(size.height, slot + 1),
+        }
     }
 }
 

@@ -34,7 +34,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `column-gap`, `row-gap`, `gap` | lengths, percentages; `gap` takes 1 or 2 values | no | `grid-gap`, `grid-row-gap` and `grid-column-gap` are accepted as legacy aliases | [Flexbox](/styling/flexbox), [Grid](/styling/grid) |
 | `corner-shape`, `corner-shape-top-left`, `corner-shape-top-right`, `corner-shape-bottom-right`, `corner-shape-bottom-left` | `round`, `squircle`, `square`, `bevel`, `scoop`, `notch`, `superellipse(<number>)` | no | | [Borders](/styling/backgrounds-borders#corner-shape) |
 | `direction` | `ltr`, `rtl` | yes | | [Typography](/styling/typography#writing-direction) |
-| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `grid-lanes`, `inline-grid-lanes` | no | | [Flow](/styling/flow) |
+| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `grid-lanes`, `inline-grid-lanes`, `contents` | no | `contents` acts as `inline` on text elements | [Flow](/styling/flow) |
 | `filter` | `blur()`, `brightness()`, `contrast()`, `drop-shadow()`, `grayscale()`, `hue-rotate()`, `invert()`, `opacity()`, `saturate()`, `sepia()` | no | | [Effects](/styling/effects#filter) |
 | `fit-tolerance` | `normal`, `infinite`, length, percentage | no | | [Grid](/styling/grid#grid-lanes) |
 | `flex` | `none`, `auto`, `<grow> [<shrink>] [<basis>]` | no | Shorthand for `flex-grow`, `flex-shrink`, `flex-basis` | [Flexbox](/styling/flexbox) |
@@ -54,6 +54,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `grid-auto-columns`, `grid-auto-rows` | track size list | no | | [Grid](/styling/grid) |
 | `grid-auto-flow` | `row`, `column`, `dense`, `row dense`, `column dense` | no | | [Grid](/styling/grid) |
 | `grid-lanes-direction` | `normal`, `row`, `column` | no | | [Grid](/styling/grid#grid-lanes) |
+| `grid`, `grid-template` | `<rows> / <columns>`, `"areas" <row> ... / <columns>`, `auto-flow` forms, `none` | no | Shorthands | [Grid](/styling/grid) |
 | `grid-template-areas` | quoted area strings | no | | [Grid](/styling/grid) |
 | `grid-template-columns`, `grid-template-rows` | track lists, `repeat()`, `minmax()`, `fr`, `auto-fill`, `auto-fit` | no | | [Grid](/styling/grid) |
 | `height`, `width` | `auto`, length, percentage, `min-content`, `max-content`, `fit-content`, `fit-content(<length>)`, `stretch` | no | | [Box model](/styling/box-model) |
@@ -67,15 +68,17 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `letter-spacing` | `normal`, length | yes | | [Typography](/styling/typography#letter-spacing-and-word-spacing) |
 | `line-clamp`, `-webkit-line-clamp` | `none`, a number of lines | no | | [Typography](/styling/typography#line-clamp) |
 | `line-height` | `normal`, number (multiplier), length | yes | A bare number set from code below 4 is a multiplier, otherwise CSS px | [Typography](/styling/typography#line-height) |
-| `list-style`, `list-style-type`, `list-style-position` | `none`, `disc`, `circle`, `square`, `decimal`; `inside`, `outside` | yes | | [Lists](/elements/lists) |
+| `list-style`, `list-style-type`, `list-style-position` | `none`, `disc`, `circle`, `square`, `decimal`, `decimal-leading-zero`, `lower-alpha`, `upper-alpha`, `lower-roman`, `upper-roman`, `lower-greek`; `inside`, `outside` | yes | | [Lists](/elements/lists) |
 | `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left` | length, percentage, `auto` | no | | [Box model](/styling/box-model) |
 | `margin-block`, `margin-inline`, `margin-block-start`, `margin-block-end`, `margin-inline-start`, `margin-inline-end` | as `margin` | no | Logical | [Box model](/styling/box-model) |
 | `mask`, `mask-image`, `mask-mode`, `mask-position`, `mask-size`, `mask-repeat`, `mask-origin`, `mask-clip`, `mask-composite` | CSS masking syntax | no | `-webkit-mask*` forms accepted | [Effects](/styling/effects#masks) |
 | `mask-border`, `mask-border-source`, `mask-border-slice`, `mask-border-width`, `mask-border-outset`, `mask-border-repeat`, `mask-border-mode` | 9-slice mask syntax | no | `-webkit-mask-box-image` accepted | [Effects](/styling/effects#mask-border) |
-| `max-height`, `max-width`, `min-height`, `min-width` | length, percentage, `auto` | no | Sizing keywords (`min-content`, ...) are not accepted | [Box model](/styling/box-model) |
+| `max-height`, `max-width`, `min-height`, `min-width` | `auto`, length, percentage, `min-content`, `max-content`, `fit-content`, `fit-content(<length>)`, `stretch` | no | | [Box model](/styling/box-model) |
 | `object-fit` | `fill`, `contain`, `cover`, `none`, `scale-down` | no | Images | [Effects](/styling/effects#object-fit-and-object-position) |
 | `object-position` | keywords, lengths, percentages | no | Images | [Effects](/styling/effects#object-fit-and-object-position) |
 | `opacity` | 0 to 1 | no | | [Effects](/styling/effects#opacity-and-visibility) |
+| `order` | an integer | no | Flex and grid items | [Flexbox](/styling/flexbox) |
+| `outline`, `outline-width`, `outline-style`, `outline-color`, `outline-offset` | width, style (a border style or `auto`), color | no | Elements with a box of their own | [Outlines](/styling/backgrounds-borders#outlines) |
 | `overflow`, `overflow-x`, `overflow-y` | `visible`, `hidden`, `clip`, `scroll`, `auto` | no | `overflow-inline` and `overflow-block` map by writing mode | [Scrolling](/guide/scrolling) |
 | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left` | length, percentage | no | | [Box model](/styling/box-model) |
 | `padding-block`, `padding-inline`, `padding-block-start`, `padding-block-end`, `padding-inline-start`, `padding-inline-end` | as `padding` | no | Logical | [Box model](/styling/box-model) |
@@ -110,11 +113,8 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 
 These have no effect on MasonKit elements today:
 
-- `order`
-- `outline` and its longhands (use a spread `box-shadow` for focus rings)
 - `font-weight: bolder` / `lighter`, `font-style: oblique <angle>`
 - `perspective` and 3D rendering (3D transform functions are flattened to 2D, and iOS ignores most of them)
-- `display: contents`, `grid-template` and `grid` shorthands
 - `transition`
 - `url()` references to SVG filters, masks and paint servers
 

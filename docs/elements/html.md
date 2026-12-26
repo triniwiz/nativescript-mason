@@ -101,3 +101,5 @@ The full list of user-agent defaults. Lengths are CSS pixels (dips).
 | phrasing elements | text | `inline` | see [the table above](#phrasing-elements) | | |
 
 All of these sit below your stylesheets in the cascade: any rule for the same property wins, as it would over a browser's defaults. With [preflight](/elements/#preflight) on, margins and padding start at 0 (heading font sizes stay) and `<ul>` has no markers.
+
+When a class goes away and no other rule sets a property it set, the property returns to the element's default from this table, not to a blank value.

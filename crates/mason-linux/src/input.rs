@@ -7,6 +7,7 @@ use crate::text::resolve_style;
 use gtk::gdk;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
+use mason_core::style::{DisplayMode, StyleKeys};
 use std::cell::{Cell, RefCell};
 
 pub const TEXT: i32 = 0;
@@ -213,6 +214,10 @@ pub fn init(el: &Element, area: bool) {
     el.input_state_mut().replace(state);
     rebuild_control(el);
     let node = el.node();
+    // An inline-block that keeps its own width as a block.
+    let style = engine::style_mut(&node);
+    style[StyleKeys::ITEM_IS_REPLACED as usize] = 1;
+    style[StyleKeys::DISPLAY_MODE as usize] = DisplayMode::Box as u8;
     mason().set_measure(node.id(), Some(measure), el.as_ptr() as *mut _);
 }
 
@@ -627,7 +632,19 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
     crate::element::allocate_widget(&control, content.x(), y, content.width(), h, None);
 }
 
-extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, _aw: f32, _ah: f32) -> i64 {
+/// Where the text sits in a content box `height` tall, which centers it. Controls without text
+/// have no baseline and sit on their bottom edge.
+fn text_baseline(kind: i32, control: &gtk::Widget, height: f32) -> Option<f32> {
+    if matches!(kind, CHECKBOX | RADIO | RANGE | COLOR) {
+        return None;
+    }
+    let layout = control.create_pango_layout(Some("0"));
+    let (_, text) = layout.pixel_size();
+    let baseline = layout.baseline() as f32 / gtk::pango::SCALE as f32;
+    Some((height - text as f32) / 2.0 + baseline)
+}
+
+extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, _ah: f32) -> i64 {
     let widget: gtk::Widget = unsafe { from_glib_none(data as *mut gtk::ffi::GtkWidget) };
     let Ok(el) = widget.downcast::<Element>() else {
         return engine::pack(0.0, 0.0);
@@ -639,10 +656,16 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, _aw: f32,
     let Some(control) = s.control.borrow().clone() else {
         return engine::pack(0.0, 0.0);
     };
+    if aw == crate::text::BASELINE_QUERY {
+        let baseline = if s.area { None } else { text_baseline(s.kind.get(), &control, kh) };
+        return engine::pack(baseline.unwrap_or(f32::NAN), crate::text::BASELINE_QUERY);
+    }
     let style = resolve_style(&el);
     let (_, nat_w, ..) = control.measure(gtk::Orientation::Horizontal, -1);
     let char_w = style.size * 0.5;
-    let line_h = (style.size * 1.2).ceil();
+    let line = control.create_pango_layout(Some("0"));
+    line.set_font_description(Some(&crate::text::font_desc(&style)));
+    let line_h = line.pixel_size().1 as f32;
     let (w, h) = if s.area {
         (s.cols.get() as f32 * char_w, s.rows.get() as f32 * line_h)
     } else {

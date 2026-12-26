@@ -45,7 +45,7 @@ import {
   directionProperty,
   PseudoClassHandler,
 } from '@nativescript/core';
-import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear } from '.';
+import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear, ListStyleType } from '.';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 // The per-corner radius and per-side colour longhands core's `border-radius`
 // / `border-color` shorthands expand into. They live in the styling module
@@ -53,6 +53,8 @@ import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowP
 import { fontInternalProperty, fontScaleInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty } from '@nativescript/core/ui/styling/style-properties';
 import { iosAccessibilityAdjustsFontSizeProperty, iosAccessibilityMaxFontScaleProperty, iosAccessibilityMinFontScaleProperty } from '@nativescript/core/accessibility/accessibility-properties';
 import { _forceStyleUpdate } from './utils';
+import { _getStyleProperties } from '@nativescript/core/ui/core/properties';
+import { restoreDefaultsIn } from './element-defaults';
 import { borderRadiusCorners, composeBorderRadius, isCssLength, parseCornerRadius, toCamelCase } from './css-shorthands';
 import type { CornerIndex, CornerRadius } from './css-shorthands';
 import { installLogicalBoxes } from './logical-boxes';
@@ -60,6 +62,7 @@ import type { EventData, TouchGestureEventData } from '@nativescript/core';
 import { originXProperty, originYProperty } from '@nativescript/core/ui/core/view';
 import { animateTransforms } from './css-keyframes';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
+import { cssDiagnosticsEnabled, reportUnknownProperties } from './diagnostics';
 import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, queueContentFlush, resolveCssMathIn } from './style';
 import {
   alignContentProperty,
@@ -81,6 +84,7 @@ import {
   gridAutoFlowProperty,
   gridLanesDirectionProperty,
   fitToleranceProperty,
+  orderProperty,
   gridAutoRowsProperty,
   gridColumnEndProperty,
   gridColumnProperty,
@@ -124,7 +128,7 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, uaText_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -565,6 +569,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private static _teardownScheduled = false;
 
   public _tearDownUI(force?: boolean): void {
+    if (__WINDOWS__ && this.parent && !(this.parent as any)[isMasonView_] && (this as any)[native_]) masonEngine().ReleaseRoot?.((this as any)[native_]);
     if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__) && !force && !this.reusable && this._context && this.nativeViewProtected) {
       // A keyed move tears down and re-adds within one patch. Detach only this
       // element and defer the recursive teardown; _setupUI cancels it on re-attach.
@@ -2455,8 +2460,20 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
   }
 
+  _onCssStateChange() {
+    super._onCssStateChange();
+    this._reportCssState();
+  }
+
+  /** Names what the matched rules set that nothing reads; only while CSS diagnostics are on. */
+  private _reportCssState() {
+    if (!cssDiagnosticsEnabled()) return;
+    reportUnknownProperties(this as never, Object.entries((this as any)._cssState?._appliedPropertyValues ?? {}));
+  }
+
   onLoaded() {
     super.onLoaded();
+    this._reportCssState();
     if (this._masonLayoutOnLoad) {
       this._masonLayoutOnLoad = false;
       this.requestLayout();
@@ -2656,7 +2673,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _nativeBorderRadiusCorners(): CornerRadius[] {
     // @ts-ignore
     const style = this._styleHelper as MasonStyle | undefined;
-    if ((__ANDROID__ || __APPLE__) && style && !style.hasBorderRadius()) {
+    if (style && !style.hasBorderRadius()) {
       return borderRadiusCorners('0');
     }
     const native = String(style?.borderRadius ?? '').trim();
@@ -2673,12 +2690,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!style) {
       return;
     }
-    if (__ANDROID__ || __APPLE__) {
-      const css = isCssLength(value) ? value.css : typeof value === 'string' ? value : undefined;
-      if (css !== undefined ? (style as MasonStyle)._writeCornerCss(corner, css) : (style as MasonStyle)._writeCornerLength(corner, value)) {
-        (this as any)[borderRadiusCorners_] = undefined;
-        return;
-      }
+    const cornerCss = isCssLength(value) ? value.css : typeof value === 'string' ? value : undefined;
+    if (cornerCss !== undefined ? (style as MasonStyle)._writeCornerCss(corner, cornerCss) : (style as MasonStyle)._writeCornerLength(corner, value)) {
+      (this as any)[borderRadiusCorners_] = undefined;
+      return;
     }
     let corners: CornerRadius[] = (this as any)[borderRadiusCorners_];
     if (!corners) {
@@ -2689,7 +2704,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const css = resolveCssMathIn(text, (style as MasonStyle).emBasisFor(text));
     const radius = (corners[corner] = /\s/.test(css) ? parseCornerRadius(css) : [css, css]);
     const shorthand = composeBorderRadius(corners);
-    if ((__ANDROID__ || __APPLE__) && (style as MasonStyle)._writeCornerRadius(corner, radius, shorthand)) {
+    if ((style as MasonStyle)._writeCornerRadius(corner, radius, shorthand)) {
       return;
     }
     // @ts-ignore
@@ -2699,7 +2714,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _nativeCornerRadius(corner: CornerIndex): string {
     // @ts-ignore
     const style = this._styleHelper as MasonStyle | undefined;
-    if ((__ANDROID__ || __APPLE__) && style && style._cornerRadiusIsZero(corner)) {
+    if (style?._cornerRadiusIsZero(corner)) {
       return '0';
     }
     const [h, v] = this._nativeBorderRadiusCorners()[corner];
@@ -2738,46 +2753,20 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._borderRadiusCorner(3, value);
   }
 
-  private _borderSideColor(side: 't' | 'r' | 'b' | 'l', value: any) {
-    if (__ANDROID__ || __APPLE__) {
-      const s = (this as any)._styleHelper as MasonStyle | undefined;
-      if (s) {
-        s.setBorderSideColor(side === 't' ? 'top' : side === 'r' ? 'right' : side === 'b' ? 'bottom' : 'left', value);
-        return;
-      }
-    }
-    let sides = (this as any)[borderSideColors_];
-    if (!sides) {
-      sides = (this as any)[borderSideColors_] = { t: 'transparent', r: 'transparent', b: 'transparent', l: 'transparent' };
-    }
-    sides[side] = colorToCssString(value);
-    const shorthand = `${sides.t} ${sides.r} ${sides.b} ${sides.l}`;
-    if (__ANDROID__) {
-      // @ts-ignore
-      nodeHelper().setBorderColor(this.nativeView, shorthand);
-    } else if (__APPLE__) {
-      // @ts-ignore
-      (this.nativeView as any)?.style?.setBorderColor(shorthand);
-    } else if (__WINDOWS__ || __LINUX__) {
-      // @ts-ignore
-      this._styleHelper?.setBorderColor(shorthand);
-    }
-  }
-
   [borderTopColorProperty.setNative](value: any) {
-    this._borderSideColor('t', value);
+    (this as any)._styleHelper?.setBorderSideColor('top', value);
   }
 
   [borderRightColorProperty.setNative](value: any) {
-    this._borderSideColor('r', value);
+    (this as any)._styleHelper?.setBorderSideColor('right', value);
   }
 
   [borderBottomColorProperty.setNative](value: any) {
-    this._borderSideColor('b', value);
+    (this as any)._styleHelper?.setBorderSideColor('bottom', value);
   }
 
   [borderLeftColorProperty.setNative](value: any) {
-    this._borderSideColor('l', value);
+    (this as any)._styleHelper?.setBorderSideColor('left', value);
   }
 
   set border(value) {
@@ -2979,8 +2968,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       (this.nativeView as any).style.applyListStyleType(String(value));
     } else if (__WINDOWS__ || __LINUX__) {
       const style = (this as any)._styleHelper;
-      const type = String(value).trim().toLowerCase();
-      if (style && (type === 'none' || type === 'disc' || type === 'circle' || type === 'square' || type === 'decimal')) style.listStyleType = type;
+      if (style) style.listStyleType = String(value).trim().toLowerCase() as ListStyleType;
     }
   }
 
@@ -3034,7 +3022,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   [displayProperty.setNative](value) {
     // @ts-ignore
     const style = this._styleHelper;
-    if (style) applyDisplay(style, value);
+    // Text draws in its own element: without a box it lays out as inline.
+    if (style) applyDisplay(style, value === 'contents' && this instanceof TextBase ? 'inline' : value);
   }
 
   get overflow() {
@@ -3156,6 +3145,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (style) {
       style.flexDirection = value;
     }
+  }
+
+  [orderProperty.setNative](value) {
+    // @ts-ignore
+    const style = this._styleHelper;
+    if (style) style.order = value ?? 0;
   }
 
   [flexGrowProperty.setNative](value) {
@@ -4038,6 +4033,7 @@ let inlineMirroring: any = null;
 
 /** Applies a style attribute: mason-core writes what the style buffer holds, core the rest. */
 export function applyInlineStyle(view: any, block: string) {
+  if (cssDiagnosticsEnabled()) reportUnknownProperties(view, splitDeclarations(block));
   const rest: [string, string][] | null = view._styleHelper?.applyInlineDeclarations?.(block) ?? null;
   if (!rest) {
     view.setInlineStyle(block);
@@ -4237,6 +4233,7 @@ if (__WINDOWS__ || __LINUX__) {
     directionProperty,
     flexDirectionProperty,
     flexWrapProperty,
+    orderProperty,
     flexGrowProperty,
     flexShrinkProperty,
     flexBasisProperty,
@@ -4849,3 +4846,14 @@ function wrapNativeEvent(type: string): Event {
       return new Event();
   }
 }
+
+// The text types whose user-agent style sets a weight, slant, family or white-space.
+const UA_TEXT_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16]);
+Object.defineProperty(TextBase.prototype, uaText_, {
+  get(this: any) {
+    return UA_TEXT_TYPES.has(this._type);
+  },
+});
+Object.defineProperty(ButtonBase.prototype, uaText_, { value: true });
+(ViewBase.prototype as any)._isMasonElement = true;
+for (const proto of [ViewBase.prototype, TextBase.prototype]) restoreDefaultsIn(proto, _getStyleProperties() as never);

@@ -5,6 +5,7 @@
 #include <utility>
 #include <winrt/NativeScript.Mason.h>
 #include "ChildContent.h"
+#include "Focus.h"
 #include "LeafCommon.h"
 #include "Node.h"
 #include "StyleKeys.h"
@@ -55,9 +56,11 @@ namespace mason_leaf
 
     // Inclusive StateKeys bit ranges, as Android's StateKeys.LAYOUT_MASK and TEXT_LAYOUT.
     namespace st = mason_state_keys;
-    inline constexpr StyleDirty kLayoutKeys = StateFlags({ { st::kDisplay, st::kMaxContentHeight }, { st::kFloat, st::kClear }, { st::kListStylePosition, st::kInvalidateText }, { st::kTextAlign, st::kTextJustify }, { st::kFontSize, st::kTextOverflow }, { st::kWhiteSpace, st::kVerticalAlign }, { st::kFontFamily, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch }, { st::kTextIndent, st::kLineClamp }, { st::kTextOrientation, st::kTextOrientation }, { st::kVisibility, st::kVisibility } });
+    inline constexpr StyleDirty kLayoutKeys = StateFlags({ { st::kDisplay, st::kMaxContentHeight }, { st::kFloat, st::kClear }, { st::kListStylePosition, st::kInvalidateText }, { st::kTextAlign, st::kTextJustify }, { st::kFontSize, st::kTextOverflow }, { st::kWhiteSpace, st::kVerticalAlign }, { st::kFontFamily, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch }, { st::kTextIndent, st::kLineClamp }, { st::kTextOrientation, st::kTextOrientation }, { st::kVisibility, st::kOrder } });
     inline constexpr StyleDirty kTextKeys = StateFlags({ { st::kDirection, st::kDirection }, { st::kInvalidateText, st::kTextJustify }, { st::kFontSize, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch }, { st::kTextIndent, st::kLineClamp }, { st::kTextOrientation, st::kTextOrientation } });
     inline constexpr StyleDirty kControlKeys = StateFlags({ { st::kInvalidateText, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch } });
+
+    inline constexpr StyleDirty kOutlineKeys = StateFlags({ { st::kOutline, st::kOutline } });
 
     inline bool AnyDirty(StyleDirty const& dirty, StyleDirty const& mask)
     {
@@ -176,5 +179,6 @@ namespace mason_leaf
         if (AnyDirty(dirty, kLayoutKeys)) StyleChanged(element, node);
         else element.InvalidateArrange();
         mason_content::StyleSynced(element, node);
+        if (AnyDirty(dirty, kOutlineKeys)) mason_focus::ApplyStop(element);
     }
 }

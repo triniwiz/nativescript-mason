@@ -63,9 +63,12 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 832
+  const val STYLE_BUFFER_SIZE = 856
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+  const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents
+  const val OUTLINE_STYLE_AUTO: Byte = 1
+  const val OUTLINE_STYLE_NONE: Byte = 10 // written by the author; 0 is unset and keeps the focus ring
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -394,6 +397,11 @@ object StyleKeys {
   const val GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
   const val GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   const val FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
+  const val ORDER = 832 // i32 (832-835)
+  const val OUTLINE_WIDTH = 836 // f32 (836-839)
+  const val OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
+  const val OUTLINE_OFFSET = 844 // f32 (844-847)
+  const val OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -510,6 +518,8 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val VISIBILITY = flag(85)
     val GRID_LANES_DIRECTION = flag(86)
     val FIT_TOLERANCE = flag(87)
+    val ORDER = flag(88)
+    val OUTLINE = flag(89)
     // </style-keys:state>
 
     /**
@@ -559,10 +569,10 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       GAP or ASPECT_RATIO or GRID_AUTO_FLOW or GRID_COLUMN or GRID_ROW or SCROLLBAR_WIDTH or
       ALIGN or BOX_SIZING or OVERFLOW or ITEM_IS_TABLE or ITEM_IS_REPLACED or DISPLAY_MODE or
       FORCE_INLINE or MIN_CONTENT_WIDTH or MIN_CONTENT_HEIGHT or MAX_CONTENT_WIDTH or
-      MAX_CONTENT_HEIGHT or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
+      MAX_CONTENT_HEIGHT or ORDER or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
       TEXT_LAYOUT
 
-    val TREE_HINTS: StateKeys = FLOAT or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
+    val TREE_HINTS: StateKeys = FLOAT or DISPLAY_MODE or ORDER or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT
 
     fun hasFlag(low: Long, high: Long, flag: StateKeys): Boolean =
@@ -1057,11 +1067,11 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal var isDirtyHigh = -1L
   private var isSlowDirty = false
     set(value) {
+      field = value
       if (value && !inBatch) {
         node.dirty()
         updateNativeStyle()
       }
-      field = value
     }
 
   private fun isDirtyEmpty(): Boolean = (isDirty == -1L && isDirtyHigh == -1L)
@@ -1290,6 +1300,15 @@ class Style internal constructor(@Transient internal var node: Node) {
       setOrAppendState(StateKeys.FORCE_INLINE)
     }
 
+  /** CSS `order`: where a flex or grid item goes among its siblings. */
+  var order: Int
+    get() = values.getInt(StyleKeys.ORDER)
+    set(value) {
+      prepareMut()
+      values.putInt(StyleKeys.ORDER, value)
+      setOrAppendState(StateKeys.ORDER)
+    }
+
   var zIndex: Int
     get() {
       val base = values.getInt(StyleKeys.Z_INDEX)
@@ -1437,6 +1456,7 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal fun applyTransformToView() {
     val v = node.view as? View ?: return
     val fns = mTransformFns
+    if (usesOutline) outlineChanged()
 
     if (fns.isEmpty()) {
       applyPivot(v, false)
@@ -1691,7 +1711,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       val old = fontWeight
-      if (value != old) {
+      if (value != old || values.get(StyleKeys.FONT_WEIGHT_STATE) != StyleState.SET) {
         values.putInt(StyleKeys.FONT_WEIGHT, value.weight)
         values.put(StyleKeys.FONT_WEIGHT_STATE, StyleState.SET)
         // Weight lives in the buffer; only a face this style already owns needs it.
@@ -1709,7 +1729,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       val previous = fontStyle
-      if (previous != value) {
+      if (previous != value || values.get(StyleKeys.FONT_STYLE_STATE) != StyleState.SET) {
         // Buffer encoding: 0 normal, 1 italic, 2 oblique.
         val encoded: Byte = when (value) {
           FontStyle.Normal -> 0
@@ -1877,11 +1897,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       prepareMut()
       values.putInt(StyleKeys.BACKGROUND_COLOR, value)
       values.put(StyleKeys.BACKGROUND_COLOR_STATE, StyleState.SET)
-      if (inBatch) {
-        setOrAppendState(StateKeys.BACKGROUND_COLOR)
-      } else {
-        notifyTextStyleChanged(StateKeys.BACKGROUND_COLOR)
-      }
+      setOrAppendState(StateKeys.BACKGROUND_COLOR)
     }
 
   var decorationLine: Styles.DecorationLine
@@ -2095,6 +2111,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       DisplayMode.None -> Display.from(buf.get(StyleKeys.DISPLAY))
       DisplayMode.Inline -> Display.Inline
       DisplayMode.ListItem -> Display.ListItem
+      DisplayMode.Contents -> Display.Contents
       DisplayMode.Box -> {
         when (Display.from(buf.get(StyleKeys.DISPLAY))) {
           Display.Flex -> Display.InlineFlex
@@ -2106,6 +2123,10 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
     }
   }
+
+  /** `display: contents`: no box, so nothing of its own is drawn, clipped or hit. */
+  internal val isContents: Boolean
+    get() = isValueInitialized && values.get(StyleKeys.DISPLAY_MODE) == DisplayMode.Contents.value
 
   var display: Display
     get() {
@@ -2147,6 +2168,12 @@ class Style internal constructor(@Transient internal var node: Node) {
 
         Display.ListItem -> {
           displayMode = DisplayMode.ListItem
+          Display.Block.value
+        }
+
+        Display.Contents -> {
+          // Text draws in its own element: without a box it lays out as inline.
+          displayMode = if (node.view is TextContainer) DisplayMode.Inline else DisplayMode.Contents
           Display.Block.value
         }
       }
@@ -2965,6 +2992,15 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.FONT_STRETCH -> decorationChanged(StateKeys.FONT_STRETCH)
       StyleWrite.Property.FONT_VARIANT_NUMERIC -> decorationChanged(StateKeys.FONT_VARIANT_NUMERIC)
       StyleWrite.Property.FIT_TOLERANCE -> setOrAppendState(StateKeys.FIT_TOLERANCE)
+      StyleWrite.Property.WIDTH, StyleWrite.Property.HEIGHT -> setOrAppendState(StateKeys.SIZE)
+      StyleWrite.Property.MIN_WIDTH, StyleWrite.Property.MIN_HEIGHT -> setOrAppendState(StateKeys.MIN_SIZE)
+      StyleWrite.Property.MAX_WIDTH, StyleWrite.Property.MAX_HEIGHT -> setOrAppendState(StateKeys.MAX_SIZE)
+      in StyleWrite.Property.TOP..StyleWrite.Property.LEFT -> setOrAppendState(StateKeys.INSET)
+      in StyleWrite.Property.MARGIN_TOP..StyleWrite.Property.MARGIN_LEFT -> setOrAppendState(StateKeys.MARGIN)
+      in StyleWrite.Property.PADDING_TOP..StyleWrite.Property.PADDING_LEFT -> setOrAppendState(StateKeys.PADDING)
+      StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP -> setOrAppendState(StateKeys.GAP)
+      StyleWrite.Property.FLEX_BASIS -> setOrAppendState(StateKeys.FLEX_BASIS)
+      in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET -> outlineChanged()
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
@@ -2972,6 +3008,26 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
     return true
   }
+
+  /** Set once the element or one of its pseudo-classes has an `outline`. */
+  internal var usesOutline = false
+    set(value) {
+      field = value
+      if (value) Outline.used = true
+    }
+  internal var pendingOutlines: ArrayList<View>? = null
+
+  internal fun outlineChanged() {
+    usesOutline = true
+    ((node.view as? View)?.parent as? View)?.invalidate()
+  }
+
+  internal fun outlineByte(): Int =
+    resolvePseudoByte(StyleKeys.OUTLINE_STYLE, StyleKeys.OUTLINE_STYLE, values.get(StyleKeys.OUTLINE_STYLE), StateKeys.OUTLINE).toInt()
+
+  internal fun outlineInt(key: Int): Int = resolvePseudoInt(key, key, values.getInt(key), StateKeys.OUTLINE)
+
+  internal fun outlineFloat(key: Int): Float = resolvePseudoFloat(key, key, values.getFloat(key), StateKeys.OUTLINE)
 
   /** Parses [value] in mason-core into [buffer]: this style's or one of its pseudo-class buffers. */
   internal fun writeStyle(buffer: ByteBuffer, property: Int, value: String): Boolean {
@@ -3006,6 +3062,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (state[0] != 0L || state[1] != 0L) {
       setOrAppendState(StateKeys(state[0], state[1]))
       invalidateBorderRenderer()
+      if (state[1] and StateKeys.OUTLINE.high != 0L) outlineChanged()
     }
     if (rest.isNullOrEmpty()) return emptyList()
     return rest.split(RECORD_SEPARATOR).mapNotNull { declaration ->
@@ -4299,6 +4356,16 @@ class Style internal constructor(@Transient internal var node: Node) {
       isSlowDirty = true
     }
 
+  /** Whether a min or max size is a sizing keyword (`min-content`...). */
+  private fun hasKeywordLimits(): Boolean {
+    if (!StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.MIN_SIZE) &&
+      !StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.MAX_SIZE)
+    ) return false
+    fun keyword(key: Int) = values.get(key).let { it > 2 && it != StyleKeys.CALC_TYPE }
+    return keyword(StyleKeys.MIN_WIDTH_TYPE) || keyword(StyleKeys.MIN_HEIGHT_TYPE) ||
+      keyword(StyleKeys.MAX_WIDTH_TYPE) || keyword(StyleKeys.MAX_HEIGHT_TYPE)
+  }
+
   internal fun updateNativeStyle() {
     if (node.nativePtr == 0L) {
       return
@@ -4520,8 +4587,8 @@ class Style internal constructor(@Transient internal var node: Node) {
         }
       }
 
-      // Rust sets its float/scroll/writing-mode tree hints only in a native mark, so this one must not dedup.
-      if (StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.TREE_HINTS)) node.dirty(force = true)
+      // Rust sets its tree hints (floats, order, sizing keywords...) only in a native mark, so this one must not dedup.
+      if (StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.TREE_HINTS) || hasKeywordLimits()) node.dirty(force = true)
       resetState()
       if (layoutAffecting) {
         (node.view as? Element)?.invalidateLayout()
@@ -5774,6 +5841,11 @@ class Style internal constructor(@Transient internal var node: Node) {
       mason: Long,
       node: Long,
     ): Int
+
+    /** A calc slot's value and `*_CALC_LENGTH` against [basis]. */
+    @CriticalNative
+    @JvmStatic
+    external fun nativeResolveCalc(value: Float, length: Float, basis: Float): Float
 
     @JvmStatic
     external fun nativeStyleChunk(

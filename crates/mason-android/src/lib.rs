@@ -14,6 +14,7 @@ use std::ffi::c_void;
 mod background;
 mod svg;
 mod icu_breaks;
+mod list_marker;
 mod node;
 mod prepared_text;
 pub mod style;
@@ -450,6 +451,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeStyleSlot",
                 "nativePseudoStyleSlot",
                 "nativePreparePseudoSlot",
+                "nativeResolveCalc",
             ];
 
             let style_signatures = if ret >= ANDROID_O {
@@ -471,6 +473,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJ)I",
                     "(JJI)I",
                     "(JJI)I",
+                    "(FFF)F",
                 ]
             } else {
                 [
@@ -491,6 +494,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJ)I",
                     "(JJI)I",
                     "(JJI)I",
+                    "(FFF)F",
                 ]
             };
 
@@ -513,6 +517,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     style::nativeStyleSlot as *mut c_void,
                     style::nativePseudoStyleSlot as *mut c_void,
                     style::nativePreparePseudoSlot as *mut c_void,
+                    style::nativeResolveCalc as *mut c_void,
                 ]
             } else {
                 [
@@ -533,6 +538,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     style::nativeStyleSlotNormal as *mut c_void,
                     style::nativePseudoStyleSlotNormal as *mut c_void,
                     style::nativePreparePseudoSlotNormal as *mut c_void,
+                    style::nativeResolveCalcNormal as *mut c_void,
                 ]
             };
 

@@ -263,8 +263,12 @@ final class MasonFocus: NSObject {
   }
 
   private func showRing() {
-    guard let node = focused, byKeyboard, node.drawsFocusRing, let view = Self.drawingView(of: node) else { return ring.hide() }
-    ring.show(node, in: view)
+    guard let node = focused, byKeyboard, let view = Self.drawingView(of: node) else { return ring.hide() }
+    // Inline text has no box to outline, so the ring stands in.
+    let outline = node.view !== view && node.style.usesOutline ? node.style.resolvedOutline : nil
+    let plain = node.drawsFocusRing && node.style.getUInt8(StyleKeys.OUTLINE_STYLE) == 0
+    guard outline != nil || plain else { return ring.hide() }
+    ring.show(node, in: view, outline)
   }
 
   func ringChanged(_ node: MasonNode) {
@@ -636,15 +640,17 @@ final class MasonFocusRing {
   private let layer = CAShapeLayer()
   private weak var host: UIView?
   private var observers: [NSKeyValueObservation] = []
+  private var outline: MasonOutline?
 
   init() {
     layer.fillColor = nil
-    layer.lineWidth = 2
     layer.zPosition = .greatestFiniteMagnitude
   }
 
-  func show(_ node: MasonNode, in view: UIView) {
-    layer.strokeColor = UIColor.tintColor.resolvedColor(with: view.traitCollection).cgColor
+  func show(_ node: MasonNode, in view: UIView, _ outline: MasonOutline? = nil) {
+    self.outline = outline
+    layer.lineWidth = outline?.width ?? 2
+    layer.strokeColor = (outline?.color ?? .tintColor).resolvedColor(with: view.traitCollection).cgColor
     var host = view, between = [view]
     while node.view === view, host === view || !Self.clips(host), let parent = host.superview, host === view || parent is MasonElement {
       host = parent
@@ -683,7 +689,10 @@ final class MasonFocusRing {
     CATransaction.setDisableActions(true)
     let path = UIBezierPath()
     if node.view !== view, let text = view as? MasonText {
-      for rect in text.engine.inlineRects(of: node) { path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -1), cornerRadius: 3)) }
+      let by = outline.map { $0.offset + $0.width / 2 }
+      for rect in text.engine.inlineRects(of: node) {
+        path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -(by ?? 2), dy: -(by ?? 1)), cornerRadius: by == nil ? 3 : 0))
+      }
     } else if let host {
       // Outside the box, or inside where the ancestor clips what's outside.
       let box = view.convert(view.bounds, to: host)

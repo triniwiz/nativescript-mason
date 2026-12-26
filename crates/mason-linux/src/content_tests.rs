@@ -342,3 +342,21 @@ fn blocks_beside_a_button_keep_their_border() {
         }
     });
 }
+
+#[test]
+fn a_box_in_a_text_is_as_wide_as_its_content() {
+    on_gtk(|| {
+        let host = element(Kind::View, BLOCK);
+        let icon = element(Kind::View, INLINE_BLOCK);
+        append(&icon, &run("box"));
+        append(&host, &run("a "));
+        append(&host, &icon);
+        append(&host, &run(" end"));
+        flush();
+        let space = |v| AvailableSpace::Definite(v);
+        host.compute(space(600.0), space(300.0));
+        let (width, height) = icon.layout_size();
+        assert!(width > 0.0 && width < 100.0, "{width}");
+        assert_eq!(host.layout_size().1, height);
+    });
+}

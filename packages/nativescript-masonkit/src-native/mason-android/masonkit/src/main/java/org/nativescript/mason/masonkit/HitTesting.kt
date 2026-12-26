@@ -88,12 +88,12 @@ internal object HitTesting {
     }
     val element = view as? Element ?: return null
     var node: Node? = (if (view === hit && view is TextView) view.inlineNodeAt(point[0], point[1]) else null) ?: element.node
-    while (node != null && node.pointerEvents == PointerEvents.NONE) node = node.parent
+    while (node != null && !node.takesPointer) node = node.parent
     return node
   }
 
   private fun takesPointer(view: View): Boolean =
-    (view as? Element)?.node?.pointerEvents != PointerEvents.NONE
+    (view as? Element)?.node?.takesPointer != false
 
   private fun hitTest(view: View, x: Float, y: Float, point: FloatArray?): View? {
     if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return null

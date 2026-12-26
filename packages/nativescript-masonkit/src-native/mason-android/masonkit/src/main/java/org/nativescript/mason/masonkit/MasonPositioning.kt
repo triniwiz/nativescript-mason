@@ -128,17 +128,19 @@ internal object MasonPositioning {
     return null
   }
 
-  // `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset adds its length to the percentage.
+  // `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset is resolved by mason-core.
   private fun resolvedInset(style: Style, side: Int, v: LengthPercentageAuto, dimension: Int): Int? {
     return when (v) {
       is LengthPercentageAuto.Auto -> null
       is LengthPercentageAuto.Zero -> 0
       is LengthPercentageAuto.Points -> v.points.toInt()
       is LengthPercentageAuto.Percent -> {
-        val calc = if (style.values.get(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE) {
-          style.values.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)
-        } else 0f
-        (dimension * v.percentage + calc).toInt()
+        if (style.values.get(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE) {
+          val length = style.values.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)
+          Style.nativeResolveCalc(v.percentage, length, dimension.toFloat()).toInt()
+        } else {
+          (dimension * v.percentage).toInt()
+        }
       }
     }
   }

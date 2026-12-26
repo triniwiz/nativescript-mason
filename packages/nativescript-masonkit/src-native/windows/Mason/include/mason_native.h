@@ -231,9 +231,14 @@ struct CMasonBuffer *mason_node_get_float_rects_buffer(struct CMason *mason,
                                                        struct CMasonNode *node);
 
 /**
- * Writes up to `capacity` floats of the container's float exclusions
- * (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
- * into `out` and returns how many there are in total.
+ * Marks a node as a line of its parent's inline content, for one not created anonymous.
+ */
+void mason_node_set_anonymous(struct CMason *mason, struct CMasonNode *node, bool value);
+
+/**
+ * Writes up to `capacity` values of the floats beside the text `node` into `out` and returns
+ * how many there are in total: `[left, top, width, height, side]` margin boxes in its content
+ * box, side 1 for left and 2 for right.
  */
 uintptr_t mason_node_get_float_exclusions(struct CMason *mason,
                                           struct CMasonNode *node,
@@ -473,6 +478,11 @@ void mason_style_set_with_values(struct CMason *mason,
                                  const char *grid_template_areas);
 
 /**
+ * A calc slot's value and `*_CALC_LENGTH` against `basis`.
+ */
+float mason_css_resolve_calc(float value, float length, float basis);
+
+/**
  * Sets only a node's size, min/max size and margins; the rest of its style is left as is.
  * Types as in `mason_style_set_with_values`: 0 auto, 1 length, 2 percent (a 0-1 fraction).
  */
@@ -612,6 +622,8 @@ char *mason_style_get_grid_template_columns_css(struct CMason *mason, struct CMa
 
 struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int32_t track_type,
                                                                             float track_value);
+
+char *mason_list_marker_text(uint8_t kind, int32_t index);
 
 void mason_util_destroy_string(char *string);
 

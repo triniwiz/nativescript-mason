@@ -2,6 +2,7 @@ import { CSSType } from '@nativescript/core';
 import { ViewBase } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
+import { rootNativeView } from '../scroll/scroller';
 import { isMasonView_, native_, style_ } from '../symbols';
 
 @CSSType('View')
@@ -31,7 +32,7 @@ export class View extends ViewBase {
   _inBatch = false;
 
   createNativeView() {
-    return this._view;
+    return rootNativeView(this._view, this.parent);
   }
 
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment

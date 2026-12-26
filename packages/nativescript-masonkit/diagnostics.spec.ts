@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
-import { clearCssDiagnostics, formatCssDiagnostics, getCssDiagnostics, setCssDiagnostics } from './diagnostics';
+import { clearCssDiagnostics, formatCssDiagnostics, getCssDiagnostics, reportUnknownProperties, setCssDiagnostics } from './diagnostics';
 import { setCssUnitContext } from './units';
 
 describe('CSS diagnostics', () => {
@@ -49,6 +49,24 @@ describe('CSS diagnostics', () => {
     expect(formatCssDiagnostics()).toBe('');
   });
 
+  it('reports a property nothing reads, once', () => {
+    class View {
+      style = { color: '', 'border-width': '' };
+      set rowSpan(_: number) {}
+    }
+    const declarations: [string, unknown][] = [
+      ['color', 'red'],
+      ['border-width', '1px'],
+      ['row-span', 2],
+      ['--gap', '4px'],
+      ['animation-name', 'spin'],
+      ['scroll-snap-type', 'x'],
+    ];
+    reportUnknownProperties(new View(), declarations);
+    reportUnknownProperties(new View(), declarations);
+    expect(getCssDiagnostics()).toEqual([expect.objectContaining({ kind: 'unknown-property', name: 'scroll-snap-type', value: 'x' })]);
+  });
+
   it('deduplicates a repeated problem', () => {
     const t = styleUnderTest();
     for (let i = 0; i < 20; i++) {
@@ -80,8 +98,7 @@ describe('CSS diagnostics', () => {
       (t.style as any)[prop] = value;
     }
     expect(formatCssDiagnostics()).toMatchInlineSnapshot(`
-      "not-implemented length: min(100%, 20px) — min() mixes % with a length, or doesn't parse, so it can't be evaluated before layout
-      unsupported-unit length: 80ch — unknown unit "ch", treated as CSS px
+      "unsupported-unit length: 80ch — unknown unit "ch", treated as CSS px
       unsupported-unit length: 2ex — unknown unit "ex", treated as CSS px"
     `);
   });

@@ -46,6 +46,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @SuppressLint("DiscouragedPrivateApi")
 class Input @JvmOverloads constructor(
@@ -100,6 +101,9 @@ class Input @JvmOverloads constructor(
   override fun dispatchHoverEvent(event: android.view.MotionEvent): Boolean =
     dispatchMasonHover(event) { super.dispatchHoverEvent(it) }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     // Draw children's outset box shadows at parent level, after this view's own
     // background/border so an opaque parent background can't paint over them.
@@ -111,6 +115,7 @@ class Input @JvmOverloads constructor(
       beforeChildren = { c -> ViewUtils.drawChildrenOutsetShadows(this, c) }
     ) {
       super.dispatchDraw(it)
+      Outline.flush(style, it)
     }
   }
 
@@ -1273,12 +1278,27 @@ class Input @JvmOverloads constructor(
     }
   }
 
+  // Where the text sits in a content box [height] tall, which centers it. Controls without text
+  // have no baseline and sit on their bottom edge.
+  private fun baseline(height: Float): Float? = when (type) {
+    Type.Checkbox, Type.Radio, Type.Range, Type.Color, Type.Hidden -> null
+    else -> {
+      val scale = style.resolvedFontSize.toFloat() * resources.displayMetrics.density / style.paint.textSize
+      val fm = style.paint.fontMetrics
+      (height - (fm.descent - fm.ascent) * scale) / 2f - fm.ascent * scale
+    }
+  }
+
   override fun measure(
     knownWidth: Float, knownHeight: Float,
     availableWidth: Float, availableHeight: Float
   ): Long {
     if (type == Type.Hidden) {
       return MeasureOutput.make(0f, 0f)
+    }
+    if (availableWidth == MeasureOutput.BASELINE_QUERY) {
+      return baseline(knownHeight)?.let { MeasureOutput.make(it, MeasureOutput.BASELINE_QUERY) }
+        ?: MeasureOutput.make(knownWidth, knownHeight)
     }
     var sizeWidth = 300f
     var sizeHeight = 150f
@@ -1376,7 +1396,8 @@ class Input @JvmOverloads constructor(
     } else {
       ch?.let {
         val fm = style.paint.fontMetrics
-        sizeHeight = (fm.descent - fm.ascent) * fontScale
+        // The field draws with its ascent and descent each rounded to whole pixels.
+        sizeHeight = ((fm.descent * fontScale).roundToInt() + (-fm.ascent * fontScale).roundToInt()).toFloat()
       }
     }
 

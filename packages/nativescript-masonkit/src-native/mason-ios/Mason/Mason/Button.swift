@@ -221,6 +221,9 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
       style.textAlign = .Center
       if !preflight {
         style.fontFamily = "system-ui"
+        style.fontSize = Constants.DEFAULT_FONT_SIZE
+        style.fontWeight = "normal"
+        style.fontStyle = .Normal
         style.padding = MasonRect(.Points(y), .Points(x), .Points(y), .Points(x))
         style.background = "#F0F0F0"
         style.border = "1 solid #767676"

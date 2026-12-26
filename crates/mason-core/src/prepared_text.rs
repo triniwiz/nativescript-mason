@@ -122,7 +122,7 @@ fn ceil_fine(v: f32) -> f32 {
 }
 
 fn ceil_constraint(v: f32) -> f32 {
-    (v - 1.0 / 64.0).ceil()
+    (v - crate::tree::WRAP_WIDTH_TOLERANCE).ceil()
 }
 
 /// TextLine.isLineEndSpace: whitespace that hangs past the end of a line.

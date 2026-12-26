@@ -143,7 +143,7 @@ class ViewUtils {
     private fun anyChildHasOutsetShadow(parent: ViewGroup): Boolean {
       for (i in 0 until parent.childCount) {
         val style = (parent.getChildAt(i) as? Element)?.style ?: continue
-        if (style.hasOutsetBoxShadow() && !isMasked(style)) return true
+        if (style.hasOutsetBoxShadow() && !isMasked(style) && !style.isContents) return true
       }
       return false
     }
@@ -172,7 +172,7 @@ class ViewUtils {
         val child = parent.getChildAt(i)
         if (child.width <= 0 || child.height <= 0) continue
         val childStyle = (child as? Element)?.style ?: continue
-        if (!childStyle.hasOutsetBoxShadow() || isMasked(childStyle)) continue
+        if (!childStyle.hasOutsetBoxShadow() || isMasked(childStyle) || childStyle.isContents) continue
 
         canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) {
           childStyle.mBorderRenderer.updateCache(child.width.toFloat(), child.height.toFloat())
@@ -201,7 +201,7 @@ class ViewUtils {
       }
 
       val suppressOps = view.getTag(R.id.tag_suppress_ops) as? Boolean ?: false
-      if (suppressOps || (!style.isValueInitialized && style.mFilter == null && style.boxShadows.isEmpty() &&
+      if (suppressOps || style.isContents || (!style.isValueInitialized && style.mFilter == null && style.boxShadows.isEmpty() &&
           style.mBackdropHelper == null && style.mBorderImage == null)
       ) {
         beforeChildren?.invoke(canvas)

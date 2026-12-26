@@ -261,6 +261,11 @@ bool mason_css_apply_style(uint8_t property,
                            uintptr_t len);
 
 /**
+ * A calc slot's value and `*_CALC_LENGTH` against `basis`.
+ */
+float mason_css_resolve_calc(float value, float length, float basis);
+
+/**
  * A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
  */
 uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);
@@ -288,6 +293,12 @@ void mason_background_buffer_release(struct CMasonBuffer *buffer);
  * DOM `KeyboardEvent.code` of a PC scan code, a static string.
  */
 const char *mason_key_code_name(uint32_t scan, bool extended);
+
+/**
+ * The text of a numbered list marker, null for the types drawn as a shape. Freed with
+ * `mason_util_destroy_string`.
+ */
+char *mason_list_marker_text(uint8_t kind, int32_t index);
 
 void mason_node_set_segments(CMason *mason,
                              CMasonNode *node,
@@ -404,9 +415,14 @@ void *mason_node_get_float_rects(CMason *mason, CMasonNode *node, void *(*callba
 struct CMasonBuffer *mason_node_get_float_rects_buffer(CMason *mason, CMasonNode *node);
 
 /**
- * Writes up to `capacity` floats of the container's float exclusions
- * (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
- * into `out` and returns how many there are in total.
+ * Marks a node as a line of its parent's inline content, for one not created anonymous.
+ */
+void mason_node_set_anonymous(CMason *mason, CMasonNode *node, bool value);
+
+/**
+ * Writes up to `capacity` values of the floats beside the text `node` into `out` and returns
+ * how many there are in total: `[left, top, width, height, side]` margin boxes in its content
+ * box, side 1 for left and 2 for right.
  */
 uintptr_t mason_node_get_float_exclusions(CMason *mason,
                                           CMasonNode *node,

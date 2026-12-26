@@ -324,9 +324,13 @@ open class TextView @JvmOverloads constructor(
     isChildrenDrawingOrderEnabled = ordered
   }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     if (!node.itemizesChildren) {
       super.dispatchDraw(canvas)
+      Outline.flush(style, canvas)
       return
     }
     updateItemOrder()
@@ -334,6 +338,7 @@ open class TextView @JvmOverloads constructor(
     canvas.withSave {
       Style.applyOverflowClip(style, this, node, width.toFloat(), height.toFloat(), includeBorderRadius = true)
       super.dispatchDraw(this)
+      Outline.flush(style, this)
     }
   }
 
@@ -376,7 +381,8 @@ open class TextView @JvmOverloads constructor(
     // runs instead of falling back to the platform's top-aligned TextView.
     val contentWidth = width - paddingLeft - paddingRight
     if (floatAwareStaticLayout == null &&
-      (cachedStaticLayout == null || (contentWidth > 0 && !cachedStaticLayoutFits(contentWidth)))
+      (cachedStaticLayout == null || (contentWidth > 0 &&
+        (!cachedStaticLayoutFits(contentWidth) || engine.wrapsNarrowerThanBox(cachedStaticLayout!!, contentWidth))))
     ) {
       engine.rebuildCachedStaticLayout(textPaint, contentWidth)
     }
@@ -833,8 +839,12 @@ open class TextView @JvmOverloads constructor(
   // The inline boxes in this text are its child views; the text only leaves room for them.
   private fun syncInlineBoxViews() {
     if (node.itemizesChildren) return
+    // The text that draws this one holds its boxes.
+    if (node.layoutParent?.textHost?.engine?.shouldFlattenTextContainer(this) == true) return
     val wanted = ArrayList<View>()
     engine.forEachInlineBox(currentText) { box, _ -> (box.view as? View)?.let { wanted.add(it) } }
+    // A fixed box already in its host stays there.
+    for (box in engine.outOfFlow) if (box.fixedOriginalParent == null) (box.view as? View)?.let { wanted.add(it) }
     if (wanted.isEmpty() && childCount == 0) return
     var changed = false
     for (i in childCount - 1 downTo 0) {

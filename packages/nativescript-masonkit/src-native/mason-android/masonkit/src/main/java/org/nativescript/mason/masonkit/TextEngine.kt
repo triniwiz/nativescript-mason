@@ -192,8 +192,9 @@ private fun isLineEndSpace(ch: Char): Boolean =
 // Text widths round up to 1/64 px, not a whole pixel, so fractional densities don't drift.
 private fun ceilFine(v: Float): Float = ceil(v * 64f - 0.01f) / 64f
 
-// A wrap width that a fractional box width fits in; flooring it re-wraps the last word.
-internal fun ceilConstraint(v: Float): Int = ceil(v - 1f / 64f).toInt()
+// The wrap width for a fractional box width. The tolerance is half of ceilFine's step: a box one
+// step over a whole pixel wraps at the next one, where its text was measured.
+internal fun ceilConstraint(v: Float): Int = ceil(v - 1f / 128f).toInt()
 
 private fun widestPiece(
   text: CharSequence,
@@ -639,7 +640,7 @@ class TextEngine(val container: TextContainer) {
     if (!s.isValueInitialized || s.display != Display.Inline) return false
     if (s.position == Position.Absolute || s.position == Position.Fixed) return false
     if (s.float != org.nativescript.mason.masonkit.enums.Float.None) return false
-    val parent = node.layoutParent ?: node.parent ?: return true
+    val parent = node.boxParent ?: return true
     val ps = parent.style
     if (!ps.isValueInitialized) return true
     return when (ps.display) {
@@ -1234,41 +1235,31 @@ class TextEngine(val container: TextContainer) {
   internal var measuredExclusions: FloatArray? = null
     private set
 
-  private fun hasFloatedSibling(): Boolean = node.parent?.hasFloatedChildBesides(node) ?: false
+  // A float beside this text or beside a block it is in.
+  private fun hasFloatBeside(): Boolean {
+    var child = node
+    var parent = child.parent
+    while (parent != null) {
+      if (parent.hasFloatedChildBesides(child)) return true
+      if (parent.style.isValueInitialized && parent.style.display != Display.Block) return false
+      child = parent
+      parent = child.parent
+    }
+    return false
+  }
 
   /**
    * The margin boxes of floats beside this text, as `[left, top, right, bottom, side]` runs in
-   * its content box (side 1 left, 2 right), or null when there are none. Positions come from
-   * the last layout pass, so text that hasn't been placed yet starts at the container's origin.
+   * its content box (side 1 left, 2 right), or null when there are none. Vertical text gets
+   * them in its sideways frame.
    */
   internal fun floatExclusions(): FloatArray? {
-    if (!hasFloatedSibling()) return null
-    val parent = node.parent ?: return null
-    val raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason.nativePtr, parent.nativePtr)
-    if (raw.isEmpty()) return null
-    var offX = node.computedX - parent.computedPaddingLeft - parent.computedBorderLeft +
-      node.computedPaddingLeft + node.computedBorderLeft
-    var offY = node.computedY - parent.computedPaddingTop - parent.computedBorderTop +
-      node.computedPaddingTop + node.computedBorderTop
-    // Vertical text gets them in its sideways frame, which is the one a vertical container's
-    // exclusions are in: x along the lines, y across them from the block-start side.
-    if (isVerticalWritingMode) {
-      offX = offY
-      offY = if (style.resolvedWritingMode.toInt() == 1) {
-        (parent.computedWidth - parent.computedPaddingRight - parent.computedBorderRight) -
-          (node.computedX + node.computedWidth) + node.computedPaddingRight + node.computedBorderRight
-      } else {
-        node.computedX - parent.computedPaddingLeft - parent.computedBorderLeft +
-          node.computedPaddingLeft + node.computedBorderLeft
-      }
-    }
-    val out = FloatArray(raw.size / 5 * 5)
+    if (!hasFloatBeside()) return null
+    val out = NativeHelpers.nativeNodeGetFloatExclusions(node.mason.nativePtr, node.nativePtr)
+    if (out.isEmpty()) return null
     for (b in out.indices step 5) {
-      out[b] = raw[b] - offX
-      out[b + 1] = raw[b + 1] - offY
-      out[b + 2] = raw[b] + raw[b + 2] - offX
-      out[b + 3] = raw[b + 1] + raw[b + 3] - offY
-      out[b + 4] = raw[b + 4]
+      out[b + 2] += out[b]
+      out[b + 3] += out[b + 1]
     }
     return out
   }
@@ -1375,6 +1366,16 @@ class TextEngine(val container: TextContainer) {
     return layout
   }
 
+  // The whole pixel the box's text was measured to wrap at.
+  private fun measuredWrapWidth(): Int = ceilConstraint(
+    node.computedWidth - node.computedPaddingLeft - node.computedPaddingRight -
+      node.computedBorderLeft - node.computedBorderRight
+  )
+
+  // The last measure can be for a narrower width than the box's, with more lines than it has room for.
+  internal fun wrapsNarrowerThanBox(layout: Layout, viewWidth: Int): Boolean =
+    layout.lineCount > 1 && layout.width < minOf(measuredWrapWidth(), viewWidth)
+
   /**
    * Rebuild and cache a plain StaticLayout at the given content width. Used by
    * onDraw after rotation, when Taffy reuses cached measure results so measure()
@@ -1410,7 +1411,7 @@ class TextEngine(val container: TextContainer) {
     val maxLines = lineClamp
     val cached = findCachedStaticLayout(
       text.length, if (allowWrap) contentWidth else Int.MAX_VALUE, alignment, heuristic, justified,
-      indent, maxLines, DRAW_WIDTH_SLACK
+      indent, maxLines, (contentWidth - measuredWrapWidth()).coerceIn(0, DRAW_WIDTH_SLACK)
     )
     // text-overflow: ellipsis cuts an unwrapped line that overflows the box.
     val ellipsize = !allowWrap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
@@ -2141,12 +2142,12 @@ class TextEngine(val container: TextContainer) {
     } catch (_: Throwable) {
       true
     }
-    if (parentFloats || hasFloatedSibling() || inBlockLineBoxes()) return null
+    if (parentFloats || hasFloatBeside() || inBlockLineBoxes()) return null
     return PreparableChild(child, paragraph)
   }
 
   // Its block lays an inline text out from the segments its JVM measure sends.
-  private fun inBlockLineBoxes(): Boolean = NodeUtils.isInlineLike(node) && when (node.layoutParent?.style?.display) {
+  private fun inBlockLineBoxes(): Boolean = NodeUtils.isInlineLike(node) && when (node.boxParent?.style?.display) {
     Display.Flex, Display.Grid, Display.InlineFlex, Display.InlineGrid,
     Display.GridLanes, Display.InlineGridLanes -> false
     else -> true
@@ -2487,6 +2488,7 @@ class TextEngine(val container: TextContainer) {
     if (!container.node.style.isValueInitialized) return true
     // A filter needs the element's own painted box to work on.
     if (container.node.style.resolvedFilterString.isNotEmpty()) return false
+    if (container.node.isOutOfFlowBox || container.node.holdsOutOfFlow) return false
     // Blockquotes: prefer flattening to render a CSS-like left bar, but only
     // when it's safe to represent as an inline decoration. If the blockquote
     // has other view-level properties (padding, background drawable, radii,
@@ -2731,6 +2733,10 @@ class TextEngine(val container: TextContainer) {
     }
   }
 
+  /** Out-of-flow boxes met in the built text, flattened elements' included: child views over it. */
+  internal var outOfFlow: List<Node> = emptyList()
+    private set
+
   // When building attributed string, walk tree and apply current styles
   // [nested] builds a flattened child's piece, which the outer flow collapses as a whole.
   private fun buildAttributedString(nested: Boolean = false): SpannableStringBuilder {
@@ -2750,6 +2756,7 @@ class TextEngine(val container: TextContainer) {
     isBuilding = true
 
     val composed = SpannableStringBuilder()
+    var lifted: ArrayList<Node>? = null
 
     // Use try/finally so isBuilding is always cleared even when a child
     // span operation throws (e.g. a bad ViewSpan measurement).  Without
@@ -2768,10 +2775,14 @@ class TextEngine(val container: TextContainer) {
 
           child.style.isValueInitialized && child.style.display == Display.None -> {}
 
+          child.isOutOfFlowBox -> lifted = (lifted ?: ArrayList()).also { it.add(child) }
+
           child.view is TextContainer -> {
             val childTextContainer = child.view as TextContainer
             if (shouldFlattenTextContainer(childTextContainer)) {
               val nested = childTextContainer.engine.buildAttributedString(nested = true)
+              val inner = childTextContainer.engine.outOfFlow
+              if (inner.isNotEmpty()) lifted = (lifted ?: ArrayList()).also { it.addAll(inner) }
               val start = composed.length
               composed.append(nested.toString())
               val end = composed.length
@@ -2817,6 +2828,7 @@ class TextEngine(val container: TextContainer) {
       }
     } finally {
       isBuilding = false
+      outOfFlow = lifted ?: emptyList()
     }
 
     // Text set as given (TextView.text) keeps its spaces.
@@ -3135,7 +3147,7 @@ class TextEngine(val container: TextContainer) {
     if (textStyleFlushPending || style.fontDirty) return false
     for (child in node.children) if (child !is TextNode) return false
     // Floats are placed when the layout pass starts, after warming.
-    if (hasFloatedSibling()) return false
+    if (hasFloatBeside()) return false
     val parentFloat = try {
       node.parent?.style?.float
     } catch (_: Throwable) {
