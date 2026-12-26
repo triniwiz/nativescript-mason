@@ -55,6 +55,8 @@ function typeToInt(t: InputType): number {
       return 19;
     case 'hidden':
       return 20;
+    case 'select' as InputType:
+      return 21;
     default:
       return 0;
   }
@@ -74,6 +76,7 @@ function uaKind(type: InputType): UaKind {
     case 'datetime-local':
     case 'month':
     case 'week':
+    case 'select' as InputType:
       return 'field';
     case 'button':
     case 'submit':
@@ -216,7 +219,9 @@ export class Input extends InputElementBase {
   }
 
   [getValueProperty]() {
-    return this._view?.Value ?? '';
+    const value = this._view?.Value ?? '';
+    // What a checked box submits unless it's given a value.
+    return !value && (this.type === 'checkbox' || this.type === 'radio') ? 'on' : value;
   }
 
   [setValueProperty](value) {

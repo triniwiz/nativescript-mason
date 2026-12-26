@@ -687,6 +687,9 @@ internal fun toAndroidLayoutDirection(direction: Direction): Int = when (directi
 internal object StyleState {
   const val INHERIT: Byte = 0
   const val SET: Byte = 1
+
+  /** A value the element's surroundings gave it, not its own CSS. */
+  const val INHERITED: Byte = 2
 }
 
 
@@ -4954,10 +4957,11 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal val resolvedColor: Int
     get() {
       val state = values.get(StyleKeys.FONT_COLOR_STATE)
-      val base = if (state == StyleState.INHERIT) {
-        parentStyleWithTextValues?.resolvedColor ?: values.getInt(StyleKeys.FONT_COLOR)
-      } else {
-        values.getInt(StyleKeys.FONT_COLOR)
+      val base = when {
+        state == StyleState.SET -> values.getInt(StyleKeys.FONT_COLOR)
+        node.isButton -> node.dimmed(android.graphics.Color.BLACK)
+        state == StyleState.INHERITED -> node.dimmed(values.getInt(StyleKeys.FONT_COLOR))
+        else -> node.dimmed(parentStyleWithTextValues?.resolvedColor ?: values.getInt(StyleKeys.FONT_COLOR))
       }
       return resolvePseudoInt(
         StyleKeys.FONT_COLOR,

@@ -406,6 +406,7 @@ declare namespace NativeScript.Mason {
     Rows: number;
     Cols: number;
     MaxLength: number;
+    ReadOnly: boolean;
     SetFontFamily(families: string): void;
     SetPlaceholderColor(argb: number): void;
     ClearPlaceholderColor(): void;
@@ -425,6 +426,12 @@ declare namespace NativeScript.Mason {
     Placeholder: string;
     Multiple: boolean;
     Accept: string;
+    MaxLength: number;
+    ReadOnly: boolean;
+    Options: string;
+    SelectedIndex: number;
+    SetBounds(min: string, max: string, step: string): void;
+    ActivateControl(): void;
     SetFontFamily(families: string): void;
     SetPlaceholderColor(argb: number): void;
     ClearPlaceholderColor(): void;

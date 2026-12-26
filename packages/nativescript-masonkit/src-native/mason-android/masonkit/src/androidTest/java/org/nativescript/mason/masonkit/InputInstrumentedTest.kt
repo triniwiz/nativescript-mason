@@ -1,5 +1,6 @@
 package org.nativescript.mason.masonkit
 
+import android.view.MotionEvent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -68,6 +69,23 @@ class InputInstrumentedTest {
     assertEquals("textInput.top", top, input.textInput.top)
     assertEquals("textInput.right", right, input.textInput.right)
     assertEquals("textInput.bottom", bottom, input.textInput.bottom)
+  }
+
+  @Test
+  fun aTouchOnThePaddingReachesTheControl() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val input = Mason().createInput(context).apply { style.paddingCss = "20" }
+    layOutField(input, inText = false)
+    assertTrue(input.textInput.left > 5 && input.textInput.top > 5)
+    val touches = mutableListOf<Pair<Float, Float>>()
+    input.textInput.setOnTouchListener { _, event -> touches.add(event.x to event.y) }
+    for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 3f, MotionEvent.ACTION_MOVE to 13f)) {
+      val event = MotionEvent.obtain(0, 0, action, x, 3f, 0)
+      input.dispatchTouchEvent(event)
+      assertEquals(x, event.x)
+      event.recycle()
+    }
+    assertEquals(listOf(0f to 0f, 10f to 0f), touches)
   }
 
   private fun layOutField(field: Element, inText: Boolean) {

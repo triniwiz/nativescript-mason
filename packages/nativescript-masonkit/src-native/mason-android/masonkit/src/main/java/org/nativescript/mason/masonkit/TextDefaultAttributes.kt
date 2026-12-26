@@ -220,7 +220,7 @@ class TextDefaultAttributes {
     val v = style.values
     fun inherits(stateKey: Int) = parent != null && v.get(stateKey) == StyleState.INHERIT
 
-    color = (if (inherits(StyleKeys.FONT_COLOR_STATE)) parent?.color else null) ?: style.resolvedColor
+    color = (if (inherits(StyleKeys.FONT_COLOR_STATE) && !style.node.isDisabledControl && !style.node.isButton) parent?.color else null) ?: style.resolvedColor
     fontSize = (if (inherits(StyleKeys.FONT_SIZE_STATE) && v.get(StyleKeys.FONT_SIZE_TYPE) != StyleState.SET) parent?.fontSize else null)
       ?: style.resolvedFontSize
     fontWeight = (if (inherits(StyleKeys.FONT_WEIGHT_STATE)) parent?.fontWeight else null) ?: style.resolvedFontWeight

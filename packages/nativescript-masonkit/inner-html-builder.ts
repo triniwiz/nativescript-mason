@@ -74,6 +74,9 @@ const CLASSES: Record<string, new () => any> = {
   bdi: web.Bdi,
   scroll: Scroll,
   button: Button,
+  select: web.Select,
+  option: web.Option,
+  optgroup: web.OptGroup,
 };
 
 const PHRASING = new Set(['data', 'bdo', 'big', 'tt', 'ruby', 'rt', 'rp', 'wbr', 'font']);
@@ -93,15 +96,12 @@ function create(el: HtmlElement): any {
     case 'input': {
       const input = new Input() as any;
       if (a.type) input.type = a.type;
-      if (a.name) input.name = a.name;
       if ('value' in a) input.value = a.value;
-      if (a.placeholder) input.placeholder = a.placeholder;
       return input;
     }
     case 'textarea': {
       const area = new TextArea() as any;
       area.value = textOf(el.children).replace(/^\n/, '');
-      if (a.placeholder) area.placeholder = a.placeholder;
       return area;
     }
     case 'br':
@@ -109,6 +109,24 @@ function create(el: HtmlElement): any {
   }
   const Cls = CLASSES[el.tag] ?? (PHRASING.has(el.tag) ? web.Span : web.Div);
   return new Cls();
+}
+
+const CONTROL_ATTRIBUTES = ['name', 'placeholder', 'min', 'max', 'step', 'pattern', 'minlength', 'maxlength', 'accept', 'form', 'label', 'for'];
+// On whenever present, whatever their value.
+const CONTROL_FLAGS = ['required', 'readonly', 'autofocus', 'checked', 'multiple', 'selected', 'formnovalidate', 'novalidate', 'disabled'];
+
+function applyControlAttributes(view: any, el: HtmlElement) {
+  const a = el.attrs;
+  if (el.tag === 'button' || el.tag === 'option') {
+    if ('value' in a) view.value = a.value;
+    if (a.type) view.type = a.type;
+  }
+  for (const name of CONTROL_ATTRIBUTES) if (name in a && name in view) view[name] = a[name];
+  for (const name of CONTROL_FLAGS) {
+    if (!(name in a)) continue;
+    if (name in view) view[name] = true;
+    else if (name === 'disabled') view.isEnabled = false;
+  }
 }
 
 function applyAttributes(view: any, el: HtmlElement) {
@@ -123,8 +141,7 @@ function applyAttributes(view: any, el: HtmlElement) {
   if (a.title) view.title = a.title;
   if ('alt' in a && el.tag === 'img') view.alt = a.alt;
   for (const name in a) if ((name === 'role' || name.startsWith('aria-')) && name in view) view[name] = a[name];
-  // Boolean attributes are on whenever present, whatever their value.
-  if ('disabled' in a) view.isEnabled = false;
+  applyControlAttributes(view, el);
   if ('open' in a && el.tag === 'details') view.open = true;
 }
 

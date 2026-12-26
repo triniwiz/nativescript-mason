@@ -118,7 +118,7 @@ fn u32_at(buf: &[u8], key: StyleKeys) -> u32 {
     u32::from_le_bytes(buf[at..at + 4].try_into().unwrap())
 }
 
-fn apply_style(w: *mut gtk::ffi::GtkWidget, foreign: bool, property: u8, value: &str) -> bool {
+pub fn apply_style(w: *mut gtk::ffi::GtkWidget, foreign: bool, property: u8, value: &str) -> bool {
     unsafe { mason_gtk_css_apply_style(w, foreign, property as u32, c(value).as_ptr(), 10.0, 20.0) }
 }
 

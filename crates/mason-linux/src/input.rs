@@ -22,6 +22,7 @@ pub const FILE: i32 = 12;
 pub const SUBMIT: i32 = 13;
 pub const RESET: i32 = 19;
 pub const HIDDEN: i32 = 20;
+pub const SELECT: i32 = 21;
 
 pub(crate) const HIDDEN_KEY: &str = "mason-input-hidden";
 
@@ -40,11 +41,56 @@ pub struct InputState {
     pub rows: Cell<i32>,
     pub cols: Cell<i32>,
     pub max_length: Cell<i32>,
+    pub read_only: Cell<bool>,
+    /// `min`, `max` and `step` of a range.
+    bounds: Cell<(f64, f64, f64)>,
+    choices: RefCell<Vec<Choice>>,
+    pub selected: Cell<i32>,
+    /// What the last `change` reported.
+    committed: RefCell<String>,
     font_family: RefCell<String>,
     css: gtk::CssProvider,
     class: String,
     /// Set while the value is written from JS, so no input event fires.
     quiet: Cell<bool>,
+}
+
+/// A line of a `<select>`'s menu.
+#[derive(Clone)]
+struct Choice {
+    label: String,
+    title: bool,
+    grouped: bool,
+    disabled: bool,
+}
+
+/// Lines split by U+001E, each `flags U+001F label`: see `Select._push`.
+fn parse_choices(text: &str) -> Vec<Choice> {
+    text.split('\u{1e}')
+        .filter_map(|line| line.split_once('\u{1f}'))
+        .map(|(flags, label)| Choice {
+            label: label.to_string(),
+            title: flags.contains('g'),
+            grouped: flags.contains('i'),
+            disabled: flags.contains('d'),
+        })
+        .collect()
+}
+
+/// The menu line of option `index`, whose count leaves out group titles.
+fn line_of(choices: &[Choice], index: i32) -> Option<usize> {
+    let index = usize::try_from(index).ok()?;
+    let mut options = choices.iter().enumerate().filter(|(_, c)| !c.title);
+    options.nth(index).map(|(line, _)| line)
+}
+
+fn index_of(choices: &[Choice], line: u32) -> i32 {
+    match choices.get(line as usize) {
+        Some(c) if !c.title => {
+            choices[..line as usize].iter().filter(|c| !c.title).count() as i32
+        }
+        _ => -1,
+    }
 }
 
 thread_local! {
@@ -93,7 +139,20 @@ impl InputState {
             weight = style.weight,
             italic = if style.italic { "italic" } else { "normal" },
         );
-        if bare {
+        if kind == SELECT {
+            css += &format!(
+                ".{cls}, .{cls} > button, .{cls} > button > box {{ background: none; border: none; box-shadow: none; outline: none; padding: 0; margin: 0; min-height: 0; min-width: 0; }}\n",
+                cls = self.class
+            );
+            if self.appearance_none.get() {
+                css += &format!(".{} > button arrow {{ -gtk-icon-size: 0; min-width: 0; }}\n", self.class);
+            }
+        } else if kind == COLOR {
+            css += &format!(
+                ".{cls}, .{cls} > button, .{cls} colorswatch, .{cls} colorswatch overlay {{ background: none; border: none; border-radius: 0; box-shadow: none; outline: none; padding: 0; margin: 0; min-height: 0; min-width: 0; }}\n",
+                cls = self.class
+            );
+        } else if bare {
             css += &format!(
                 ".{cls}, .{cls} > *, .{cls} textview, .{cls} textview text {{ background: none; border: none; box-shadow: none; outline: none; padding: 0; margin: 0; min-height: 0; min-width: 0; }}\n",
                 cls = self.class
@@ -135,6 +194,13 @@ impl InputState {
     }
 }
 
+/// A check box or radio the platform draws; it has no background of its own.
+pub fn draws_native_mark(el: &Element) -> bool {
+    el.input_state()
+        .as_ref()
+        .is_some_and(|s| matches!(s.kind.get(), CHECKBOX | RADIO) && !s.appearance_none.get())
+}
+
 fn control_for(kind: i32, area: bool) -> Option<gtk::Widget> {
     if area {
         let view = gtk::TextView::new();
@@ -149,9 +215,17 @@ fn control_for(kind: i32, area: bool) -> Option<gtk::Widget> {
     }
     Some(match kind {
         CHECKBOX => gtk::CheckButton::new().upcast(),
-        RADIO => gtk::CheckButton::new().upcast(),
+        RADIO => {
+            // GTK draws a round one only in a group; the script unchecks the others.
+            let check = gtk::CheckButton::new();
+            let group = gtk::CheckButton::new();
+            check.set_group(Some(&group));
+            unsafe { check.set_data("mason-radio-group", group) };
+            check.upcast()
+        }
         RANGE => gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0).upcast(),
         COLOR => gtk::ColorButton::new().upcast(),
+        SELECT => gtk::DropDown::builder().build().upcast(),
         BUTTON | SUBMIT | RESET | FILE => gtk::Button::new().upcast(),
         _ => {
             let entry = gtk::Entry::new();
@@ -177,6 +251,18 @@ fn text_view(control: &gtk::Widget) -> Option<gtk::TextView> {
         .ok()
 }
 
+/// Whether a point is on `el` but beside its control, which its padding and border belong to.
+pub fn on_padding(el: &Element, x: f64, y: f64) -> bool {
+    el.is_sensitive() && el.pick(x, y, gtk::PickFlags::DEFAULT).as_ref() == Some(el.upcast_ref())
+}
+
+pub fn press_padding(el: &Element) {
+    let control = el.input_state().as_ref().and_then(|s| s.control.borrow().clone());
+    if let Some(control) = control {
+        text_view(&control).map_or(control, |view| view.upcast()).grab_focus();
+    }
+}
+
 pub fn init(el: &Element, area: bool) {
     let id = NEXT_ID.with(|n| {
         let id = n.get();
@@ -197,6 +283,11 @@ pub fn init(el: &Element, area: bool) {
         rows: Cell::new(2),
         cols: Cell::new(20),
         max_length: Cell::new(-1),
+        read_only: Cell::new(false),
+        bounds: Cell::new((0.0, 100.0, 1.0)),
+        choices: RefCell::new(Vec::new()),
+        selected: Cell::new(-1),
+        committed: RefCell::new(String::new()),
         font_family: RefCell::new(String::new()),
         css: gtk::CssProvider::new(),
         class: format!("mason-input-{id}"),
@@ -211,6 +302,25 @@ pub fn init(el: &Element, area: bool) {
     }
     el.input_state_mut().replace(state);
     rebuild_control(el);
+    let padding = gtk::GestureClick::new();
+    let weak = el.downgrade();
+    padding.connect_pressed(move |_, _, x, y| {
+        if let Some(el) = weak.upgrade().filter(|el| on_padding(el, x, y)) {
+            press_padding(&el);
+        }
+    });
+    let weak = el.downgrade();
+    padding.connect_released(move |_, _, x, y| {
+        if let Some(el) = weak.upgrade().filter(|el| on_padding(el, x, y)) {
+            activate(&el);
+        }
+    });
+    el.add_controller(padding);
+    el.connect_sensitive_notify(|el| {
+        if let Some(s) = el.input_state().as_ref() {
+            s.style_changed(el);
+        }
+    });
     let node = el.node();
     // An inline-block that keeps its own width as a block.
     let style = engine::style_mut(&node);
@@ -241,6 +351,9 @@ fn rebuild_control(el: &Element) {
         crate::aria::reapply(el);
         crate::hover::reapply(el);
         wire(el, &control, kind, area);
+        if kind == SELECT {
+            fill_menu(el);
+        }
         apply_value(el);
         if let Some(s) = el.input_state().as_ref() {
             s.style_changed(el);
@@ -320,9 +433,9 @@ fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
             emit(&el, "input", text);
         });
         let w = weak.clone();
-        entry.connect_activate(move |entry| {
+        entry.connect_activate(move |_| {
             if let Some(el) = w.upgrade() {
-                emit(&el, "change", entry.text().to_string());
+                commit(&el);
             }
         });
         return;
@@ -355,12 +468,43 @@ fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
         let w = weak.clone();
         scale.connect_value_changed(move |scale| {
             let Some(el) = w.upgrade() else { return };
-            let v = format!("{}", scale.value());
+            let snapped = snap(&el, scale.value());
+            if snapped != scale.value() {
+                // Raises this again with the value on the step.
+                scale.set_value(snapped);
+                return;
+            }
+            let v = format!("{snapped}");
             if let Some(s) = el.input_state().as_ref() {
+                if *s.value.borrow() == v {
+                    return;
+                }
                 s.value.replace(v.clone());
             }
             emit(&el, "input", v.clone());
             emit(&el, "change", v);
+        });
+        return;
+    }
+    if let Some(menu) = control.downcast_ref::<gtk::DropDown>() {
+        let w = weak.clone();
+        menu.connect_selected_notify(move |menu| {
+            let Some(el) = w.upgrade() else { return };
+            let value = {
+                let guard = el.input_state();
+                let Some(s) = guard.as_ref() else { return };
+                if s.quiet.get() {
+                    return;
+                }
+                let index = index_of(&s.choices.borrow(), menu.selected());
+                if index < 0 || s.selected.replace(index) == index {
+                    return;
+                }
+                let label = s.choices.borrow()[menu.selected() as usize].label.clone();
+                label
+            };
+            emit(&el, "input", value.clone());
+            emit(&el, "change", value);
         });
         return;
     }
@@ -401,6 +545,171 @@ fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
                 );
             }
         });
+    }
+}
+
+/// A range value inside the limits and on a step.
+fn snap(el: &Element, value: f64) -> f64 {
+    let (min, max, step) = el
+        .input_state()
+        .as_ref()
+        .map_or((0.0, 100.0, 1.0), |s| s.bounds.get());
+    let max = max.max(min);
+    let value = value.clamp(min, max);
+    if step <= 0.0 {
+        return value;
+    }
+    let mut steps = ((value - min) / step).round();
+    if min + steps * step > max + step * 1e-9 {
+        steps -= 1.0;
+    }
+    // Steps such as 0.1 add up with an error in the last digits.
+    ((min + steps * step) * 1e10).round() / 1e10
+}
+
+/// Raises `change` when the text differs from what the last one reported.
+pub fn commit(el: &Element) {
+    let value = {
+        let guard = el.input_state();
+        let Some(s) = guard.as_ref() else { return };
+        if !s.area && !is_text(s.kind.get()) {
+            return;
+        }
+        let value = s.value();
+        if *s.committed.borrow() == value {
+            return;
+        }
+        s.committed.replace(value.clone());
+        value
+    };
+    emit(el, "change", value);
+}
+
+fn is_text(kind: i32) -> bool {
+    !matches!(
+        kind,
+        BUTTON | CHECKBOX | RADIO | RANGE | COLOR | FILE | SUBMIT | RESET | HIDDEN | SELECT
+    )
+}
+
+fn menu_line(choice: &Choice) -> gtk::Label {
+    let label = gtk::Label::new(Some(&choice.label));
+    label.set_xalign(0.0);
+    label.set_sensitive(!choice.disabled && !choice.title);
+    if choice.title {
+        let bold = gtk::pango::AttrList::new();
+        bold.insert(gtk::pango::AttrInt::new_weight(gtk::pango::Weight::Bold));
+        label.set_attributes(Some(&bold));
+    }
+    if choice.grouped {
+        label.set_margin_start(12);
+    }
+    label
+}
+
+fn fill_menu(el: &Element) {
+    let (menu, choices) = {
+        let guard = el.input_state();
+        let Some(s) = guard.as_ref() else { return };
+        let Some(menu) = s
+            .control
+            .borrow()
+            .clone()
+            .and_then(|c| c.downcast::<gtk::DropDown>().ok())
+        else {
+            return;
+        };
+        s.quiet.set(true);
+        let choices = s.choices.borrow().clone();
+        (menu, choices)
+    };
+    let model = gtk::StringList::new(&[]);
+    choices.iter().for_each(|c| model.append(&c.label));
+    let shown = gtk::SignalListItemFactory::new();
+    shown.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        let text = item.item().and_downcast::<gtk::StringObject>();
+        let label = gtk::Label::new(text.map(|t| t.string()).as_deref());
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        item.set_child(Some(&label));
+    });
+    let lines = gtk::SignalListItemFactory::new();
+    lines.connect_bind(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        let Some(choice) = choices.get(item.position() as usize) else { return };
+        let takes = !choice.disabled && !choice.title;
+        item.set_activatable(takes);
+        item.set_selectable(takes);
+        item.set_child(Some(&menu_line(choice)));
+    });
+    menu.set_factory(Some(&shown));
+    menu.set_list_factory(Some(&lines));
+    menu.set_model(Some(&model));
+    if let Some(s) = el.input_state().as_ref() {
+        s.quiet.set(false);
+    }
+}
+
+pub fn set_options(el: &Element, text: &str) {
+    if let Some(s) = el.input_state().as_ref() {
+        s.choices.replace(parse_choices(text));
+    }
+    fill_menu(el);
+    apply_value(el);
+    el.invalidate_layout();
+}
+
+pub fn set_selected(el: &Element, index: i32) {
+    if let Some(s) = el.input_state().as_ref() {
+        s.selected.set(index);
+    }
+    apply_value(el);
+}
+
+/// `min`, `max` and `step` as written; empty or invalid ones take HTML's defaults.
+pub fn set_bounds(el: &Element, min: &str, max: &str, step: &str) {
+    let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    let min = number(min).unwrap_or(0.0);
+    let max = number(max).unwrap_or(100.0);
+    let step = match number(step) {
+        Some(step) if step > 0.0 => step,
+        _ if step.trim().eq_ignore_ascii_case("any") => 0.0,
+        _ => 1.0,
+    };
+    if let Some(s) = el.input_state().as_ref() {
+        s.bounds.set((min, max, step));
+    }
+    apply_value(el);
+}
+
+pub fn set_read_only(el: &Element, value: bool) {
+    if let Some(s) = el.input_state().as_ref() {
+        s.read_only.set(value);
+    }
+    apply_value(el);
+}
+
+/// Does what a click on the control does: toggles it, or opens its picker or menu.
+pub fn activate(el: &Element) {
+    let control = el
+        .input_state()
+        .as_ref()
+        .and_then(|s| s.control.borrow().clone());
+    let Some(control) = control else { return };
+    if let Some(check) = control.downcast_ref::<gtk::CheckButton>() {
+        if kind(el) == CHECKBOX || !check.is_active() {
+            check.set_active(!check.is_active());
+        }
+    } else if let Some(menu) = control.downcast_ref::<gtk::DropDown>() {
+        menu.emit_by_name::<()>("activate", &[]);
+    } else if let Some(button) = control.downcast_ref::<gtk::Button>() {
+        button.emit_clicked();
+    } else if let Some(button) = control
+        .first_child()
+        .and_then(|c| c.downcast::<gtk::Button>().ok())
+    {
+        button.emit_clicked();
     }
 }
 
@@ -472,9 +781,11 @@ fn apply_value(el: &Element) {
             s.max_length.get(),
             s.checked.get(),
             s.kind.get(),
+            s.read_only.get(),
         ))
     });
-    let Some((control, value, placeholder, max_length, checked, kind)) = snapshot else {
+    let Some((control, value, placeholder, max_length, checked, kind, read_only)) = snapshot
+    else {
         return;
     };
     if let Some(view) = text_view(&control) {
@@ -482,18 +793,38 @@ fn apply_value(el: &Element) {
         if buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) != value {
             buffer.set_text(&value);
         }
+        view.set_editable(!read_only);
     } else if let Some(entry) = control.downcast_ref::<gtk::Entry>() {
         if entry.text() != value {
             entry.set_text(&value);
         }
         entry.set_placeholder_text(Some(&placeholder));
         entry.set_max_length(max_length.max(0));
+        entry.set_editable(!read_only);
     } else if let Some(check) = control.downcast_ref::<gtk::CheckButton>() {
         check.set_active(checked);
     } else if let Some(scale) = control.downcast_ref::<gtk::Scale>() {
-        if let Ok(v) = value.parse::<f64>() {
-            scale.set_value(v);
+        let (min, max, step) = el
+            .input_state()
+            .as_ref()
+            .map_or((0.0, 100.0, 1.0), |s| s.bounds.get());
+        // A value that isn't a number is the midpoint, as on the web.
+        let number = value.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let value = snap(el, number.unwrap_or(min + (max - min) / 2.0));
+        scale.set_range(min, max.max(min));
+        let small = if step > 0.0 { step } else { (max - min) / 100.0 };
+        scale.set_increments(small, small.max((max - min) / 10.0));
+        scale.set_round_digits(-1);
+        scale.set_value(value);
+        if let Some(s) = el.input_state().as_ref() {
+            s.value.replace(format!("{value}"));
         }
+    } else if let Some(menu) = control.downcast_ref::<gtk::DropDown>() {
+        let line = el
+            .input_state()
+            .as_ref()
+            .and_then(|s| line_of(&s.choices.borrow(), s.selected.get()));
+        menu.set_selected(line.map_or(gtk::INVALID_LIST_POSITION, |line| line as u32));
     } else if let Some(button) = control.downcast_ref::<gtk::ColorButton>() {
         if let Ok(c) = gdk::RGBA::parse(&value) {
             button.set_rgba(&c);
@@ -533,6 +864,7 @@ pub fn kind(el: &Element) -> i32 {
 pub fn set_value(el: &Element, value: &str) {
     if let Some(s) = el.input_state().as_ref() {
         s.value.replace(value.to_string());
+        s.committed.replace(value.to_string());
     }
     apply_value(el);
 }
@@ -671,6 +1003,15 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, 
             CHECKBOX | RADIO => (style.size.max(13.0), style.size.max(13.0)),
             RANGE => (129.0, style.size.max(16.0)),
             COLOR => (50.0, 27.0),
+            SELECT => {
+                let widest = s.choices.borrow().iter().fold(0, |widest, choice| {
+                    line.set_text(&choice.label);
+                    let indent = if choice.grouped { 12 } else { 0 };
+                    widest.max(line.pixel_size().0 + indent)
+                });
+                let arrow = if s.appearance_none.get() { 0.0 } else { 24.0 };
+                (widest as f32 + arrow, line_h)
+            }
             BUTTON | SUBMIT | RESET | FILE => {
                 let (_, nat_h, ..) = control.measure(gtk::Orientation::Vertical, -1);
                 (nat_w as f32, nat_h as f32)

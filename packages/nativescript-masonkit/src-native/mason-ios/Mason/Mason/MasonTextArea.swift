@@ -45,13 +45,12 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 
 	public var name: String = ""
 
-	public var maxLength: Int = -1
-
 	/// `disabled`: no editing, selection or focus; the content still scrolls.
 	public var disabled: Bool = false {
 		didSet {
-			isEditable = !disabled
-			isSelectable = !disabled
+			applyEditable()
+			node.isDisabledControl = disabled
+			onStyleChange(StateKeys.color.low, StateKeys.color.high)
 #if canImport(UIKit)
 			if disabled { _ = resignFirstResponder() }
 			if disabled { accessibilityTraits.insert(.notEnabled) } else { accessibilityTraits.remove(.notEnabled) }
@@ -61,6 +60,8 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 #endif
 		}
 	}
+
+	override var isInert: Bool { disabled }
 
 	public var value: String {
 		get { return text ?? "" }
@@ -316,21 +317,4 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 			setNeedsDisplay()
 		}
 	}
-
-	// MARK: - Input validation
-
-	public override func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-		let allowed = super.textView(textView, shouldChangeTextIn: range, replacementText: text)
-		if !allowed { return false }
-
-		if maxLength > -1 {
-			let current = textView.text ?? ""
-			guard let swRange = Range(range, in: current) else { return allowed }
-			let updated = current.replacingCharacters(in: swRange, with: text)
-			if updated.count > maxLength { return false }
-		}
-
-		return true
-	}
-
 }

@@ -305,6 +305,18 @@ impl Element {
         self.imp().image.borrow_mut()
     }
 
+    /// An input, text area, select or button.
+    pub fn is_control(&self) -> bool {
+        self.input_state().is_some() || self.text_state().as_ref().is_some_and(|s| s.is_button)
+    }
+
+    /// A button keeps its own text color over an inherited one.
+    pub fn is_button(&self) -> bool {
+        use crate::input::{BUTTON, RESET, SUBMIT};
+        self.input_state().as_ref().is_some_and(|s| matches!(s.kind.get(), BUTTON | SUBMIT | RESET))
+            || self.text_state().as_ref().is_some_and(|s| s.is_button)
+    }
+
     pub fn input_state(&self) -> std::cell::Ref<'_, Option<InputState>> {
         self.imp().input.borrow()
     }

@@ -10,8 +10,6 @@ import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import android.text.InputFilter
-import android.text.InputFilter.LengthFilter
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.util.AttributeSet
@@ -19,6 +17,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -37,16 +36,24 @@ import org.nativescript.mason.masonkit.events.Event
 import org.nativescript.mason.masonkit.events.EventOptions
 import org.nativescript.mason.masonkit.events.FileInputEvent
 import org.nativescript.mason.masonkit.events.InputEvent
+import org.nativescript.mason.masonkit.events.KeyboardEvent
 import org.nativescript.mason.masonkit.input.ColorInput
 import org.nativescript.mason.masonkit.input.DateInput
 import org.nativescript.mason.masonkit.input.FileInputControl
+import org.nativescript.mason.masonkit.input.SelectInput
 import org.nativescript.mason.masonkit.input.TextInput
 import org.nativescript.mason.masonkit.input.TextInputOwner
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+// How finely a range with `step="any"` slides.
+private const val FREE_RANGE_STEPS = 1000
 
 @SuppressLint("DiscouragedPrivateApi")
 class Input @JvmOverloads constructor(
@@ -96,7 +103,24 @@ class Input @JvmOverloads constructor(
 
   // A touch outside the clip-path passes through to what's beneath (see ClipPath.kt).
   override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
-    dispatchMasonTouch(ev) { super.dispatchTouchEvent(it) }
+    dispatchMasonTouch(ev) { event ->
+      if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) moveTouchIntoControl(event)
+      event.offsetLocation(touchShiftX, touchShiftY)
+      super.dispatchTouchEvent(event).also { event.offsetLocation(-touchShiftX, -touchShiftY) }
+    }
+
+  private var touchShiftX = 0f
+  private var touchShiftY = 0f
+
+  /** The padding and border belong to the control: a touch there lands on its nearest edge. */
+  private fun moveTouchIntoControl(event: android.view.MotionEvent) {
+    touchShiftX = 0f
+    touchShiftY = 0f
+    val control = (0 until childCount).map { getChildAt(it) }.firstOrNull { it.visibility == VISIBLE } ?: return
+    if (control.width == 0 || control.height == 0) return
+    touchShiftX = event.x.coerceIn(control.left.toFloat(), control.right - 1f) - event.x
+    touchShiftY = event.y.coerceIn(control.top.toFloat(), control.bottom - 1f) - event.y
+  }
 
   override fun dispatchHoverEvent(event: android.view.MotionEvent): Boolean =
     dispatchMasonHover(event) { super.dispatchHoverEvent(it) }
@@ -116,26 +140,6 @@ class Input @JvmOverloads constructor(
     ) {
       super.dispatchDraw(it)
       Outline.flush(style, it)
-    }
-  }
-
-
-  private val beforeFilter = InputFilter { source, start, end, dest, dstart, dend ->
-    if (textInput.settingText) return@InputFilter null
-    val event = InputEvent(
-      type = "beforeinput",
-      data = source?.toString(),
-      inputType = Event.InputType.InsertText.value
-    ).apply {
-      target = this@Input
-    }
-
-    node.mason.dispatch(event)
-
-    if (event.defaultPrevented) {
-      "" // CANCEL mutation
-    } else {
-      null // ALLOW mutation
     }
   }
 
@@ -175,9 +179,96 @@ class Input @JvmOverloads constructor(
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         textCursorDrawable = null
       }
-      filters = arrayOf(beforeFilter)
+      maxLength = this@Input.maxLength
+      readOnly = this@Input.readOnly
+      setOnEditorActionListener { _, _, key ->
+        // The keyboard's action key comes without a key event, a hardware Enter on its way down.
+        if (key != null && (key.action != android.view.KeyEvent.ACTION_DOWN || key.repeatCount > 0)) {
+          return@setOnEditorActionListener false
+        }
+        val event = KeyboardEvent("keydown", "Enter").apply { target = this@Input }
+        node.mason.dispatch(event)
+        if (!event.defaultPrevented) commitChange()
+        event.defaultPrevented
+      }
     }
   }
+
+  internal val selectInput: SelectInput by lazy {
+    SelectInput(context, this).apply {
+      styleText = { applyFieldStyle(it) }
+      chevronColor = style.resolvedColor
+      drawsChevron = appearance == Appearance.Auto
+    }
+  }
+
+  /** The lines of a `<select>`; see [SelectInput.options]. */
+  var options: String
+    get() = selectInput.options
+    set(value) {
+      selectInput.options = value
+      invalidateLayout()
+    }
+
+  /** The chosen option of a `<select>`, counted without group titles; -1 for none. */
+  var selectedIndex: Int
+    get() = selectInput.selectedIndex
+    set(value) {
+      selectInput.selectedIndex = value
+    }
+
+  /** The text can be selected and copied but not edited. */
+  var readOnly: Boolean = false
+    set(value) {
+      field = value
+      if (type.isTextLike) textInput.readOnly = value
+    }
+
+  /** Does what a tap on the control does: toggles it, or opens its picker or menu. */
+  fun activateControl() {
+    when (type) {
+      Type.Checkbox -> checkBoxInput.toggle()
+      Type.Radio -> radioInput.isChecked = true
+      Type.Color -> colorInput.performClick()
+      Type.File -> fileInput.onPickFile?.invoke()
+      Type.Date -> dateInput.showPicker()
+      Type.Select -> selectInput.performClick()
+      else -> {}
+    }
+  }
+
+  private var dateLimits = "" to ""
+  private var rangeMin = 0.0
+  private var rangeMax = 100.0
+  private var rangeStep = 1.0
+
+  /** `min`, `max` and `step` as written; an empty or invalid one takes HTML's default. */
+  fun setBounds(min: String, max: String, step: String) {
+    val kept = if (type == Type.Range) value else null
+    rangeMin = min.toFiniteOrNull() ?: 0.0
+    rangeMax = max.toFiniteOrNull() ?: 100.0
+    rangeStep = step.toFiniteOrNull()?.takeIf { it > 0 } ?: if (step.trim().equals("any", true)) 0.0 else 1.0
+    dateLimits = min to max
+    if (type == Type.Date) dateInput.setLimits(min, max)
+    if (kept != null) {
+      rangeInput.max = rangeSteps
+      value = kept
+    }
+  }
+
+  private fun String.toFiniteOrNull(): Double? = trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+
+  private val rangeUnit: Double
+    get() = if (rangeStep > 0) rangeStep else (rangeMax - rangeMin) / FREE_RANGE_STEPS
+
+  // How many steps fit; the slider's own unit.
+  private val rangeSteps: Int
+    get() = if (rangeMax <= rangeMin) 0 else floor((rangeMax - rangeMin) / rangeUnit + 1e-9).toInt()
+
+  // Formats as JavaScript does: no trailing zeros, no error from adding up steps such as 0.1.
+  private fun rangeValueAt(progress: Int): String =
+    BigDecimal(rangeMin + progress * rangeUnit).setScale(10, RoundingMode.HALF_EVEN).stripTrailingZeros()
+      .let { if (it.signum() == 0) "0" else it.toPlainString() }
 
   internal val buttonInput: TextView by lazy {
     TextView(context).apply {
@@ -339,8 +430,9 @@ class Input @JvmOverloads constructor(
 
   internal val rangeInput: SeekBar by lazy {
     SeekBar(context).apply {
+      max = rangeSteps
       // A range starts at its midpoint, as on the web.
-      progress = max / 2
+      progress = (max + 1) / 2
       isClickable = true
       isFocusable = true
       thumb = AppCompatResources.getDrawable(context, R.drawable.seekbar_thumb_web)
@@ -352,7 +444,7 @@ class Input @JvmOverloads constructor(
           if (!fromUser) return
 
           val before = InputEvent(
-            "beforeinput", value.toDouble(),
+            "beforeinput", rangeValueAt(value),
             Event.InputType.InsertReplacementText.value
           ).apply {
             target = this@Input
@@ -363,7 +455,7 @@ class Input @JvmOverloads constructor(
 
           node.mason.dispatch(
             InputEvent(
-              "input", value.toDouble(),
+              "input", rangeValueAt(value),
               Event.InputType.InsertReplacementText.value
             ).apply {
               target = this@Input
@@ -374,7 +466,7 @@ class Input @JvmOverloads constructor(
         override fun onStopTrackingTouch(sb: SeekBar) {
           node.mason.dispatch(
             InputEvent(
-              "change", sb.progress.toDouble(),
+              "change", rangeValueAt(sb.progress),
               Event.InputType.InsertReplacementText.value
             ).apply {
               target = this@Input
@@ -550,7 +642,7 @@ class Input @JvmOverloads constructor(
 
 
   enum class Type {
-    Text, Button, Checkbox, Email, Password, Date, Radio, Number, Range, Tel, Url, Color, File, Submit, Search, Time, DatetimeLocal, Month, Week, Reset, Hidden
+    Text, Button, Checkbox, Email, Password, Date, Radio, Number, Range, Tel, Url, Color, File, Submit, Search, Time, DatetimeLocal, Month, Week, Reset, Hidden, Select
   }
 
   /** CSS `appearance`. */
@@ -592,7 +684,7 @@ class Input @JvmOverloads constructor(
       if (hiddenControlBackgrounds.containsKey(control)) {
         control.background = hiddenControlBackgrounds.remove(control)
       }
-      control.alpha = 1f
+      control.alpha = if (isEnabled) 1f else DISABLED_ALPHA
     }
   }
 
@@ -600,6 +692,10 @@ class Input @JvmOverloads constructor(
     when (type) {
       Type.Checkbox -> setControlHidden(checkBoxInput, !drawsNativeControl)
       Type.Radio -> setControlHidden(radioInput, !drawsNativeControl)
+      Type.Select -> {
+        selectInput.drawsChevron = appearance == Appearance.Auto
+        invalidateLayout()
+      }
       else -> {}
     }
     invalidate()
@@ -634,7 +730,7 @@ class Input @JvmOverloads constructor(
 
   private val Type.uaStyle: UaStyle
     get() = when {
-      isTextLike -> UaStyle.Field
+      isTextLike || this == Type.Select -> UaStyle.Field
       this == Type.Button || this == Type.Submit || this == Type.Reset -> UaStyle.Button
       this == Type.Color -> UaStyle.Swatch
       else -> UaStyle.Bare
@@ -644,9 +740,15 @@ class Input @JvmOverloads constructor(
   // control, so switching text to password keeps the author's padding and border.
   private fun applyUaStyle() {
     val kind = type.uaStyle
+    node.isButton = kind == UaStyle.Button
     configure {
-      style.paddingCss = if (kind == UaStyle.Field) "1 2" else "0"
-      style.border = if (kind == UaStyle.Bare) "" else "1"
+      style.paddingCss = when (kind) {
+        UaStyle.Field -> "1 2"
+        UaStyle.Button -> "1 6"
+        else -> "0"
+      }
+      style.background = if (kind == UaStyle.Button) "#efefef" else ""
+      style.border = if (kind == UaStyle.Bare) "" else "1 solid #767676"
       style.borderRadius = if (kind == UaStyle.Field || kind == UaStyle.Button) "4" else ""
       style.textAlign = when (kind) {
         UaStyle.Field -> TextAlign.Left
@@ -751,6 +853,7 @@ class Input @JvmOverloads constructor(
           }
         }
         syncHintStyle()
+        textInput.readOnly = readOnly
         addView(textInput)
       }
 
@@ -773,6 +876,7 @@ class Input @JvmOverloads constructor(
       }
 
       Type.Date -> {
+        dateInput.setLimits(dateLimits.first, dateLimits.second)
         addView(dateInput)
       }
 
@@ -794,6 +898,10 @@ class Input @JvmOverloads constructor(
         addView(fileInput)
       }
 
+      Type.Select -> {
+        addView(selectInput)
+      }
+
       Type.Hidden -> {
         if (previous != Type.Hidden) {
           displayBeforeHidden = if (previous == null) Display.InlineBlock else node.style.display
@@ -811,6 +919,7 @@ class Input @JvmOverloads constructor(
       }
     }
     syncChildrenEnabled()
+    if (!isEnabled) syncDisabledLook()
     style.inBatch = false
   }
 
@@ -818,10 +927,27 @@ class Input @JvmOverloads constructor(
   override fun setEnabled(enabled: Boolean) {
     super.setEnabled(enabled)
     syncChildrenEnabled()
+    if (node.isDisabledControl == !enabled) return
+    node.isDisabledControl = !enabled
+    syncDisabledLook()
+  }
+
+  // Controls that show text fade it; the others fade as a whole.
+  private fun syncDisabledLook() {
+    onChange(StateKeys.FONT_COLOR.low, StateKeys.FONT_COLOR.high)
+    if (type.isCheckable) applyAppearance()
+    else getChildAt(0)?.alpha = if (!isEnabled && (type == Type.Range || type == Type.Color)) DISABLED_ALPHA else 1f
   }
 
   private fun syncChildrenEnabled() {
-    for (i in 0 until childCount) getChildAt(i).isEnabled = isEnabled
+    fun sync(group: ViewGroup) {
+      for (i in 0 until group.childCount) group.getChildAt(i).let {
+        it.isEnabled = isEnabled
+        // The date and file controls are made of several.
+        if (it is ViewGroup && it !is AdapterView<*>) sync(it)
+      }
+    }
+    sync(this)
   }
 
   @JvmOverloads
@@ -867,50 +993,11 @@ class Input @JvmOverloads constructor(
 
   var name: String = ""
 
+  /** The most UTF-16 units a user can enter; -1 for no limit. */
   var maxLength: Int = -1
     set(value) {
       field = value
-      when (type) {
-        Type.Text, Type.Email, Type.Password, Type.Search, Type.Tel, Type.Url -> {
-          if (value > -1) {
-            textInput.filters = arrayOf(
-              LengthFilter(value), beforeFilter
-            )
-          } else {
-            textInput.filters = arrayOf(beforeFilter)
-          }
-        }
-
-        Type.Button, Type.Submit, Type.Reset -> {
-          val filters = if (value > -1) {
-            arrayOf(
-              LengthFilter(value)
-            )
-          } else {
-            arrayOf()
-          }
-          if (type == Type.Submit) {
-            submitInput.filters = filters
-          } else {
-            buttonInput.filters = filters
-          }
-        }
-
-        Type.Checkbox -> {
-
-        }
-
-        Type.Date, Type.Radio -> {}
-        Type.Number -> {}
-        Type.Range -> {}
-        Type.Time -> {}
-        Type.DatetimeLocal -> {}
-        Type.Month -> {}
-        Type.Week -> {}
-        Type.Color -> {}
-        Type.File -> {}
-        Type.Hidden -> {}
-      }
+      if (type.isTextLike) textInput.maxLength = value
     }
 
   private fun syncTextStyle(value: String, view: TextView, ignoreLineHeight: Boolean = false) {
@@ -941,28 +1028,32 @@ class Input @JvmOverloads constructor(
   // none, so without the CSS color on the view typed characters take the theme's default instead. The
   // caret is synced here too, since the first color arrives before onChange is listening.
   private fun syncHintStyle() {
+    applyFieldStyle(textInput)
+    textInput.cursorPaint.color = style.resolvedCaretColor
+  }
+
+  private fun applyFieldStyle(field: TextView) {
     val attributes = node.getDefaultAttributes()
     attributes.fontSize?.takeIf { it > 0 }?.let {
-      textInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, it * resources.displayMetrics.density)
+      field.setTextSize(TypedValue.COMPLEX_UNIT_PX, it * resources.displayMetrics.density)
     }
-    attributes.color?.let { textInput.setTextColor(it) }
-    textInput.cursorPaint.color = style.resolvedCaretColor
+    attributes.color?.let { field.setTextColor(it) }
     val face = attributes.font
     val typeface = face?.resolvedTypeface
     if (face != null && typeface != null) {
       val bold = if (TextNode.isBold(face)) android.graphics.Typeface.BOLD else 0
       val italic = if (TextNode.isItalic(face)) android.graphics.Typeface.ITALIC else 0
-      textInput.setTypeface(typeface, bold or italic)
+      field.setTypeface(typeface, bold or italic)
     } else {
       // Also undoes the monospace face that setInputType forces for passwords.
-      textInput.typeface = android.graphics.Typeface.DEFAULT
+      field.typeface = android.graphics.Typeface.DEFAULT
     }
     val horizontal = when (style.textAlign) {
       TextAlign.Center -> android.view.Gravity.CENTER_HORIZONTAL
       TextAlign.Right, TextAlign.End -> android.view.Gravity.END
       else -> android.view.Gravity.START
     }
-    textInput.gravity = horizontal or android.view.Gravity.CENTER_VERTICAL
+    field.gravity = horizontal or android.view.Gravity.CENTER_VERTICAL
   }
 
   var value: String
@@ -972,6 +1063,7 @@ class Input @JvmOverloads constructor(
           // Two-way bindings write back what was just typed; re-setting it would reset the caret.
           if (textInput.text.toString() == value) return
           syncTextStyle(value, textInput)
+          textInput.markCommitted()
         }
 
         Type.Button, Type.Reset -> {
@@ -996,8 +1088,8 @@ class Input @JvmOverloads constructor(
 
         Type.Range -> {
           // As on the web: a number rounds to the step and clamps, anything else is the midpoint.
-          val number = value.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
-          rangeInput.progress = number?.let { Math.round(it).toInt().coerceIn(0, rangeInput.max) } ?: (rangeInput.max / 2)
+          val number = value.toFiniteOrNull() ?: ((rangeMin + rangeMax) / 2)
+          rangeInput.progress = Math.round((number - rangeMin) / rangeUnit).coerceIn(0L, rangeInput.max.toLong()).toInt()
         }
 
         Type.Color -> {
@@ -1017,6 +1109,8 @@ class Input @JvmOverloads constructor(
         Type.Hidden -> {
           hiddenValue = value
         }
+
+        Type.Select -> {}
       }
     }
     get() {
@@ -1039,7 +1133,7 @@ class Input @JvmOverloads constructor(
           dateInput.value
         }
 
-        Type.Range -> "${rangeInput.progress}"
+        Type.Range -> rangeValueAt(rangeInput.progress)
         Type.Color -> {
           if (colorInput.selectedColorHex == null) {
             colorInput.syncSelectedColor()
@@ -1052,12 +1146,13 @@ class Input @JvmOverloads constructor(
         }
 
         Type.Hidden -> hiddenValue
+        Type.Select -> ""
       }
     }
 
   var valueAsNumber: Double
     get() = when (type) {
-      Type.Range -> rangeInput.progress.toDouble()
+      Type.Range -> rangeValueAt(rangeInput.progress).toDouble()
       Type.Text, Type.Email, Type.Password, Type.Tel, Type.Url, Type.Number, Type.Search, Type.Time, Type.DatetimeLocal, Type.Month, Type.Week -> textInput.text.toString()
         .toDoubleOrNull()
         ?: Double.NaN
@@ -1066,7 +1161,7 @@ class Input @JvmOverloads constructor(
     }
     set(v) {
       when (type) {
-        Type.Range -> rangeInput.progress = v.toInt()
+        Type.Range -> value = v.toString()
         Type.Text, Type.Email, Type.Password, Type.Tel, Type.Url, Type.Number, Type.Search, Type.Time, Type.DatetimeLocal, Type.Month, Type.Week -> textInput.setText(v.toString())
         else -> {}
       }
@@ -1274,6 +1369,14 @@ class Input @JvmOverloads constructor(
         fileInput.layout(l, t, r, b)
       }
 
+      Type.Select -> {
+        selectInput.measure(
+          MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+          MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+        )
+        selectInput.layout(l, t, r, b)
+      }
+
       Type.Hidden -> {}
     }
   }
@@ -1281,7 +1384,9 @@ class Input @JvmOverloads constructor(
   // Where the text sits in a content box [height] tall, which centers it. Controls without text
   // have no baseline and sit on their bottom edge.
   private fun baseline(height: Float): Float? = when (type) {
-    Type.Checkbox, Type.Radio, Type.Range, Type.Color, Type.Hidden -> null
+    // The drawn box ends above the view's edge.
+    Type.Checkbox, Type.Radio -> if (drawsNativeControl) height - 3 * resources.displayMetrics.density else null
+    Type.Range, Type.Color, Type.Hidden -> null
     else -> {
       val scale = style.resolvedFontSize.toFloat() * resources.displayMetrics.density / style.paint.textSize
       val fm = style.paint.fontMetrics
@@ -1356,24 +1461,6 @@ class Input @JvmOverloads constructor(
         sizeHeight = fileInput.measuredHeight.toFloat()
       }
 
-      Type.Button, Type.Reset -> {
-        buttonInput.measure(0, 0)
-        sizeWidth = max(buttonInput.measuredWidth.toFloat(), 64 * resources.displayMetrics.density)
-
-        val fm = style.paint.fontMetrics
-        sizeHeight =
-          max(fm.descent - fm.ascent, 32 * resources.displayMetrics.density)
-      }
-
-      Type.Submit -> {
-        submitInput.measure(0, 0)
-        sizeWidth = max(submitInput.measuredWidth.toFloat(), 64 * resources.displayMetrics.density)
-
-        val fm = style.paint.fontMetrics
-        sizeHeight =
-          max(fm.descent - fm.ascent, 32 * resources.displayMetrics.density)
-      }
-
       else -> {
         // style.paint keeps the default size for non-text views, scaled by the system font scale.
         fontScale = style.resolvedFontSize.toFloat() * resources.displayMetrics.density / style.paint.textSize
@@ -1386,7 +1473,14 @@ class Input @JvmOverloads constructor(
       sizeWidth = knownW
     } else {
       ch?.let {
-        sizeWidth = max(ch * this.size, 150f)
+        sizeWidth = when (type) {
+          Type.Select -> selectInput.widestLabel(style.paint, fontScale)
+          Type.Button, Type.Reset, Type.Submit -> (if (type == Type.Submit) submitInput else buttonInput).run {
+            measure(0, 0)
+            measuredWidth.toFloat()
+          }
+          else -> max(ch * this.size, 150f)
+        }
       }
     }
 
@@ -1459,6 +1553,13 @@ class Input @JvmOverloads constructor(
         if (fontSize || fontColor || font || textAlign) {
           syncTextStyle(fileInput.fileButton.text.toString(), fileInput.fileButton)
           syncTextStyle(fileInput.fileLabel.text.toString(), fileInput.fileLabel)
+        }
+      }
+
+      Type.Select -> {
+        if (fontSize || fontColor || font || textAlign) {
+          selectInput.chevronColor = style.resolvedColor
+          selectInput.restyle()
         }
       }
 

@@ -545,6 +545,9 @@ fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
     if let Some(old) = &old {
         self::state(old).visible.set(false);
         anchor(old).queue_draw();
+        if is_input(old) {
+            crate::input::commit(old);
+        }
         raise(old, "blur", false, new.as_ref());
         raise(old, "focusout", true, new.as_ref());
     }

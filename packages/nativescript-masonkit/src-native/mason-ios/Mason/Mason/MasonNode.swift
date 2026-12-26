@@ -373,6 +373,17 @@ public class MasonNode: NSObject {
   }
 
   internal var children: [MasonNode] = []
+
+  /// A disabled control: its text fades unless CSS gives the control a color.
+  internal var isDisabledControl = false
+
+  /// A button keeps its own text color over an inherited one.
+  internal var isButton = false
+
+  internal func dimmed(_ color: UInt32) -> UInt32 {
+    guard isDisabledControl else { return color }
+    return UInt32(Float(color >> 24) * 0.4) << 24 | (color & 0xFFFFFF)
+  }
   
   internal var measureFunc: MeasureFunc? = nil
 

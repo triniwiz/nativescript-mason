@@ -43,6 +43,8 @@ enum class PseudoState(val mask: Int) {
 private val WHITESPACE_RUN = Regex("\\s+")
 private val UNSET_COMPUTE_CACHE = SizeF(Float.MIN_VALUE, Float.MIN_VALUE)
 
+internal const val DISABLED_ALPHA = 0.4f
+
 open class Node internal constructor(
   internal val mason: Mason, internal var nativePtr: Long, nodeType: NodeType = NodeType.Element
 ) : NativeObject {
@@ -1030,6 +1032,15 @@ open class Node internal constructor(
   // Cached pseudo mask to avoid unsafe direct-buffer reads on hot paths
   @Volatile
   internal var pseudoMaskCache: Int = 0
+
+  /** A disabled control: its text fades unless CSS gives the control a color. */
+  internal var isDisabledControl = false
+
+  /** A button keeps its own text color over an inherited one. */
+  internal var isButton = false
+
+  internal fun dimmed(color: Int): Int =
+    if (isDisabledControl) (((color ushr 24) * DISABLED_ALPHA).toInt() shl 24) or (color and 0xFFFFFF) else color
 
   /**
    * Pseudo-state mask read from the native state buffer (u16).

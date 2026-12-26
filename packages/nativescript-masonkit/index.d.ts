@@ -520,6 +520,9 @@ class VBase extends ViewBase implements IViewBase {
   /** `tabIndex` under its HTML name. */
   tabindex: number;
 
+  /** Clicks the element from code: its `click` listeners run, then what a click on it does. */
+  click(): void;
+
   /**
    * What the element is for screen readers, as ARIA's `role`: `button`, `tab`, `alert` and so on.
    * On the desktop tags such as `<h1>`, `<nav>`, `<ul>` and `<a href>` have theirs already.
@@ -681,14 +684,69 @@ export class Img extends VBase {
 
 export class Scroll extends VBase {}
 
-export class Button extends TextBase {}
+/** What `<input>`, `<textarea>`, `<select>` and `<button>` share. */
+interface FormControl {
+  name: string;
+  disabled: boolean;
+  /** The form the control is in; set it to a form's `id` to join that one. */
+  get form(): any;
+  set form(id: string);
+  /** Whether validation looks at the control: not while it's disabled or read-only. */
+  readonly willValidate: boolean;
+  readonly validity: ValidityState;
+  /** What's wrong with the value, empty while it's valid. */
+  readonly validationMessage: string;
+  /** Makes the control invalid with this message; an empty one clears it. */
+  setCustomValidity(message: string): void;
+  /** Whether the value is valid; raises `invalid` when it isn't. */
+  checkValidity(): boolean;
+  /** `checkValidity()`, focusing the control when it fails. */
+  reportValidity(): boolean;
+}
+
+export interface Button extends FormControl {}
+export class Button extends TextBase {
+  /** What a click does to the button's form. */
+  type: 'submit' | 'reset' | 'button';
+  /** Sent with the form when this button submits it. */
+  value: string;
+}
 
 export class Br extends TextBase {}
 
-export class InputBase extends VBase {}
+export interface InputBase extends FormControl {}
+export class InputBase extends VBase {
+  value: string;
+  /** The initial value, which a form reset puts back. */
+  defaultValue: string;
+  placeholder: string;
+  readOnly: boolean;
+  required: boolean;
+  /** Takes the focus when it's first shown. */
+  autofocus: boolean;
+  /** -1 for no limit. */
+  minLength: number;
+  /** The most a user can enter, in UTF-16 units; -1 for no limit. */
+  maxLength: number;
+}
 
 export class Input extends InputBase {
+  type: InputType;
   checked: boolean;
+  /** The initial checked state, which a form reset puts back. */
+  defaultChecked: boolean;
+  min: string;
+  max: string;
+  step: string;
+  /** A regular expression the whole value must match. */
+  pattern: string;
+  size: number;
+  accept: string;
+  multiple: boolean;
+  valueAsNumber: number;
+  valueAsDate: Date | null;
+  /** Opens the picker of a `file`, `color` or `date` input or the menu of a select. */
+  showPicker(): void;
 }
 
 export class TextNode {
@@ -727,10 +785,14 @@ export class OrderedList extends MasonList {}
 
 export class TextAreaBase extends InputBase {}
 
-export class TextArea extends TextAreaBase {}
+export class TextArea extends TextAreaBase {
+  rows: number;
+  cols: number;
+}
 
 export * from './web';
 export { registerAppFontsDirectory } from './fonts';
+export type { ValidityState } from './form-validity';
 
 export { setCssDiagnostics, getCssDiagnostics, clearCssDiagnostics, formatCssDiagnostics, cssDiagnosticsEnabled } from './diagnostics';
 export type { CssDiagnostic, CssDiagnosticKind, CssDiagnosticsOptions } from './diagnostics';

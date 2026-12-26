@@ -57,6 +57,8 @@ export class Input extends InputElementBase {
         return MasonInputType.Reset;
       case 'hidden':
         return MasonInputType.Hidden;
+      case 'select' as InputType:
+        return MasonInputType.Select;
     }
     return MasonInputType.Text;
   }

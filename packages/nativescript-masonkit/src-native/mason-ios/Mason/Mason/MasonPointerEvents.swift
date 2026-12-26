@@ -765,7 +765,7 @@ extension Img {
 
 extension MasonInput {
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    masonPointerHit(super.hitTest(point, with: event))
+    controlTakes(masonPointerHit(super.hitTest(point, with: event)))
   }
 }
 

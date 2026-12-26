@@ -994,13 +994,14 @@ pub unsafe extern "C" fn mason_gtk_input_placeholder(el: W) -> *const c_char {
         .unwrap_or_default())
 }
 
-/// 0 checked, 1 appearance none, 2 multiple.
+/// 0 checked, 1 appearance none, 2 multiple, 3 read only.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_flag(el: W, which: i32, value: bool) {
     let Some(el) = element(el) else { return };
     match which {
         0 => crate::input::set_checked(&el, value),
         1 => crate::input::set_appearance_none(&el, value),
+        3 => crate::input::set_read_only(&el, value),
         _ => {
             if let Some(s) = el.input_state().as_ref() {
                 s.multiple.set(value);
@@ -1019,6 +1020,7 @@ pub unsafe extern "C" fn mason_gtk_input_flag(el: W, which: i32) -> bool {
     match which {
         0 => s.checked.get(),
         1 => s.appearance_none.get(),
+        3 => s.read_only.get(),
         _ => s.multiple.get(),
     }
 }
@@ -1032,10 +1034,41 @@ pub unsafe extern "C" fn mason_gtk_input_set_accept(el: W, value: *const c_char)
     }
 }
 
-/// 0 rows, 1 cols, 2 maxLength.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_set_bounds(
+    el: W,
+    min: *const c_char,
+    max: *const c_char,
+    step: *const c_char,
+) {
+    if let Some(el) = element(el) {
+        crate::input::set_bounds(&el, &string(min), &string(max), &string(step));
+    }
+}
+
+/// The lines of a `<select>`, split by U+001E: flags (`g` title, `i` in a group, `d` disabled), U+001F, label.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_set_options(el: W, value: *const c_char) {
+    if let Some(el) = element(el) {
+        crate::input::set_options(&el, &string(value));
+    }
+}
+
+/// Toggles a check box or opens a picker, as a click does.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_activate(el: W) {
+    if let Some(el) = element(el) {
+        crate::input::activate(&el);
+    }
+}
+
+/// 0 rows, 1 cols, 2 maxLength, 3 selected index.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_int(el: W, which: i32, value: i32) {
     if let Some(el) = element(el) {
+        if which == 3 {
+            return crate::input::set_selected(&el, value);
+        }
         crate::input::set_int(
             &el,
             ["rows", "cols", "max"][which.clamp(0, 2) as usize],
@@ -1052,6 +1085,7 @@ pub unsafe extern "C" fn mason_gtk_input_int(el: W, which: i32) -> i32 {
     match which {
         0 => s.rows.get(),
         1 => s.cols.get(),
+        3 => s.selected.get(),
         _ => s.max_length.get(),
     }
 }

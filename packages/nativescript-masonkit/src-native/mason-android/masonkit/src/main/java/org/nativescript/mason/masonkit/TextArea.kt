@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.text.Editable
-import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.AttributeSet
@@ -85,24 +84,15 @@ class TextArea @JvmOverloads constructor(
 
   var name: String = ""
 
-  var maxLength: Int = -1
-    set(value) {
-      field = value
-      filters = if (value > -1) {
-        arrayOf(InputFilter.LengthFilter(value), beforeFilter)
-      } else {
-        arrayOf(beforeFilter)
-      }
-    }
-
   var value: String
     get() = text?.toString().orEmpty()
     set(value) {
       if (text?.toString() == value) {
         return
       }
-      setText(value, BufferType.EDITABLE)
+      setTextFromCode(value, BufferType.EDITABLE)
       setSelection(text?.length ?: 0)
+      markCommitted()
       // The TextWatcher.afterTextChanged will handle node.dirty() + requestLayout()
     }
 
@@ -310,6 +300,13 @@ class TextArea @JvmOverloads constructor(
     }
 
     return MeasureOutput.make(width, height)
+  }
+
+  override fun setEnabled(enabled: Boolean) {
+    super.setEnabled(enabled)
+    if (!::node.isInitialized || node.isDisabledControl == !enabled) return
+    node.isDisabledControl = !enabled
+    onChange(StateKeys.FONT_COLOR.low, StateKeys.FONT_COLOR.high)
   }
 
   override fun onChange(low: Long, high: Long) {

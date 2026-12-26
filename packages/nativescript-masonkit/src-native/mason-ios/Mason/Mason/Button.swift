@@ -215,6 +215,7 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
 
     // Preflight (Tailwind-style) drops the UA border, background, padding and font.
     let preflight = node.mason.preflight
+    node.isButton = !preflight
     configure { style in
       style.display = Display.InlineBlock
       style.textWrap = .NoWrap
@@ -260,6 +261,15 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
     }
   }
   
+  public override var isEnabled: Bool {
+    didSet {
+      guard node.isDisabledControl == isEnabled else { return }
+      node.isDisabledControl = !isEnabled
+      onStyleChange(StateKeys.color.low, StateKeys.color.high)
+      setNeedsDisplay()
+    }
+  }
+
   public func onStyleChange(_ low: UInt64, _ high: UInt64) {
     engine.onStyleChange(low, high)
   }

@@ -151,7 +151,7 @@ pub fn texture_at(src: &str, el: &Element, w: f32, h: f32) -> Option<gdk::Textur
     let Some(svg) = &loaded.svg else { return Some(loaded.texture) };
     let (pw, ph) = (w.round() as i32, h.round() as i32);
     let color = if svg.doc.uses_current_color {
-        crate::paint::current_color(el)
+        crate::text::text_color(el)
     } else {
         crate::svg::DEFAULT_COLOR
     };

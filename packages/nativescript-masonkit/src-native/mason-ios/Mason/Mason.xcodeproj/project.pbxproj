@@ -18,6 +18,7 @@
 		5A7E0C1DB0A15F6E00C0FE03 /* SvgParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0C1DB0A15F6E00C0FE04 /* SvgParserTests.swift */; };
 		5A7E0C1DB0A15F6E00C0FE11 /* SvgText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E0C1DB0A15F6E00C0FE12 /* SvgText.swift */; };
 		6D1F0A7E2B5C4E9100AA1101 /* InputAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1F0A7E2B5C4E9100AA1102 /* InputAppearanceTests.swift */; };
+		6D1F0A7E2B5C4E9100AB2205 /* FormControlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1F0A7E2B5C4E9100AB2206 /* FormControlsTests.swift */; };
 		7C3A9E51D2B84F06000A5C01 /* Mask.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3A9E51D2B84F06000A5C02 /* Mask.swift */; };
 		7C3A9E51D2B84F06000A5C03 /* MaskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C3A9E51D2B84F06000A5C04 /* MaskTests.swift */; };
 		A1B2C3D4E5F6071829304A04 /* ImageLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* ImageLoaderTests.swift */; };
@@ -95,6 +96,8 @@
 		F1BEB7442F0F91C600FDFE3F /* MasonCheckboxInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BEB7432F0F91C000FDFE3F /* MasonCheckboxInput.swift */; };
 		F1BEB7462F0F920600FDFE3F /* MasonRadioInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BEB7452F0F91F600FDFE3F /* MasonRadioInput.swift */; };
 		F1BEB7482F0F933600FDFE3F /* MasonRangeInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BEB7472F0F933100FDFE3F /* MasonRangeInput.swift */; };
+		6D1F0A7E2B5C4E9100AB2203 /* FormValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1F0A7E2B5C4E9100AB2204 /* FormValues.swift */; };
+		6D1F0A7E2B5C4E9100AB2201 /* MasonSelectInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1F0A7E2B5C4E9100AB2202 /* MasonSelectInput.swift */; };
 		F1BEB74A2F0F93F400FDFE3F /* MasonDateInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BEB7492F0F93E800FDFE3F /* MasonDateInput.swift */; };
 		F1BEB74C2F0F9A0600FDFE3F /* MasonFileInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BEB74B2F0F99FF00FDFE3F /* MasonFileInput.swift */; };
 		F1C3CDBB2FDEB7BB006B9F6C /* FontManager in Frameworks */ = {isa = PBXBuildFile; productRef = F1C3CDBA2FDEB7BB006B9F6C /* FontManager */; };
@@ -193,6 +196,7 @@
 		5A7E0C1DB0A15F6E00C0FE04 /* SvgParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgParserTests.swift; sourceTree = "<group>"; };
 		5A7E0C1DB0A15F6E00C0FE12 /* SvgText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgText.swift; sourceTree = "<group>"; };
 		6D1F0A7E2B5C4E9100AA1102 /* InputAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputAppearanceTests.swift; sourceTree = "<group>"; };
+		6D1F0A7E2B5C4E9100AB2206 /* FormControlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormControlsTests.swift; sourceTree = "<group>"; };
 		7C3A9E51D2B84F06000A5C02 /* Mask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mask.swift; sourceTree = "<group>"; };
 		7C3A9E51D2B84F06000A5C04 /* MaskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaskTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6071829304A03 /* ImageLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoaderTests.swift; sourceTree = "<group>"; };
@@ -276,6 +280,8 @@
 		F1BEB7432F0F91C000FDFE3F /* MasonCheckboxInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonCheckboxInput.swift; sourceTree = "<group>"; };
 		F1BEB7452F0F91F600FDFE3F /* MasonRadioInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonRadioInput.swift; sourceTree = "<group>"; };
 		F1BEB7472F0F933100FDFE3F /* MasonRangeInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonRangeInput.swift; sourceTree = "<group>"; };
+		6D1F0A7E2B5C4E9100AB2204 /* FormValues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormValues.swift; sourceTree = "<group>"; };
+		6D1F0A7E2B5C4E9100AB2202 /* MasonSelectInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonSelectInput.swift; sourceTree = "<group>"; };
 		F1BEB7492F0F93E800FDFE3F /* MasonDateInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonDateInput.swift; sourceTree = "<group>"; };
 		F1BEB74B2F0F99FF00FDFE3F /* MasonFileInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonFileInput.swift; sourceTree = "<group>"; };
 		F1D37A002F2B000100DE7A11 /* Details.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Details.swift; sourceTree = "<group>"; };
@@ -379,6 +385,8 @@
 				F1BEB74B2F0F99FF00FDFE3F /* MasonFileInput.swift */,
 				F1BEB7492F0F93E800FDFE3F /* MasonDateInput.swift */,
 				F1BEB7472F0F933100FDFE3F /* MasonRangeInput.swift */,
+				6D1F0A7E2B5C4E9100AB2204 /* FormValues.swift */,
+				6D1F0A7E2B5C4E9100AB2202 /* MasonSelectInput.swift */,
 				F1BEB7452F0F91F600FDFE3F /* MasonRadioInput.swift */,
 				F1BEB7432F0F91C000FDFE3F /* MasonCheckboxInput.swift */,
 				F1F4F1022F0F862300FBA616 /* MasonNumberInput.swift */,
@@ -516,6 +524,7 @@
 				41561339005938EA8646AD34 /* FlexTextElementTests.swift */,
 				8D4B1F62E3C95A17000B6D08 /* NineSliceTests.swift */,
 				6D1F0A7E2B5C4E9100AA1102 /* InputAppearanceTests.swift */,
+				6D1F0A7E2B5C4E9100AB2206 /* FormControlsTests.swift */,
 				B55F84D7B17D9CB15F6971C6 /* WritableStyleValuesTests.swift */,
 				7E1A2B3C4D5E6F7081920A01 /* TextIndentLineClampTests.swift */,
 				7E1A2B3C4D5E6F7081920B01 /* TextOrientationTests.swift */,
@@ -831,6 +840,8 @@
 				F17A6C7F2F6DBF0F0009E643 /* MasonTextArea.swift in Sources */,
 				F155B4D52F0E75C9004419BF /* MasonEvent.swift in Sources */,
 				F1BEB7482F0F933600FDFE3F /* MasonRangeInput.swift in Sources */,
+				6D1F0A7E2B5C4E9100AB2203 /* FormValues.swift in Sources */,
+				6D1F0A7E2B5C4E9100AB2201 /* MasonSelectInput.swift in Sources */,
 				F1E4F95229622AD60091913B /* MasonRect.swift in Sources */,
 				F18483DD29356C7800EC35F4 /* MasonStyle.swift in Sources */,
 				F18C9B882E5199CA006E5561 /* MasonPoint.swift in Sources */,
@@ -902,6 +913,7 @@
 				3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */,
 				8D4B1F62E3C95A17000B6D07 /* NineSliceTests.swift in Sources */,
 				6D1F0A7E2B5C4E9100AA1101 /* InputAppearanceTests.swift in Sources */,
+				6D1F0A7E2B5C4E9100AB2205 /* FormControlsTests.swift in Sources */,
 				4DC21EC3531201553DA17260 /* WritableStyleValuesTests.swift in Sources */,
 				7E1A2B3C4D5E6F7081920A02 /* TextIndentLineClampTests.swift in Sources */,
 				7E1A2B3C4D5E6F7081920B02 /* TextOrientationTests.swift in Sources */,

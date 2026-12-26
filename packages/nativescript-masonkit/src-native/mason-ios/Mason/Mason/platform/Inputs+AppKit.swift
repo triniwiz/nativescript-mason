@@ -48,6 +48,33 @@ final class MasonInputButton: TrackedButton {
 }
 
 final class MasonColorWell: NSColorWell {
+  internal weak var owner: MasonElement?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    supportsAlpha = false
+    target = self
+    action = #selector(changed)
+  }
+
+  convenience init() {
+    self.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+  }
+
+  func open() {
+    if isEnabled { activate(true) }
+  }
+
+  @objc private func changed() {
+    let value = color.toCSS().lowercased()
+    dispatchInputEvent(owner, "input", value)
+    if NSApp.currentEvent?.type != .leftMouseDragged { dispatchInputEvent(owner, "change", value) }
+  }
+
   override func mouseDown(with event: NSEvent) {
     super.mouseDown(with: event)
     MasonGestureRecognizer.finishTrackedClick(self, down: event)
@@ -102,6 +129,22 @@ final class MasonDateInput: MasonViewBase {
     }
   }
 
+  var readOnly = false
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    readOnly ? nil : super.hitTest(point)
+  }
+
+  func setLimits(min: String, max: String) {
+    picker.minDate = Self.formatter.date(from: min)
+    picker.maxDate = Self.formatter.date(from: max)
+  }
+
+  /// The parts are edited in place, so opening the picker selects them.
+  func showDatePicker() {
+    window?.makeFirstResponder(picker)
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     let size = picker.fittingSize
@@ -140,20 +183,20 @@ final class MasonRangeInput: NSSlider {
     super.init(coder: coder)
   }
 
-  var value: Float {
-    get { floatValue }
-    set { floatValue = newValue }
+  var scale = RangeScale() {
+    didSet {
+      let kept = cssValue
+      minValue = scale.min
+      maxValue = max(scale.min, scale.max)
+      cssValue = kept
+    }
   }
 
+  var number: Double { doubleValue }
+
   var cssValue: String {
-    get { String(Int(doubleValue.rounded())) }
-    set {
-      guard let number = Double(newValue.trimmingCharacters(in: .whitespaces)), number.isFinite else {
-        doubleValue = (minValue + maxValue) / 2
-        return
-      }
-      doubleValue = min(max(number.rounded(), minValue), maxValue)
-    }
+    get { RangeScale.text(doubleValue) }
+    set { doubleValue = scale.value(of: newValue) }
   }
 
   override func mouseDown(with event: NSEvent) {
@@ -162,7 +205,7 @@ final class MasonRangeInput: NSSlider {
   }
 
   @objc private func changed() {
-    doubleValue = doubleValue.rounded()
+    doubleValue = scale.snapped(doubleValue)
     dispatchInputEvent(owner, "input", cssValue)
     if NSApp.currentEvent?.type == .leftMouseUp {
       dispatchInputEvent(owner, "change", cssValue)
@@ -193,7 +236,7 @@ final class MasonFileInput: MasonViewBase {
     fileBtn.bezelStyle = .push
     fileBtn.onClick = { [weak self] in
       guard let self else { return }
-      if let pick = self.onPickFile { pick() } else { self.pickFile() }
+      self.open()
     }
     fileLabel.lineBreakMode = .byTruncatingTail
     addSubview(fileBtn)
@@ -220,6 +263,10 @@ final class MasonFileInput: MasonViewBase {
     let btn = fileBtn.fittingSize
     let label = fileLabel.fittingSize
     return CGSize(width: btn.width + 8 + label.width, height: max(btn.height, label.height))
+  }
+
+  func open() {
+    if let pick = onPickFile { pick() } else { pickFile() }
   }
 
   private func pickFile() {
