@@ -247,6 +247,11 @@ uint8_t mason_node_get_text_spacing_trim(struct CMason *mason, struct CMasonNode
 
 uint8_t mason_node_get_white_space(struct CMason *mason, struct CMasonNode *node);
 
+/**
+ * 1 when the box's content starts at its right and scrolls to the left.
+ */
+uint8_t mason_node_scrolls_from_right(struct CMason *mason, struct CMasonNode *node);
+
 uint8_t mason_node_get_direction(struct CMason *mason, struct CMasonNode *node);
 
 void mason_node_get_unrounded_size(struct CMason *mason,

@@ -790,6 +790,15 @@ impl Mason {
         crate::tree::resolved_text_combine_upright(&self.0.inner(), node_id)
     }
 
+    /// Whether the box's content starts at its right and scrolls to the left: vertical-rl, or
+    /// horizontal right-to-left. `scrollLeft` counts from there, and is negative.
+    pub fn scrolls_from_right(&self, node_id: Id) -> bool {
+        match self.resolved_writing_mode(node_id) {
+            crate::style::WritingMode::HorizontalTb => self.is_rtl(node_id),
+            mode => mode == crate::style::WritingMode::VerticalRl,
+        }
+    }
+
     pub fn is_rtl(&self, node_id: Id) -> bool {
         matches!(
             crate::tree::resolved_direction(&self.0.inner(), node_id),

@@ -10,14 +10,19 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.text.Editable
+import android.text.TextDirectionHeuristic
+import android.text.TextDirectionHeuristics
 import android.text.TextWatcher
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
 import androidx.core.view.ViewCompat
+import kotlin.math.ceil
+import kotlin.math.floor
 import org.nativescript.mason.masonkit.Input
 import org.nativescript.mason.masonkit.Element
 import org.nativescript.mason.masonkit.events.Event
@@ -30,6 +35,9 @@ interface TextInputOwner : Element {
     data: String? = null,
     options: EventOptions? = null
   ): Boolean
+
+  /** Restyles the field when the direction it inherits changed. */
+  fun syncDirection()
 }
 
 // How long after focus, a touch or typing the caret may scroll the page.
@@ -252,8 +260,46 @@ open class TextInput @JvmOverloads constructor(
    * field the user had scrolled away from.
    */
   override fun bringPointIntoView(offset: Int): Boolean {
-    if (SystemClock.uptimeMillis() > interactingUntil) return false
+    if (SystemClock.uptimeMillis() > interactingUntil) {
+      showLine()
+      return false
+    }
     return super.bringPointIntoView(offset)
+  }
+
+  /** The base direction of the text and the hint; an app without `supportsRtl` ignores a view's own. */
+  internal var baseDirection = View.TEXT_DIRECTION_FIRST_STRONG
+    set(value) {
+      if (field == value) return
+      field = value
+      onRtlPropertiesChanged(layoutDirection)
+    }
+
+  override fun getTextDirectionHeuristic(): TextDirectionHeuristic = when (baseDirection) {
+    View.TEXT_DIRECTION_RTL -> TextDirectionHeuristics.RTL
+    View.TEXT_DIRECTION_LTR -> TextDirectionHeuristics.LTR
+    else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) super.getTextDirectionHeuristic()
+    else TextDirectionHeuristics.FIRSTSTRONG_LTR
+  }
+
+  // A single line is laid out in an endlessly wide box: scroll to where its alignment put it.
+  private fun showLine() {
+    val lines = layout ?: return
+    if (maxLines != 1 || lines.lineCount == 0) return
+    val room = width - compoundPaddingLeft - compoundPaddingRight
+    if (room <= 0) return
+    val left = floor(lines.getLineLeft(0)).toInt()
+    val right = ceil(lines.getLineRight(0)).toInt()
+    val x = when {
+      right - left > room -> {
+        if (isFocused && scrollX in left..(right - room)) return
+        if (lines.getParagraphDirection(0) < 0) right - room else left
+      }
+      left <= 0 -> 0
+      right >= lines.width -> lines.width - room
+      else -> (left + right - room) / 2
+    }
+    if (x != scrollX) scrollTo(x, scrollY)
   }
 
   override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {

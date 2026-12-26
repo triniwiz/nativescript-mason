@@ -230,7 +230,7 @@ namespace mason_scroll
         if (node)
         {
             auto* impl = winrt::get_self<nsm::implementation::Node>(node);
-            rl = mason_node_get_writing_mode(impl->MasonPtr(), impl->NodePtr()) == 1;
+            rl = mason_node_scrolls_from_right(impl->MasonPtr(), impl->NodePtr()) != 0;
         }
         const auto flow = rl ? mux::FlowDirection::RightToLeft : mux::FlowDirection::LeftToRight;
         if (sv.FlowDirection() != flow) sv.FlowDirection(flow);
@@ -363,7 +363,7 @@ namespace mason_scroll
         });
     }
 
-    // A right-to-left ScrollViewer (vertical-rl) measures its horizontal offset from the right,
+    // A right-to-left ScrollViewer (vertical-rl or `direction: rtl`) measures its horizontal offset from the right,
     // growing to the left; the web's scrollLeft is 0 there and negative to the left.
     inline double WebLeft(muxc::ScrollViewer const& sv, double left)
     {

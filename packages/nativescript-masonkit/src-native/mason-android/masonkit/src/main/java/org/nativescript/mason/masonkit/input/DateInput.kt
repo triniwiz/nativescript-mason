@@ -207,6 +207,16 @@ class DateInput(context: Context) : FrameLayout(context) {
     }
   }
 
+  /** Runs [write] without its texts counting as typed, which would move the focus on. */
+  internal inline fun setFromCode(write: () -> Unit) {
+    settingValue = true
+    try {
+      write()
+    } finally {
+      settingValue = false
+    }
+  }
+
   internal fun showPicker() {
     (this.context as? Activity)?.let {
       val today = parse(value) ?: Calendar.getInstance()
@@ -324,13 +334,10 @@ class DateInput(context: Context) : FrameLayout(context) {
     set(v) {
       val parts = if (v.isEmpty()) listOf("", "", "") else v.split("-")
       if (parts.size == 3) {
-        settingValue = true
-        try {
+        setFromCode {
           yearInput.setText(parts[0])
           monthInput.setText(parts[1])
           dayInput.setText(parts[2])
-        } finally {
-          settingValue = false
         }
         lastChangeValue = value
         entered = "${yearInput.text}-${monthInput.text}-${dayInput.text}"

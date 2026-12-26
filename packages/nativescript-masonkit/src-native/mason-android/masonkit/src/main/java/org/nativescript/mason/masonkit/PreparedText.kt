@@ -113,8 +113,10 @@ internal data class PreparedParagraph(
     return lefts
   }
 
-  fun unconstrainedAlignmentShift(layoutWidth: Int, contentWidth: Int): Float {
+  fun unconstrainedAlignmentShift(lines: PreparedLines, lefts: FloatArray, contentWidth: Int): Float {
+    val layoutWidth = lines.layoutWidth
     if (!nowrap || alignment == Layout.Alignment.ALIGN_NORMAL || contentWidth <= 0 || layoutWidth <= contentWidth) return 0f
+    if (lines.widest + indentPx > contentWidth) return if (lefts.isEmpty()) 0f else indentPx - lefts[0]
     val slack = (layoutWidth - contentWidth).toFloat()
     return if (alignment == Layout.Alignment.ALIGN_OPPOSITE) -slack else -slack / 2f
   }
@@ -139,7 +141,7 @@ internal data class PreparedParagraph(
       return PreparedParagraph(alignment, indentPx, nowrap, centersVertically)
     }
 
-    private fun isFlexOrGridContainer(style: Style): Boolean = style.isValueInitialized && when (style.display) {
+    internal fun isFlexOrGridContainer(style: Style): Boolean = style.isValueInitialized && when (style.display) {
       Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid,
       Display.GridLanes, Display.InlineGridLanes -> true
       else -> false

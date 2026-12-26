@@ -12,6 +12,8 @@ mod css;
 #[cfg(test)]
 mod css_ffi_tests;
 mod details;
+#[cfg(test)]
+mod direction_tests;
 mod element;
 mod engine;
 mod events;

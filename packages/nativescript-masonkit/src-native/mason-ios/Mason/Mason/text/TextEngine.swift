@@ -420,6 +420,7 @@ public class TextEngine: NSObject {
       || state.contains(.textOverflow)
       || state.contains(.verticalAlign)
       || state.contains(.wordSpacing)
+      || state.contains(.direction)
       || state.contains(.writingMode)
       || state.contains(.textOrientation)
       || state.contains(.textCombineUpright)
@@ -678,7 +679,7 @@ public class TextEngine: NSObject {
     let width = hasUprightGlyphs && width.isFinite ? width + 1 / 64 : width
     guard indent < 0 else { return CGRect(x: 0, y: 0, width: width, height: height) }
     let hang = -indent
-    return CGRect(x: style.direction == .RTL ? 0 : -hang, y: 0, width: width + hang, height: height)
+    return CGRect(x: style.isRightToLeft ? 0 : -hang, y: 0, width: width + hang, height: height)
   }
 
   /// `text` with its first line indented by `indent` points; see wrapRect for a negative one.
@@ -1241,7 +1242,13 @@ public class TextEngine: NSObject {
       guard !gaps.isEmpty else { continue }
       let used = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
       // A hair under the slack so the line still fits.
-      let extra = (width - origins[index].x - used - 0.01) / CGFloat(gaps.count)
+      let paragraph = out.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
+      var start = origins[index].x
+      if paragraph?.baseWritingDirection == .rightToLeft {
+        let first = range.location == 0 || chars.character(at: range.location - 1) == 0x0A
+        start = first ? paragraph?.firstLineHeadIndent ?? 0 : paragraph?.headIndent ?? 0
+      }
+      let extra = (width - start - used - 0.01) / CGFloat(gaps.count)
       guard extra > 0 else { continue }
       for cluster in gaps {
         let at = NSRange(location: cluster.location + cluster.length - 1, length: 1)
@@ -1643,7 +1650,8 @@ public class TextEngine: NSObject {
   /// `rect` with room on every side for the text shadows and the glyphs taller than their line.
   private func withInk(_ box: CGRect) -> CGRect {
     let taller = tallerInk()
-    let rect = taller > 0 ? box.insetBy(dx: -taller, dy: -taller) : box
+    let spill = lineSpill(buildAttributedString(forMeasurement: false))
+    let rect = taller > 0 || spill > 0 ? box.insetBy(dx: -taller - spill, dy: -taller) : box
     let shadows = style.resolvedTextShadows
     if shadows.isEmpty { return rect }
     let out = TextShadow.outsets(shadows)
@@ -1651,12 +1659,40 @@ public class TextEngine: NSObject {
     return rect.insetBy(dx: -room, dy: -room)
   }
 
+  /// What ends a line that doesn't fit: text-overflow of the element, or for loose text of its block.
+  private var overflowToken: String? {
+    var owner = style
+    if node.isAnonymous {
+      guard let block = node.layoutParent?.style, block.overflowX != .Visible else { return nil }
+      switch block.display {
+      case .Flex, .InlineFlex, .Grid, .InlineGrid, .GridLanes, .InlineGridLanes: return nil
+      default: owner = block
+      }
+    }
+    switch owner.textOverflow {
+    case .Ellipse(let value): return value ?? "\u{2026}"
+    case .Custom(let value): return value
+    case .Clip: return nil
+    }
+  }
+
+  /// How far unwrapped lines reach past the box, 0 when they are cut there.
+  private func lineSpill(_ text: NSAttributedString) -> CGFloat {
+    guard !canWrap, verticalWritingMode == 0, text.length > 0, let bounds = node.view?.bounds,
+      style.overflowX == .Visible, overflowToken == nil
+    else { return 0 }
+    let padding = textFramePadding()
+    let room = bounds.width - (padding.map { $0.left + $0.right } ?? 0)
+    let spill = maxContent(text, indent: textIndent(basis: room)) - room
+    return spill > 0.5 ? min(ceil(spill), 2048) : 0
+  }
+
   internal func drawSingleLine(text: NSAttributedString, in context: CGContext, bounds: CGRect) {
     var drawBounds = bounds
     if let padding = textFramePadding() {
       drawBounds = drawBounds.inset(by: padding)
       context.saveGState()
-      context.clip(to: withInk(drawBounds))
+      context.clip(to: withInk(bounds))
     }
 
     let line = CTLineCreateWithAttributedString(text)
@@ -1671,46 +1707,34 @@ public class TextEngine: NSObject {
     // A CTLine has no paragraph indent: text-indent narrows the line from its start side.
     let indent = textIndent(basis: drawBounds.width)
     let room = drawBounds.width - indent
-    var horizontalOffset: CGFloat = 0
-    switch style.resolvedTextAlign {
-    case .Center:
-      horizontalOffset = max(0, (room - lineWidth) / 2)
-    case .Right, .End:
-      horizontalOffset = max(0, room - lineWidth)
-    case .Left, .Auto, .Start, .Justify:
-      horizontalOffset = 0
-    }
-    let factor = containerAlignmentFactor
-    if factor > 0 { horizontalOffset = max(0, factor * (room - lineWidth)) }
-    let originX = drawBounds.origin.x + (style.direction == .RTL ? 0 : indent) + horizontalOffset
-    let baselineOrigin = CGPoint(x: originX, y: baselineY)
-
     var drawLine: CTLine = line
-
-    // Apply text overflow truncation
-    switch style.textOverflow {
-    case .Ellipse(let value):
-      let token = value ?? "..."
-      let tokenAttr = NSAttributedString(
+    if let token = overflowToken {
+      let tokenLine = CTLineCreateWithAttributedString(NSAttributedString(
         string: token,
         attributes: text.length > 0 ? text.attributes(at: 0, effectiveRange: nil) : [:]
-      )
-      let tokenLine = CTLineCreateWithAttributedString(tokenAttr)
-      if let truncated = CTLineCreateTruncatedLine(line, Double(bounds.width - indent), .end, tokenLine) {
+      ))
+      if let truncated = CTLineCreateTruncatedLine(line, Double(room), .end, tokenLine) {
         drawLine = truncated
       }
-    case .Custom(let value):
-      let tokenAttr = NSAttributedString(
-        string: value,
-        attributes: text.length > 0 ? text.attributes(at: 0, effectiveRange: nil) : [:]
-      )
-      let tokenLine = CTLineCreateWithAttributedString(tokenAttr)
-      if let truncated = CTLineCreateTruncatedLine(line, Double(bounds.width - indent), .end, tokenLine) {
-        drawLine = truncated
-      }
-    case .Clip:
-      break
     }
+
+    let rightToLeft = style.isRightToLeft
+    var factor = containerAlignmentFactor
+    if factor == 0 {
+      switch style.resolvedTextAlign {
+      case .Center: factor = 0.5
+      case .Right: factor = 1
+      case .Left: factor = 0
+      case .End: factor = style.startsAtLeft ? 1 : 0
+      case .Auto, .Start, .Justify: factor = rightToLeft ? 1 : 0
+      }
+    }
+    // A line that doesn't fit sticks out at its end side.
+    let truncates = lineWidth > room
+    let free = room - (truncates ? CGFloat(CTLineGetTypographicBounds(drawLine, nil, nil, nil)) : lineWidth)
+    let shift = truncates ? (rightToLeft ? free : 0) : factor * free
+    let originX = drawBounds.origin.x + (rightToLeft ? 0 : indent) + shift
+    let baselineOrigin = CGPoint(x: originX, y: baselineY)
 
     drawInlineBackgrounds(for: drawLine, at: baselineOrigin, in: context)
     drawnLines.append((drawLine, baselineOrigin, 0))
@@ -2194,6 +2218,17 @@ public class TextEngine: NSObject {
       }
     }
 
+    // Unwrapped lines were laid out as wide as the longest; put each where the box has it.
+    if width > drawBounds.width {
+      let lines = CTFrameGetLines(frame) as? [CTLine] ?? []
+      for (i, line) in lines.enumerated() {
+        let free = drawBounds.width - TextEngine.visibleWidth(line) - (i == 0 ? max(indent, 0) : 0)
+        let factor = flushFactor(text, line)
+        let place = free < 0 ? (style.isRightToLeft ? free : 0) : factor * free
+        origins[i].x += place - factor * (free + width - drawBounds.width)
+      }
+    }
+
     // Lines that hold boxes taller than a fixed line-height grow to fit them.
     var grownExtents: (above: [CGFloat], below: [CGFloat])?
     var textAbove: CGFloat = 0
@@ -2466,7 +2501,7 @@ public class TextEngine: NSObject {
     case .center: return 0.5
     case .right: return 1
     case .left: return 0
-    default: return style.direction == .RTL ? 1 : 0
+    default: return style.isRightToLeft ? 1 : 0
     }
   }
 
@@ -2609,6 +2644,7 @@ public class TextEngine: NSObject {
     var size = lines
     let taller = tallerInk()
     if verticalWritingMode != 0 { size.width += taller } else { size.height += taller }
+    size.width += lineSpill(buildAttributedString(forMeasurement: false))
     let shadows = style.resolvedTextShadows
     if !shadows.isEmpty {
       let out = TextShadow.outsets(shadows)
@@ -3033,7 +3069,7 @@ public class TextEngine: NSObject {
     // Wrap with Unicode bidi control characters when unicode-bidi requires
     // character-level overrides beyond what paragraph direction provides.
     let bidi = Int(style.resolvedUnicodeBidi)
-    let isRTL = style.direction == .RTL
+    let isRTL = style.isRightToLeft
     
     let result: NSAttributedString
     switch bidi {

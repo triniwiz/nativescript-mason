@@ -3,9 +3,10 @@
 use crate::element::{mark_internal, Element};
 use crate::engine::{self, mason};
 use crate::events::{self, EventInit};
-use crate::text::resolve_style;
+use crate::text::{resolve_style, TextStyle};
 use gtk::gdk;
 use gtk::glib::translate::*;
+use gtk::pango;
 use gtk::prelude::*;
 use mason_core::style::{DisplayMode, StyleKeys};
 use std::cell::{Cell, RefCell};
@@ -191,6 +192,49 @@ impl InputState {
             );
         }
         self.css.load_from_data(&css);
+        self.align(&style);
+    }
+
+    fn align(&self, style: &TextStyle) {
+        let control = self.control.borrow();
+        let Some(control) = control.as_ref() else { return };
+        let rtl = style.direction == 2;
+        let direction = match style.direction {
+            0 => gtk::TextDirection::None,
+            2 => gtk::TextDirection::Rtl,
+            _ => gtk::TextDirection::Ltr,
+        };
+        let right = match style.align {
+            2 => true,
+            1 | 3 => false,
+            6 => !rtl,
+            _ => rtl,
+        };
+        if let Some(view) = text_view(control) {
+            view.set_direction(direction);
+            view.set_justification(match style.align {
+                3 => gtk::Justification::Center,
+                4 => gtk::Justification::Fill,
+                _ if right => gtk::Justification::Right,
+                _ => gtk::Justification::Left,
+            });
+        } else if let Some(entry) = control.downcast_ref::<gtk::Entry>() {
+            entry.set_direction(direction);
+            if let Some(text) = entry.delegate() {
+                text.upcast_ref::<gtk::Widget>().set_direction(direction);
+            }
+            let x = if style.align == 3 { 0.5 } else { f32::from(right) };
+            // GTK counts from the right when the text itself, or the entry for text without letters, runs so.
+            let text = entry.text();
+            let from_right = match pango::find_base_dir(&text) {
+                // The placeholder's label takes it as it is.
+                _ if text.is_empty() => false,
+                pango::Direction::Rtl | pango::Direction::WeakRtl if entry.property::<bool>("visibility") => true,
+                pango::Direction::Ltr | pango::Direction::WeakLtr if entry.property::<bool>("visibility") => false,
+                _ => rtl,
+            };
+            EditableExt::set_alignment(entry, if from_right { 1.0 - x } else { x });
+        }
     }
 }
 
@@ -418,6 +462,7 @@ fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
                 }
                 emit(&el, "input", text);
                 el.invalidate_layout();
+                el.queue_draw();
             });
         }
         return;
@@ -426,6 +471,9 @@ fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
         let w = weak.clone();
         entry.connect_changed(move |entry| {
             let Some(el) = w.upgrade() else { return };
+            if let Some(s) = el.input_state().as_ref() {
+                s.align(&resolve_style(&el));
+            }
             let text = entry.text().to_string();
             if let Some(s) = el.input_state().as_ref() {
                 s.value.replace(text.clone());
@@ -882,6 +930,18 @@ pub fn set_placeholder(el: &Element, value: &str) {
     }
     apply_value(el);
     el.invalidate_layout();
+    el.queue_draw();
+}
+
+/// A `GtkTextView` has no placeholder of its own.
+pub fn snapshot_placeholder(el: &Element, s: &gtk::Snapshot, g: &crate::paint::BoxGeometry) {
+    let state = el.input_state();
+    let Some(state) = state.as_ref() else { return };
+    let text = state.placeholder.borrow();
+    if text.is_empty() || !state.value.borrow().is_empty() {
+        return;
+    }
+    crate::text::snapshot_hint(el, s, g.content_box().bounds(), &text, state.placeholder_color.get());
 }
 
 pub fn placeholder(el: &Element) -> String {

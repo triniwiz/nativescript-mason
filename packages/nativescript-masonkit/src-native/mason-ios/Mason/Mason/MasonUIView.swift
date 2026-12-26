@@ -620,16 +620,19 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 
   // Through CoreText at an explicit baseline, as the item's text is drawn; UIKit string
   // drawing puts SF's baseline higher.
-  private func drawMarkerText(_ text: String, font: UIFont, color: UIColor, right: CGFloat, baseline: CGFloat, in context: CGContext) {
+  private func drawMarkerText(_ text: String, font: UIFont, color: UIColor, right: CGFloat, rtl: Bool, baseline: CGFloat, in context: CGContext) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     let attributed = NSAttributedString(string: text, attributes: [
       .font: font,
+      .paragraphStyle: paragraph,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
     ])
     let line = CTLineCreateWithAttributedString(attributed)
     let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
     context.saveGState()
     context.textMatrix = .identity
-    context.translateBy(x: right - width, y: baseline)
+    context.translateBy(x: rtl ? right : right - width, y: baseline)
     context.scaleBy(x: 1, y: -1)
     context.textPosition = .zero
     CTLineDraw(line, context)
@@ -669,7 +672,9 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 
     // Marker zone: child.frame.minX - gap - markerContentWidth .. child.frame.minX - gap
     // (gap separates the marker from the text content)
-    let markerRight = childFrame.minX - gap
+    let rtl = child.style.isRightToLeft
+    let shapeWidth = listType == .Disc || listType == .Circle || listType == .Square ? markerSize : 0
+    let markerRight = rtl ? childFrame.maxX + gap + shapeWidth : childFrame.minX - gap
 
     let textColor = UIColor.colorFromARGB(child.style.resolvedColor)
 
@@ -701,13 +706,13 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
       context.fill(CGRect(x: cx - half, y: cy - half, width: half * 2, height: half * 2))
 
     case .Custom:
-      drawMarkerText("\u{2022}", font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
+      drawMarkerText("\u{2022}", font: uiFont, color: textColor, right: markerRight, rtl: rtl, baseline: baseline, in: context)
 
     case .None:
       break
 
     default:
-      drawMarkerText(listType.markerText(position + 1), font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
+      drawMarkerText(listType.markerText(position + 1), font: uiFont, color: textColor, right: markerRight, rtl: rtl, baseline: baseline, in: context)
     }
 
     context.restoreGState()
@@ -2230,9 +2235,9 @@ extension MasonUIView {
     webScrollTo(fromWebScrollLeft(target.x), target.y, smooth: _pendingScrollSmooth, relative: _pendingScrollRelative)
   }
 
-  /// vertical-rl scrolls from the right: the web's scrollLeft is 0 there and negative to the
+  /// vertical-rl and right-to-left boxes scroll from the right: the web's scrollLeft is 0 there and negative to the
   /// left, while the content offset counts from the left edge.
-  private var scrollsFromRight: Bool { style.resolvedWritingMode == 1 }
+  private var scrollsFromRight: Bool { style.scrollsFromRight }
 
   func fromWebScrollLeft(_ x: CGFloat) -> CGFloat {
     scrollsFromRight && !x.isNaN ? x + webScrollRange.x : x
@@ -2358,7 +2363,7 @@ enum MasonWebScroll {
         let portH = b.height - px(l.borderTop) - px(l.borderBottom) - padding.top - padding.bottom
         let range = scroller.webScrollRange
         let style = scroller.node.style
-        let modes = physicalModes(block, inline, writingMode: style.resolvedWritingMode, rtl: style.direction == .RTL)
+        let modes = physicalModes(block, inline, writingMode: style.resolvedWritingMode, rtl: style.isRightToLeft)
         let to = CGPoint(
           x: min(max(0, align(rect.minX, rect.width, portX, portW, offset.x, modes.x)), range.x),
           y: min(max(0, align(rect.minY, rect.height, portY, portH, offset.y, modes.y)), range.y)

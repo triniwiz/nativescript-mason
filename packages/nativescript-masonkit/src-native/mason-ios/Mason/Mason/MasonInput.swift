@@ -130,13 +130,13 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     let font = state.contains(.fontWeight) || state.contains(.fontStyle) || state.contains(.fontFamily)
     switch self.type {
     case .Text, .Email, .Password, .Tel, .Url, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week:
-      if color || caretColorChanged || size || font || state.contains(.textAlign) || state.contains(.textShadow) {
+      if color || caretColorChanged || size || font || state.contains(.textAlign) || state.contains(.direction) || state.contains(.textShadow) {
         syncTextStyle()
       }
     case .Checkbox, .Date, .Radio, .Range, .Color, .File, .Hidden:
       break
     case .Button, .Submit, .Reset, .Select:
-      if color || size || font || state.contains(.textAlign) { syncTextStyle() }
+      if color || size || font || state.contains(.textAlign) || state.contains(.direction) { syncTextStyle() }
     }
   }
   
@@ -862,7 +862,8 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     if let value = attrs[.font], CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() {
       font = unsafeBitCast(value as CFTypeRef, to: UIFont.self)
     }
-    let alignment = (attrs[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural
+    let alignment = style.controlTextAlignment
+    let direction = style.writingDirection
     let color = UIColor.colorFromARGB(style.resolvedColor)
     let caret = UIColor.colorFromARGB(style.resolvedCaretColor)
     let placeholderColor = self.placeholderColor ?? .placeholderText
@@ -872,7 +873,10 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       passwordInput.textColor = color
       passwordInput.tintColor = caret
       passwordInput.textAlignment = alignment
-      var placeholderAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: placeholderColor]
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = alignment
+      paragraph.baseWritingDirection = direction
+      var placeholderAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: placeholderColor, .paragraphStyle: paragraph]
       if let font = font { placeholderAttrs[.font] = font }
 #if canImport(UIKit)
       // A UITextField takes a single shadow per character: the first, top-most CSS layer.
@@ -888,6 +892,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       textInput.textColor = color
       textInput.tintColor = caret
       textInput.textAlignment = alignment
+      textInput.writingDirection = direction
       textInput.placeholderLabel.textColor = placeholderColor
 #if canImport(UIKit)
       textInput.textShadows = style.resolvedTextShadows
@@ -992,7 +997,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         style.borderRadius = "4"
         style.background = ""
         style.padding = MasonRect(.Points(scale), .Points(scale * 2), .Points(scale), .Points(scale * 2))
-        style.textAlign = TextAlign.Left
+        style.textAlign = TextAlign.Start
       case .button:
         style.border = "1 solid #767676"
         style.borderRadius = "4"

@@ -129,11 +129,43 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   private let fragmentFactory = FragmentFactory()
   
   public var placeholder: String? {
-    didSet { placeholderLabel.text = placeholder }
+    didSet { syncPlaceholderText() }
+  }
+
+  /// The CSS direction of the value and the placeholder.
+  internal var writingDirection: NSWritingDirection = .natural {
+    didSet {
+      if writingDirection == oldValue { return }
+      applyWritingDirection()
+      syncPlaceholderText()
+      setNeedsLayout()
+    }
+  }
+
+  // A label takes no base direction, but follows a leading mark.
+  private func syncPlaceholderText() {
+    let mark = writingDirection == .rightToLeft ? "\u{200F}" : writingDirection == .leftToRight ? "\u{200E}" : ""
+    placeholderLabel.text = placeholder.map { $0.isEmpty ? $0 : mark + $0 }
+    placeholderLabel.accessibilityLabel = placeholder
+  }
+
+  private func applyWritingDirection() {
+    let current = typingAttributes[.paragraphStyle] as? NSParagraphStyle ?? .default
+    guard current.baseWritingDirection != writingDirection || textStorage.length > 0,
+      let paragraph = current.mutableCopy() as? NSMutableParagraphStyle
+    else { return }
+    paragraph.baseWritingDirection = writingDirection
+    paragraph.alignment = textAlignment
+    typingAttributes[.paragraphStyle] = paragraph
+    textStorage.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: textStorage.length))
   }
   
   public override var text: String! {
-    didSet { updatePlaceholder() }
+    didSet {
+      if writingDirection != .natural { applyWritingDirection() }
+      updatePlaceholder()
+      setNeedsLayout()
+    }
   }
   
   public override var attributedText: NSAttributedString! {
@@ -145,7 +177,10 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   }
   
   public override var textAlignment: NSTextAlignment {
-    didSet { placeholderLabel.textAlignment = textAlignment }
+    didSet {
+      if writingDirection != .natural { applyWritingDirection() }
+      placeholderLabel.textAlignment = textAlignment
+    }
   }
   
   internal var defaultTextContainerInset: UIEdgeInsets = .zero
@@ -193,9 +228,9 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     isScrollEnabled = !singleLineBehavior
     // A single line never scrolls, so its shadows may reach into the element's padding, which
     // browsers clip at. A scrolling editor keeps its content clipped.
-    clipsToBounds = !singleLineBehavior || textShadows.isEmpty
+    clipsToBounds = !singleLineBehavior || textShadows.isEmpty || overflows
     textContainer.maximumNumberOfLines = singleLineBehavior ? 1 : 0
-    textContainer.lineBreakMode = singleLineBehavior ? .byTruncatingTail : .byWordWrapping
+    textContainer.lineBreakMode = singleLineBehavior ? .byClipping : .byWordWrapping
     placeholderLabel.numberOfLines = singleLineBehavior ? 1 : 0
     placeholderLabel.lineBreakMode = singleLineBehavior ? .byTruncatingTail : .byWordWrapping
   }
@@ -240,13 +275,51 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     placeholderLabel.frame = CGRect(x: left - outsets.left, y: placeholderY - outsets.top,
                                     width: maxWidth + outsets.left + outsets.right, height: phHeight + outsets.top + outsets.bottom)
     
-    if singleLineBehavior && contentOffset != .zero {
-      contentOffset = .zero
+    if singleLineBehavior { fitLine() }
+  }
+
+  // Whether the one line is longer than the field.
+  private var overflows = false
+
+  /// Makes room for all of a single line, and shows the caret's part of it or its start.
+  private func fitLine() {
+    let room = max(0, bounds.width - textContainerInset.left - textContainerInset.right)
+    let line = textStorage.length > 0 ? ceil(textStorage.size().width) + 2 : 0
+    let wide = line > room
+    if wide != overflows {
+      overflows = wide
+      textContainer.widthTracksTextView = !wide
+      applyEditorBehavior()
     }
+    let width = max(room, line)
+    if wide || textContainer.size.width != width {
+      let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+      if textContainer.size != size { textContainer.size = size }
+    }
+    var x: CGFloat = 0
+    if wide {
+      let end = width - room
+      x = min(contentOffset.x, end)
+      if isFirstResponder, let caret = selectedTextRange?.end {
+        let at = caretRect(for: caret).offsetBy(dx: -textContainerInset.left, dy: 0)
+        if at.minX.isFinite {
+          x = min(max(x, at.maxX - room), at.minX)
+        }
+      } else {
+        x = writingDirection == .rightToLeft ? end : 0
+      }
+      x = min(max(x, 0), end)
+    }
+    if contentOffset != CGPoint(x: x, y: 0) { contentOffset = CGPoint(x: x, y: 0) }
+  }
+
+  public func textViewDidChangeSelection(_ textView: UITextView) {
+    if singleLineBehavior && overflows { setNeedsLayout() }
   }
   
   @objc private func textDidChangeNotification() {
     updatePlaceholder()
+    if singleLineBehavior { setNeedsLayout() }
   }
   
   private func updatePlaceholder() {
@@ -290,6 +363,7 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   public func textViewDidEndEditing(_ textView: UITextView) {
     raiseChange()
     MasonFocus.shared.resigned(self)
+    if singleLineBehavior { setNeedsLayout() }
   }
 
   private var committed = MasonCommittedText()

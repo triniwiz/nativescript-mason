@@ -24,6 +24,8 @@ const MIN_FLING: f64 = 50.0;
 pub struct ScrollState {
     x: Cell<f64>,
     y: Cell<f64>,
+    /// The largest horizontal offset at the last layout.
+    end: Cell<f64>,
     /// Monotonic time of the last scroll, for the indicators.
     last: Cell<i64>,
     /// Until the content is allocated at the new offset.
@@ -88,12 +90,7 @@ pub fn sync(el: &Element) {
     let has = el.scroll_state().is_some();
     if (h || v) == has {
         if has {
-            // content may have shrunk
-            let (mx, my) = max_offset(el);
-            if let Some(s) = el.scroll_state().as_ref() {
-                s.x.set(s.x.get().clamp(0.0, mx));
-                s.y.set(s.y.get().clamp(0.0, my));
-            }
+            keep_place(el);
             snap_after_layout(el);
         }
         return;
@@ -113,6 +110,7 @@ pub fn sync(el: &Element) {
     el.scroll_state_mut().replace(ScrollState {
         x: Cell::new(0.0),
         y: Cell::new(0.0),
+        end: Cell::new(0.0),
         last: Cell::new(0),
         moved: Cell::new(false),
         velocity: Cell::new((0.0, 0.0)),
@@ -122,7 +120,54 @@ pub fn sync(el: &Element) {
         gesture: Cell::new(false),
         controllers,
     });
+    keep_place(el);
     snap_after_layout(el);
+}
+
+/// The content may have shrunk, and content that starts at the right keeps its place from there.
+fn keep_place(el: &Element) {
+    let (mx, my) = max_offset(el);
+    let from_right = from_right(el);
+    if let Some(s) = el.scroll_state().as_ref() {
+        let grown = if from_right { mx - s.end.get() } else { 0.0 };
+        s.x.set((s.x.get() + grown).clamp(0.0, mx));
+        s.y.set(s.y.get().clamp(0.0, my));
+        s.end.set(mx);
+    }
+}
+
+pub fn from_right(el: &Element) -> bool {
+    el.node_id().is_some_and(|id| mason().scrolls_from_right(id))
+}
+
+/// Starts a `<scroll>` whose content starts at the right there, and keeps its place from there.
+pub fn keep_window_place(el: &Element) {
+    const KEPT: &str = "mason-from-right";
+    let Some(window) = window_of(el).filter(|_| from_right(el)) else {
+        return;
+    };
+    if unsafe { window.data::<bool>(KEPT) }.is_some() {
+        return;
+    }
+    unsafe { window.set_data(KEPT, true) };
+    let end = Cell::new(0.0);
+    let weak = el.downgrade();
+    window.hadjustment().connect_changed(move |a| {
+        let max = (a.upper() - a.page_size()).max(0.0);
+        let grown = max - end.replace(max);
+        if grown != 0.0 && weak.upgrade().is_some_and(|el| from_right(&el)) {
+            a.set_value(a.value() + grown);
+        }
+    });
+}
+
+/// The web's scrollLeft for a physical offset, and back with `to_physical`.
+pub fn web_left(el: &Element, x: f64, to_physical: bool) -> f64 {
+    if !from_right(el) {
+        return x;
+    }
+    let max = range(el).1 .0;
+    if to_physical { x + max } else { x - max }
 }
 
 /// Moves the content; returns whether it moved. NaN keeps an axis.
@@ -425,6 +470,11 @@ fn animate(el: &Element, to: (f64, f64), spring: Option<Spring>) {
 
 /// block / inline: 0 start, 1 center, 2 end, 3 nearest.
 pub fn into_view(el: &Element, block: i32, inline: i32, smooth: bool) {
+    let start_at_right = |mode: i32, scroller: &Element| match mode {
+        0 if from_right(scroller) => 2,
+        2 if from_right(scroller) => 0,
+        mode => mode,
+    };
     let target = |value: f64, page: f64, start: f64, size: f64, mode: i32| match mode {
         1 => start - (page - size) / 2.0,
         2 => start + size - page,
@@ -478,7 +528,7 @@ pub fn into_view(el: &Element, block: i32, inline: i32, smooth: bool) {
                     cw - pl - pr,
                     b.x() as f64 - bl as f64 + ox as f64 - pl,
                     b.width() as f64,
-                    inline,
+                    start_at_right(inline, scroller),
                 );
                 web_scroll_to(scroller, x, y, smooth, false);
             }

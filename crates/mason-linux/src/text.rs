@@ -459,6 +459,8 @@ pub struct TextStyle {
     pub white_space: u8,
     pub transform: u8,
     pub align: i8,
+    /// 0 when no element sets one, 1 ltr, 2 rtl.
+    pub direction: u8,
     pub text_overflow: u8,
     pub line_clamp: i32,
     pub indent: f32,
@@ -511,6 +513,19 @@ fn chain_color(chain: &[Element]) -> u32 {
         color = ((color >> 24) * 2 / 5) << 24 | (color & 0x00ff_ffff);
     }
     color
+}
+
+/// text-overflow where it applies: a box that clips its lines. Loose text takes its block's.
+fn text_overflow(el: &Element, own: &StyleView) -> u8 {
+    use StyleKeys::*;
+    let of = |s: &StyleView| if s.u8(OVERFLOW_X) != 0 { s.u8(TEXT_OVERFLOW) } else { 0 };
+    if !el.is_anonymous() {
+        return of(own);
+    }
+    Element::mason_parent(el.upcast_ref())
+        .map(|p| p.style())
+        .filter(|s| !matches!(s.i8(DISPLAY), 1 | 2))
+        .map_or(0, |s| of(&s))
 }
 
 pub fn resolve_style(el: &Element) -> TextStyle {
@@ -571,7 +586,8 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         white_space: first(WHITE_SPACE_STATE).map_or(0, |s| s.u8(WHITE_SPACE)),
         transform: first(TEXT_TRANSFORM_STATE).map_or(0, |s| s.u8(TEXT_TRANSFORM)),
         align: first(TEXT_ALIGN_STATE).map_or(0, |s| s.i8(TEXT_ALIGN)),
-        text_overflow: own.u8(TEXT_OVERFLOW),
+        direction: first(DIRECTION).map_or(0, |s| s.u8(DIRECTION)),
+        text_overflow: text_overflow(el, own),
         line_clamp: if own.u8(LINE_CLAMP_STATE) != 0 {
             own.i32(LINE_CLAMP)
         } else {
@@ -988,20 +1004,52 @@ fn build(host: &Element, avail: f32) -> Built {
     b
 }
 
+/// An empty layout whose lines run in `direction` (see [`TextStyle::direction`]).
+fn plain_layout(el: &Element, direction: u8) -> pango::Layout {
+    if direction == 0 {
+        return el.create_pango_layout(None);
+    }
+    let context = el.create_pango_context();
+    context.set_base_dir(if direction == 2 { pango::Direction::Rtl } else { pango::Direction::Ltr });
+    let layout = pango::Layout::new(&context);
+    layout.set_auto_dir(false);
+    layout
+}
+
+/// Draws `text` in the element's own font across the box `rect`.
+pub fn snapshot_hint(el: &Element, s: &gtk::Snapshot, rect: &graphene::Rect, text: &str, argb: Option<u32>) {
+    let style = resolve_style(el);
+    let layout = plain_layout(el, style.direction);
+    configure(&layout, &style, (rect.width() * pango::SCALE as f32) as i32);
+    layout.set_text(text);
+    // GTK shows an entry's placeholder at this opacity.
+    let argb = argb.unwrap_or((style.color & 0x00ff_ffff) | ((style.color >> 24) * 55 / 100) << 24);
+    s.push_clip(rect);
+    s.save();
+    s.translate(&rect.top_left());
+    s.append_layout(&layout, &rgba(argb));
+    s.restore();
+    s.pop();
+}
+
 fn configure(layout: &pango::Layout, style: &TextStyle, width: i32) {
     layout.set_font_description(Some(&font_desc(style)));
     let wraps = !matches!(style.white_space, 1 | 4);
-    layout.set_width(if wraps && width >= 0 { width } else { -1 });
+    let ellipsis = style.text_overflow == 1;
+    layout.set_width(if (wraps || ellipsis) && width >= 0 { width } else { -1 });
     // overflow-wrap: normal breaks only between words
     layout.set_wrap(pango::WrapMode::Word);
     layout.set_alignment(match style.align {
+        1 => pango::Alignment::Left,
         2 => pango::Alignment::Right,
         3 => pango::Alignment::Center,
+        6 if style.direction != 2 => pango::Alignment::Right,
+        6 => pango::Alignment::Left,
+        _ if style.direction == 2 => pango::Alignment::Right,
         _ => pango::Alignment::Left,
     });
     layout.set_justify(style.align == 4);
     layout.set_indent((style.indent * pango::SCALE as f32) as i32);
-    let ellipsis = style.text_overflow == 1;
     if style.line_clamp > 0 {
         layout.set_ellipsize(pango::EllipsizeMode::End);
         layout.set_height(-style.line_clamp);
@@ -1048,7 +1096,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
             });
             pango::Layout::new(&context)
         }
-        None => el.create_pango_layout(None),
+        None => plain_layout(el, style.direction),
     };
     let list = pango::AttrList::new();
     // host-level line height (font size etc. come from the description)
@@ -1396,7 +1444,9 @@ fn paragraph_offset(
     height: f32,
 ) -> (f32, f32) {
     let (fx, fy) = container_alignment(el);
-    if (fx == 0.0 && fy == 0.0) || layout.text().is_empty() {
+    // Pango aligns only lines it wraps.
+    let unwrapped = layout.width() < 0 && flowed.is_none() && vertical(el).is_none();
+    if (fx == 0.0 && fy == 0.0 && !unwrapped) || layout.text().is_empty() {
         return (0.0, 0.0);
     }
     let unit = pango::SCALE as f32;
@@ -1404,6 +1454,15 @@ fn paragraph_offset(
     let free = width - logical.width() as f32 / unit;
     let dx = if flowed.is_none() && fx > 0.0 && free > 0.0 {
         fx * free - logical.x() as f32 / unit
+    } else if unwrapped && fx == 0.0 {
+        // A line too long for its box runs out of its end side.
+        let rtl = el.node_id().is_some_and(|id| mason().is_rtl(id));
+        match layout.alignment() {
+            _ if free < 0.0 => if rtl { free } else { 0.0 },
+            pango::Alignment::Right => free,
+            pango::Alignment::Center => free / 2.0,
+            _ => 0.0,
+        }
     } else {
         0.0
     };
@@ -1455,6 +1514,8 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
         }
         let (pos, ox, oy) = index_pos(&layout, bands.as_deref(), index);
         let unit = pango::SCALE as f32;
+        // A box in right-to-left text runs from its position to the left.
+        let left = pos.x() + pos.width().min(0);
         let (x, y) = match vertical {
             // the box's inline extent runs down the line; its right edge is the line's start
             Some(lr) => {
@@ -1468,7 +1529,7 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
                 (px - bw, py)
             }
             None => (
-                content.x() + dx + ox + pos.x() as f32 / unit,
+                content.x() + dx + ox + left as f32 / unit,
                 content.y()
                     + dy
                     + oy
@@ -2024,12 +2085,18 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         _ => mason_core::css::list_marker::text(kind, list_index(el))
             .unwrap_or_else(|| "•".to_string()),
     };
-    let layout = el.create_pango_layout(Some(&marker));
+    let layout = plain_layout(el, text_style.direction);
+    layout.set_text(&marker);
     layout.set_font_description(Some(&font_desc(&text_style)));
     let (_, logical) = layout.pixel_extents();
     let content = g.content_box();
     let rect = content.bounds();
-    let x = rect.x() - logical.width() as f32 - text_style.size * 0.5;
+    let gap = text_style.size * 0.5;
+    let x = if text_style.direction == 2 {
+        rect.x() + rect.width() + gap
+    } else {
+        rect.x() - logical.width() as f32 - gap
+    };
     s.save();
     s.translate(&graphene::Point::new(x, rect.y()));
     s.append_layout(&layout, &rgba(text_style.color));

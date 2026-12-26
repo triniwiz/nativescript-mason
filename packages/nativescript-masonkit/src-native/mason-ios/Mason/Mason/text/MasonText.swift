@@ -349,7 +349,7 @@ public class MasonTextLayer: MasonElementLayer {
 
     // Draw text. `background-clip: text` layers go behind it, inside the glyphs only. Glyph ink
     // overflowing a tight line-height is drawn in the ink layer, which reaches past the box.
-    let ink = (clipsToText || hasRadii) ? (.zero, .zero) : textView.engine.inkOverflow()
+    let ink = (clipsToText || (hasRadii && textView.style.overflowX != .Visible)) ? (.zero, .zero) : textView.engine.inkOverflow()
     textView.updateInkLayer(ink.total, lines: ink.lines)
     if clipsToText { context.beginTransparencyLayer(auxiliaryInfo: nil) }
     if ink.total == .zero { textView.engine.drawText(context: context, rect: bounds) }

@@ -496,6 +496,7 @@ pub fn paint_box(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         Kind::Text | Kind::Button => crate::text::snapshot(el, s, g),
         Kind::Image => crate::image::snapshot(el, s, g),
         Kind::Li => crate::text::snapshot_marker(el, s, g),
+        Kind::TextArea => crate::input::snapshot_placeholder(el, s, g),
         _ => {}
     }
     paint_children(el, s, clip.as_ref());

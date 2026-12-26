@@ -424,9 +424,9 @@ class Scroll @JvmOverloads constructor(
   }
 
   override val scrollsFromRight: Boolean
-    get() = style.resolvedWritingMode.toInt() == 1
+    get() = style.scrollsFromRight
 
-  // vertical-rl: the scroll offset's distance from the right end, kept until the next layout
+  // Content that starts at the right: the scroll offset's distance from the right end, kept until the next layout
   // places it; -1 when none is pending.
   private var scrollFromEnd = -1
 

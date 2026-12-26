@@ -1100,7 +1100,7 @@ public class MasonStyle: NSObject {
     .backgroundColor, .decorationColor, .decorationLine, .decorationStyle,
     .letterSpacing, .lineHeight, .textAlign, .textJustify,
     .verticalAlign, .textShadow, .fontVariantNumeric,
-    .hyphens, .wordSpacing, .writingMode, .textOrientation, .textCombineUpright, .textSpacingTrim, .unicodeBidi, .fontStretch,
+    .hyphens, .wordSpacing, .direction, .writingMode, .textOrientation, .textCombineUpright, .textSpacingTrim, .unicodeBidi, .fontStretch,
     .decorationThinkness, .listStylePosition, .listStyleType,
     .textIndent, .lineClamp
   ].reduce(StateKeys.none) { $0.union($1) }
@@ -5549,6 +5549,57 @@ extension MasonStyle {
     return 0
   }
 
+  /// The element's direction: its own, else the nearest ancestor's. Inherit when none sets one.
+  internal var resolvedDirection: Direction {
+    if resolvedMemo.epoch != MasonStyle.resolveEpoch {
+      resolvedMemo = ResolvedMemo(epoch: MasonStyle.resolveEpoch)
+    } else if let value = resolvedMemo.direction {
+      return value
+    }
+    let own = direction
+    let value = own == .Inherit ? (parentStyleWithTextValues?.resolvedDirection ?? .Inherit) : own
+    resolvedMemo.direction = value
+    return value
+  }
+
+  internal var isRightToLeft: Bool { resolvedDirection == .RTL }
+
+  internal var writingDirection: NSWritingDirection {
+    switch resolvedDirection {
+    case .RTL: return .rightToLeft
+    case .LTR: return .leftToRight
+    default: return .natural
+    }
+  }
+
+  /// The alignment of a control's text, which has no lines of ours.
+  internal var controlTextAlignment: NSTextAlignment {
+    switch resolvedTextAlign {
+    case .Auto: return resolvedDirection == .Inherit ? .natural : startsAtLeft ? .left : .right
+    case .Left: return .left
+    case .Right: return .right
+    case .Center: return .center
+    case .Justify: return .justified
+    case .Start: return startsAtLeft ? .left : .right
+    case .End: return startsAtLeft ? .right : .left
+    }
+  }
+
+  /// Whether the box's content starts at its right and scrolls to the left.
+  internal var scrollsFromRight: Bool {
+    let mode = resolvedWritingMode
+    return mode == 0 ? isRightToLeft : mode == 1
+  }
+
+  /// Whether text-align's start is the left side; the app's own direction decides when no element sets one.
+  internal var startsAtLeft: Bool {
+    switch resolvedDirection {
+    case .LTR: return true
+    case .RTL: return false
+    default: return masonLayoutIsLeftToRight()
+    }
+  }
+
   internal var resolvedWritingMode: UInt8 {
     if resolvedMemo.epoch != MasonStyle.resolveEpoch {
       resolvedMemo = ResolvedMemo(epoch: MasonStyle.resolveEpoch)
@@ -5742,6 +5793,7 @@ internal struct ResolvedMemo {
   var lineHeightType: UInt8?
   var wordSpacingValue: (value: Float, isPercent: Bool)??
   var writingMode: UInt8?
+  var direction: Direction?
   var textSpacingTrim: UInt8?
   var textCombineUpright: UInt8?
   var textOrientation: UInt8?

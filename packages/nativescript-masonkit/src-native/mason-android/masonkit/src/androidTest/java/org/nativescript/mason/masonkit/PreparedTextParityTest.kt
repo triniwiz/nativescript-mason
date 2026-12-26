@@ -54,6 +54,15 @@ class PreparedTextParityTest {
     assertEquals(emptyList<String>(), mismatches.take(20))
   }
 
+  // StaticLayout pools its builders, and on API 35 one a platform TextView used still measures by drawn bounds.
+  @Test
+  fun aPlatformTextViewDoesNotChangeTheNextLayout() {
+    android.widget.TextView(context).apply { this.text = "a platform label that wraps" }
+      .measure(MeasureSpec.makeMeasureSpec(100, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED)
+    alignedParagraphsAreDrawnAsWithStaticLayoutAtEveryWidth()
+    indentedTextIsDrawnAsWithStaticLayoutAtEveryWidth()
+  }
+
   @Test
   fun textsWithHyphensUrlsAndFallbackFontsMatchStaticLayout() = assertSamplesMatch(BREAK_SAMPLES)
 
@@ -618,7 +627,11 @@ class PreparedTextParityTest {
       val text = view.engine.applyTextIfNeeded()
       val wraps = view.style.whiteSpace != Styles.WhiteSpace.NoWrap && view.style.whiteSpace != Styles.WhiteSpace.Pre
       val width = if (wraps) ceilConstraint(contentWidth) else UNWRAPPED_WIDTH
-      val layout = StaticLayout.Builder.obtain(text, 0, text.length, view.paint, width).build()
+      val builder = StaticLayout.Builder.obtain(text, 0, text.length, view.paint, width)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        builder.setUseBoundsForWidth(false).setShiftDrawingOffsetForStartOverhang(false)
+      }
+      val layout = builder.build()
       return Measured(n.computedWidth, n.computedHeight, IntArray(layout.lineCount) { layout.getLineStart(it) })
     }
 

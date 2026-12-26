@@ -42,6 +42,7 @@
 		F1A0B0E14F20000100ABCDEF /* PositioningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */; };
 		F1A057AC4F20000100ABCDEF /* StackingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A057AC3F20000100ABCDEF /* StackingTests.swift */; };
 		F1A057AC4F20000100ABCD20 /* TableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A057AC3F20000100ABCD20 /* TableTests.swift */; };
+		F1A057AC4F20000100ABCD21 /* DirectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A057AC3F20000100ABCD21 /* DirectionTests.swift */; };
 		F1A0B0E24F20000100ABCDEF /* OverflowHitTestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */; };
 		F1A0B0E34F20000100ABCDEF /* ButtonAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */; };
 		3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41561339005938EA8646AD34 /* FlexTextElementTests.swift */; };
@@ -230,6 +231,7 @@
 		F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositioningTests.swift; sourceTree = "<group>"; };
 		F1A057AC3F20000100ABCDEF /* StackingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackingTests.swift; sourceTree = "<group>"; };
 		F1A057AC3F20000100ABCD20 /* TableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableTests.swift; sourceTree = "<group>"; };
+		F1A057AC3F20000100ABCD21 /* DirectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectionTests.swift; sourceTree = "<group>"; };
 		F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverflowHitTestTests.swift; sourceTree = "<group>"; };
 		F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonAccessibilityTests.swift; sourceTree = "<group>"; };
 		41561339005938EA8646AD34 /* FlexTextElementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlexTextElementTests.swift; sourceTree = "<group>"; };
@@ -548,6 +550,7 @@
 				F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */,
 				F1A057AC3F20000100ABCDEF /* StackingTests.swift */,
 				F1A057AC3F20000100ABCD20 /* TableTests.swift */,
+				F1A057AC3F20000100ABCD21 /* DirectionTests.swift */,
 				F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */,
 				F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */,
 				41561339005938EA8646AD34 /* FlexTextElementTests.swift */,
@@ -947,6 +950,7 @@
 				F1A0B0E14F20000100ABCDEF /* PositioningTests.swift in Sources */,
 				F1A057AC4F20000100ABCDEF /* StackingTests.swift in Sources */,
 				F1A057AC4F20000100ABCD20 /* TableTests.swift in Sources */,
+				F1A057AC4F20000100ABCD21 /* DirectionTests.swift in Sources */,
 				F1A0B0E24F20000100ABCDEF /* OverflowHitTestTests.swift in Sources */,
 				F1A0B0E34F20000100ABCDEF /* ButtonAccessibilityTests.swift in Sources */,
 				3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */,

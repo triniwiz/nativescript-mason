@@ -1068,6 +1068,30 @@ again, so running keyframes aren't restarted.
 Size containment is in the engine: `CONTAIN` in the style buffer, `contain_size` in `tree.rs`
 gives a box its empty size where its content would have set it. Vertical boxes aren't contained.
 
+## Direction (right to left)
+
+- **Core** resolves `direction` down the tree in `sync_writing_mode` (`Flow` in `tree.rs`),
+  because loose text and native-API trees never set it themselves. `Style::get_direction()`
+  is own or inherited, `own_direction()` only the element's.
+- **Scrollers:** `writing_mode::reach_left_overflow` moves the content of an rtl scroll
+  container right by its left overflow, so platforms scroll `0..max` as always.
+  `mason_node_scrolls_from_right` says when to start at the end; the web's `scrollLeft` is the
+  physical offset minus the maximum.
+- **Text** reads the resolved direction (`resolvedDirection` on iOS and Android,
+  `TextStyle.direction` on Linux) as the paragraph's base direction. Alignment per platform:
+  CoreText is physical, StaticLayout relative to the paragraph, Pango physical with `auto_dir`
+  off. Android's one-line fast paths (BoringLayout, prepared text) only run left to right.
+- **Unwrapped lines** are laid out wider than the box and then moved: the start edge stays in
+  the box and the rest sticks out at the end side. iOS draws what sticks out in the ink layer.
+- **Loose text** has no `text-overflow` of its own: it takes its block's when that clips.
+- **Fields:** Android ignores a view's text direction in apps without `supportsRtl`, so
+  `TextInput` overrides `getTextDirectionHeuristic`. A single-line `EditText` is laid out a
+  million pixels wide and scrolls itself to its text (`showLine`). GTK flips an entry's
+  alignment when the text itself runs right to left.
+- **TypeScript:** logical declarations are written to the physical sides (`logical-boxes.ts`),
+  which `restoreDefault` skips through `logicallySet_`: the physical property itself was never
+  set, and going back to its default would wipe the side.
+
 ## Subgrid
 
 The work is in our taffy fork (`compute/grid/subgrid.rs`): the parent places the items of its

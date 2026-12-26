@@ -234,6 +234,15 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
     }
   }
 
+  /// The CSS direction of the value and the placeholder.
+  internal var writingDirection: NSWritingDirection = .natural {
+    didSet {
+      if writingDirection == oldValue { return }
+      editor.baseWritingDirection = writingDirection
+      placeholderLabel.baseWritingDirection = writingDirection
+    }
+  }
+
   /// The most UTF-16 units a user can enter; -1 for no limit.
   public var maxLength: Int = -1
 

@@ -592,6 +592,15 @@ pub extern "C" fn mason_node_get_white_space(mason: *mut CMason, node: *mut CMas
     unsafe { (*mason).0.resolved_white_space((*node).0.id()) }
 }
 
+/// 1 when the box's content starts at its right and scrolls to the left.
+#[no_mangle]
+pub extern "C" fn mason_node_scrolls_from_right(mason: *mut CMason, node: *mut CMasonNode) -> u8 {
+    if mason.is_null() || node.is_null() {
+        return 0;
+    }
+    unsafe { (*mason).0.scrolls_from_right((*node).0.id()) as u8 }
+}
+
 #[no_mangle]
 pub extern "C" fn mason_node_get_direction(mason: *mut CMason, node: *mut CMasonNode) -> u8 {
     if mason.is_null() || node.is_null() {

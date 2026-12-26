@@ -13,6 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Collections
 import java.util.WeakHashMap
+import org.nativescript.mason.masonkit.input.TextInputOwner
 
 object NodeStateKeys {
   const val IS_NODE_DIRTY = 0
@@ -285,7 +286,7 @@ open class Node internal constructor(
       // the tree, so hooking it here — rather than each call site — is the one
       // place that reliably keeps `hasTextDescendant` in sync no matter how a
       // text-bearing node got attached.
-      if (value != null && (view is TextContainer || hasTextDescendant)) {
+      if (value != null && (view is TextContainer || view is TextInputOwner || hasTextDescendant)) {
         markHasTextDescendant(value)
       }
     }
@@ -1386,7 +1387,7 @@ open class Node internal constructor(
       // Node.hasTextDescendant / markHasTextDescendant, maintained by
       // appendChild) — avoids an unconditional O(subtree) walk on every
       // text-style write when most of the subtree isn't text.
-      if (!node.hasTextDescendant && node.view !is TextContainer) {
+      if (!node.hasTextDescendant && node.view !is TextContainer && node.view !is TextInputOwner) {
         return
       }
 
@@ -1400,6 +1401,7 @@ open class Node internal constructor(
         // Notify all text style changes to ensure paint is fully updated
         (node.view as StyleChangeListener).onChange(low, high)
       }
+      (node.view as? TextInputOwner)?.syncDirection()
 
       if (!TextEngine.hasAnyTextFlags(childLow, childHigh)) {
         return

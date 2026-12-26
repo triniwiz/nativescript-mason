@@ -72,7 +72,7 @@ Every MasonKit element has the DOM scrolling API. All values are CSS pixels.
 
 | Member | Description |
 |---|---|
-| `scrollTop`, `scrollLeft` | Current offset. Setting either scrolls, clamped to the scroll range. |
+| `scrollTop`, `scrollLeft` | Current offset. Setting either scrolls, clamped to the scroll range. In a container that starts at its right (`direction: rtl`, `writing-mode: vertical-rl`) `scrollLeft` is `0` there and negative to the left. |
 | `scrollWidth`, `scrollHeight` | Content size, never smaller than the client size. Read-only. |
 | `clientWidth`, `clientHeight` | Padding box size. Read-only. |
 | `scrollTo(x, y)` / `scrollTo(options)` | Scroll to an absolute position. `scroll()` is an alias. |

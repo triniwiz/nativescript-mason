@@ -58,7 +58,7 @@ The base package also exports `Ul`, `Ol` and `Li` classes that are a data-bound,
 
 Container elements (`View`, `Scroll`, `Text`, every HTML element) accept children: other MasonKit elements, text, and plain NativeScript views such as a `Label` or a `StackLayout`. A plain view inside a MasonKit container takes part in flex, grid or block layout as one box. See [Mixing with NativeScript views](/guide/mixing-views).
 
-Leaf elements (`Img`, `Br`, `Input`, `TextArea`) have no children.
+Leaf elements (`Img`, `Br`, `Input`, `TextArea`) have no children; text inside a `<textarea>` is its default value.
 
 ## Default styles
 

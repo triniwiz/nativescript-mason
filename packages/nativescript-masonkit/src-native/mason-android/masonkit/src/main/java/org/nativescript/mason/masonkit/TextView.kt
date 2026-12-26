@@ -54,6 +54,9 @@ import kotlin.math.abs
 
 val white_space = "\\s+".toRegex()
 
+// How wide text that doesn't wrap is laid out (TextEngine.buildStaticLayoutCached).
+private const val UNWRAPPED_WIDTH = 1_000_000
+
 // Paint and metrics for drawing upright glyphs in vertical text; draws run on the UI thread.
 private val uprightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 private val uprightGlyphMetrics = Paint.FontMetrics()
@@ -128,7 +131,7 @@ open class TextView @JvmOverloads constructor(
     val lines = drawn.lines
     val contentWidth = width - paddingLeft - paddingRight
     val dx = paddingLeft + (containerAlignmentShift(lines, contentWidth)
-      ?: prepared.paragraph.unconstrainedAlignmentShift(lines.layoutWidth, contentWidth))
+      ?: prepared.paragraph.unconstrainedAlignmentShift(lines, drawn.lefts, contentWidth))
     val dy = paddingTop + verticalOffset(lines, height - paddingTop - paddingBottom)
     val text = prepared.text
     // Translate rather than add dx to lefts: an aligned nowrap line sits up to a million px right,
@@ -457,6 +460,26 @@ open class TextView @JvmOverloads constructor(
   private fun unconstrainedAlignmentShift(layout: android.text.Layout, contentWidth: Int): Float {
     if (contentWidth <= 0 || layout.width <= contentWidth || layout.lineCount == 0) return 0f
     val slack = (layout.width - contentWidth).toFloat()
+    val indent = engine.textIndentPx(contentWidth.toFloat())
+    if (layout.width >= UNWRAPPED_WIDTH && layout.getLineMax(0) + indent > contentWidth) {
+      // A line that doesn't fit sticks out at its end side. Layout.drawText's line start, at whole pixels:
+      val rtl = layout.getParagraphDirection(0) < 0
+      val left = layout.getParagraphLeft(0)
+      val right = layout.getParagraphRight(0)
+      val margin = left + layout.width - right
+      val direction = if (rtl) -1 else 1
+      // A BoringLayout rounds its line's width up, but draws from the exact one.
+      val widest = if (layout !is android.text.BoringLayout) layout.getLineMax(0)
+      else android.text.Layout.getDesiredWidth(layout.text, 0, layout.getLineVisibleEnd(0), layout.paint)
+      val extent = (widest - margin).toInt() * direction
+      val start = when (layout.getParagraphAlignment(0)) {
+        android.text.Layout.Alignment.ALIGN_CENTER ->
+          ((right + left - (extent and 1.inv())) shr 1) + ((indent * direction) shr 1)
+        android.text.Layout.Alignment.ALIGN_OPPOSITE -> (if (rtl) left else right) - extent
+        else -> if (rtl) right - indent else left + indent
+      }
+      return ((if (rtl) contentWidth - margin - indent else margin + indent) - start).toFloat()
+    }
     return when {
       layout.getLineLeft(0) <= 0.5f -> 0f
       layout.getLineRight(0) >= layout.width - 0.5f -> -slack

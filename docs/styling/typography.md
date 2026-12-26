@@ -223,7 +223,7 @@ A comma separated list of shadows: `offset-x offset-y blur-radius color`.
 
 ### text-overflow
 
-`clip` (default) or `ellipsis`. As in CSS, the ellipsis shows on a line that does not wrap and overflows its box, so pair it with `white-space: nowrap`:
+`clip` (default) or `ellipsis`. As in CSS, the ellipsis shows on a line that does not wrap and overflows its box, so pair it with `white-space: nowrap`. It works on a text element and on a block with the text directly inside:
 
 ```css
 .title {
@@ -261,6 +261,20 @@ Inline elements are not clamped.
 | `text-orientation` | `mixed`, `upright`, `sideways` |
 | `text-combine-upright` | `none`, `all`, `digits` (2 to 4) |
 | `text-spacing-trim` | `normal`, `space-all`, `space-first`, `trim-start`, `trim-both`, `trim-all`, `auto` |
+
+`direction: rtl` lays a box and everything in it out from the right:
+
+```css
+.arabic { direction: rtl; }
+```
+
+- Lines start at the right edge, punctuation and mixed text are ordered from there, and `text-align: start` means right.
+- Flex rows, grid columns, table cells, blocks narrower than their container and list markers start at the right.
+- Unwrapped text that doesn't fit sticks out to the left.
+- A scroll container starts at its right end. As on the web `scrollLeft` is `0` there and negative further left.
+- Text fields and their placeholders start at the right. On Linux, GTK orders the letters of a field by the text itself.
+
+It inherits. When no element sets it, a paragraph runs in the direction of its first strong character on iOS, Android and Linux, and `text-align: start` follows the app's own layout direction. `text-overflow: ellipsis` puts the ellipsis after the start of the text also when the text is Latin; Chrome cuts such text on its left.
 
 Vertical writing modes are covered in [Block, inline and float](/styling/flow#writing-modes).
 

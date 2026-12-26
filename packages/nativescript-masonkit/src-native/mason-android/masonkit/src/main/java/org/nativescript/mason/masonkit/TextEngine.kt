@@ -517,6 +517,7 @@ class TextEngine(val container: TextContainer) {
     h = h * 1000003 xor style.resolvedTextAlign.ordinal.toLong()
     h = h * 1000003 xor style.resolvedWordSpacing.toRawBits().toLong()
     h = h * 1000003 xor style.resolvedWordSpacingType.toLong()
+    h = h * 1000003 xor style.resolvedDirection.ordinal.toLong()
     h = h * 1000003 xor style.resolvedWritingMode.toLong()
     h = h * 1000003 xor style.resolvedTextOrientation.toLong()
     h = h * 1000003 xor style.resolvedTextCombineUpright.toLong()
@@ -698,6 +699,11 @@ class TextEngine(val container: TextContainer) {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       builder = builder.setUseLineSpacingFromFallbacks(true)
+    }
+
+    // The pool hands out builders with a platform TextView's settings still on them.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+      builder = builder.setUseBoundsForWidth(false).setShiftDrawingOffsetForStartOverhang(false)
     }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1037,22 +1043,7 @@ class TextEngine(val container: TextContainer) {
     return layout
   }
 
-  internal fun getLayoutAlignment(): android.text.Layout.Alignment {
-    return when (style.resolvedTextAlign) {
-      TextAlign.Left, TextAlign.Start -> android.text.Layout.Alignment.ALIGN_NORMAL
-      TextAlign.Right, TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
-      TextAlign.Justify -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          android.text.Layout.Alignment.ALIGN_NORMAL // Justify handled by justificationMode
-        } else {
-          android.text.Layout.Alignment.ALIGN_NORMAL
-        }
-      }
-
-      else -> android.text.Layout.Alignment.ALIGN_NORMAL
-    }
-  }
+  internal fun getLayoutAlignment(): android.text.Layout.Alignment = style.layoutAlignment
 
   /**
    * Resolve CSS `direction` / `unicode-bidi` / `writing-mode` into a
@@ -1081,7 +1072,7 @@ class TextEngine(val container: TextContainer) {
   internal fun getTextDirectionHeuristic(): TextDirectionHeuristic {
     val writingMode = style.resolvedWritingMode.toInt()
     val bidi = style.resolvedUnicodeBidi.toInt()
-    val direction = style.direction
+    val direction = style.resolvedDirection
 
     // Determine the base direction from CSS `direction` property.
     // writing-mode vertical-rl / sideways-rl are inherently RTL in the
@@ -1094,10 +1085,12 @@ class TextEngine(val container: TextContainer) {
         if (isRTL) TextDirectionHeuristics.RTL
         else TextDirectionHeuristics.LTR
       }
-      // normal, isolate, plaintext → first-strong heuristic
-      else -> {
-        if (isRTL) TextDirectionHeuristics.FIRSTSTRONG_RTL
-        else TextDirectionHeuristics.FIRSTSTRONG_LTR
+      5 -> if (isRTL) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR
+      // The paragraph follows `direction`; with none set, its first strong character.
+      else -> when (direction) {
+        Direction.RTL -> TextDirectionHeuristics.RTL
+        Direction.LTR -> TextDirectionHeuristics.LTR
+        else -> TextDirectionHeuristics.FIRSTSTRONG_LTR
       }
     }
   }
@@ -1422,7 +1415,7 @@ class TextEngine(val container: TextContainer) {
     )
     // text-overflow: ellipsis cuts an unwrapped line that overflows the box.
     val ellipsize = !allowWrap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-      style.textOverflowEllipsis && (cached == null || cached.maxLineWidth > contentWidth)
+      endsInEllipsis && (cached == null || cached.maxLineWidth > contentWidth)
     if (cached != null && !ellipsize) {
       if (container is TextView) {
         container.setCachedStaticLayout(cached.layout, contentWidth)
@@ -2164,7 +2157,7 @@ class TextEngine(val container: TextContainer) {
     if (ListMarkers.insideMarker(view).isNotEmpty()) return null
     val child = node.children.singleOrNull() as? TextNode ?: return null
     if (child.verbatim != null || isVerticalWritingMode) return null
-    if (style.resolvedUnicodeBidi.toInt() != 0 || style.direction == Direction.RTL) return null
+    if (style.resolvedUnicodeBidi.toInt() != 0 || style.isRightToLeft) return null
     val a = child.attributes
     if ((a.letterSpacing ?: 0f) != 0f || style.resolvedWordSpacing != 0f) return null
     if (a.decorationLine.let { it != null && it != Styles.DecorationLine.None } || !a.textShadow.isNullOrEmpty()) {
@@ -2172,7 +2165,7 @@ class TextEngine(val container: TextContainer) {
     }
     val paragraph = PreparedParagraph.preparableOrNull(this, a) ?: return null
     if (style.resolvedHyphens.toInt() == 2) return null
-    if (includePadding || lineClamp > 0 || style.textOverflowEllipsis) return null
+    if (includePadding || lineClamp > 0 || endsInEllipsis) return null
     // The JVM measure wraps at a max-width in points even for a max-content size.
     if (style.maxWidth.let { it is Dimension.Points && it.points > 0f }) return null
     if (spacingTrimModes(1, style.resolvedTextSpacingTrim.toInt(), emptyList()) != null) return null
@@ -2419,6 +2412,15 @@ class TextEngine(val container: TextContainer) {
     return run
   }
 
+  // text-overflow: ellipsis of the element, or for loose text of its block.
+  private val endsInEllipsis: Boolean
+    get() {
+      if (!node.isAnonymous) return style.textOverflowEllipsis
+      val block = node.layoutParent?.style ?: return false
+      return block.isValueInitialized && block.textOverflowEllipsis &&
+        block.values.get(StyleKeys.OVERFLOW_X) != Overflow.Visible.value && !PreparedParagraph.isFlexOrGridContainer(block)
+    }
+
   private fun singleLineLayout(
     text: CharSequence,
     paint: TextPaint,
@@ -2426,7 +2428,8 @@ class TextEngine(val container: TextContainer) {
     alignment: android.text.Layout.Alignment,
     justified: Boolean
   ): android.text.Layout? {
-    if (justified || text !is Spanned || keepsTrailingSpaces()) return null
+    // A BoringLayout always runs left to right.
+    if (justified || text !is Spanned || keepsTrailingSpaces() || style.isRightToLeft) return null
     val len = text.length
     val paragraphSpans = text.getSpans(0, len, ParagraphStyle::class.java)
     for (span in paragraphSpans) {
@@ -2730,22 +2733,7 @@ class TextEngine(val container: TextContainer) {
       spannable.setSpan(TextNode.NormalLineHeightSpan(fontSizeDip, fontFace.resolvedTypeface), start, end, flags)
     }
 
-    val align = when (style.resolvedTextAlign) {
-      TextAlign.Left, TextAlign.Start -> android.text.Layout.Alignment.ALIGN_NORMAL
-      TextAlign.Right, TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
-      TextAlign.Justify -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          android.text.Layout.Alignment.ALIGN_NORMAL // Justify handled by justificationMode
-        } else {
-          android.text.Layout.Alignment.ALIGN_NORMAL
-        }
-      }
-
-      else -> android.text.Layout.Alignment.ALIGN_NORMAL
-    }
-
-    spannable.setSpan(AlignmentSpan.Standard(align), start, end, flags)
+    spannable.setSpan(AlignmentSpan.Standard(getLayoutAlignment()), start, end, flags)
 
     val shadows = style.resolvedTextShadow
     if (shadows.isNotEmpty()) {
@@ -2901,7 +2889,7 @@ class TextEngine(val container: TextContainer) {
     // character-level overrides beyond what StaticLayout's text direction
     // heuristic provides.
     val bidi = style.resolvedUnicodeBidi.toInt()
-    val isRTL = style.direction == Direction.RTL
+    val isRTL = style.isRightToLeft
 
     val wrapped = when (bidi) {
       1 -> {
@@ -3447,6 +3435,7 @@ class TextEngine(val container: TextContainer) {
           StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN) ||
           StateKeys.hasFlag(low, high, StateKeys.TEXT_OVERFLOW) ||
           StateKeys.hasFlag(low, high, StateKeys.WORD_SPACING) ||
+          StateKeys.hasFlag(low, high, StateKeys.DIRECTION) ||
           StateKeys.hasFlag(low, high, StateKeys.WRITING_MODE) ||
           StateKeys.hasFlag(low, high, StateKeys.TEXT_ORIENTATION) ||
           StateKeys.hasFlag(low, high, StateKeys.TEXT_COMBINE_UPRIGHT) ||
