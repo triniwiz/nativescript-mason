@@ -655,6 +655,7 @@ declare class MasonList extends VBase {
   static itemLoadingEvent: string;
   static itemTapEvent: string;
   static loadMoreItemsEvent: string;
+  static itemDisposedEvent: string;
   items: any[] | ItemsSource;
   itemTemplate: string | Template;
   itemTemplates: string | Array<KeyedTemplate>;

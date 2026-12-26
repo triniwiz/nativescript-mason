@@ -107,7 +107,7 @@ pub struct TextState {
     pub host: glib::WeakRef<Element>,
     layout: RefCell<Option<pango::Layout>>,
     layout_width: Cell<i32>,
-    dirty: Cell<bool>,
+    pub dirty: Cell<bool>,
     /// (byte index of the replacement char, widget, size)
     boxes: RefCell<Vec<(i32, gtk::Widget, (f32, f32))>>,
     /// Byte ranges of nested texts, outermost first, for hit testing.
@@ -781,6 +781,8 @@ fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
     let node = Element::child_node(widget);
     let width = if avail > 0.0 {
         AvailableSpace::Definite(avail)
+    } else if avail == 0.0 {
+        AvailableSpace::MinContent
     } else {
         AvailableSpace::MaxContent
     };
@@ -934,7 +936,9 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
     let cached = el
         .text_state()
         .as_ref()
-        .and_then(|s| (!s.dirty.get()).then(|| (s.layout.borrow().clone(), s.layout_width.get())));
+        // boxes are sized for the width they were built at
+        .filter(|s| !s.dirty.get() && (s.layout_width.get() == width || s.boxes.borrow().is_empty()))
+        .map(|s| (s.layout.borrow().clone(), s.layout_width.get()));
     if let Some((Some(layout), cached_width)) = cached {
         if cached_width != width {
             configure(&layout, &resolve_style(el), width);
@@ -1834,6 +1838,21 @@ pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
         .map_or(host.clone(), |(_, _, t)| t.clone())
 }
 
+/// An item's number: the one its recycling list gave it, or its place among its siblings.
+pub fn list_index(el: &Element) -> i32 {
+    let given = el.list_position().get();
+    if given > 0 {
+        return given;
+    }
+    let is_item = |w: &gtk::Widget| {
+        w.downcast_ref::<Element>().is_some_and(|e| {
+            e.kind() == Kind::Li || e.text_state().as_ref().is_some_and(|t| t.is_list_item)
+        })
+    };
+    let before = std::iter::successors(el.prev_sibling(), |w| w.prev_sibling());
+    1 + before.filter(is_item).count() as i32
+}
+
 pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let style = el.style();
     let mut kind = style.u8(StyleKeys::LIST_STYLE_TYPE);
@@ -1849,25 +1868,7 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let marker = match kind {
         3 => "◦".to_string(),
         4 => "▪".to_string(),
-        5 => {
-            let mut index = 1;
-            if let Some(p) = &parent {
-                let mut c = p.first_child();
-                while let Some(w) = c {
-                    if &w == el.upcast_ref::<gtk::Widget>() {
-                        break;
-                    }
-                    if w.downcast_ref::<Element>().is_some_and(|e| {
-                        e.kind() == Kind::Li
-                            || e.text_state().as_ref().is_some_and(|t| t.is_list_item)
-                    }) {
-                        index += 1;
-                    }
-                    c = w.next_sibling();
-                }
-            }
-            format!("{index}.")
-        }
+        5 => format!("{}.", list_index(el)),
         _ => "•".to_string(),
     };
     let layout = el.create_pango_layout(Some(&marker));

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { RowOffsets } from './row-offsets';
+
+describe('RowOffsets', () => {
+  it('estimates what has not been measured', () => {
+    const rows = new RowOffsets(40);
+    rows.resize(10);
+    rows.set(2, 100);
+    expect([rows.offset(2), rows.offset(3), rows.offset(10)]).toEqual([80, 180, 460]);
+    expect([-5, 0, 79, 80, 179, 180, 459, 460, 1e9].map((y) => rows.indexAt(y))).toEqual([0, 0, 1, 2, 2, 3, 9, 9, 9]);
+    expect(rows.average).toBe(100);
+    rows.set(2, 60);
+    expect(rows.offset(10)).toBe(420);
+  });
+
+  it('agrees with a plain sum at any length', () => {
+    for (const length of [1, 2, 3, 7, 8, 9, 100]) {
+      const rows = new RowOffsets(10);
+      rows.resize(length);
+      const sizes = Array.from({ length }, (_, i) => (i % 3 ? (i * 7) % 23 : undefined));
+      sizes.forEach((size, i) => size !== undefined && rows.set(i, size));
+      let y = 0;
+      sizes.forEach((size, i) => {
+        expect(rows.offset(i)).toBe(y);
+        if (size ?? 10) expect(rows.indexAt(y)).toBe(i);
+        y += size ?? 10;
+      });
+      expect(rows.offset(length)).toBe(y);
+    }
+  });
+
+  it('keeps measured heights with their rows', () => {
+    const rows = new RowOffsets(10);
+    rows.resize(5);
+    rows.set(1, 50);
+    rows.splice(0, 0, 2);
+    expect([rows.length, rows.offset(3), rows.offset(4)]).toEqual([7, 30, 80]);
+    rows.splice(3, 1, 0);
+    expect([rows.length, rows.offset(6)]).toEqual([6, 60]);
+    expect(rows.measuredTo(1)).toBe(false);
+    rows.resize(2);
+    expect(rows.offset(2)).toBe(20);
+  });
+
+  it('is empty without rows', () => {
+    const rows = new RowOffsets(10);
+    expect([rows.offset(0), rows.indexAt(50), rows.average]).toEqual([0, 0, 10]);
+  });
+});

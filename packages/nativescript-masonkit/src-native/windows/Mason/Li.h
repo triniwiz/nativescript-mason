@@ -19,6 +19,7 @@ namespace winrt::NativeScript::Mason::implementation
         }
 
         void Invalidate();
+        void RefreshMarker();
 
         winrt::xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& available);
@@ -28,6 +29,9 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::NativeScript::Mason::Mason m_engine{ nullptr };
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
+        // The text that starts the item: it draws the marker.
+        winrt::weak_ref<winrt::NativeScript::Mason::Text> m_first;
+        void SyncFirstText();
     };
 }
 

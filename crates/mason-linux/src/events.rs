@@ -554,6 +554,9 @@ pub fn add_listener(el: &Element, kind: &str) -> i32 {
         n.set(id + 1);
         id
     });
+    if kind == crate::viewport::VIEWPORT {
+        crate::viewport::watch(el);
+    }
     let group = controller_group(kind);
     let needs_controller =
         group.is_some_and(|g| !el.listeners().controllers.iter().any(|(k, _)| k == g));

@@ -8,7 +8,7 @@ use gtk::glib::translate::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{glib, graphene, gsk};
-use mason_core::style::StyleKeys;
+use mason_core::style::{DisplayMode, StyleKeys};
 use mason_core::{AvailableSpace, Id, NodeRef, Size};
 use std::cell::{Cell, RefCell};
 
@@ -85,6 +85,9 @@ mod imp {
         pub focus: crate::focus::FocusState,
         pub aria: crate::aria::AriaState,
         pub hover: crate::hover::HoverState,
+        pub viewport: crate::viewport::ViewportState,
+        /// The 1-based position a recycling list gives its row; 0 counts the items before it.
+        pub list_position: Cell<i32>,
     }
 
     #[glib::object_subclass]
@@ -342,6 +345,10 @@ impl Element {
         self.imp().list_ordered.get()
     }
 
+    pub fn list_position(&self) -> &Cell<i32> {
+        &self.imp().list_position
+    }
+
     /// The Mason node a GTK child stands for: an element's own, or a leaf measured through GTK
     /// (or JS, for NativeScript views) for any other widget.
     pub fn child_node(child: &gtk::Widget) -> NodeRef {
@@ -461,6 +468,15 @@ impl Element {
         let mut cur = Element::mason_parent(self.upcast_ref());
         while let Some(p) = cur {
             p.queue_resize();
+            // A box in a text is laid out by the paragraph, outside the text's own tree.
+            if !p.lays_out_children() {
+                if let Some(state) = p.text_state().as_ref() {
+                    state.dirty.set(true);
+                }
+                if let Some(node) = p.try_node() {
+                    mason().mark_dirty(node.id());
+                }
+            }
             cur = Element::mason_parent(p.upcast_ref());
         }
     }
@@ -477,13 +493,26 @@ impl Element {
             .set((layout.size.width, layout.size.height));
     }
 
+    /// Computes a root. One whose width is settled by what it's in fills it, whatever its display is.
+    fn compute_root(&self, width: AvailableSpace, height: AvailableSpace, fills: bool) {
+        if let Some(node) = self.try_node() {
+            let in_text = Element::mason_parent(self.upcast_ref()).is_some_and(|p| !p.lays_out_children());
+            // Inline-level boxes (inline-block, inline-flex) stay as wide as their content.
+            let mut inline = false;
+            mason().with_style(node.id(), |s| inline = s.display_mode() == DisplayMode::Box);
+            mason().set_stretch_root(node.id(), fills && !in_text && !inline);
+        }
+        self.compute(width, height);
+    }
+
     fn compute_if_needed(&self, width: f32, height: f32) {
         let Some(node) = self.try_node() else { return };
         let (cw, ch) = self.imp().computed_for.get();
         if mason().dirty(node.id()) || (cw - width).abs() > 0.5 || (ch - height).abs() > 0.5 {
-            self.compute(
+            self.compute_root(
                 AvailableSpace::Definite(width),
                 AvailableSpace::Definite(height),
+                true,
             );
         }
     }
@@ -512,7 +541,11 @@ impl Element {
     fn measure_natural(&self, orientation: gtk::Orientation, for_size: i32) -> f32 {
         if !self.is_layout_root() {
             let (w, h) = if self.parent().is_some_and(|p| p.is::<gtk::Viewport>()) {
-                self.scroll_extent()
+                // Less than a pixel over isn't something to scroll to.
+                let (w, h) = self.scroll_extent();
+                let (bw, bh) = self.layout_size();
+                let fit = |extent: f32, own: f32| if extent - own < 1.0 { own.floor() } else { extent };
+                (fit(w, bw), fit(h, bh))
             } else {
                 self.layout_size()
             };
@@ -525,7 +558,7 @@ impl Element {
         // A root sized by GTK (a scroller's viewport, a plain GTK container).
         let scrolled = self.parent().is_some_and(|p| p.is::<gtk::Viewport>());
         if orientation == gtk::Orientation::Horizontal {
-            self.compute(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+            self.compute_root(AvailableSpace::MaxContent, AvailableSpace::MaxContent, true);
             self.layout_size().0
         } else {
             let width = if for_size >= 0 {
@@ -533,7 +566,7 @@ impl Element {
             } else {
                 AvailableSpace::MaxContent
             };
-            self.compute(width, AvailableSpace::MaxContent);
+            self.compute_root(width, AvailableSpace::MaxContent, true);
             // a scroller's content reports everything it can scroll to
             if scrolled {
                 self.scroll_extent().1
@@ -557,7 +590,7 @@ impl Element {
         let (w, exact_w) = space(width_spec);
         let (h, exact_h) = space(height_spec);
         if self.is_layout_root() {
-            self.compute(w, h);
+            self.compute_root(w, h, exact_w.is_some());
         }
         let (lw, lh) = self.layout_size();
         (exact_w.unwrap_or(lw), exact_h.unwrap_or(lh))

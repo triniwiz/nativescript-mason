@@ -27,12 +27,14 @@
 #include "PanelCore.h"
 #include "Aria.h"
 #include "Hover.h"
+#include "Viewport.h"
 #include "TextAutomationPeer.h"
 #include "Hyphenation.h"
 #include "ChildContent.h"
 #include "Css.h"
 #include "Events.h"
 #include "Focus.h"
+#include "List.h"
 #include "InlineStop.h"
 #include "Node.h"
 
@@ -1651,7 +1653,7 @@ namespace winrt::NativeScript::Mason::implementation
             CollapseFlowSpaces(next);
             SyncBoxNodes(next);
         }
-        m_insideMarker = m_inlineOwner ? std::wstring{} : m_listItem ? InsideMarker() : SummaryMarker();
+        m_insideMarker = m_inlineOwner ? std::wstring{} : m_listItem || m_marked ? InsideMarker() : SummaryMarker();
         if (!m_insideMarker.empty())
         {
             BuiltRun marker;
@@ -1950,9 +1952,10 @@ namespace winrt::NativeScript::Mason::implementation
         FlushRebuild();
         if (computes)
         {
-            mason_leaf::t_invalidated.clear();
+            mason_leaf::EndPass();
             mason_visual::g_computeScale = mason_visual::RasterScale(get_strong().as<mux::UIElement>());
             auto type = [](float length) { return std::isfinite(length) ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent; };
+            mason_panel::SyncStretch(get_strong().as<mux::UIElement>(), m_node);
             m_node.ComputeSize(type(available.Width), available.Width, type(available.Height), available.Height);
             mason_leaf::FlushAfterCompute();
             return winrt::get_self<implementation::Node>(m_node)->LayoutSize();
@@ -2336,19 +2339,81 @@ namespace winrt::NativeScript::Mason::implementation
         InvalidateArrange();
     }
 
+    void Text::Mark(mux::UIElement const& item)
+    {
+        m_marked = winrt::make_weak(item);
+        m_paragraphDirty = true;
+        RefreshMarker();
+    }
+
+    void Text::StopMarking(mux::UIElement const& item)
+    {
+        if (m_marked.get() != item) return;
+        m_marked = nullptr;
+        m_paragraphDirty = true;
+        RefreshMarker();
+    }
+
+    mux::UIElement Text::MarkedItem() const
+    {
+        if (!m_listItem) return m_marked.get();
+        return const_cast<Text*>(this)->get_strong().as<mux::UIElement>();
+    }
+
+    nsm::Text Text::FirstIn(mux::UIElement const& element)
+    {
+        auto panel = element.try_as<muxc::Panel>();
+        if (!panel || element.try_as<nsm::List>()) return nullptr;
+        for (auto const& child : panel.Children())
+        {
+            if (child.Visibility() == mux::Visibility::Collapsed) continue;
+            auto text = child.try_as<nsm::Text>();
+            return text || !child.try_as<nsm::IMasonElement>() ? text : FirstIn(child);
+        }
+        return nullptr;
+    }
+
+    float Text::FirstLineHeight() const
+    {
+        const float fontSize = static_cast<float>(ScaledFontSize(OwnFontSize() > 0.0 ? OwnFontSize() : 14.0));
+        return m_lineHeightPx > 0.0 ? static_cast<float>(m_lineHeightPx)
+            : m_lineHeightMultiplier > 0.0 ? static_cast<float>(m_lineHeightMultiplier) * fontSize : fontSize * 1.33f;
+    }
+
+    int32_t Text::NumberOf(mux::UIElement const& item, muxc::Panel const& list)
+    {
+        if (const int32_t position = mason_viewport::ListPosition(item)) return position;
+        auto key = [](auto const& element) { return winrt::get_abi(element.as<winrt::Windows::Foundation::IUnknown>()); };
+        auto children = list.Children();
+        const uint32_t count = children.Size();
+        auto& last = mason_leaf::t_numbered;
+        const bool follows = last.list == key(list) && last.at < count && key(children.GetAt(last.at)) == last.item;
+        for (const uint32_t from : { follows ? last.at : 0u, 0u })
+        {
+            int32_t number = from ? last.number - 1 : 0;
+            for (uint32_t i = from; i < count; ++i)
+            {
+                auto child = children.GetAt(i);
+                auto text = child.try_as<nsm::Text>();
+                if (text ? !winrt::get_self<Text>(text)->m_listItem : child.try_as<nsm::Li>() == nullptr) continue;
+                ++number;
+                if (child != item) continue;
+                last = { key(list), key(item), i, number };
+                return number;
+            }
+        }
+        return 1;
+    }
+
     bool Text::MarkerOf(uint8_t& type, int32_t& index, bool& inside) const
     {
         type = 0;
         index = 1;
         inside = false;
-        auto parent = m_listItem ? Parent().try_as<muxc::Panel>() : nullptr;
+        auto item = MarkedItem();
+        auto parent = item ? item.as<mux::FrameworkElement>().Parent().try_as<muxc::Panel>() : nullptr;
         if (!parent) return false;
-        for (auto const& child : parent.Children())
-        {
-            auto text = child.try_as<nsm::Text>();
-            if (text && winrt::get_self<Text>(text) == this) break;
-            if (text && winrt::get_self<Text>(text)->m_listItem) ++index;
-        }
+        auto itemNode = item.as<nsm::IMasonElement>().Node();
         auto byteOf = [](nsm::Node const& node, uint32_t value, uint32_t state, bool& set) -> uint8_t
         {
             uint32_t size = 0;
@@ -2360,12 +2425,22 @@ namespace winrt::NativeScript::Mason::implementation
         auto listNode = list ? list.Node() : nullptr;
         bool set = false;
         // The item's own list-style-type wins over the list's.
-        type = byteOf(m_node, 317, 319, set);
+        type = byteOf(itemNode, 317, 319, set);
         if (!set) type = byteOf(listNode, 317, 319, set);
-        if (!set) type = mason_get_preflight() ? 0 : 2;
-        uint8_t position = byteOf(m_node, 316, 318, set);
+        if (!set)
+        {
+            auto ordered = parent.try_as<nsm::List>();
+            type = mason_get_preflight() ? 0 : ordered && winrt::get_self<List>(ordered)->Ordered() ? 5 : 2;
+        }
+        uint8_t position = byteOf(itemNode, 316, 318, set);
         if (!set) position = byteOf(listNode, 316, 318, set);
         inside = position == 1;
+        // Flex and grid items leave no line for it.
+        uint32_t size = 0;
+        const uint8_t* style = winrt::get_self<implementation::Node>(itemNode)->StyleData(size);
+        const uint8_t display = style && size > 0 ? style[0] : 0;
+        if (inside && (display == 1 || display == 2)) type = 0;
+        if (type == 5) index = NumberOf(item, parent);
         return true;
     }
 
@@ -2443,11 +2518,9 @@ namespace winrt::NativeScript::Mason::implementation
         }
 
         const float fontSize = static_cast<float>(ScaledFontSize(OwnFontSize() > 0.0 ? OwnFontSize() : 14.0));
-        const float line = m_lineHeightPx > 0.0 ? static_cast<float>(m_lineHeightPx)
-            : m_lineHeightMultiplier > 0.0 ? static_cast<float>(m_lineHeightMultiplier) * fontSize : fontSize * 1.33f;
-        float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
-        winrt::get_self<implementation::Node>(m_node)->ContentInsets(left, top, right, bottom);
-        const float boxW = fontSize * 3.0f;
+        const float line = FirstLineHeight();
+        // Room for five digits and more.
+        const float boxW = fontSize * (type == 5 ? (std::max)(3.0f, 0.6f * std::to_wstring(index).size() + 1.0f) : 3.0f);
         const float boxH = (std::max)(line, fontSize * 1.4f);
         const float gap = fontSize * 0.5f;
         const uint32_t color = m_hasColor ? m_color : 0xFF000000;
@@ -2501,7 +2574,36 @@ namespace winrt::NativeScript::Mason::implementation
             m_markerKey = k;
         }
         m_marker.Size({ boxW, boxH });
-        m_marker.Offset({ -gap - boxW, top + line * 0.5f - boxH * 0.5f, 0.0f });
+        auto offsetIn = [](mux::UIElement element, mux::UIElement const& ancestor)
+        {
+            winrt::Windows::Foundation::Point offset{ 0.0f, 0.0f };
+            while (element && element != ancestor)
+            {
+                auto fe = element.as<mux::FrameworkElement>();
+                const auto slot = muxc::Primitives::LayoutInformation::GetLayoutSlot(fe);
+                offset.X += slot.X;
+                offset.Y += slot.Y;
+                element = fe.Parent().try_as<mux::UIElement>();
+            }
+            return offset;
+        };
+        // Beside the item's first line, which a box in it may hold.
+        nsm::Text first{ nullptr };
+        if (m_itemsSynced) first = FirstIn(self);
+        else if (!m_builtRuns.empty() && m_builtRuns.front().box) first = m_builtRuns.front().box.try_as<nsm::Text>() ? m_builtRuns.front().box.as<nsm::Text>() : FirstIn(m_builtRuns.front().box);
+        auto* lead = first ? winrt::get_self<Text>(first) : this;
+        float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
+        winrt::get_self<implementation::Node>(lead->m_node)->ContentInsets(left, top, right, bottom);
+        if (first) top += offsetIn(first, self).Y;
+        // Outside the item's border box, not the text's.
+        float indent = 0.0f;
+        if (!m_listItem)
+        {
+            // The boxes around it are still being arranged: their slots aren't set yet.
+            auto item = MarkedItem().as<nsm::IMasonElement>().Node();
+            indent = winrt::get_self<implementation::Node>(m_node)->ArrangeX - winrt::get_self<implementation::Node>(item)->ArrangeX;
+        }
+        m_marker.Offset({ -indent - gap - boxW, top + (lead->FirstLineHeight() - boxH) * 0.5f, 0.0f });
     }
 
     Size Text::ArrangeOverride(Size const& finalSize)
@@ -2546,7 +2648,7 @@ namespace winrt::NativeScript::Mason::implementation
             m_glyphsChanged = false;
             mason_cssmask::RepaintTextClips(get_strong().as<mux::UIElement>(), true);
         }
-        if (m_listItem || m_marker) SyncMarker(finalSize);
+        if (m_listItem || m_marked || m_marker) SyncMarker(finalSize);
         // A summary's text can be built before it's placed in the summary.
         else if (!m_inlineOwner && SummaryMarker() != m_insideMarker) RequestRebuild();
         // So can a text inheriting white-space, before it's placed in its parent.

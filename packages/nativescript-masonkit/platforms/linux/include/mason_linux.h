@@ -35,8 +35,15 @@ void mason_gtk_sync_style(void *element, int32_t d0, int32_t d1, int32_t d2, int
 void mason_gtk_sync_foreign_style(void *widget, int32_t d0, int32_t d1, int32_t d2, int32_t d3);
 void mason_gtk_reparent_child(void *parent, void *child, int32_t index);
 void mason_gtk_remove_child(void *parent, void *child);
+/* Children in author order: `item` is a widget or a text node. Inline ones share a text; changes are
+ * applied together before the next layout, or by mason_gtk_flush_content. */
+void mason_gtk_insert_content(void *element, void *item, int32_t index);
+void mason_gtk_remove_content(void *element, void *item);
+void mason_gtk_clear_content(void *element);
+void mason_gtk_flush_content(void);
 void mason_gtk_set_percent_size(void *widget, bool horizontal, float fraction);
 void mason_gtk_invalidate(void *element);
+void mason_gtk_invalidate_foreign(void *widget);
 void mason_gtk_measure(void *element, int32_t width_spec, int32_t height_spec);
 void mason_gtk_layout(void *element);
 void mason_gtk_print_tree(void *element);
@@ -44,6 +51,16 @@ int32_t mason_gtk_add_event_listener(void *element, const char *type);
 bool mason_gtk_remove_event_listener(void *element, const char *type, int32_t id);
 void *mason_gtk_element_from_point(void *element, float x, float y);
 void mason_gtk_set_pointer_events(void *element, int32_t value);
+void mason_gtk_set_tab_index(void *element, int32_t value);
+void mason_gtk_set_aria(void *element, const char *name, const char *value);
+void mason_gtk_set_cursor(void *element, const char *name);
+void mason_gtk_set_title(void *element, const char *text);
+void mason_gtk_request_viewport(void *element);
+void mason_gtk_set_list_position(void *element, int32_t position, int32_t count);
+bool mason_gtk_focus(void *element);
+void mason_gtk_blur(void *element);
+bool mason_gtk_is_focus_visible(void *element);
+void mason_gtk_set_focus_ring(void *element, bool on);
 bool mason_gtk_pointer_capture(void *element, int32_t pointer_id, int32_t op);
 
 const char *mason_gtk_event_string(void *event, int32_t which);

@@ -203,6 +203,8 @@ declare namespace NativeScript.Mason {
     // CSS `cursor`; empty for an element that takes its parent's.
     SetCursor(element: any, name: string): void;
     // The tooltip; empty for none.
+    RequestViewport(element: any): void;
+    SetListPosition(element: any, position: number, count: number): void;
     SetTitle(element: any, text: string): void;
     Focus(element: any): boolean;
     Blur(element: any): void;

@@ -136,7 +136,16 @@ namespace winrt::NativeScript::Mason::implementation
         // The text a screen reader reads when this Text draws its own glyphs.
         winrt::hstring AccessibleText() const;
         // Rebuilds after the <summary> holding this text opened or closed (its marker turns).
-        void RefreshMarker() { RequestRebuild(); }
+        void RefreshMarker()
+        {
+            RequestRebuild();
+            InvalidateArrange();
+        }
+        // The text an element starts with; null where that isn't one, or is another list's.
+        static winrt::NativeScript::Mason::Text FirstIn(winrt::xaml::UIElement const& element);
+        // Draws the marker of the list item it's the first text of.
+        void Mark(winrt::xaml::UIElement const& item);
+        void StopMarking(winrt::xaml::UIElement const& item);
 
     private:
         // Formatting after inheritance; a nested element resolves its own against its parent's.
@@ -414,6 +423,10 @@ namespace winrt::NativeScript::Mason::implementation
         double m_fontSizePercent{ 0 };
         double OwnFontSize() const;
         bool m_listItem{ false };
+        winrt::weak_ref<winrt::xaml::UIElement> m_marked;
+        winrt::xaml::UIElement MarkedItem() const;
+        static int32_t NumberOf(winrt::xaml::UIElement const& item, winrt::xaml::Controls::Panel const& list);
+        float FirstLineHeight() const;
         winrt::xaml_composition::SpriteVisual m_marker{ nullptr };
         std::string m_markerKey;
         std::wstring m_insideMarker;

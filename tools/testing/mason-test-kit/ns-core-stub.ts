@@ -22,6 +22,11 @@ export { getViewById } from '@nativescript/core/ui/core/view-base';
 export { CustomLayoutView, View } from '@nativescript/core/ui/core/view';
 export { ProxyViewContainer } from '@nativescript/core/ui/proxy-view-container';
 export { PseudoClassHandler, CSSType } from '@nativescript/core/ui/core/view/view-common';
+export { Observable } from '@nativescript/core/data/observable';
+export { ObservableArray } from '@nativescript/core/data/observable-array';
+export { addWeakEventListener, removeWeakEventListener } from '@nativescript/core/ui/core/weak-event-listener';
+export { Label } from '@nativescript/core/ui/label';
+export { StackLayout } from '@nativescript/core/ui/layouts/stack-layout';
 export { Screen } from '@nativescript/core/platform';
 
 // AddChildFromBuilder is an interface, so it has no runtime export; a value

@@ -279,6 +279,16 @@ pub unsafe extern "C" fn mason_gtk_set_percent_size(w: W, horizontal: bool, frac
     }
 }
 
+/// A widget Mason sized may want another size.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_invalidate_foreign(w: W) {
+    let Some(w) = widget(w) else { return };
+    if let Some(parent) = Element::mason_parent(&w) {
+        mason().mark_dirty(foreign_leaf(&w).id());
+        parent.invalidate_layout();
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_invalidate(el: W) {
     if let Some(el) = element(el) {
@@ -373,6 +383,24 @@ pub unsafe extern "C" fn mason_gtk_set_title(el: W, text: *const c_char) {
     if let Some(el) = element(el) {
         crate::hover::set_title(&el, &string(text));
     }
+}
+
+/// Raises `mason:viewport` after the next layout even if nothing it reports changes.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_request_viewport(el: W) {
+    if let Some(el) = element(el) {
+        crate::viewport::request(&el);
+    }
+}
+
+/// A row's 1-based position in a recycling list and the list's length; 0 clears them.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_set_list_position(el: W, position: i32, count: i32) {
+    let Some(el) = element(el) else { return };
+    if el.list_position().replace(position) != position {
+        el.queue_draw();
+    }
+    crate::aria::set_position(&el, position, count);
 }
 
 #[no_mangle]

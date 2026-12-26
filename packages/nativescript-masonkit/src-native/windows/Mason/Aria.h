@@ -6,6 +6,8 @@ namespace mason_aria
 {
     // An empty value clears the attribute.
     void Set(winrt::xaml::UIElement const& element, winrt::hstring const& name, winrt::hstring const& value);
+    // A list row's position, unless it has aria-posinset and aria-setsize of its own; 0 clears it.
+    void SetPosition(winrt::xaml::UIElement const& element, int32_t position, int32_t count);
     // Writes the attributes again, to an input's new control.
     void Reapply(winrt::xaml::UIElement const& element);
 

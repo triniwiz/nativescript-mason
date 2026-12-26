@@ -80,6 +80,10 @@ namespace NativeScript.Mason
         void SetAria(XAML_NAMESPACE.UIElement element, String name, String value);
         // CSS `cursor`; empty for an element that takes its parent's.
         void SetCursor(XAML_NAMESPACE.UIElement element, String name);
+        // Raises "mason:viewport" after the next layout even if nothing it reports changes.
+        void RequestViewport(XAML_NAMESPACE.UIElement element);
+        // A row's 1-based position in a recycling list and the list's length; 0 clears them.
+        void SetListPosition(XAML_NAMESPACE.UIElement element, Int32 position, Int32 count);
         // The tooltip; empty for none.
         void SetTitle(XAML_NAMESPACE.UIElement element, String text);
         // Pointer capture; SetPointerCapture is false for a pointer that isn't down.

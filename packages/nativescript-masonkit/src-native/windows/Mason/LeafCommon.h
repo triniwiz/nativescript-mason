@@ -21,6 +21,22 @@ namespace mason_leaf
     // ancestors were invalidated with them, so a later walk can stop there.
     inline thread_local std::unordered_set<void*> t_invalidated;
 
+    // The list item numbered last in this pass: the next one counts on from it.
+    struct Numbered
+    {
+        void* list{ nullptr };
+        void* item{ nullptr };
+        uint32_t at{ 0 };
+        int32_t number{ 0 };
+    };
+    inline thread_local Numbered t_numbered;
+
+    inline void EndPass()
+    {
+        t_invalidated.clear();
+        t_numbered = {};
+    }
+
     inline bool MarkInvalidated(void* element) { return t_invalidated.insert(element).second; }
 
     // Texts whose runs changed since the last compute. A paragraph's runs usually change together,

@@ -3,7 +3,7 @@ import { ViewBase } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
 import { isMasonView_, native_, style_ } from '../symbols';
-import { createScroller } from '../native.linux';
+import { createScroller } from './scroller';
 import type * as Native from '../native.linux';
 
 @CSSType('Scroll')

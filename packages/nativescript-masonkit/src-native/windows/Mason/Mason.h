@@ -47,6 +47,8 @@ namespace winrt::NativeScript::Mason::implementation
         void SetFocusRing(winrt::xaml::UIElement const& element, bool on);
         void SetAria(winrt::xaml::UIElement const& element, hstring const& name, hstring const& value);
         void SetCursor(winrt::xaml::UIElement const& element, hstring const& name);
+        void RequestViewport(winrt::xaml::UIElement const& element);
+        void SetListPosition(winrt::xaml::UIElement const& element, int32_t position, int32_t count);
         void SetTitle(winrt::xaml::UIElement const& element, hstring const& text);
         bool SetPointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);
         void ReleasePointerCapture(winrt::xaml::UIElement const& element, int32_t pointerId);
