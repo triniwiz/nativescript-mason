@@ -31,6 +31,9 @@ namespace winrt::NativeScript::Mason::implementation
         void Cols(int32_t value);
         int32_t MaxLength() const;
         void MaxLength(int32_t value);
+        bool ReadOnly() const { return m_box.IsReadOnly(); }
+        void ReadOnly(bool value) { m_box.IsReadOnly(value); }
+        void Enable(bool value) { m_box.IsEnabled(value); }
 
         int64_t AddEventListener(hstring const& type, winrt::NativeScript::Mason::EventListener const& listener);
         bool RemoveEventListener(hstring const& type, int64_t id);

@@ -820,8 +820,19 @@ namespace winrt::NativeScript::Mason::implementation
 #endif
     }
 
+    void Text::Enable(bool value)
+    {
+        if (m_enabled == value) return;
+        m_enabled = value;
+        IsTapEnabled(value);
+        if (!value) AnimatePress(false);
+        ApplyStyleFromBuffer();
+        RequestRebuild();
+    }
+
     void Text::RaiseInvoked()
     {
+        if (!m_enabled) return;
         m_invoked(*this, mux::RoutedEventArgs());
         nsm::Text self = *this;
         mason_events::Dispatch(self, L"click", true);
@@ -830,7 +841,7 @@ namespace winrt::NativeScript::Mason::implementation
     // 0.98 while held, as on iOS; dimmed unless :active is styled.
     void Text::AnimatePress(bool pressed)
     {
-        if (pressed == m_pressed) return;
+        if (pressed == m_pressed || (pressed && !m_enabled)) return;
         m_pressed = pressed;
         auto visual = mux::Hosting::ElementCompositionPreview::GetElementVisual(*this);
         auto compositor = visual.Compositor();
@@ -1414,6 +1425,13 @@ namespace winrt::NativeScript::Mason::implementation
         namespace sk = mason_style_keys;
         m_hasColor = u8(sk::kFontColorState) != 0;
         if (m_hasColor) m_color = u32(sk::kFontColor);
+        // A disabled control fades its text unless its own CSS colors it.
+        if (!m_enabled && u8(sk::kFontColorState) != 1)
+        {
+            const uint32_t color = m_hasColor ? m_color : 0xFF000000;
+            m_color = ((color >> 24) * 2 / 5) << 24 | (color & 0x00FFFFFF);
+            m_hasColor = true;
+        }
         // Font size in dip, or with type 1 a % of the parent's (em is stored that way too).
         m_fontSizePercent = 0;
         if (u8(sk::kFontSizeState))
@@ -2493,6 +2511,8 @@ namespace winrt::NativeScript::Mason::implementation
 
         const float fontSize = static_cast<float>(ScaledFontSize(OwnFontSize() > 0.0 ? OwnFontSize() : 14.0));
         const float line = FirstLineHeight();
+        auto* itemNode = winrt::get_self<implementation::Node>(m_listItem ? m_node : MarkedItem().as<nsm::IMasonElement>().Node());
+        const bool rtl = mason_node_get_direction(itemNode->MasonPtr(), itemNode->NodePtr()) != 0;
         const std::wstring label = type >= 5 ? MarkerText(type, index) : std::wstring{};
         const float boxW = fontSize * (std::max)(3.0f, 0.8f * label.size() + 0.4f);
         const float boxH = (std::max)(line, fontSize * 1.4f);
@@ -2506,19 +2526,19 @@ namespace winrt::NativeScript::Mason::implementation
             clear();
             return;
         }
-        struct Key { uint8_t type; int32_t index; uint32_t color; float fontSize; float boxH; float scale; } key{ type, type >= 5 ? index : 0, color, fontSize, boxH, scale };
+        struct Key { uint32_t type; int32_t index; uint32_t color; float fontSize; float boxH; float scale; uint32_t rtl; } key{ type, type >= 5 ? index : 0, color, fontSize, boxH, scale, rtl };
         const std::string k = mason_mask::KeyOf('L', key);
         if (k != m_markerKey)
         {
             const float pxW = std::ceil(boxW * scale), pxH = std::ceil(boxH * scale), pxFont = fontSize * scale;
             auto brush = mason_mask::PaintedBrush(*device, k, pxW, pxH,
-                [type, label, color, pxFont](ID2D1DeviceContext* context, float w, float h)
+                [type, label, color, pxFont, rtl](ID2D1DeviceContext* context, float w, float h)
                 {
                     winrt::com_ptr<ID2D1SolidColorBrush> paint;
                     context->CreateSolidColorBrush(mason_mask::Color(color), paint.put());
                     const float size = pxFont * 0.35f;
                     const float cy = h * 0.5f;
-                    const float cx = w - size * 0.5f;
+                    const float cx = rtl ? size * 0.5f : w - size * 0.5f;
                     if (type == 2) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size * 0.5f, size * 0.5f), paint.get());
                     else if (type == 3) context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size * 0.5f, size * 0.5f), paint.get(), (std::max)(1.0f, pxFont * 0.08f));
                     else if (type == 4) context->FillRectangle(D2D1::RectF(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f), paint.get());
@@ -2529,6 +2549,7 @@ namespace winrt::NativeScript::Mason::implementation
                         if (!factory || FAILED(factory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                             DWRITE_FONT_STRETCH_NORMAL, pxFont, L"en-us", format.put()))) return;
                         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                        if (rtl) format->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
                         format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                         const std::wstring text = label.empty() ? std::wstring(L"\u2022") : label;
                         context->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format.get(), D2D1::RectF(0, 0, w, h), paint.get());
@@ -2574,10 +2595,10 @@ namespace winrt::NativeScript::Mason::implementation
         if (!m_listItem)
         {
             // The boxes around it are still being arranged: their slots aren't set yet.
-            auto item = MarkedItem().as<nsm::IMasonElement>().Node();
-            indent = winrt::get_self<implementation::Node>(m_node)->ArrangeX - winrt::get_self<implementation::Node>(item)->ArrangeX;
+            indent = winrt::get_self<implementation::Node>(m_node)->ArrangeX - itemNode->ArrangeX;
         }
-        m_marker.Offset({ -indent - gap - boxW, top + (lead->FirstLineHeight() - boxH) * 0.5f, 0.0f });
+        const float x = rtl ? (m_listItem ? finalSize.Width : itemNode->LayoutWidth()) - indent + gap : -indent - gap - boxW;
+        m_marker.Offset({ x, top + (lead->FirstLineHeight() - boxH) * 0.5f, 0.0f });
     }
 
     Size Text::ArrangeOverride(Size const& finalSize)
@@ -2916,6 +2937,7 @@ namespace winrt::NativeScript::Mason::implementation
                 rect.Height += static_cast<float>(m.Top + m.Bottom);
             }
             child.Arrange(rect);
+            if (auto placed = child.try_as<nsm::IMasonElement>()) mason_space::Place(child, placed.Node(), rect.Width, rect.Height);
         }
     }
 
@@ -3097,19 +3119,35 @@ namespace winrt::NativeScript::Mason::implementation
 
     Rect Text::InlineBounds(nsm::Text const& text)
     {
-        Rect bounds{};
+        auto rects = InlineRects(text);
+        if (rects.empty()) return {};
+        Rect bounds = rects.front();
+        for (auto const& rect : rects) bounds = mux::RectHelper::Union(bounds, rect);
+        return bounds;
+    }
+
+    std::vector<Rect> Text::InlineRects(nsm::Text const& text)
+    {
+        std::vector<Rect> rects;
         IDWriteTextLayout* layout = m_direct && m_drawnValid ? m_measureCache->layout.get() : nullptr;
-        if (!layout) return bounds;
+        if (!layout) return rects;
         auto lines = DrawnLines();
         if (!lines) ConfigureDrawn(layout);
-        bool any = false;
+        const bool vertical = m_frame.vertical != 0;
         auto add = [&](IDWriteTextLayout* from, uint32_t start, uint32_t length, float x, float y)
         {
             for (auto const& r : mason_atlas::RangeRects(from, start, length))
             {
                 const Rect rect = FromLayout(x + r.left, y + r.top, r.width, r.height);
-                bounds = any ? mux::RectHelper::Union(bounds, rect) : rect;
-                any = true;
+                // Parts of one line overlap across it by more than half of the thinner.
+                auto across = [&](Rect const& a, Rect const& b)
+                {
+                    const float from = vertical ? (std::max)(a.X, b.X) : (std::max)(a.Y, b.Y);
+                    const float to = vertical ? (std::min)(a.X + a.Width, b.X + b.Width) : (std::min)(a.Y + a.Height, b.Y + b.Height);
+                    return to - from > (std::min)(vertical ? a.Width : a.Height, vertical ? b.Width : b.Height) / 2.0f;
+                };
+                if (!rects.empty() && across(rects.back(), rect)) rects.back() = mux::RectHelper::Union(rects.back(), rect);
+                else rects.push_back(rect);
             }
         };
         for (auto const& piece : m_pieces)
@@ -3131,7 +3169,7 @@ namespace winrt::NativeScript::Mason::implementation
                 if (line.layout && from < to) add(line.layout.get(), from - line.start, to - from, line.x, line.y);
             }
         }
-        return bounds;
+        return rects;
     }
 
     winrt::Windows::Foundation::IInspectable Text::InlineElementOf(winrt::Windows::Foundation::IInspectable const& child) const

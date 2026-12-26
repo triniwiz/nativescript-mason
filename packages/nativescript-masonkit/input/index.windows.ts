@@ -1,5 +1,6 @@
 import { Color, CSSType, fontInternalProperty } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base/editable-text-base-common';
+import { isEnabledProperty } from '@nativescript/core/ui/core/view';
 import { ViewBase, windowsFontSource } from '../common';
 import { acceptProperty, appearanceProperty, defaultValueProperty, defineOwnValueProperty, getCheckedProperty, getValueProperty, InputAppearance, InputElementBase, multipleProperty, setCheckedProperty, setValueProperty, placeholderProperty, syncCheckedPseudoClass, typeProperty } from './common';
 import { masonDelegate, masonEngine } from '../panel-helpers';
@@ -207,6 +208,10 @@ export class Input extends InputElementBase {
 
   [multipleProperty.setNative](value) {
     if (this._view) this._view.Multiple = !!value;
+  }
+
+  [isEnabledProperty.setNative](value: boolean) {
+    masonEngine().SetDisabled?.(this._view, !value);
   }
 
   [acceptProperty.setNative](value) {

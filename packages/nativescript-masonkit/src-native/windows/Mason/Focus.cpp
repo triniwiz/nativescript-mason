@@ -3,7 +3,9 @@
 #include "Event.h"
 #include "Events.h"
 #include "FormEvents.h"
+#include "Input.h"
 #include "Text.h"
+#include "TextArea.h"
 #include "View.h"
 #include "VisualApply.h"
 #include <memory>
@@ -31,6 +33,7 @@ namespace
         winrt::weak_ref<mux::UIElement> element;
         int32_t tabIndex{ mason_focus::Unset };
         bool ring{ true };
+        bool disabled{ false };
     };
 
     // Whether the last input was a key, which is what makes a focus :focus-visible.
@@ -130,6 +133,7 @@ namespace
 
     bool CanFocus(mux::UIElement const& element)
     {
+        if (mason_focus::IsDisabled(element)) return false;
         if (TabIndexOf(element) != mason_focus::Unset || IsInput(element) || IsSummary(element)) return true;
         auto text = element.try_as<nsm::Text>();
         return text && text.IsButton();
@@ -466,6 +470,24 @@ namespace mason_focus
     {
         if (!element) return;
         Ensure(element).tabIndex = value;
+        Sync(element);
+    }
+
+    bool IsDisabled(winrt::Windows::Foundation::IInspectable const& element)
+    {
+        auto ui = element ? element.try_as<mux::UIElement>() : nullptr;
+        auto* state = ui ? Find(ui) : nullptr;
+        return state && state->disabled;
+    }
+
+    void SetDisabled(mux::UIElement const& element, bool disabled)
+    {
+        if (!element || IsDisabled(element) == disabled) return;
+        if (disabled) Blur(element);
+        Ensure(element).disabled = disabled;
+        if (auto input = element.try_as<nsm::Input>()) winrt::get_self<nsm::implementation::Input>(input)->Enable(!disabled);
+        else if (auto area = element.try_as<nsm::TextArea>()) winrt::get_self<nsm::implementation::TextArea>(area)->Enable(!disabled);
+        else if (auto text = element.try_as<nsm::Text>()) winrt::get_self<nsm::implementation::Text>(text)->Enable(!disabled);
         Sync(element);
     }
 

@@ -1,10 +1,12 @@
 import { Color, CSSType, fontInternalProperty } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base/editable-text-base-common';
+import { isEnabledProperty } from '@nativescript/core/ui/core/view';
 import { ViewBase, windowsFontSource } from '../common';
 import { TextAreaBase, rowsProperty, colsProperty, maxLengthProperty } from './common';
 import { defaultValueProperty, defineOwnValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
 import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
+import { masonEngine } from '../panel-helpers';
 import { Style } from '../style';
 import { applyUaCss, CONTROL_BORDER, controlStyle } from '../ua-styles';
 
@@ -56,6 +58,10 @@ export class TextArea extends TextAreaBase {
 
   [placeholderProperty.setNative](value) {
     if (this._view) this._view.Placeholder = value ?? '';
+  }
+
+  [isEnabledProperty.setNative](value: boolean) {
+    masonEngine().SetDisabled?.(this._view, !value);
   }
 
   [rowsProperty.setNative](value) {

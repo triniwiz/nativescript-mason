@@ -35,6 +35,17 @@ namespace winrt::NativeScript::Mason::implementation
         void Multiple(bool value) { m_multiple = value; }
         hstring Accept() const { return m_accept; }
         void Accept(hstring const& value) { m_accept = value; }
+        bool ReadOnly() const noexcept { return m_readOnly; }
+        void ReadOnly(bool value);
+        int32_t MaxLength() const noexcept { return m_maxLength; }
+        void MaxLength(int32_t value);
+        void SetBounds(hstring const& min, hstring const& max, hstring const& step);
+        hstring Options() const { return m_options; }
+        void Options(hstring const& value);
+        int32_t SelectedIndex() const noexcept { return m_selected; }
+        void SelectedIndex(int32_t value);
+        void ActivateControl();
+        void Enable(bool value);
         void SetPlaceholderColor(uint32_t argb);
         void ClearPlaceholderColor();
         void SetTextShadow(hstring const& shadows, uint32_t currentColor, float em, float rem);
@@ -50,6 +61,10 @@ namespace winrt::NativeScript::Mason::implementation
         void ApplyValue(hstring const& value);
         void ApplyChecked();
         void ApplyAppearance();
+        void ApplyLimits();
+        void FillMenu();
+        void ShowSelected();
+        void PressAround(winrt::xaml::Input::PointerRoutedEventArgs const& args);
         bool Bare() const;
         void ApplyPlaceholder(hstring const& value);
         void ApplyPlaceholderColor();
@@ -78,6 +93,14 @@ namespace winrt::NativeScript::Mason::implementation
         hstring m_placeholder;
         bool m_multiple{ false };
         hstring m_accept;
+        bool m_readOnly{ false };
+        bool m_enabled{ true };
+        int32_t m_maxLength{ -1 };
+        hstring m_min;
+        hstring m_max;
+        hstring m_step;
+        hstring m_options;
+        int32_t m_selected{ -1 };
         hstring m_fontFamily;
         std::shared_ptr<mason_form::Events> m_events;
         mason_form::TextStyle m_textApplied;

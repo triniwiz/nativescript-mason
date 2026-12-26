@@ -16,6 +16,7 @@ namespace NativeScript.Mason
         Int32 Rows;
         Int32 Cols;
         Int32 MaxLength;
+        Boolean ReadOnly;
         void SetFontFamily(String families);
         void SetPlaceholderColor(UInt32 argb);
         void ClearPlaceholderColor();

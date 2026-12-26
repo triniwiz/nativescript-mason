@@ -8,6 +8,7 @@
 #include "PanelCore.h"
 #include "Events.h"
 #include "Focus.h"
+#include "Geometry.h"
 #include "Hover.h"
 #include "Viewport.h"
 #include <winrt/Windows.Storage.Streams.h>
@@ -201,6 +202,11 @@ namespace winrt::NativeScript::Mason::implementation
         mason_events::SetPointerEvents(element, value);
     }
 
+    void Mason::SetDisabled(winrt::xaml::UIElement const& element, bool disabled)
+    {
+        mason_focus::SetDisabled(element, disabled);
+    }
+
     void Mason::SetTabIndex(winrt::xaml::UIElement const& element, int32_t value)
     {
         mason_focus::SetTabIndex(element, value);
@@ -311,6 +317,21 @@ namespace winrt::NativeScript::Mason::implementation
     void Mason::ScrollTo(winrt::xaml::UIElement const& element, double left, double top, bool smooth)
     {
         mason_scroll::ScrollTo(element, left, top, smooth);
+    }
+
+    void Mason::ScrollRelative(winrt::xaml::UIElement const& element, double left, double top, bool smooth)
+    {
+        mason_scroll::ScrollTo(element, left, top, smooth, true);
+    }
+
+    hstring Mason::ClientRects(winrt::xaml::UIElement const& element)
+    {
+        return to_hstring(mason_geometry::ClientRects(element));
+    }
+
+    hstring Mason::OffsetBox(winrt::xaml::UIElement const& element, winrt::xaml::UIElement const& ancestor)
+    {
+        return to_hstring(mason_geometry::OffsetBox(element, ancestor));
     }
 
     void Mason::ScrollIntoView(winrt::xaml::UIElement const& element, int32_t block, int32_t inlineMode, bool smooth)

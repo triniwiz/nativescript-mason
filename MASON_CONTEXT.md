@@ -1122,6 +1122,10 @@ Per platform:
   points without dividing by w, which `space::picked_point` puts right in
   `contains`. The software renderer paints 3D nodes pink: it gets the flat map
   that agrees at the middle of the box.
+- **Windows** (`Space.h`): the map embedded in a `Matrix3DProjection` on
+  `UIElement.Projection`, which XAML also hit tests through; depth goes into
+  `Canvas.ZIndex`. `TransformToVisual` leaves projections out, so client rects use
+  `mason_space::InWindow`.
 - Core's own `css:perspective` can't be redefined, so a stylesheet's `perspective`
   reaches Mason through a shorthand onto `-mason-perspective`.
 

@@ -40,6 +40,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         static winrt::NativeScript::Mason::Text CreateButton();
         bool IsButton() const { return m_isButton; }
+        void Enable(bool value);
         bool DimsWhenPressed() const { return m_dimsWhenPressed; }
         void DimsWhenPressed(bool value) { m_dimsWhenPressed = value; }
         // What takes this element's focus: itself, its inline stop, or on UWP a button's proxy.
@@ -117,6 +118,8 @@ namespace winrt::NativeScript::Mason::implementation
         void SyncStops();
         winrt::NativeScript::Mason::InlineStop Stop() const { return m_stop; }
         winrt::Windows::Foundation::Rect InlineBounds(winrt::NativeScript::Mason::Text const& text);
+        // A rectangle for each line of it.
+        std::vector<winrt::Windows::Foundation::Rect> InlineRects(winrt::NativeScript::Mason::Text const& text);
         winrt::Windows::Foundation::IInspectable InlineElementAt(winrt::Windows::Foundation::Point const& point);
 
         struct InlineItem
@@ -337,6 +340,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         std::vector<BuiltRun> m_builtRuns;
         bool m_isButton{ false };
+        bool m_enabled{ true };
         bool m_pressed{ false };
         bool m_dimsWhenPressed{ true };
         winrt::event<winrt::xaml::RoutedEventHandler> m_invoked;

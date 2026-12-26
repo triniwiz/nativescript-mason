@@ -1,10 +1,11 @@
 import { CSSType, GestureTypes } from '@nativescript/core';
+import { isEnabledProperty } from '@nativescript/core/ui/core/view';
 import { ButtonBase, ViewBase } from '../common';
 import { Style } from '../style';
 import { applyUaCss, BUTTON_STYLE } from '../ua-styles';
 import { Tree } from '../tree';
 import { style_, isText_, isMasonView_, native_ } from '../symbols';
-import { masonDelegate } from '../panel-helpers';
+import { masonDelegate, masonEngine } from '../panel-helpers';
 import { XAML_NS } from '../winui';
 
 // Buttons don't inherit the font size.
@@ -42,6 +43,10 @@ export class Button extends ButtonBase {
 
   createNativeView() {
     return this._view;
+  }
+
+  [isEnabledProperty.setNative](value: boolean) {
+    masonEngine().SetDisabled?.(this._view, !value);
   }
 
   private _invoked: unknown;
