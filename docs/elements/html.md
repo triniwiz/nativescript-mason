@@ -33,6 +33,8 @@ All are `display: block` with no default margins or padding: the tag only carrie
 
 `h1`-`h6`, `p`, `blockquote`, `pre`. Block-level text elements with browser margins, see [Default styles](#default-styles).
 
+On iOS and Android, screen readers announce `h1`-`h6` as headings, so people can jump between them.
+
 ## Phrasing elements
 
 Inline text elements. They differ only in their default styles:

@@ -435,6 +435,7 @@ public struct UIAccessibilityTraits: OptionSet, Sendable {
     if contains(.link) { return .link }
     if contains(.button) { return .button }
     if contains(.image) { return .image }
+    if contains(.header) { return NSAccessibility.Role(rawValue: "AXHeading") }
     return .staticText
   }
 }
