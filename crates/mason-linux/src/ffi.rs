@@ -148,6 +148,9 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
         viewport.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
         viewport.set_hscroll_policy(gtk::ScrollablePolicy::Minimum);
     }
+    if let Some(el) = content.downcast_ref::<Element>() {
+        crate::scroll::watch_wheel(&scrolled, el);
+    }
     let weak = content.downgrade();
     scrolled.vadjustment().connect_value_changed(move |_| {
         if let Some(content) = weak.upgrade() {

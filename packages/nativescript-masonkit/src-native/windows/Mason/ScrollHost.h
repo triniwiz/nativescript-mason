@@ -353,6 +353,34 @@ namespace mason_scroll
 
     inline constexpr std::chrono::milliseconds kSettleDelay{ 150 };
 
+    // Where the element stood when a mouse wheel started to move it, and when the wheel last turned.
+    struct WheelStart
+    {
+        double x{ 0 }, y{ 0 };
+        uint64_t last{ 0 };
+    };
+
+    inline std::unordered_map<void*, WheelStart>& WheelStarts()
+    {
+        thread_local std::unordered_map<void*, WheelStart> starts;
+        return starts;
+    }
+
+    // A notch is often less than half an item, so it snaps the way the wheel turned, not to the nearest item.
+    inline void NoteWheel(muxc::ScrollViewer const& sv, int32_t delta)
+    {
+        if (delta % WHEEL_DELTA != 0 || !Snaps(NodeOf(sv))) return;
+        const uint64_t now = GetTickCount64();
+        auto [it, added] = WheelStarts().try_emplace(IdentityOf(sv));
+        if (added || now - it->second.last > 1000)
+        {
+            const Range range = RangeOf(sv);
+            it->second.x = range.x;
+            it->second.y = range.y;
+        }
+        it->second.last = now;
+    }
+
     // Goes to the snap position the user's scroll ended near, once nothing has moved it for a moment.
     inline void SettleLater(muxc::ScrollViewer const& sv)
     {
@@ -373,7 +401,15 @@ namespace mason_scroll
                 if (!sv || QueuedOffsets().contains(key)) return;
                 const Range range = RangeOf(sv);
                 double x = range.x, y = range.y;
-                if (!Rest(sv, range, x, y, false)) return;
+                Range from = range;
+                auto wheel = WheelStarts().extract(key);
+                const bool turned = !wheel.empty() && (std::abs(x - wheel.mapped().x) > 0.5 || std::abs(y - wheel.mapped().y) > 0.5);
+                if (turned)
+                {
+                    from.x = wheel.mapped().x;
+                    from.y = wheel.mapped().y;
+                }
+                if (!Rest(sv, from, x, y, turned)) return;
                 if (std::abs(x - range.x) < 0.5 && std::abs(y - range.y) < 0.5) return;
                 ChangeTo(sv, range.Left(x), y, true);
             });
@@ -416,6 +452,11 @@ namespace mason_scroll
             bool ended{ false };
         };
         auto state = std::make_shared<Queued>();
+        sv.AddHandler(mux::UIElement::PointerWheelChangedEvent(), winrt::box_value(mux::Input::PointerEventHandler([](winrt::Windows::Foundation::IInspectable const& sender, mux::Input::PointerRoutedEventArgs const& args)
+        {
+            auto sv = sender.as<muxc::ScrollViewer>();
+            NoteWheel(sv, args.GetCurrentPoint(sv).Properties().MouseWheelDelta());
+        })), true);
         sv.ViewChanged([state](winrt::Windows::Foundation::IInspectable const& sender, muxc::ScrollViewerViewChangedEventArgs const& args)
         {
             if (!args.IsIntermediate())

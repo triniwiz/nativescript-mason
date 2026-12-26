@@ -75,6 +75,8 @@ mod imp {
         pub motion: Cell<(u32, bool)>,
         /// Counts the steps that put off settling on a snap position, and whether one still does.
         pub idle: Cell<(u32, bool)>,
+        /// Where the element stood when a mouse wheel started to move it.
+        pub wheel_start: Cell<Option<(f64, f64)>>,
         /// Size of the last allocation, and whether a `mason:layout` is queued for it.
         pub allocated: Cell<(i32, i32)>,
         pub layout_pending: Cell<bool>,
@@ -380,6 +382,14 @@ impl Element {
 
     pub fn set_idle(&self, turn: u32, waiting: bool) {
         self.imp().idle.set((turn, waiting));
+    }
+
+    pub fn wheel_start(&self) -> Option<(f64, f64)> {
+        self.imp().wheel_start.get()
+    }
+
+    pub fn set_wheel_start(&self, at: Option<(f64, f64)>) {
+        self.imp().wheel_start.set(at);
     }
 
     pub fn scroll_state(&self) -> std::cell::Ref<'_, Option<crate::scroll::ScrollState>> {
