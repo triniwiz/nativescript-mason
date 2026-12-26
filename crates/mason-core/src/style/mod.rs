@@ -678,7 +678,8 @@ pub enum StyleKeys {
 
     GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
     FIT_TOLERANCE_TYPE = 415,   // 0 normal (1em), 1 length, 2 percent, 3 infinite
-    // 416-418 free.
+    STACKING = 416, // STACKING_* bits
+    // 417-418 free.
     FONT_VARIANT_NUMERIC = 419, // bitmask
     FONT_VARIANT_NUMERIC_STATE = 420,
 

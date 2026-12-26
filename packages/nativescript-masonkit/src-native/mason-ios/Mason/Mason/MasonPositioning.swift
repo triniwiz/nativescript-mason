@@ -77,9 +77,10 @@ enum MasonPositioning {
         node.fixedOriginalSuperview = view.superview
       }
       host.addSubview(view)
-      if hasAncestor(node, where: { $0.hasClickGesture }) { (view as? MasonEventTarget)?.ensureClickGesture() }
+      lifted(node, view)
     }
     host.bringSubviewToFront(view)
+    node.isLifted = false
     node.fixedRootOrigin = frame.origin
     fixedViews.add(view)
     let offset = origin(of: rootView, in: host)
@@ -87,7 +88,13 @@ enum MasonPositioning {
     frame.origin.y += offset.y
   }
 
-  // Views placed by applyFixed, so rootDidMove can find them.
+  /// `view` now lives outside its tree parent.
+  static func lifted(_ node: MasonNode, _ view: UIView) {
+    fixedViews.add(view)
+    if hasAncestor(node, where: { $0.hasClickGesture }) { (view as? MasonEventTarget)?.ensureClickGesture() }
+  }
+
+  // Views living outside their tree parent.
   private static let fixedViews = NSHashTable<UIView>.weakObjects()
 
   // The host keeps its place when the root moves (e.g. NativeScript lays the page
@@ -151,16 +158,19 @@ enum MasonPositioning {
     }
   }
 
-  // Undoes applyFixed once a node stops being fixed.
+  // Puts a box that is no longer fixed or lifted back in its parent.
   static func clearPositioning(node: MasonNode, view: UIView) {
     node.stickyScrollHost = nil
+    node.isLifted = false
     if fixedViews.count > 0 { fixedViews.remove(view) }
     if let original = node.fixedOriginalSuperview {
       node.fixedOriginalSuperview = nil
       if view.superview !== original {
         let siblings = node.layoutParent?.children.prefix { $0 !== node } ?? []
         let before = siblings.last { $0.view?.superview === original }?.view
-        if let before { original.insertSubview(view, aboveSubview: before) } else { original.insertSubview(view, at: 0) }
+        MasonStacking.moving {
+          if let before { original.insertSubview(view, aboveSubview: before) } else { original.insertSubview(view, at: 0) }
+        }
       }
     }
   }
@@ -200,7 +210,7 @@ enum MasonPositioning {
     let delta = stickyDelta(node: node, host: host)
     frame.origin.x += delta.x
     frame.origin.y += delta.y
-    updateEngagement(node: node, view: view, delta: delta)
+    node.isStickyEngaged = delta != .zero
   }
 
   // Called on scroll: recomputes every registered sticky descendant's offset.
@@ -214,7 +224,7 @@ enum MasonPositioning {
       if view.frame.origin != newOrigin {
         view.frame.origin = newOrigin
       }
-      updateEngagement(node: node, view: view, delta: delta)
+      node.isStickyEngaged = delta != .zero
     }
   }
 
@@ -229,15 +239,5 @@ enum MasonPositioning {
                                 Float(natural.x * scale), Float(natural.y * scale),
                                 Float(offset.x * scale), Float(offset.y * scale), nil, &by)
     return CGPoint(x: CGFloat(by[0]) / scale, y: CGFloat(by[1]) / scale)
-  }
-
-  private static func updateEngagement(node: MasonNode, view: UIView, delta: CGPoint) {
-    let engaged = delta.x != 0 || delta.y != 0
-    if engaged != node.isStickyEngaged {
-      node.isStickyEngaged = engaged
-      if engaged, let superview = view.superview {
-        superview.bringSubviewToFront(view)
-      }
-    }
   }
 }

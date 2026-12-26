@@ -42,6 +42,7 @@ import {
   heightProperty,
   lineHeightProperty,
   letterSpacingProperty,
+  zIndexProperty,
 } from '@nativescript/core';
 import { Display, Overflow, Length, Gap, LengthAuto, Position, BoxSizing, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, AlignContent, VerticalAlign, Float, Clear } from '.';
 import type { TextBase, ViewBase } from './common';
@@ -706,6 +707,26 @@ export const orderProperty = new CssProperty<Style, number>({
   },
 });
 registerAlongsideCore(orderProperty);
+
+zIndexProperty.overrideHandlers({
+  name: 'zIndex',
+  cssName: 'z-index',
+  // Undefined is `auto`, which core's own views have no value for.
+  valueConverter(this: Style, value: string) {
+    if (!isMasonView(this)) return parseFloat(value) || 0;
+    return /^\s*[+-]?\d+\s*$/.test(value) ? parseInt(value, 10) : undefined;
+  },
+} as any);
+
+export const isolationProperty = new CssProperty<Style, 'auto' | 'isolate'>({
+  name: 'isolation',
+  cssName: 'isolation',
+  defaultValue: 'auto',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) view.isolation = newValue;
+  },
+});
 
 export const marginProperty = new CssProperty<Style, string>({
   name: 'margin',
@@ -2897,6 +2918,7 @@ touchActionProperty.register(Style);
 pointerEventsProperty.register(Style);
 cursorProperty.register(Style);
 userSelectProperty.register(Style);
+isolationProperty.register(Style);
 webkitUserSelectProperty.register(Style);
 textJustifyProperty.register(Style);
 textDecorationThicknessProperty.register(Style);

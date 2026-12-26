@@ -4,7 +4,7 @@
 
 use super::background::parse_with;
 use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
-use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS};
+use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS, STACKING_ISOLATE, STACKING_Z_INDEX};
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::scroll_snap;
@@ -161,6 +161,11 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
         _ => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
     })
+}
+
+fn set_stacking(buf: &mut [u8], bit: i8, on: bool) {
+    let bits = &mut buf[K::STACKING as usize];
+    *bits = if on { *bits | bit as u8 } else { *bits & !(bit as u8) };
 }
 
 fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
@@ -522,8 +527,14 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::ASPECT_RATIO)
         }
         "z-index" => {
-            let z = or_ignore!(v.parse::<i32>().ok());
-            put_u32(buf, K::Z_INDEX, z as u32);
+            let z = if v.eq_ignore_ascii_case("auto") { None } else { Some(or_ignore!(v.parse::<i32>().ok())) };
+            put_u32(buf, K::Z_INDEX, z.unwrap_or(0) as u32);
+            set_stacking(buf, STACKING_Z_INDEX, z.is_some());
+            done(StateKeys::Z_INDEX)
+        }
+        "isolation" => {
+            let isolate = or_ignore!(keyword(v, &[("auto", 0), ("isolate", 1)]));
+            set_stacking(buf, STACKING_ISOLATE, isolate != 0);
             done(StateKeys::Z_INDEX)
         }
         "order" => {
@@ -886,6 +897,7 @@ mod tests {
         assert_eq!((f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize]), (1.4, 0));
         assert_eq!(buf[K::TEXT_ALIGN as usize], 3);
         assert_eq!(u32::from_le_bytes(buf[K::Z_INDEX as usize..][..4].try_into().unwrap()), 3);
+        assert_eq!(buf[K::STACKING as usize], STACKING_Z_INDEX as u8);
         assert_eq!(a.rest, vec![("background".to_string(), "red".to_string()), ("font-family".to_string(), "serif".to_string())]);
         let expected = StateKeys::DISPLAY | StateKeys::DISPLAY_MODE | StateKeys::FLEX_GROW | StateKeys::GAP | StateKeys::SIZE | StateKeys::MAX_SIZE
             | StateKeys::PADDING | StateKeys::FONT_COLOR | StateKeys::FONT_SIZE | StateKeys::FONT_WEIGHT | StateKeys::LINE_HEIGHT | StateKeys::TEXT_ALIGN | StateKeys::Z_INDEX;

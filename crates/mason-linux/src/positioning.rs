@@ -1,11 +1,12 @@
 //! `position: fixed` and `sticky`.
 //!
-//! A fixed box is a child of the outermost Mason element, over everything in it, and a `StandIn`
-//! keeps its place where it was written. Core lays it out from that place, against the root.
+//! A fixed box is a child of the outermost Mason element and a `StandIn` keeps its place where it
+//! was written. Core lays it out from that place, against the root. Boxes lifted for their
+//! `z-index` work the same way, see `stacking`.
 
 use crate::element::{element_of, foreign_leaf, Element};
 use crate::engine::{self, mason, StyleView};
-use crate::{content, events, scroll};
+use crate::{content, events, scroll, stacking};
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -85,9 +86,18 @@ impl StandIn {
         self.imp().widget.upgrade()
     }
 
-    /// The outermost element of the tree this is in.
+    /// The element, when it is lifted for its `z-index` and not fixed.
+    fn stacked(&self) -> Option<Element> {
+        let widget = self.widget()?;
+        element_of(&widget).filter(|_| !is_fixed(&widget))
+    }
+
+    /// The element it is painted in: the outermost one for a fixed box.
     fn host(&self) -> Option<Element> {
         self.root()?;
+        if let Some(el) = self.stacked() {
+            return stacking::host(&el);
+        }
         let mut host = None;
         let mut at = self.parent();
         while let Some(w) = at {
@@ -118,6 +128,9 @@ impl StandIn {
 
     /// Whether a line of text around it has the box it is in as a tree of its own.
     fn is_in_line(&self) -> bool {
+        if self.stacked().is_some() {
+            return false;
+        }
         let mut child: gtk::Widget = self.clone().upcast();
         while let Some(parent) = parent_of(&child) {
             let text = parent.downcast_ref::<Element>().is_some_and(|el| !el.lays_out_children());
@@ -149,7 +162,7 @@ pub fn parent_of(widget: &gtk::Widget) -> Option<gtk::Widget> {
     }
 }
 
-/// Whether `widget` is a fixed box in the element it is drawn over.
+/// Whether `widget` is held by the element it is painted in rather than by its parent.
 pub fn is_lifted(widget: &gtk::Widget) -> bool {
     stand_in(widget).is_some() && widget.parent().is_some()
 }
@@ -183,13 +196,16 @@ pub fn placed(widget: &gtk::Widget) -> gtk::Widget {
     stand_in(widget).map_or_else(|| widget.clone(), Cast::upcast)
 }
 
-/// Gives a child that became fixed its stand-in, and takes back one that no longer is.
+/// Gives a child painted elsewhere its stand-in, and takes back one that no longer is.
 pub fn sync(widget: &gtk::Widget) {
-    let fixed = is_fixed(widget);
-    if fixed == stand_in(widget).is_some() {
+    let lifted = is_fixed(widget) || stacking::is_lifted(widget);
+    if lifted == stand_in(widget).is_some() {
+        if let (true, Some(stand_in)) = (lifted, stand_in(widget)) {
+            queue(&stand_in);
+        }
         return;
     }
-    if !fixed {
+    if !lifted {
         release(widget);
         return;
     }
@@ -227,7 +243,14 @@ fn queue(stand_in: &StandIn) {
     content::schedule();
 }
 
-/// Moves the fixed boxes whose surroundings changed; whether there were any.
+/// The element `el` paints in may be another one.
+pub fn rehost(el: &Element) {
+    if let Some(stand_in) = stand_in(&scroll::outer(el)) {
+        queue(&stand_in);
+    }
+}
+
+/// Moves the lifted boxes whose surroundings changed; whether there were any.
 pub fn flush() -> bool {
     let pending = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
     for stand_in in pending.iter().filter_map(glib::WeakRef::upgrade) {
@@ -286,10 +309,23 @@ fn lifted_within(el: &Element) -> Vec<Element> {
     out
 }
 
-/// Where a lifted box goes in `host`, which it doesn't scroll with.
-pub fn fixed_at(host: &Element, location: (f32, f32)) -> (f32, f32) {
-    let (x, y) = scroll::viewport_offset(host);
-    (location.0 + x, location.1 + y)
+/// Where a lifted box goes in `host`. A fixed one doesn't scroll with it.
+pub fn lifted_at(host: &Element, widget: &gtk::Widget, location: (f32, f32)) -> (f32, f32) {
+    if is_fixed(widget) {
+        let (x, y) = scroll::viewport_offset(host);
+        return (location.0 + x, location.1 + y);
+    }
+    let (ox, oy) = scroll::offset(host);
+    let (mut x, mut y) = (location.0 - ox, location.1 - oy);
+    let mut at = parent_of(widget);
+    while let Some(parent) = at.filter(|w| w != host.upcast_ref::<gtk::Widget>()) {
+        at = parent_of(&parent);
+        if let Some(outer) = &at {
+            let (dx, dy) = crate::geometry::position(&parent, outer);
+            (x, y) = (x + dx, y + dy);
+        }
+    }
+    (x, y)
 }
 
 pub fn is_shown(widget: &gtk::Widget) -> bool {
@@ -298,11 +334,6 @@ pub fn is_shown(widget: &gtk::Widget) -> bool {
 
 pub fn shift(el: &Element) -> (f32, f32) {
     el.imp().position.shift.get()
-}
-
-/// Whether scrolling has moved a sticky box off its place.
-pub fn is_held(el: &Element) -> bool {
-    shift(el) != (0.0, 0.0)
 }
 
 fn is_scroller(el: &Element) -> bool {

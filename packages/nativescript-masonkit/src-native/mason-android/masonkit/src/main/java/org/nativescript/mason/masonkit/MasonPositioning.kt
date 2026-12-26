@@ -91,14 +91,20 @@ internal object MasonPositioning {
       }
       take(view)
       host.addView(view)
-      fixedNodes.add(node)
-      if (generateSequence(node.parent) { it.parent }.any { it.hasNativeClickDispatch }) (view as? Element)?.ensureNativeClickDispatch()
+      node.isLifted = false
+      lifted(node, view)
     } else {
       host.bringChildToFront(view)
     }
     syncShown(node, view)
     val (originX, originY) = accumulateOrigin(rootView.left, rootView.top, rootView, host)
     return (originX + x) to (originY + y)
+  }
+
+  /** [view] now lives outside its tree parent. */
+  fun lifted(node: Node, view: View) {
+    fixedNodes.add(node)
+    if (generateSequence(node.parent) { it.parent }.any { it.hasNativeClickDispatch }) (view as? Element)?.ensureNativeClickDispatch()
   }
 
   /** Where a fixed box drawn in the overlay sits in the root element, or null for any other box. */
@@ -111,7 +117,7 @@ internal object MasonPositioning {
   }
 
   // Takes the view alone: its node stays where it is in the layout tree.
-  private fun take(view: View) {
+  fun take(view: View) {
     val parent = (view.parent as? Element)?.node
     if (parent == null) NodeUtils.detachNow(view) else parent.suppressChildOperations { NodeUtils.detachNow(view) }
   }
@@ -161,9 +167,10 @@ internal object MasonPositioning {
     node.fixedFollowsParent = listener
   }
 
-  // Undoes applyFixed once a node stops being fixed.
+  // Puts a box that is no longer fixed or lifted back in its parent.
   fun clearPositioning(node: Node, view: View) {
     node.stickyScrollHost = null
+    node.isLifted = false
     val original = node.fixedOriginalParent
     if (original != null) {
       fixedNodes.remove(node)
@@ -172,7 +179,9 @@ internal object MasonPositioning {
       node.fixedOriginalParent = null
       if (view.parent !== original) {
         take(view)
-        original.addView(view, indexIn(original, node))
+        val index = indexIn(original, node)
+        val parent = (original as? Element)?.node
+        if (parent == null) original.addView(view, index) else parent.suppressChildOperations { original.addView(view, index) }
       }
     }
   }
@@ -208,7 +217,7 @@ internal object MasonPositioning {
     host.registerSticky(view)
 
     val (dx, dy) = stickyDelta(node, host)
-    updateEngagement(node, view, dx, dy)
+    node.isStickyEngaged = dx != 0 || dy != 0
     return (x + dx) to (y + dy)
   }
 
@@ -224,7 +233,7 @@ internal object MasonPositioning {
       if (view.left != newX || view.top != newY) {
         view.layout(newX, newY, newX + view.width, newY + view.height)
       }
-      updateEngagement(node, view, dx, dy)
+      node.isStickyEngaged = dx != 0 || dy != 0
     }
   }
 
@@ -235,15 +244,5 @@ internal object MasonPositioning {
       node.stickyNaturalX.toFloat(), node.stickyNaturalY.toFloat(), host.scrollX.toFloat(), host.scrollY.toFloat()
     )
     return intBitsToFloat((bits ushr 32).toInt()).roundToInt() to intBitsToFloat(bits.toInt()).roundToInt()
-  }
-
-  private fun updateEngagement(node: Node, view: View, dx: Int, dy: Int) {
-    val engaged = dx != 0 || dy != 0
-    if (engaged != node.isStickyEngaged) {
-      node.isStickyEngaged = engaged
-      if (engaged) {
-        (view.parent as? ViewGroup)?.bringChildToFront(view)
-      }
-    }
   }
 }

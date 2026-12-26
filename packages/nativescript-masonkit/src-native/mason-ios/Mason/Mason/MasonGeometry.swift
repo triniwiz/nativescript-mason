@@ -88,9 +88,11 @@ enum MasonGeometry {
     var at = host
     while at !== ancestor, let parent = at.superview {
       if ancestor == nil && !MasonViewKind.isElement(parent) { break }
-      let origin = origin(of: at)
+      let node = MasonViewKind.element(at)?.node
+      let lifted = node?.isLifted == true ? node?.fixedOriginalSuperview : nil
+      let origin = lifted == nil ? origin(of: at) : node?.liftedOrigin ?? .zero
       box = box.offsetBy(dx: origin.x, dy: origin.y)
-      at = parent
+      at = lifted ?? parent
     }
     if at !== host, let edge = (at as? MasonElement)?.node.computedLayout {
       box = box.offsetBy(dx: -px(edge.borderLeft), dy: -px(edge.borderTop))

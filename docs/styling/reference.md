@@ -63,6 +63,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `inline-size`, `min-inline-size`, `max-inline-size` | as `width`, `min-width`, `max-width` | no | Logical: the width in horizontal text, the height in vertical text | [Box model](/styling/box-model#logical-properties) |
 | `inset` | 1 to 4 values of `top`, `right`, `bottom`, `left` | no | Shorthand | [Positioning](/styling/positioning) |
 | `inset-block`, `inset-inline`, `inset-block-start`, `inset-block-end`, `inset-inline-start`, `inset-inline-end` | as `inset` | no | Logical, follows the writing mode and direction | [Box model](/styling/box-model#logical-properties) |
+| `isolation` | `auto`, `isolate` | no | `isolate` keeps the `z-index` of what is inside to itself | [Positioning](/styling/positioning#stacking-contexts) |
 | `justify-content` | as `align-content` | no | | [Flexbox](/styling/flexbox) |
 | `justify-items` | as `align-items` | no | | [Grid](/styling/grid) |
 | `justify-self` | as `align-self` | no | | [Grid](/styling/grid) |
@@ -113,7 +114,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `white-space` | `normal`, `pre`, `pre-wrap`, `pre-line`, `nowrap`, `break-spaces` | yes | | [Typography](/styling/typography#white-space) |
 | `word-spacing` | `normal`, length, percentage | yes | Android needs Android 10 (API 29) | [Typography](/styling/typography#letter-spacing-and-word-spacing) |
 | `writing-mode` | `horizontal-tb`, `vertical-rl`, `vertical-lr` | yes | Vertical containers lay out their children vertically | [Flow](/styling/flow#writing-modes) |
-| `z-index` | an integer | no | | [Positioning](/styling/positioning) |
+| `z-index` | `auto`, an integer | no | Positioned boxes, flex and grid items | [Positioning](/styling/positioning#stacking-with-z-index) |
 
 ## Not supported
 

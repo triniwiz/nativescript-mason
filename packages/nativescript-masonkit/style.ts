@@ -64,6 +64,8 @@ enum StyleKeys {
   SCROLL_SNAP_BLOCK = 4,
   SCROLL_SNAP_INLINE = 5,
   SCROLL_SNAP_MANDATORY = 16,
+  STACKING_Z_INDEX = 1, // a z-index other than auto
+  STACKING_ISOLATE = 2, // isolation: isolate
 
   DISPLAY = 0,
   POSITION = 1,
@@ -273,7 +275,8 @@ enum StyleKeys {
 
   GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
   FIT_TOLERANCE_TYPE = 415, // 0 normal (1em), 1 length, 2 percent, 3 infinite
-  // 416-418 free.
+  STACKING = 416, // STACKING_* bits
+  // 417-418 free.
   FONT_VARIANT_NUMERIC = 419, // bitmask
   FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -6691,11 +6694,34 @@ export class Style {
     return getInt32(this.style_view, StyleKeys.Z_INDEX);
   }
 
-  set zIndex(value: number) {
-    if (getInt32(this.style_view, StyleKeys.Z_INDEX) === value) return;
+  set zIndex(value: number | undefined) {
+    const auto = value === undefined || Number.isNaN(value);
+    const z = auto ? 0 : value;
+    if (!this.setStacking(StyleKeys.STACKING_Z_INDEX, !auto) && getInt32(this.style_view, StyleKeys.Z_INDEX) === z) return;
     this.prepareMut();
-    setInt32(this.style_view, StyleKeys.Z_INDEX, value);
+    setInt32(this.style_view, StyleKeys.Z_INDEX, z);
     this.commitState(StateKeys.Z_INDEX);
+  }
+
+  get hasZIndex(): boolean {
+    return (getUint8(this.style_view, StyleKeys.STACKING) & StyleKeys.STACKING_Z_INDEX) !== 0;
+  }
+
+  get isolation(): 'auto' | 'isolate' {
+    return getUint8(this.style_view, StyleKeys.STACKING) & StyleKeys.STACKING_ISOLATE ? 'isolate' : 'auto';
+  }
+
+  set isolation(value: 'auto' | 'isolate') {
+    if (this.setStacking(StyleKeys.STACKING_ISOLATE, value === 'isolate')) this.commitState(StateKeys.Z_INDEX);
+  }
+
+  private setStacking(bit: number, on: boolean): boolean {
+    const bits = getUint8(this.style_view, StyleKeys.STACKING);
+    const next = on ? bits | bit : bits & ~bit;
+    if (next === bits) return false;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.STACKING, next);
+    return true;
   }
 
   get float() {
@@ -8067,6 +8093,7 @@ export class Style {
       gridTemplateColumns: this.gridTemplateColumns,
       filter: this.filter,
       zIndex: this.zIndex,
+      isolation: this.isolation,
       backgroundColor: this.backgroundColor,
       objectPosition: this.objectPosition,
       borderStyle: this.borderStyle,

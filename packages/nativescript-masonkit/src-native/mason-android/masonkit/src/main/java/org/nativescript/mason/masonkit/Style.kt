@@ -75,6 +75,8 @@ object StyleKeys {
   const val SCROLL_SNAP_BLOCK: Byte = 4
   const val SCROLL_SNAP_INLINE: Byte = 5
   const val SCROLL_SNAP_MANDATORY: Byte = 16
+  const val STACKING_Z_INDEX: Byte = 1 // a z-index other than auto
+  const val STACKING_ISOLATE: Byte = 2 // isolation: isolate
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -284,7 +286,8 @@ object StyleKeys {
 
   const val GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
   const val FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
-  // 416-418 free.
+  const val STACKING = 416 // STACKING_* bits
+  // 417-418 free.
   const val FONT_VARIANT_NUMERIC = 419 // bitmask
   const val FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -1339,6 +1342,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       values.putInt(StyleKeys.Z_INDEX, value)
+      values.put(StyleKeys.STACKING, (values.get(StyleKeys.STACKING).toInt() or StyleKeys.STACKING_Z_INDEX.toInt()).toByte())
       setOrAppendState(StateKeys.Z_INDEX)
     }
 
@@ -1479,6 +1483,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     val v = node.view as? View ?: return
     val fns = mTransformFns
     if (usesOutline) outlineChanged()
+    MasonStacking.syncOrder(node, v)
 
     if (fns.isEmpty()) {
       applyPivot(v, false)
@@ -4586,9 +4591,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       )
 
       if (zIndex != 0L) {
-        node.parent?.view.let {
-          if (it is org.nativescript.mason.masonkit.View) it.onChildZIndexChanged() else (it as? TextView)?.invalidate()
-        }
+        MasonStacking.zIndexChanged(node)
       }
 
       resetState()
@@ -4610,9 +4613,7 @@ class Style internal constructor(@Transient internal var node: Node) {
         (isDirtyHigh and StateKeys.LAYOUT_MASK.high) != 0L
 
       if (zIndex != 0L) {
-        node.parent?.view.let {
-          if (it is org.nativescript.mason.masonkit.View) it.onChildZIndexChanged() else (it as? TextView)?.invalidate()
-        }
+        MasonStacking.zIndexChanged(node)
       }
 
       // Rust sets its tree hints (floats, order, sizing keywords...) only in a native mark, so this one must not dedup.

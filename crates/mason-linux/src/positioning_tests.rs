@@ -48,7 +48,7 @@ fn top(el: &Element) -> f32 {
     rect(el)[1]
 }
 
-fn spin() {
+pub fn spin() {
     let start = std::time::Instant::now();
     while start.elapsed().as_millis() < 60 {
         glib::MainContext::default().iteration(false);
@@ -188,7 +188,7 @@ fn a_sticky_box_is_held_while_its_parent_is_in_sight() {
         scroll::scroll_to(&list, f64::NAN, 290.0);
         assert_eq!(top(&header), -20.0);
         at(0.0);
-        assert_eq!(section.first_child().as_ref(), Some(header.upcast_ref()));
+        assert_eq!(section.last_child().as_ref(), Some(header.upcast_ref()));
         byte(&header, StyleKeys::POSITION, STATIC);
         assert_eq!(at(100.0), -100.0);
         window.destroy();

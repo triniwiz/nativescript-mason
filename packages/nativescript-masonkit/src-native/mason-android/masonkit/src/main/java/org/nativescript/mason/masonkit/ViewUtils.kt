@@ -171,20 +171,17 @@ class ViewUtils {
     private fun drawChildOutsetShadows(parent: ViewGroup, canvas: Canvas) {
       for (i in 0 until parent.childCount) {
         val child = parent.getChildAt(i)
-        if (child.width <= 0 || child.height <= 0) continue
-        val childStyle = (child as? Element)?.style ?: continue
-        if (!childStyle.hasOutsetBoxShadow() || isMasked(childStyle) || childStyle.isContents) continue
+        if (MasonStacking.orderOf(child) == 0L) drawOutsetShadow(child, canvas)
+      }
+    }
 
-        canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) {
-          childStyle.mBorderRenderer.updateCache(child.width.toFloat(), child.height.toFloat())
-          childStyle.mBoxShadowRenderer.drawOutsetShadows(
-            child,
-            this,
-            child.width.toFloat(),
-            child.height.toFloat(),
-            childStyle.mBorderRenderer,
-          )
-        }
+    fun drawOutsetShadow(child: android.view.View, canvas: Canvas) {
+      if (child.width <= 0 || child.height <= 0) return
+      val style = (child as? Element)?.style ?: return
+      if (!style.hasOutsetBoxShadow() || isMasked(style) || style.isContents) return
+      canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) {
+        style.mBorderRenderer.updateCache(child.width.toFloat(), child.height.toFloat())
+        style.mBoxShadowRenderer.drawOutsetShadows(child, this, child.width.toFloat(), child.height.toFloat(), style.mBorderRenderer)
       }
     }
 

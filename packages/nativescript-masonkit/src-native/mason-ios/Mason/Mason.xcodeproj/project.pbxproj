@@ -11,6 +11,7 @@
 		F0A7E1C2D3B4000100C0DE05 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE06 /* Fonts */; };
 		F0A7E1C2D3B4000100C0DE03 /* NestedSpanFlattenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A7E1C2D3B4000100C0DE04 /* NestedSpanFlattenTests.swift */; };
 		0AE3F6404DEC1D298257A893 /* MasonPositioning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3566126DEDA2AF8CE957357F /* MasonPositioning.swift */; };
+		0AE3F6404DEC1D298257A894 /* MasonStacking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3566126DEDA2AF8CE9573580 /* MasonStacking.swift */; };
 		1AF2FF69B11149D230637010 /* ApplyToViewPerfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5459FF307D3F16D85FCF73 /* ApplyToViewPerfTests.swift */; };
 		1B0E7A11C4F2D6E8A9B3C501 /* InlineBoxAfterTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B0E7A11C4F2D6E8A9B3C502 /* InlineBoxAfterTextTests.swift */; };
 		4DC21EC3531201553DA17260 /* WritableStyleValuesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B55F84D7B17D9CB15F6971C6 /* WritableStyleValuesTests.swift */; };
@@ -39,6 +40,7 @@
 		F1A0B0F04F20000100ABCDEF /* ListStaticItemsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */; };
 		F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */; };
 		F1A0B0E14F20000100ABCDEF /* PositioningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */; };
+		F1A057AC4F20000100ABCDEF /* StackingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A057AC3F20000100ABCDEF /* StackingTests.swift */; };
 		F1A0B0E24F20000100ABCDEF /* OverflowHitTestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */; };
 		F1A0B0E34F20000100ABCDEF /* ButtonAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */; };
 		3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41561339005938EA8646AD34 /* FlexTextElementTests.swift */; };
@@ -198,6 +200,7 @@
 		F0A7E1C2D3B4000100C0DE04 /* NestedSpanFlattenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NestedSpanFlattenTests.swift; sourceTree = "<group>"; };
 		1B0E7A11C4F2D6E8A9B3C502 /* InlineBoxAfterTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineBoxAfterTextTests.swift; sourceTree = "<group>"; };
 		3566126DEDA2AF8CE957357F /* MasonPositioning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonPositioning.swift; sourceTree = "<group>"; };
+		3566126DEDA2AF8CE9573580 /* MasonStacking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonStacking.swift; sourceTree = "<group>"; };
 		5A7E0C1DB0A15F6E00C0FE02 /* SvgParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgParser.swift; sourceTree = "<group>"; };
 		5A7E0C1DB0A15F6E00C0FE04 /* SvgParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgParserTests.swift; sourceTree = "<group>"; };
 		5A7E0C1DB0A15F6E00C0FE12 /* SvgText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgText.swift; sourceTree = "<group>"; };
@@ -223,6 +226,7 @@
 		F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListStaticItemsTests.swift; sourceTree = "<group>"; };
 		F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputEventsTests.swift; sourceTree = "<group>"; };
 		F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositioningTests.swift; sourceTree = "<group>"; };
+		F1A057AC3F20000100ABCDEF /* StackingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackingTests.swift; sourceTree = "<group>"; };
 		F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverflowHitTestTests.swift; sourceTree = "<group>"; };
 		F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonAccessibilityTests.swift; sourceTree = "<group>"; };
 		41561339005938EA8646AD34 /* FlexTextElementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlexTextElementTests.swift; sourceTree = "<group>"; };
@@ -481,6 +485,7 @@
 				F1F0AF402EB66FA2001F0C36 /* NativeHelpers.swift */,
 				F1F0AF3E2EB5D116001F0C36 /* NodeUtils.swift */,
 				3566126DEDA2AF8CE957357F /* MasonPositioning.swift */,
+				3566126DEDA2AF8CE9573580 /* MasonStacking.swift */,
 				F1F0AF032EA6C3CA001F0C36 /* SwiftHelpers.swift */,
 				F13D4E922E96EDEF00456A68 /* MasonDocument.swift */,
 				F13D4E8C2E8EE9ED00456A68 /* MasonElement.swift */,
@@ -536,6 +541,7 @@
 				F1A0B0F03F20000100ABCDEF /* ListStaticItemsTests.swift */,
 				F1A0B0E03F20000100ABCDEF /* InputEventsTests.swift */,
 				F1A0B0E13F20000100ABCDEF /* PositioningTests.swift */,
+				F1A057AC3F20000100ABCDEF /* StackingTests.swift */,
 				F1A0B0E23F20000100ABCDEF /* OverflowHitTestTests.swift */,
 				F1A0B0E33F20000100ABCDEF /* ButtonAccessibilityTests.swift */,
 				41561339005938EA8646AD34 /* FlexTextElementTests.swift */,
@@ -866,6 +872,7 @@
 				F1EE40332ED666E500EAF4CC /* BorderParser.swift in Sources */,
 				F1F0AF3F2EB5D11D001F0C36 /* NodeUtils.swift in Sources */,
 				0AE3F6404DEC1D298257A893 /* MasonPositioning.swift in Sources */,
+				0AE3F6404DEC1D298257A894 /* MasonStacking.swift in Sources */,
 				F12BE0232F5425D0008C6B6B /* BoxShadowRenderer.swift in Sources */,
 				F1F0AF042EA6C3E1001F0C36 /* SwiftHelpers.swift in Sources */,
 				F1EE93522E84BA4500DA90BB /* Extensions.swift in Sources */,
@@ -931,6 +938,7 @@
 				F1A0B0F04F20000100ABCDEF /* ListStaticItemsTests.swift in Sources */,
 				F1A0B0E04F20000100ABCDEF /* InputEventsTests.swift in Sources */,
 				F1A0B0E14F20000100ABCDEF /* PositioningTests.swift in Sources */,
+				F1A057AC4F20000100ABCDEF /* StackingTests.swift in Sources */,
 				F1A0B0E24F20000100ABCDEF /* OverflowHitTestTests.swift in Sources */,
 				F1A0B0E34F20000100ABCDEF /* ButtonAccessibilityTests.swift in Sources */,
 				3B08F5334B9DC366FFDB9D34 /* FlexTextElementTests.swift in Sources */,

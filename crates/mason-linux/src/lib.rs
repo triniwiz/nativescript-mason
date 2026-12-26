@@ -47,6 +47,9 @@ mod scroll;
 mod selection;
 #[cfg(test)]
 mod selection_tests;
+mod stacking;
+#[cfg(test)]
+mod stacking_tests;
 mod svg;
 mod text;
 mod textnode;

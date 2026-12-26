@@ -61,6 +61,12 @@ object Geometry {
         box.offset(lifted.first.toFloat(), lifted.second.toFloat())
         break
       }
+      val node = (at as? Element)?.node?.takeIf { it.isLifted }
+      if (node != null) {
+        box.offset(node.liftedX.toFloat(), node.liftedY.toFloat())
+        at = node.fixedOriginalParent ?: break
+        continue
+      }
       if (ancestor == null && parent !is Element) break
       box.offset(at.left.toFloat(), at.top.toFloat())
       at = parent

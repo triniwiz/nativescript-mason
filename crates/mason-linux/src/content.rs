@@ -1,7 +1,7 @@
 //! A container's children in author order, and the anonymous texts its inline ones are drawn in.
 
 use crate::element::{element_of, is_internal, Element, Kind};
-use crate::{engine, order, positioning};
+use crate::{engine, order, positioning, stacking};
 use crate::text::{self, Entry};
 use crate::textnode::TextNode;
 use gtk::glib;
@@ -288,6 +288,13 @@ pub fn style_synced(el: &Element, dirty: u128) {
     }
 }
 
+/// Places `el` again in the element it was written in.
+pub fn requeue(el: &Element) {
+    if let Some(container) = el.imp().container.upgrade() {
+        queue(&container);
+    }
+}
+
 fn queue(el: &Element) {
     if std::mem::replace(&mut el.imp().content.borrow_mut().queued, true) {
         return;
@@ -313,7 +320,8 @@ pub fn flush() {
         for el in pending.iter().filter_map(glib::WeakRef::upgrade) {
             apply(&el);
         }
-        if !positioning::flush() && pending.is_empty() {
+        let restacked = stacking::flush();
+        if !positioning::flush() && !restacked && pending.is_empty() {
             return;
         }
     }

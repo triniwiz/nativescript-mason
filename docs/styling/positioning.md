@@ -115,7 +115,7 @@ A sticky box with no scrolling ancestor just stays in flow. An ancestor with `ov
 
 ## Stacking with `z-index`
 
-`z-index` reorders siblings: a higher value draws above a lower one. Without it, later siblings draw on top of earlier ones. Fixed boxes and engaged sticky boxes are brought above their siblings automatically.
+Boxes paint in the order they are written, with positioned boxes (any `position` other than `static`) above the plain ones around them. `z-index` changes that order: a higher value draws above a lower one, and a negative one goes behind its parent's content.
 
 ```css
 .menu {
@@ -124,4 +124,30 @@ A sticky box with no scrolling ancestor just stays in flow. An ancestor with `ov
 }
 ```
 
-`z-index` orders siblings within the same parent. It doesn't build CSS stacking contexts, so a child can't use a high `z-index` to rise above its parent's siblings.
+`z-index` takes an integer or `auto`, and applies to positioned boxes and to flex and grid items. On any other box it has no effect, as on the web.
+
+### Stacking contexts
+
+A box with a `z-index` is ordered within the nearest ancestor that is a stacking context, so a dropdown inside a header can cover the content that follows the header:
+
+```html
+<div class="header">
+  <div class="menu">...</div>
+</div>
+<div class="content">...</div>
+```
+
+These make an element a stacking context, which keeps every `z-index` inside it to itself:
+
+- a `z-index` other than `auto`, where it applies
+- `isolation: isolate`
+- `position: fixed` or `sticky`
+- an `opacity` below 1, a `transform`, `filter`, `backdrop-filter`, `mask` or `clip-path`
+
+The outermost Mason element is one as well. Use `isolation: isolate` on a component whose own layers shouldn't mix with the page's.
+
+An element that clips or scrolls (`overflow` other than `visible`) also keeps the boxes inside it, even where the web would let their order reach further out. Boxes in a line of text stay in that text.
+
+::: info
+Windows orders `z-index` among siblings only for now.
+:::

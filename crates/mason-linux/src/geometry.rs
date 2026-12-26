@@ -3,6 +3,7 @@
 use crate::element::{element_of, Element};
 use crate::engine;
 use crate::events::anchor;
+use crate::{positioning, stacking};
 use gtk::graphene::{Point, Rect};
 use gtk::prelude::*;
 
@@ -53,7 +54,8 @@ pub fn offset_box(widget: &gtk::Widget, ancestor: Option<&gtk::Widget>) -> [f32;
     }
     let mut at = host.clone();
     while Some(&at) != ancestor {
-        let Some(parent) = at.parent() else { break };
+        let parent = if stacking::is_lifted(&at) { positioning::parent_of(&at) } else { at.parent() };
+        let Some(parent) = parent else { break };
         if ancestor.is_none() && Element::from_widget(&parent).is_none() {
             break;
         }
