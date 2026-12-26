@@ -33,6 +33,16 @@ const CLASSES: Record<string, new () => any> = {
   legend: web.Legend,
   picture: web.Picture,
   hr: web.Hr,
+  table: web.Table,
+  caption: web.Caption,
+  thead: web.Thead,
+  tbody: web.Tbody,
+  tfoot: web.Tfoot,
+  tr: web.Tr,
+  td: web.Td,
+  th: web.Th,
+  col: web.Col,
+  colgroup: web.Colgroup,
   ul: web.Ul,
   ol: web.Ol,
   li: web.Li,
@@ -111,7 +121,7 @@ function create(el: HtmlElement): any {
   return new Cls();
 }
 
-const CONTROL_ATTRIBUTES = ['name', 'placeholder', 'min', 'max', 'step', 'pattern', 'minlength', 'maxlength', 'accept', 'form', 'label', 'for'];
+const CONTROL_ATTRIBUTES = ['name', 'placeholder', 'min', 'max', 'step', 'pattern', 'minlength', 'maxlength', 'accept', 'form', 'label', 'for', 'colspan', 'rowspan', 'span'];
 // On whenever present, whatever their value.
 const CONTROL_FLAGS = ['required', 'readonly', 'autofocus', 'checked', 'multiple', 'selected', 'formnovalidate', 'novalidate', 'disabled'];
 

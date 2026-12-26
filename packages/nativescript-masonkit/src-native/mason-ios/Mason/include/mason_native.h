@@ -390,6 +390,8 @@ bool mason_node_resnap_scroll(struct CMason *mason, struct CMasonNode *node, flo
 
 void mason_node_inline_margins(struct CMason *mason, struct CMasonNode *node, float basis, float *out);
 
+int32_t mason_node_table_backdrop(struct CMason *mason, struct CMasonNode *node, float *out, uintptr_t capacity);
+
 bool mason_node_sticky_shift(struct CMason *mason, struct CMasonNode *node, struct CMasonNode *scroller, float x, float y,
                              float offset_x, float offset_y, const float *port, float *out);
 

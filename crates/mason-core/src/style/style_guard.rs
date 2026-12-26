@@ -175,7 +175,7 @@ impl<'a> BlockItemStyle for StyleGuard<'a> {
 
     #[inline(always)]
     fn is_table(&self) -> bool {
-        self.get_item_is_table()
+        self.table_part() == crate::style::utils::TABLE_PART_TABLE
     }
 
     #[inline(always)]

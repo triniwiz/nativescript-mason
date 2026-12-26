@@ -139,8 +139,11 @@ export interface MasonIntrinsicElements {
   blockquote: MasonProps<Mason.Blockquote>;
   br: MasonProps<Mason.Br>;
   button: MasonProps<Mason.Button>;
+  caption: MasonProps<Mason.Caption>;
   cite: MasonProps<Mason.Cite>;
   code: MasonProps<Mason.Code>;
+  col: MasonProps<Mason.Col>;
+  colgroup: MasonProps<Mason.Colgroup>;
   dd: MasonProps<Mason.Dd>;
   del: MasonProps<Mason.Del>;
   details: MasonProps<Mason.Details> & DetailsProps<Mason.Details>;
@@ -195,9 +198,16 @@ export interface MasonIntrinsicElements {
   sub: MasonProps<Mason.Sub>;
   summary: MasonProps<Mason.Summary>;
   sup: MasonProps<Mason.Sup>;
+  table: MasonProps<Mason.Table>;
+  tbody: MasonProps<Mason.Tbody>;
+  td: MasonProps<Mason.Td>;
   text: MasonProps<Mason.Text>;
   textarea: MasonProps<Mason.TextArea> & ControlProps<Mason.TextArea>;
+  tfoot: MasonProps<Mason.Tfoot>;
+  th: MasonProps<Mason.Th>;
+  thead: MasonProps<Mason.Thead>;
   time: MasonProps<Mason.Time>;
+  tr: MasonProps<Mason.Tr>;
   u: MasonProps<Mason.U>;
   ul: MasonProps<Mason.Ul>;
   unorderedlist: MasonProps<Mason.UnorderedList>;

@@ -1227,6 +1227,9 @@ class MasonElementHelpers: NSObject {
       }
     }
     
+    // Its background follows the cells, which may have moved in it.
+    if node.style.isTableTrack { node.view?.setNeedsDisplay() }
+
     if layout.tree.childCount[layout.index] > 0 {
       // Sweep orphaned outset-shadow layers (safety net for missed per-child
       // willMove cleanup under heavy churn).

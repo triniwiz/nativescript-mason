@@ -8,6 +8,8 @@ object MeasureOutput {
 
   // An available width asking a text view for its last baseline (mason-core `BASELINE_QUERY`).
   const val BASELINE_QUERY = -4f
+  // The available height of one for the first baseline instead.
+  const val FIRST_BASELINE = -5f
 
   @JvmStatic
   fun isMinContent(value: Float): Boolean = value.toRawBits() == MIN_BITS

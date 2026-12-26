@@ -318,7 +318,7 @@ namespace winrt::NativeScript::Mason::implementation
         static bool RefreshBoxes(MeasureCache& cache);
         static bool RefreshUpright(MeasureCache& cache);
         // The last line's baseline from the top of a content box, where it's drawn; NaN if none.
-        static float BaselineFromTop(MeasureCache& cache, float width, float height);
+        static float BaselineFromTop(MeasureCache& cache, float width, float height, bool first);
         // Margin boxes of the floats beside the text, in its content box.
         static std::vector<mason_dwrite::Exclusion> FloatExclusions(MeasureCache const& cache);
 

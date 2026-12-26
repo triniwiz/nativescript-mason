@@ -40,10 +40,23 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 888
+  public static let STYLE_BUFFER_SIZE = 896
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents
+  public static let TABLE_PART_TABLE: Int8 = 1
+  public static let TABLE_PART_HEADER_GROUP: Int8 = 2
+  public static let TABLE_PART_ROW_GROUP: Int8 = 3
+  public static let TABLE_PART_FOOTER_GROUP: Int8 = 4
+  public static let TABLE_PART_ROW: Int8 = 5
+  public static let TABLE_PART_CELL: Int8 = 6
+  public static let TABLE_PART_CAPTION: Int8 = 7
+  public static let TABLE_PART_COLUMN: Int8 = 8
+  public static let TABLE_PART_COLUMN_GROUP: Int8 = 9
+  public static let TABLE_COLLAPSE: Int8 = 1 // border-collapse: collapse
+  public static let TABLE_CAPTION_BOTTOM: Int8 = 2 // caption-side: bottom
+  public static let TABLE_FIXED: Int8 = 4 // table-layout: fixed
+  public static let TABLE_CELLS_MIDDLE: Int8 = 8 // cells without a vertical-align are centred, as in an HTML table
   public static let OUTLINE_STYLE_AUTO: Int8 = 1
   public static let OUTLINE_STYLE_NONE: Int8 = 10 // written by the author; 0 is unset and keeps the focus ring
   public static let SCROLL_SNAP_X: Int8 = 1
@@ -150,7 +163,7 @@ public struct StyleKeys {
   public static let ALIGN = 175
   public static let BOX_SIZING = 176
   public static let OVERFLOW = 177
-  public static let ITEM_IS_TABLE = 178
+  public static let TABLE_PART = 178 // TABLE_PART_*, with a display of block
   public static let ITEM_IS_REPLACED = 179
   public static let DISPLAY_MODE = 180
   public static let FORCE_INLINE = 181
@@ -202,7 +215,8 @@ public struct StyleKeys {
   public static let FONT_METRICS_CAP_HEIGHT_OFFSET = 293 // f32 (293-296)
   public static let VERTICAL_ALIGN_OFFSET_OFFSET = 297 // f32 (297-300)
   public static let VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301
-  public static let VERTICAL_ALIGN_ENUM_OFFSET = 302 // f32 (302-305)
+  public static let VERTICAL_ALIGN_ENUM_OFFSET = 302
+  public static let VERTICAL_ALIGN_SET = 303 // written by the author
   public static let FIRST_BASELINE_OFFSET = 306 // f32 (306-309)
   public static let Z_INDEX = 310 // i32 (310-313)
   public static let ITEM_IS_LIST = 314
@@ -402,6 +416,11 @@ public struct StyleKeys {
   public static let SCROLL_MARGIN_RIGHT = 872 // f32 (872-875)
   public static let SCROLL_MARGIN_BOTTOM = 876 // f32 (876-879)
   public static let SCROLL_MARGIN_LEFT = 880 // f32 (880-883)
+  public static let TABLE_FLAGS = 884 // TABLE_* bits
+  public static let COL_SPAN = 885 // 0 is 1
+  public static let ROW_SPAN = 886 // 0 is 1, 255 to the end of the row group
+  public static let BORDER_SPACING_X = 887 // f32 (887-890)
+  public static let BORDER_SPACING_Y = 891 // f32 (891-894)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -490,7 +509,7 @@ public struct StateKeys: Equatable {
   public static let align = StateKeys(29)
   public static let boxSizing = StateKeys(30)
   public static let overflow = StateKeys(31)
-  public static let itemIsTable = StateKeys(32)
+  public static let tablePart = StateKeys(32)
   public static let itemIsReplaced = StateKeys(33)
   public static let displayMode = StateKeys(34)
   public static let forceInline = StateKeys(35)
@@ -2470,6 +2489,7 @@ public class MasonStyle: NSObject {
       prepareMut()
       setInt8(StyleKeys.DISPLAY, value)
       setInt8(StyleKeys.DISPLAY_MODE, displayMode.rawValue)
+      setInt8(StyleKeys.TABLE_PART, 0)
       setOrAppendState(StateKeys.display.union(StateKeys.displayMode))
 
       // `display: none` gives the subtree a zero-sized layout, but a
@@ -3329,6 +3349,7 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.FLEX_BASIS: setOrAppendState(.flexBasis); return true
     case StyleWrite.Property.OUTLINE...StyleWrite.Property.OUTLINE_OFFSET: outlineChanged(); return true
     case StyleWrite.Property.SCROLL_SNAP_TYPE...StyleWrite.Property.SCROLL_MARGIN_LEFT: setOrAppendState(.scrollSnap); return true
+    case StyleWrite.Property.BORDER_COLLAPSE...StyleWrite.Property.TABLE_LAYOUT: setOrAppendState(.tablePart); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius

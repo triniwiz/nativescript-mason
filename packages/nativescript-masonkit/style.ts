@@ -15,7 +15,7 @@ import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
 import { BLEND_MODES } from './blend-mode';
 import type { MixBlendMode } from './blend-mode';
-import type { DimensionLength, GridAutoFlow, GridLanesDirection, Length, LengthAuto, ListStyleType, SizeLimit, VerticalAlign, View } from '.';
+import type { DimensionLength, Display, GridAutoFlow, GridLanesDirection, Length, LengthAuto, ListStyleType, SizeLimit, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
 
@@ -54,10 +54,23 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 888,
+  STYLE_BUFFER_SIZE = 896,
 
   CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   DISPLAY_MODE_CONTENTS = 4, // display: contents
+  TABLE_PART_TABLE = 1,
+  TABLE_PART_HEADER_GROUP = 2,
+  TABLE_PART_ROW_GROUP = 3,
+  TABLE_PART_FOOTER_GROUP = 4,
+  TABLE_PART_ROW = 5,
+  TABLE_PART_CELL = 6,
+  TABLE_PART_CAPTION = 7,
+  TABLE_PART_COLUMN = 8,
+  TABLE_PART_COLUMN_GROUP = 9,
+  TABLE_COLLAPSE = 1, // border-collapse: collapse
+  TABLE_CAPTION_BOTTOM = 2, // caption-side: bottom
+  TABLE_FIXED = 4, // table-layout: fixed
+  TABLE_CELLS_MIDDLE = 8, // cells without a vertical-align are centred, as in an HTML table
   OUTLINE_STYLE_AUTO = 1,
   OUTLINE_STYLE_NONE = 10, // written by the author; 0 is unset and keeps the focus ring
   SCROLL_SNAP_X = 1,
@@ -164,7 +177,7 @@ enum StyleKeys {
   ALIGN = 175,
   BOX_SIZING = 176,
   OVERFLOW = 177,
-  ITEM_IS_TABLE = 178,
+  TABLE_PART = 178, // TABLE_PART_*, with a display of block
   ITEM_IS_REPLACED = 179,
   DISPLAY_MODE = 180,
   FORCE_INLINE = 181,
@@ -216,7 +229,8 @@ enum StyleKeys {
   FONT_METRICS_CAP_HEIGHT_OFFSET = 293, // f32 (293-296)
   VERTICAL_ALIGN_OFFSET_OFFSET = 297, // f32 (297-300)
   VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301,
-  VERTICAL_ALIGN_ENUM_OFFSET = 302, // f32 (302-305)
+  VERTICAL_ALIGN_ENUM_OFFSET = 302,
+  VERTICAL_ALIGN_SET = 303, // written by the author
   FIRST_BASELINE_OFFSET = 306, // f32 (306-309)
   Z_INDEX = 310, // i32 (310-313)
   ITEM_IS_LIST = 314,
@@ -416,6 +430,11 @@ enum StyleKeys {
   SCROLL_MARGIN_RIGHT = 872, // f32 (872-875)
   SCROLL_MARGIN_BOTTOM = 876, // f32 (876-879)
   SCROLL_MARGIN_LEFT = 880, // f32 (880-883)
+  TABLE_FLAGS = 884, // TABLE_* bits
+  COL_SPAN = 885, // 0 is 1
+  ROW_SPAN = 886, // 0 is 1, 255 to the end of the row group
+  BORDER_SPACING_X = 887, // f32 (887-890)
+  BORDER_SPACING_Y = 891, // f32 (891-894)
   // </style-keys:offsets>
 }
 
@@ -979,7 +998,7 @@ class StateKeys {
   static readonly ALIGN = StateKeys.flag(29);
   static readonly BOX_SIZING = StateKeys.flag(30);
   static readonly OVERFLOW = StateKeys.flag(31);
-  static readonly ITEM_IS_TABLE = StateKeys.flag(32);
+  static readonly TABLE_PART = StateKeys.flag(32);
   static readonly ITEM_IS_REPLACED = StateKeys.flag(33);
   static readonly DISPLAY_MODE = StateKeys.flag(34);
   static readonly FORCE_INLINE = StateKeys.flag(35);
@@ -1210,6 +1229,10 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'scroll-margin-right': StyleWriteProperty.ScrollMarginRight,
   'scroll-margin-bottom': StyleWriteProperty.ScrollMarginBottom,
   'scroll-margin-left': StyleWriteProperty.ScrollMarginLeft,
+  'border-collapse': StyleWriteProperty.BorderCollapse,
+  'border-spacing': StyleWriteProperty.BorderSpacing,
+  'caption-side': StyleWriteProperty.CaptionSide,
+  'table-layout': StyleWriteProperty.TableLayout,
 };
 
 const MATH_VALUE_KEYS: Partial<Record<StyleWriteProperty, StyleKeys>> = {
@@ -1283,6 +1306,10 @@ const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
   [StyleWriteProperty.ScrollMarginRight]: StateKeys.SCROLL_SNAP,
   [StyleWriteProperty.ScrollMarginBottom]: StateKeys.SCROLL_SNAP,
   [StyleWriteProperty.ScrollMarginLeft]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.BorderCollapse]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.BorderSpacing]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.CaptionSide]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.TableLayout]: StateKeys.TABLE_PART,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1766,6 +1793,33 @@ const INHERITED_TEXT_STATE = {
 
 export type InheritedTextProperty = keyof typeof INHERITED_TEXT_STATE;
 
+/** Each `display`'s DISPLAY, DISPLAY_MODE and TABLE_PART. */
+const DISPLAYS: Record<Display, readonly [display: number, mode: number, part: number]> = {
+  none: [0, 0, 0],
+  flex: [1, 0, 0],
+  grid: [2, 0, 0],
+  block: [3, 0, 0],
+  inline: [1, 1, 0],
+  'inline-block': [3, 2, 0],
+  'inline-flex': [1, 2, 0],
+  'inline-grid': [2, 2, 0],
+  'grid-lanes': [8, 0, 0],
+  'inline-grid-lanes': [8, 2, 0],
+  contents: [3, StyleKeys.DISPLAY_MODE_CONTENTS, 0],
+  table: [3, 0, StyleKeys.TABLE_PART_TABLE],
+  'inline-table': [3, 2, StyleKeys.TABLE_PART_TABLE],
+  'table-header-group': [3, 0, StyleKeys.TABLE_PART_HEADER_GROUP],
+  'table-row-group': [3, 0, StyleKeys.TABLE_PART_ROW_GROUP],
+  'table-footer-group': [3, 0, StyleKeys.TABLE_PART_FOOTER_GROUP],
+  'table-row': [3, 0, StyleKeys.TABLE_PART_ROW],
+  'table-cell': [3, 0, StyleKeys.TABLE_PART_CELL],
+  'table-caption': [3, 0, StyleKeys.TABLE_PART_CAPTION],
+  'table-column': [3, 0, StyleKeys.TABLE_PART_COLUMN],
+  'table-column-group': [3, 0, StyleKeys.TABLE_PART_COLUMN_GROUP],
+};
+
+const VERTICAL_ALIGNS = ['baseline', 'top', 'text-top', 'middle', 'bottom', 'text-bottom', 'sub', 'super'];
+
 type DefaultSlot = readonly [state: StateKeys, ...ranges: ReadonlyArray<readonly [offset: number, length: number]>];
 const SIDE_TYPES = ['Left', 'Right', 'Top', 'Bottom'];
 const SIDE_ORDER = ['Top', 'Right', 'Bottom', 'Left'];
@@ -1775,7 +1829,8 @@ const LOGICAL_SIZE_NAMES = ['inlineSize', 'blockSize', 'minInlineSize', 'minBloc
 
 // Where each property lives in the style buffer, to copy an element's default back.
 const DEFAULT_SLOTS: Record<string, DefaultSlot> = {
-  display: [StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE), [StyleKeys.DISPLAY, 1], [StyleKeys.DISPLAY_MODE, 2]],
+  borderSpacing: [StateKeys.TABLE_PART, [StyleKeys.BORDER_SPACING_X, 8]],
+  display: [StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE), [StyleKeys.DISPLAY, 1], [StyleKeys.DISPLAY_MODE, 2], [StyleKeys.TABLE_PART, 1]],
   position: [StateKeys.POSITION, [StyleKeys.POSITION, 1]],
   flexDirection: [StateKeys.FLEX_DIRECTION, [StyleKeys.FLEX_DIRECTION, 1]],
   flexWrap: [StateKeys.FLEX_WRAP, [StyleKeys.FLEX_WRAP, 1]],
@@ -2949,95 +3004,44 @@ export class Style {
     return this.style_view;
   }
 
-  get display() {
+  get display(): Display {
     const mode = getInt8(this.style_view, StyleKeys.DISPLAY_MODE);
-    if (mode === DisplayMode.Inline) {
-      return 'inline';
+    if (mode === DisplayMode.Inline) return 'inline';
+    if (mode === StyleKeys.DISPLAY_MODE_CONTENTS) return 'contents';
+    const part = getUint8(this.style_view, StyleKeys.TABLE_PART);
+    const display = getInt8(this.style_view, StyleKeys.DISPLAY);
+    for (const name in DISPLAYS) {
+      const codes = DISPLAYS[name as Display];
+      if (codes[0] === display && codes[1] === mode && codes[2] === part) return name as Display;
     }
-    if (mode === StyleKeys.DISPLAY_MODE_CONTENTS) {
-      return 'contents';
-    }
-
-    switch (getInt8(this.style_view, StyleKeys.DISPLAY)) {
-      case 0:
-        return 'none';
-      case 1:
-        if (mode === DisplayMode.Box) {
-          return 'inline-flex';
-        }
-        return 'flex';
-      case 2:
-        if (mode === DisplayMode.Box) {
-          return 'inline-grid';
-        }
-        return 'grid';
-      case 3:
-        if (mode === DisplayMode.Box) {
-          return 'inline-block';
-        }
-        return 'block';
-      case 8:
-        if (mode === DisplayMode.Box) {
-          return 'inline-grid-lanes';
-        }
-        return 'grid-lanes';
-      default:
-        return 'none';
-    }
+    return 'none';
   }
 
-  set display(value: 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents') {
-    let display = -1;
-    let displayMode = 0;
-    switch (value) {
-      case 'none':
-        display = 0;
-        break;
-      case 'flex':
-        display = 1;
-        break;
-      case 'grid':
-        display = 2;
-        break;
-      case 'block':
-        display = 3;
-        break;
-      case 'inline':
-        // inline
-        display = 1;
-        displayMode = 1;
-        break;
-      case 'inline-block':
-        // inline-block
-        display = 3;
-        displayMode = 2;
-        break;
-      case 'inline-flex':
-        display = 1;
-        displayMode = 2;
-        break;
-      case 'inline-grid':
-        display = 2;
-        displayMode = 2;
-        break;
-      case 'grid-lanes':
-        display = 8;
-        break;
-      case 'inline-grid-lanes':
-        display = 8;
-        displayMode = 2;
-        break;
-      case 'contents':
-        display = 3;
-        displayMode = StyleKeys.DISPLAY_MODE_CONTENTS;
-        break;
-    }
-    if (display != -1) {
-      this.prepareMut();
-      setInt8(this.style_view, StyleKeys.DISPLAY, display);
-      setInt8(this.style_view, StyleKeys.DISPLAY_MODE, displayMode);
-      this.commitState(StateKeys.DISPLAY_AND_MODE);
-    }
+  set display(value: Display) {
+    if (!Object.prototype.hasOwnProperty.call(DISPLAYS, value)) return;
+    const [display, mode, part] = DISPLAYS[value];
+    this.prepareMut();
+    setInt8(this.style_view, StyleKeys.DISPLAY, display);
+    setInt8(this.style_view, StyleKeys.DISPLAY_MODE, mode);
+    setUint8(this.style_view, StyleKeys.TABLE_PART, part);
+    this.commitState(StateKeys.DISPLAY_AND_MODE);
+  }
+
+  /** The columns and rows a table cell takes; no rows at all is every one left in its group. */
+  setCellSpan(columns: number, rows: number) {
+    const [cols, down] = [Math.min(columns, 254), rows ? Math.min(rows, 254) : 255];
+    if (getUint8(this.style_view, StyleKeys.COL_SPAN) === cols && getUint8(this.style_view, StyleKeys.ROW_SPAN) === down) return;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.COL_SPAN, cols);
+    setUint8(this.style_view, StyleKeys.ROW_SPAN, down);
+    this.commitState(StateKeys.TABLE_PART);
+  }
+
+  /** Centres the cells without a `vertical-align` of their own, as an HTML table does. */
+  centerCells() {
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.TABLE_FLAGS, getUint8(this.style_view, StyleKeys.TABLE_FLAGS) | StyleKeys.TABLE_CELLS_MIDDLE);
+    this.commitState(StateKeys.TABLE_PART);
   }
 
   get position() {
@@ -6497,143 +6501,33 @@ export class Style {
     if (value > 0) {
       return `${value}px`;
     }
-    switch (getUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET)) {
-      case 0:
-        return 'baseline';
-      case 1:
-        return 'top';
-      case 2:
-        return 'text-top';
-      case 3:
-        return 'middle';
-      case 4:
-        return 'bottom';
-      case 5:
-        return 'text-bottom';
-      case 6:
-        return 'sub';
-      case 7:
-        return 'super';
-      default:
-        // throw ??
-        return 'baseline';
-    }
+    return (VERTICAL_ALIGNS[getUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET)] ?? 'baseline') as VerticalAlign;
   }
 
   set verticalAlign(value: VerticalAlign) {
-    switch (value) {
-      case 'baseline':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-        break;
-      case 'top':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 1);
-        break;
-      case 'text-top':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 2);
-        break;
-      case 'middle':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 3);
-        break;
-      case 'bottom':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 4);
-        break;
-      case 'text-bottom':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 5);
-        break;
-      case 'sub':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 6);
-        break;
-      case 'super':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 7);
-        break;
-      default: {
-        switch (typeof value) {
-          case 'number':
-            this.prepareMut();
-            setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-            setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, value * layout.getDisplayDensity());
-            setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-            break;
-          case 'string':
-            {
-              try {
-                const parsed = CorePercentLength.parse(value);
-                if (typeof parsed === 'object' && parsed !== null && 'unit' in parsed) {
-                  switch (parsed.unit) {
-                    case '%':
-                      this.prepareMut();
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 1);
-                      setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, parsed.value);
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                      break;
-                    case 'px':
-                      this.prepareMut();
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                      setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, layout.toDevicePixels(parsed.value));
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                      break;
-                    case 'dip':
-                      this.prepareMut();
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                      setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, parsed.value * layout.getDisplayDensity());
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                      break;
-                  }
-                }
-              } catch (error) {}
-            }
-            break;
-          case 'object':
-            if (value !== null && 'unit' in value) {
-              switch (value.unit) {
-                case '%':
-                  this.prepareMut();
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 1);
-                  setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, value.value);
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                  break;
-                case 'px':
-                  this.prepareMut();
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                  setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, layout.toDevicePixels(value.value));
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                  break;
-                case 'dip':
-                  this.prepareMut();
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                  setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, value.value * layout.getDisplayDensity());
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                  break;
-              }
-            }
-            break;
-        }
+    let align = VERTICAL_ALIGNS.indexOf(value as string);
+    let offset = 0;
+    let percent = false;
+    if (align < 0) {
+      align = 0;
+      let length: any = typeof value === 'number' ? { value, unit: 'dip' } : value;
+      if (typeof value === 'string') {
+        try {
+          length = CorePercentLength.parse(value);
+        } catch (_) {}
       }
+      if (typeof length === 'number') length = { value: length, unit: 'dip' };
+      percent = length?.unit === '%';
+      if (percent) offset = length.value;
+      else if (length?.unit === 'px') offset = layout.toDevicePixels(length.value);
+      else if (length?.unit === 'dip') offset = length.value * layout.getDisplayDensity();
+      else return;
     }
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, percent ? 1 : 0);
+    setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, offset);
+    setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, align);
+    setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_SET, 1);
     this.commitState(StateKeys.VERTICAL_ALIGN);
   }
 
@@ -8112,7 +8006,10 @@ export class Style {
 const SNAP_AXES = ['none', 'x', 'y', 'both', 'block', 'inline'];
 const SNAP_ALIGNS = ['none', 'start', 'center', 'end'];
 
-const SCROLL_SNAP_TEXT: Record<string, (view: DataView) => string> = {
+const cssLengthAt = (view: DataView, key: number) => `${+layout.toDeviceIndependentPixels(getFloat32(view, key)).toFixed(3)}px`;
+const tableFlag = (view: DataView, flag: number) => (getUint8(view, StyleKeys.TABLE_FLAGS) & flag) !== 0;
+
+const WRITTEN_TEXT: Record<string, (view: DataView) => string> = {
   'scroll-snap-type': (view) => {
     const code = getUint8(view, StyleKeys.SCROLL_SNAP_TYPE);
     return SNAP_AXES[code & 7] + (code & StyleKeys.SCROLL_SNAP_MANDATORY ? ' mandatory' : '');
@@ -8123,19 +8020,25 @@ const SCROLL_SNAP_TEXT: Record<string, (view: DataView) => string> = {
     return block === inline ? block : `${block} ${inline}`;
   },
   'scroll-snap-stop': (view) => (getUint8(view, StyleKeys.SCROLL_SNAP_ALIGN) & 0x10 ? 'always' : 'normal'),
+  'border-collapse': (view) => (tableFlag(view, StyleKeys.TABLE_COLLAPSE) ? 'collapse' : 'separate'),
+  'caption-side': (view) => (tableFlag(view, StyleKeys.TABLE_CAPTION_BOTTOM) ? 'bottom' : 'top'),
+  'table-layout': (view) => (tableFlag(view, StyleKeys.TABLE_FIXED) ? 'fixed' : 'auto'),
+  'border-spacing': (view) => {
+    const [x, y] = [cssLengthAt(view, StyleKeys.BORDER_SPACING_X), cssLengthAt(view, StyleKeys.BORDER_SPACING_Y)];
+    return x === y ? x : `${x} ${y}`;
+  },
 };
 (['top', 'right', 'bottom', 'left'] as const).forEach((side, i) => {
-  const length = (view: DataView, key: number) => `${+layout.toDeviceIndependentPixels(getFloat32(view, key)).toFixed(3)}px`;
-  SCROLL_SNAP_TEXT[`scroll-padding-${side}`] = (view) => (getUint8(view, StyleKeys.SCROLL_PADDING_PERCENT) & (1 << i) ? `${+(getFloat32(view, StyleKeys.SCROLL_PADDING_TOP + i * 4) * 100).toFixed(3)}%` : length(view, StyleKeys.SCROLL_PADDING_TOP + i * 4));
-  SCROLL_SNAP_TEXT[`scroll-margin-${side}`] = (view) => length(view, StyleKeys.SCROLL_MARGIN_TOP + i * 4);
+  WRITTEN_TEXT[`scroll-padding-${side}`] = (view) => (getUint8(view, StyleKeys.SCROLL_PADDING_PERCENT) & (1 << i) ? `${+(getFloat32(view, StyleKeys.SCROLL_PADDING_TOP + i * 4) * 100).toFixed(3)}%` : cssLengthAt(view, StyleKeys.SCROLL_PADDING_TOP + i * 4));
+  WRITTEN_TEXT[`scroll-margin-${side}`] = (view) => cssLengthAt(view, StyleKeys.SCROLL_MARGIN_TOP + i * 4);
 });
 
-for (const cssName of Object.keys(SCROLL_SNAP_TEXT)) {
+for (const cssName of Object.keys(WRITTEN_TEXT)) {
   Object.defineProperty(Style.prototype, toCamelCase(cssName), {
     configurable: true,
     get(this: Style) {
       const view = this['style_view'];
-      return view ? SCROLL_SNAP_TEXT[cssName](view) : '';
+      return view ? WRITTEN_TEXT[cssName](view) : '';
     },
     set(this: Style, value: string | number) {
       this['applyStyleWrite'](cssName, STYLE_WRITES[cssName], value);

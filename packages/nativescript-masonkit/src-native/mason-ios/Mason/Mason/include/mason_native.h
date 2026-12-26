@@ -622,6 +622,13 @@ bool mason_node_resnap_scroll(CMason *mason,
 void mason_node_inline_margins(CMason *mason, CMasonNode *node, float basis, float *out);
 
 /**
+ * Where a row, row group or column of a table with space between its cells paints its background:
+ * `x, y, width, height` in its box for each of up to `capacity` cells. Returns how many there are,
+ * -1 when it paints all of its box.
+ */
+int32_t mason_node_table_backdrop(CMason *mason, CMasonNode *node, float *out, uintptr_t capacity);
+
+/**
  * How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
  * without the scrolling, once that is scrolled to the offset. `port` as for snapping.
  */
@@ -655,9 +662,10 @@ uint8_t mason_runs_flow(const uint8_t *style, uintptr_t len);
 bool mason_runs_joins_text(const uint8_t *style, uintptr_t len);
 
 /**
- * Bit 0: only consecutive text shares a line box. Bit 1: a flex, grid or grid-lanes container.
+ * Bit 0: only consecutive text shares a line box. Bit 1: child elements are boxes (flex, grid, table).
  */
-uint8_t mason_runs_layout(const uint8_t *style, uintptr_t len);
+uint8_t mason_runs_layout(const uint8_t *style,
+                          uintptr_t len);
 
 /**
  * Writes the anonymous text each of `count` children goes in to `groups`, -1 for one laid out as it is.

@@ -1634,7 +1634,7 @@ class TextEngine(val container: TextContainer) {
           segments.add(
             InlineSegment.Text(
               style.resolvedWhiteSpace.value,
-              ceil(width),
+              width,
               -fontMetrics.ascent,
               fontMetrics.descent
             )

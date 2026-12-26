@@ -1,6 +1,7 @@
 //! How far `position: sticky` moves a box from where it was laid out.
 
 use crate::style::utils::resolve_calc;
+use crate::style::TABLE_PART_TABLE;
 use crate::tree::Id;
 use crate::Mason;
 use taffy::ResolveOrZero;
@@ -55,10 +56,21 @@ impl Mason {
             (layout.margin.left, layout.margin.right),
             (layout.margin.top, layout.margin.bottom),
         ];
-        let within: [(f32, f32); 2] = match tree.box_parent(id).filter(|p| *p != scroller) {
+        // Parts of a table stick within the whole table.
+        let mut within = tree.box_parent(id);
+        let mut at = [origin[0] - layout.location.x, origin[1] - layout.location.y];
+        if node.style().table_part() != 0 {
+            while let Some(part) = within.filter(|p| {
+                *p != scroller && tree.nodes[*p].style().table_part() > TABLE_PART_TABLE
+            }) {
+                let l = tree.placed_layout(part, tree.use_rounding);
+                at = [at[0] - l.location.x, at[1] - l.location.y];
+                within = tree.box_parent(part);
+            }
+        }
+        let within: [(f32, f32); 2] = match within.filter(|p| *p != scroller) {
             Some(parent) => {
                 let l = tree.placed_layout(parent, tree.use_rounding);
-                let at = [origin[0] - layout.location.x, origin[1] - layout.location.y];
                 let size = [l.size.width, l.size.height];
                 [0, 1].map(|i| (at[i] + start(&l)[i], at[i] + size[i] - end(&l)[i]))
             }

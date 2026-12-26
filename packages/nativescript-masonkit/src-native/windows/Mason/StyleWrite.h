@@ -74,5 +74,9 @@ namespace mason_style_write
         inline constexpr uint8_t kScrollMarginRight = 65;
         inline constexpr uint8_t kScrollMarginBottom = 66;
         inline constexpr uint8_t kScrollMarginLeft = 67;
+        inline constexpr uint8_t kBorderCollapse = 68;
+        inline constexpr uint8_t kBorderSpacing = 69;
+        inline constexpr uint8_t kCaptionSide = 70;
+        inline constexpr uint8_t kTableLayout = 71;
     }
 }

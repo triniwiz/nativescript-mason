@@ -657,6 +657,119 @@ defineAttribute(Fieldset, 'disabled', false, flag);
 export class Legend extends BlockElement {}
 Legend.prototype[formPart_] = 'legend';
 
+const spanOf = (value: any): number => Math.max(1, parseInt(value, 10) || 1);
+
+/** `<table>`: `display: table`, with 2px between its cells and their content centred in them. */
+@CSSType('table')
+export class Table extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table', 'border-spacing': 2 });
+    (this as any)._styleHelper?.centerCells();
+  }
+}
+
+@CSSType('caption')
+export class Caption extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-caption', 'text-align': 'center' });
+  }
+}
+
+@CSSType('thead')
+export class Thead extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-header-group' });
+  }
+}
+
+@CSSType('tbody')
+export class Tbody extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-row-group' });
+  }
+}
+
+@CSSType('tfoot')
+export class Tfoot extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-footer-group' });
+  }
+}
+
+@CSSType('tr')
+export class Tr extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-row' });
+  }
+}
+
+const CELL_STYLE = { display: 'table-cell', 'padding-top': 1, 'padding-right': 1, 'padding-bottom': 1, 'padding-left': 1 };
+
+class TableCell extends BlockElement {
+  /** How many columns the cell takes. */
+  declare colSpan: number;
+  /** How many rows the cell takes; 0 is all that are left in its `<tbody>`. */
+  declare rowSpan: number;
+
+  constructor(style: Record<string, string | number>) {
+    super();
+    applyUaCss(this, style);
+  }
+
+  _attributeChanged() {
+    (this as any)._styleHelper?.setCellSpan(this.colSpan, this.rowSpan);
+  }
+}
+defineAttribute(TableCell, 'colSpan', 1, spanOf);
+defineAttribute(TableCell, 'rowSpan', 1, (value) => (parseInt(value, 10) === 0 ? 0 : spanOf(value)));
+
+@CSSType('td')
+export class Td extends TableCell {
+  constructor() {
+    super(CELL_STYLE);
+  }
+}
+
+@CSSType('th')
+export class Th extends TableCell {
+  constructor() {
+    super({ ...CELL_STYLE, 'text-align': 'center', 'font-weight': 'bold' });
+  }
+}
+
+class TableColumns extends BlockElement {
+  /** How many columns it stands for. */
+  declare span: number;
+
+  _attributeChanged() {
+    (this as any)._styleHelper?.setCellSpan(this.span, 1);
+  }
+}
+defineAttribute(TableColumns, 'span', 1, spanOf);
+
+/** `<col>`: gives its columns a width and a background. */
+@CSSType('col')
+export class Col extends TableColumns {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-column' });
+  }
+}
+
+@CSSType('colgroup')
+export class Colgroup extends TableColumns {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-column-group' });
+  }
+}
+
 @CSSType('picture')
 export class Picture extends BlockElement {}
 
@@ -922,6 +1035,12 @@ giveRole(Ul, 'list');
 giveRole(Ol, 'list');
 giveRole(Figure, 'figure');
 giveRole(Blockquote, 'blockquote');
+giveRole(Table, 'table');
+giveRole(Caption, 'caption');
+[Thead, Tbody, Tfoot].forEach((Group) => giveRole(Group, 'rowgroup'));
+giveRole(Tr, 'row');
+giveRole(Td, 'cell');
+giveRole(Th, 'columnheader');
 // These two are landmarks only for the page, and a section only when it has a name.
 giveRole(Header, (view) => (insideSection(view) ? undefined : 'banner'));
 giveRole(Footer, (view) => (insideSection(view) ? undefined : 'contentinfo'));

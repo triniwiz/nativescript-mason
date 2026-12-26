@@ -664,7 +664,7 @@ open class Node internal constructor(
     when (style.display) {
       Display.Flex, Display.InlineFlex, Display.Grid, Display.InlineGrid,
       Display.GridLanes, Display.InlineGridLanes -> {}
-      else -> return false
+      else -> if (style.values.get(StyleKeys.TABLE_PART) !in StyleKeys.TABLE_PART_TABLE..StyleKeys.TABLE_PART_ROW) return false
     }
     return author.any { it !is TextNode && it.view !is Br.FakeView }
   }

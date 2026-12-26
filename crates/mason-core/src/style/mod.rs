@@ -8,6 +8,11 @@ use crate::style::utils::{
 };
 pub use crate::style::utils::{DISPLAY_MODE_CONTENTS, OUTLINE_STYLE_AUTO, OUTLINE_STYLE_NONE};
 pub use crate::style::utils::{
+    TABLE_CAPTION_BOTTOM, TABLE_CELLS_MIDDLE, TABLE_COLLAPSE, TABLE_FIXED, TABLE_PART_CAPTION, TABLE_PART_CELL,
+    TABLE_PART_COLUMN, TABLE_PART_COLUMN_GROUP, TABLE_PART_FOOTER_GROUP, TABLE_PART_HEADER_GROUP,
+    TABLE_PART_ROW, TABLE_PART_ROW_GROUP, TABLE_PART_TABLE,
+};
+pub use crate::style::utils::{
     SCROLL_SNAP_BLOCK, SCROLL_SNAP_BOTH, SCROLL_SNAP_INLINE, SCROLL_SNAP_MANDATORY, SCROLL_SNAP_X,
     SCROLL_SNAP_Y,
 };
@@ -564,7 +569,7 @@ pub enum StyleKeys {
     ALIGN = 175,
     BOX_SIZING = 176,
     OVERFLOW = 177,
-    ITEM_IS_TABLE = 178,
+    TABLE_PART = 178, // TABLE_PART_*, with a display of block
     ITEM_IS_REPLACED = 179,
     DISPLAY_MODE = 180,
     FORCE_INLINE = 181,
@@ -616,9 +621,10 @@ pub enum StyleKeys {
     FONT_METRICS_CAP_HEIGHT_OFFSET = 293, // f32 (293-296)
     VERTICAL_ALIGN_OFFSET_OFFSET = 297,   // f32 (297-300)
     VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301,
-    VERTICAL_ALIGN_ENUM_OFFSET = 302, // f32 (302-305)
-    FIRST_BASELINE_OFFSET = 306,      // f32 (306-309)
-    Z_INDEX = 310,                    // i32 (310-313)
+    VERTICAL_ALIGN_ENUM_OFFSET = 302,
+    VERTICAL_ALIGN_SET = 303,    // written by the author
+    FIRST_BASELINE_OFFSET = 306, // f32 (306-309)
+    Z_INDEX = 310,               // i32 (310-313)
     ITEM_IS_LIST = 314,
     ITEM_IS_LIST_ITEM = 315,
     LIST_STYLE_POSITION = 316,
@@ -679,9 +685,9 @@ pub enum StyleKeys {
 
     GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
     FIT_TOLERANCE_TYPE = 415,   // 0 normal (1em), 1 length, 2 percent, 3 infinite
-    STACKING = 416, // STACKING_* bits
-    CONTAIN = 417, // CONTAIN_* bits
-    MIX_BLEND_MODE = 418, // index into the CSS blend mode list
+    STACKING = 416,             // STACKING_* bits
+    CONTAIN = 417,              // CONTAIN_* bits
+    MIX_BLEND_MODE = 418,       // index into the CSS blend mode list
     FONT_VARIANT_NUMERIC = 419, // bitmask
     FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -816,6 +822,11 @@ pub enum StyleKeys {
     SCROLL_MARGIN_RIGHT = 872,        // f32 (872-875)
     SCROLL_MARGIN_BOTTOM = 876,       // f32 (876-879)
     SCROLL_MARGIN_LEFT = 880,         // f32 (880-883)
+    TABLE_FLAGS = 884,                // TABLE_* bits
+    COL_SPAN = 885,                   // 0 is 1
+    ROW_SPAN = 886,                   // 0 is 1, 255 to the end of the row group
+    BORDER_SPACING_X = 887,           // f32 (887-890)
+    BORDER_SPACING_Y = 891,           // f32 (891-894)
     // </style-keys:offsets>
 }
 
@@ -899,7 +910,7 @@ bitflags! {
         const ALIGN = 1u128 << 29;
         const BOX_SIZING = 1u128 << 30;
         const OVERFLOW = 1u128 << 31;
-        const ITEM_IS_TABLE = 1u128 << 32;
+        const TABLE_PART = 1u128 << 32;
         const ITEM_IS_REPLACED = 1u128 << 33;
         const DISPLAY_MODE = 1u128 << 34;
         const FORCE_INLINE = 1u128 << 35;
@@ -1504,6 +1515,13 @@ impl Style {
         );
     }
 
+    /// The `vertical-align` written on the element, if there is one.
+    pub(crate) fn own_vertical_align(&self) -> Option<VerticalAlign> {
+        let align = self.get_vertical_align_enum();
+        let is_set = get_style_data_u8(self.data(), StyleKeys::VERTICAL_ALIGN_SET) != 0;
+        (is_set || align != VerticalAlign::Baseline).then_some(align)
+    }
+
     fn get_vertical_align_enum(&self) -> VerticalAlign {
         match get_style_data_u8(self.data(), StyleKeys::VERTICAL_ALIGN_ENUM_OFFSET) {
             0 => VerticalAlign::Baseline,
@@ -1739,16 +1757,33 @@ impl Style {
         set_style_data_i8(self.data_mut(), StyleKeys::DISPLAY, display_to_enum(value));
     }
 
-    pub fn get_item_is_table(&self) -> bool {
-        get_style_data_i8(self.data(), StyleKeys::ITEM_IS_TABLE) != 0
+    /// What the box is in a table, one of `TABLE_PART_*`; 0 for none.
+    #[inline(always)]
+    pub fn table_part(&self) -> i8 {
+        get_style_data_i8(self.data(), StyleKeys::TABLE_PART)
     }
-    pub fn set_item_is_table(&mut self, value: bool) {
+
+    pub fn set_table_part(&mut self, part: i8) {
         self.prepare_mut();
-        set_style_data_i8(
-            self.data_mut(),
-            StyleKeys::ITEM_IS_TABLE,
-            if value { 1 } else { 0 },
-        );
+        set_style_data_i8(self.data_mut(), StyleKeys::TABLE_PART, part);
+    }
+
+    pub(crate) fn has_table_flag(&self, flag: i8) -> bool {
+        get_style_data_i8(self.data(), StyleKeys::TABLE_FLAGS) & flag != 0
+    }
+
+    /// The columns and rows a cell takes; `None` is every row that is left.
+    pub(crate) fn cell_span(&self) -> (usize, Option<usize>) {
+        let [cols, rows] = [StyleKeys::COL_SPAN, StyleKeys::ROW_SPAN].map(|k| get_style_data_u8(self.data(), k));
+        (cols.max(1) as usize, (rows != 255).then_some(rows.max(1) as usize))
+    }
+
+    pub(crate) fn border_spacing(&self) -> Size<f32> {
+        let data = self.data();
+        Size {
+            width: get_style_data_f32(data, StyleKeys::BORDER_SPACING_X),
+            height: get_style_data_f32(data, StyleKeys::BORDER_SPACING_Y),
+        }
     }
 
     pub fn get_item_is_replaced(&self) -> bool {
@@ -3381,7 +3416,7 @@ impl BlockContainerStyle for Style {
 impl BlockItemStyle for Style {
     #[inline(always)]
     fn is_table(&self) -> bool {
-        self.get_item_is_table()
+        self.table_part() == TABLE_PART_TABLE
     }
 
     #[inline(always)]

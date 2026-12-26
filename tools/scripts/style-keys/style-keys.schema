@@ -114,7 +114,7 @@ SCROLLBAR_WIDTH                      f32
 ALIGN                                u8
 BOX_SIZING                           u8
 OVERFLOW                             u8
-ITEM_IS_TABLE                        u8
+TABLE_PART                           u8           # TABLE_PART_*, with a display of block
 ITEM_IS_REPLACED                     u8
 DISPLAY_MODE                         u8
 FORCE_INLINE                         u8
@@ -166,8 +166,9 @@ FONT_METRICS_LEADING_OFFSET          f32
 FONT_METRICS_CAP_HEIGHT_OFFSET       f32
 VERTICAL_ALIGN_OFFSET_OFFSET         f32
 VERTICAL_ALIGN_IS_PERCENT_OFFSET     u8
-VERTICAL_ALIGN_ENUM_OFFSET           f32
-FIRST_BASELINE_OFFSET                f32
+VERTICAL_ALIGN_ENUM_OFFSET           u8
+VERTICAL_ALIGN_SET                   u8      # written by the author
+FIRST_BASELINE_OFFSET                f32     @306
 Z_INDEX                              i32
 ITEM_IS_LIST                         u8
 ITEM_IS_LIST_ITEM                    u8
@@ -366,10 +367,28 @@ SCROLL_MARGIN_TOP                    f32
 SCROLL_MARGIN_RIGHT                  f32
 SCROLL_MARGIN_BOTTOM                 f32
 SCROLL_MARGIN_LEFT                   f32
+TABLE_FLAGS                          u8      # TABLE_* bits
+COL_SPAN                             u8      # 0 is 1
+ROW_SPAN                             u8      # 0 is 1, 255 to the end of the row group
+BORDER_SPACING_X                     f32
+BORDER_SPACING_Y                     f32
 
 [codes]
 CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 DISPLAY_MODE_CONTENTS                i8     4   # display: contents
+TABLE_PART_TABLE                     i8     1
+TABLE_PART_HEADER_GROUP              i8     2
+TABLE_PART_ROW_GROUP                 i8     3
+TABLE_PART_FOOTER_GROUP              i8     4
+TABLE_PART_ROW                       i8     5
+TABLE_PART_CELL                      i8     6
+TABLE_PART_CAPTION                   i8     7
+TABLE_PART_COLUMN                    i8     8
+TABLE_PART_COLUMN_GROUP              i8     9
+TABLE_COLLAPSE                       i8     1   # border-collapse: collapse
+TABLE_CAPTION_BOTTOM                 i8     2   # caption-side: bottom
+TABLE_FIXED                          i8     4   # table-layout: fixed
+TABLE_CELLS_MIDDLE                   i8     8   # cells without a vertical-align are centred, as in an HTML table
 OUTLINE_STYLE_AUTO                   i8     1
 OUTLINE_STYLE_NONE                   i8     10  # written by the author; 0 is unset and keeps the focus ring
 SCROLL_SNAP_X                        i8     1
@@ -416,7 +435,7 @@ SCROLLBAR_WIDTH
 ALIGN
 BOX_SIZING
 OVERFLOW
-ITEM_IS_TABLE
+TABLE_PART
 ITEM_IS_REPLACED
 DISPLAY_MODE
 FORCE_INLINE

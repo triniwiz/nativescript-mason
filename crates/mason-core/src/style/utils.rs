@@ -19,6 +19,19 @@ use taffy::{CalcHandle, CompactLength, Dimension, MaxTrackSizingFunction, Rect, 
 // <style-keys:codes> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
 pub const CALC_TYPE: i8 = 10;            // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 pub const DISPLAY_MODE_CONTENTS: i8 = 4; // display: contents
+pub const TABLE_PART_TABLE: i8 = 1;
+pub const TABLE_PART_HEADER_GROUP: i8 = 2;
+pub const TABLE_PART_ROW_GROUP: i8 = 3;
+pub const TABLE_PART_FOOTER_GROUP: i8 = 4;
+pub const TABLE_PART_ROW: i8 = 5;
+pub const TABLE_PART_CELL: i8 = 6;
+pub const TABLE_PART_CAPTION: i8 = 7;
+pub const TABLE_PART_COLUMN: i8 = 8;
+pub const TABLE_PART_COLUMN_GROUP: i8 = 9;
+pub const TABLE_COLLAPSE: i8 = 1;       // border-collapse: collapse
+pub const TABLE_CAPTION_BOTTOM: i8 = 2; // caption-side: bottom
+pub const TABLE_FIXED: i8 = 4;          // table-layout: fixed
+pub const TABLE_CELLS_MIDDLE: i8 = 8;   // cells without a vertical-align are centred, as in an HTML table
 pub const OUTLINE_STYLE_AUTO: i8 = 1;
 pub const OUTLINE_STYLE_NONE: i8 = 10; // written by the author; 0 is unset and keeps the focus ring
 pub const SCROLL_SNAP_X: i8 = 1;
@@ -27,10 +40,10 @@ pub const SCROLL_SNAP_BOTH: i8 = 3;
 pub const SCROLL_SNAP_BLOCK: i8 = 4;
 pub const SCROLL_SNAP_INLINE: i8 = 5;
 pub const SCROLL_SNAP_MANDATORY: i8 = 16;
-pub const STACKING_Z_INDEX: i8 = 1; // a z-index other than auto
-pub const STACKING_ISOLATE: i8 = 2; // isolation: isolate
+pub const STACKING_Z_INDEX: i8 = 1;    // a z-index other than auto
+pub const STACKING_ISOLATE: i8 = 2;    // isolation: isolate
 pub const CONTAIN_INLINE_SIZE: i8 = 1; // its content doesn't set its width
-pub const CONTAIN_BLOCK_SIZE: i8 = 2; // nor its height
+pub const CONTAIN_BLOCK_SIZE: i8 = 2;  // nor its height
 // </style-keys:codes>
 
 /// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so

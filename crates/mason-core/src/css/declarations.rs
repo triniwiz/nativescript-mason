@@ -10,7 +10,12 @@ use super::length::{len_from_dimension, Len, LenUnit};
 use super::scroll_snap;
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
 use super::style_write_keys::property;
-use crate::style::{stamp_physical, StateKeys, StyleKeys as K};
+use super::table;
+use crate::style::{
+    stamp_physical, StateKeys, StyleKeys as K, TABLE_PART_CAPTION, TABLE_PART_CELL, TABLE_PART_COLUMN, TABLE_PART_COLUMN_GROUP,
+    TABLE_PART_FOOTER_GROUP, TABLE_PART_HEADER_GROUP, TABLE_PART_ROW, TABLE_PART_ROW_GROUP,
+    TABLE_PART_TABLE,
+};
 use cssparser::{ParseError, Parser, Token};
 
 type PResult<'i, T> = Result<T, ParseError<'i, ()>>;
@@ -159,12 +164,19 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "outline-style" => (property::OUTLINE_STYLE, StateKeys::OUTLINE),
         "outline-color" => (property::OUTLINE_COLOR, StateKeys::OUTLINE),
         "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
-        _ => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
+        _ => match table::property_of(name) {
+            Some(property) => (property, StateKeys::TABLE_PART),
+            None => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
+        },
     })
 }
 
 fn set_stacking(buf: &mut [u8], bit: i8, on: bool) {
-    let bits = &mut buf[K::STACKING as usize];
+    set_bit(buf, K::STACKING, bit, on);
+}
+
+fn set_bit(buf: &mut [u8], key: K, bit: i8, on: bool) {
+    let bits = &mut buf[key as usize];
     *bits = if on { *bits | bit as u8 } else { *bits & !(bit as u8) };
 }
 
@@ -172,18 +184,28 @@ fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
     table.iter().find(|(k, _)| value.eq_ignore_ascii_case(k)).map(|(_, v)| *v)
 }
 
-const DISPLAY: [(&str, (i8, i8)); 11] = [
-    ("none", (0, 0)),
-    ("flex", (1, 0)),
-    ("grid", (2, 0)),
-    ("block", (3, 0)),
-    ("inline", (1, 1)),
-    ("inline-block", (3, 2)),
-    ("inline-flex", (1, 2)),
-    ("inline-grid", (2, 2)),
-    ("grid-lanes", (8, 0)),
-    ("inline-grid-lanes", (8, 2)),
-    ("contents", (3, DISPLAY_MODE_CONTENTS)),
+const DISPLAY: [(&str, (i8, i8, i8)); 21] = [
+    ("none", (0, 0, 0)),
+    ("flex", (1, 0, 0)),
+    ("grid", (2, 0, 0)),
+    ("block", (3, 0, 0)),
+    ("inline", (1, 1, 0)),
+    ("inline-block", (3, 2, 0)),
+    ("inline-flex", (1, 2, 0)),
+    ("inline-grid", (2, 2, 0)),
+    ("grid-lanes", (8, 0, 0)),
+    ("inline-grid-lanes", (8, 2, 0)),
+    ("contents", (3, DISPLAY_MODE_CONTENTS, 0)),
+    ("table", (3, 0, TABLE_PART_TABLE)),
+    ("inline-table", (3, 2, TABLE_PART_TABLE)),
+    ("table-header-group", (3, 0, TABLE_PART_HEADER_GROUP)),
+    ("table-row-group", (3, 0, TABLE_PART_ROW_GROUP)),
+    ("table-footer-group", (3, 0, TABLE_PART_FOOTER_GROUP)),
+    ("table-row", (3, 0, TABLE_PART_ROW)),
+    ("table-cell", (3, 0, TABLE_PART_CELL)),
+    ("table-caption", (3, 0, TABLE_PART_CAPTION)),
+    ("table-column", (3, 0, TABLE_PART_COLUMN)),
+    ("table-column-group", (3, 0, TABLE_PART_COLUMN_GROUP)),
 ];
 const POSITION: [(&str, i8); 5] = [("static", 0), ("relative", 1), ("absolute", 2), ("fixed", 3), ("sticky", 4)];
 const OVERFLOW: [(&str, i8); 5] = [("visible", 0), ("hidden", 1), ("scroll", 2), ("clip", 3), ("auto", 4)];
@@ -347,9 +369,10 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
     }
     match name {
         "display" => {
-            let (display, mode) = or_ignore!(keyword(v, &DISPLAY));
+            let (display, mode, part) = or_ignore!(keyword(v, &DISPLAY));
             put_i8(buf, K::DISPLAY, display);
             put_i8(buf, K::DISPLAY_MODE, mode);
+            put_i8(buf, K::TABLE_PART, part);
             done(StateKeys::DISPLAY | StateKeys::DISPLAY_MODE)
         }
         "position" => {

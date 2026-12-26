@@ -18,15 +18,18 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `block-size`, `min-block-size`, `max-block-size` | as `height`, `min-height`, `max-height` | no | Logical: the height in horizontal text, the width in vertical text | [Box model](/styling/box-model#logical-properties) |
 | `border`, `border-top`, `border-right`, `border-bottom`, `border-left` | `<width> <style> <color>` | no | | [Borders](/styling/backgrounds-borders#borders) |
 | `border-block`, `border-inline`, `border-block-start`, `border-block-end`, `border-inline-start`, `border-inline-end` (and `-width`, `-style`, `-color`) | as the physical forms | no | Logical, mapped by writing mode and direction | [Borders](/styling/backgrounds-borders#borders) |
+| `border-collapse` | `separate`, `collapse` | no | Tables | [Tables](/styling/tables) |
 | `border-color`, `border-top-color`, `border-right-color`, `border-bottom-color`, `border-left-color` | colors, 1 to 4 values | no | | [Borders](/styling/backgrounds-borders#borders) |
 | `border-image` | source, slice, width, outset, repeat | no | | [Borders](/styling/backgrounds-borders#border-image) |
 | `border-radius`, `border-top-left-radius`, `border-top-right-radius`, `border-bottom-right-radius`, `border-bottom-left-radius` | lengths, percentages, `/` for elliptical corners | no | | [Borders](/styling/backgrounds-borders#border-radius) |
+| `border-spacing` | 1 or 2 lengths | no | Tables | [Tables](/styling/tables) |
 | `border-start-start-radius`, `border-start-end-radius`, `border-end-end-radius`, `border-end-start-radius` | as the physical corners | no | Logical corners, mapped by writing mode and direction | [Borders](/styling/backgrounds-borders#border-radius) |
 | `border-style`, `border-top-style`, `border-right-style`, `border-bottom-style`, `border-left-style` | `none`, `hidden`, `dotted`, `dashed`, `solid`, `double`, `groove`, `ridge`, `inset`, `outset` | no | | [Borders](/styling/backgrounds-borders#borders) |
 | `border-width`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width` | lengths, `thin`, `medium`, `thick` | no | | [Borders](/styling/backgrounds-borders#borders) |
 | `bottom`, `left`, `right`, `top` | length, percentage, `auto` | no | | [Positioning](/styling/positioning) |
 | `box-shadow` | `[inset] <x> <y> [blur] [spread] [color]`, comma separated | no | | [Box shadows](/styling/backgrounds-borders#box-shadows) |
 | `box-sizing` | `border-box`, `content-box` | no | Defaults to `border-box`, unlike browsers | [Box model](/styling/box-model) |
+| `caption-side` | `top`, `bottom` | no | Tables and captions | [Tables](/styling/tables) |
 | `caret-color` | `auto`, a color | yes | Inputs | [Typography](/styling/typography#color) |
 | `clear` | `none`, `left`, `right`, `both` | no | | [Flow](/styling/flow) |
 | `clip-path` | basic shapes, reference boxes, `none` | no | | [Effects](/styling/effects#clip-path) |
@@ -36,7 +39,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `container`, `container-type`, `container-name` | `name / type`; `normal`, `inline-size`, `size`; `none` or names | no | | [Container queries](/styling/container-queries) |
 | `corner-shape`, `corner-shape-top-left`, `corner-shape-top-right`, `corner-shape-bottom-right`, `corner-shape-bottom-left` | `round`, `squircle`, `square`, `bevel`, `scoop`, `notch`, `superellipse(<number>)` | no | | [Borders](/styling/backgrounds-borders#corner-shape) |
 | `direction` | `ltr`, `rtl` | yes | | [Typography](/styling/typography#writing-direction) |
-| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `grid-lanes`, `inline-grid-lanes`, `contents` | no | `contents` acts as `inline` on text elements | [Flow](/styling/flow) |
+| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `grid-lanes`, `inline-grid-lanes`, `table`, `inline-table`, `table-*`, `contents` | no | `contents` acts as `inline` on text elements | [Flow](/styling/flow) |
 | `filter` | `blur()`, `brightness()`, `contrast()`, `drop-shadow()`, `grayscale()`, `hue-rotate()`, `invert()`, `opacity()`, `saturate()`, `sepia()` | no | | [Effects](/styling/effects#filter) |
 | `fit-tolerance` | `normal`, `infinite`, length, percentage | no | | [Grid](/styling/grid#grid-lanes) |
 | `flex` | `none`, `auto`, `<grow> [<shrink>] [<basis>]` | no | Shorthand for `flex-grow`, `flex-shrink`, `flex-basis` | [Flexbox](/styling/flexbox) |
@@ -94,6 +97,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `scroll-snap-type` | `none`, or `x`/`y`/`block`/`inline`/`both` with `mandatory`/`proximity` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |
 | `scroll-snap-align`, `scroll-snap-stop` | `none`/`start`/`center`/`end`, one or two values; `normal`/`always` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |
 | `scroll-padding`, `scroll-margin` | shorthands, sides and logical sides; lengths, plus percentages for the padding | no | `scrollIntoView` keeps clear of them too | [Scroll snap](/guide/scrolling#scroll-snap) |
+| `table-layout` | `auto`, `fixed` | no | Tables | [Tables](/styling/tables) |
 | `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` | yes | | [Typography](/styling/typography#text-align) |
 | `text-decoration`, `text-decoration-line`, `text-decoration-style`, `text-decoration-color`, `text-decoration-thickness` | full CSS values, including `overline` and `wavy` | no | | [Typography](/styling/typography#text-decoration) |
 | `text-indent` | length, percentage | yes | | [Typography](/styling/typography#text-indent) |
@@ -111,7 +115,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `transform-origin` | keywords, lengths, percentages | no | | [Effects](/styling/effects#transform-origin) |
 | `transition`, `transition-property`, `transition-duration`, `transition-timing-function`, `transition-delay` | CSS transition syntax | no | | [Transitions](/styling/#transitions) |
 | `unicode-bidi` | `normal`, `embed`, `bidi-override`, `isolate`, `isolate-override`, `plaintext` | no | | [Typography](/styling/typography#writing-direction) |
-| `vertical-align` | `baseline`, `sub`, `super`, `text-top`, `text-bottom`, `middle`, `top`, `bottom`, length, percentage | no | Inline content | [Typography](/styling/typography#vertical-align) |
+| `vertical-align` | `baseline`, `sub`, `super`, `text-top`, `text-bottom`, `middle`, `top`, `bottom`, length, percentage | no | Inline content and table cells | [Typography](/styling/typography#vertical-align) |
 | `visibility` | `visible`, `hidden` | no | Handled by NativeScript core; keeps the element's space | [Effects](/styling/effects#opacity-and-visibility) |
 | `white-space` | `normal`, `pre`, `pre-wrap`, `pre-line`, `nowrap`, `break-spaces` | yes | | [Typography](/styling/typography#white-space) |
 | `word-spacing` | `normal`, length, percentage | yes | Android needs Android 10 (API 29) | [Typography](/styling/typography#letter-spacing-and-word-spacing) |

@@ -1083,6 +1083,36 @@ parses them.
   arrange pass does the same).
 - `tests/data/grid_pages.txt` holds grids with the rects Chrome gives them, for `grid_pages.rs`.
 
+## Tables
+
+`table.rs` in the core is the whole layout: grid of cells, column widths, row heights, captions,
+collapsed borders. In the style buffer a part of a table is `display: block` plus `TABLE_PART`, so
+native code that only knows blocks keeps working; a native `display` setter has to put
+`TABLE_PART` back to 0. `TABLE_FLAGS`, `COL_SPAN`, `ROW_SPAN` and `BORDER_SPACING_*` hold the rest.
+
+- `VERTICAL_ALIGN_SET` tells an authored `baseline` from the initial one: `<table>` centres the
+  cells that have neither their own, their row's nor their group's (`TABLE_CELLS_MIDDLE`).
+- Rows, groups and columns have empty layout caches; dirt climbs past them to the table.
+- `table_backdrop` gives the rects a row, a group or a column paints its background in. `None`
+  means all of its box, as with collapsed borders.
+- Text elements with a table `display` lay their child elements out as boxes, as flex ones do
+  (`runs::lays_out_items`).
+- `tests/data/table_pages.txt` holds tables with the rects Chrome gives them, for `tables.rs`.
+
+### First baselines
+
+Cells, and flex and grid items with `align-items: baseline`, line up on the first line of their
+text (`first_baseline` in `tree_inline.rs`). A text leaf answers a measure call with
+`BASELINE_QUERY` as the available width: its last line's baseline, or its first line's when the
+available height is `FIRST_BASELINE`.
+
+### Taller text in a line
+
+A line makes room for inline text whose line-height is more than its paragraph's. iOS marks the
+runs with `LINE_BOX_KEY` and moves the lines itself (`grownBoxLines`), since CoreText keeps a
+fixed line height. Android asks every line-height span of a paragraph about each of its lines;
+`LineScan` finds the spans that are on the line and `mixedHeight` adds up what they need.
+
 ## SVG background images
 
 `url("data:image/svg+xml,...")` images (and local `.svg` files) are drawn by a small static-SVG

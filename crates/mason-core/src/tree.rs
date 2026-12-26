@@ -64,6 +64,10 @@ pub(crate) struct TreeInner {
     pub(crate) containing_block: SecondaryMap<Id, Id>,
     // Boxes laid out for a line, with what they leave to an outer containing block.
     pub(crate) inline_out_of_flow: SecondaryMap<Id, taffy::OofCandidates>,
+    // Space a table's captions take above its box, and the height of the box alone.
+    pub(crate) table_captions: SecondaryMap<Id, (f32, f32)>,
+    // Table cells whose content `vertical-align` moved in the last pass.
+    pub(crate) moved_cells: SecondaryMap<Id, f32>,
     // What a scroll container last snapped to on x and y, and the offsets there.
     pub(crate) snapped: SecondaryMap<Id, [Option<(Id, f32)>; 2]>,
     // Transient float rectangles collected during pre-layout.
@@ -120,8 +124,22 @@ impl TreeInner {
         self.children.get(id)
     }
 
+    /// Whether an ancestor lays `id` out, so its own cache is always empty.
+    fn is_laid_out_outside(&self, id: Id) -> bool {
+        use crate::style::{TABLE_PART_CAPTION, TABLE_PART_CELL, TABLE_PART_TABLE};
+        const OWN: [i8; 4] = [0, TABLE_PART_TABLE, TABLE_PART_CELL, TABLE_PART_CAPTION];
+        self.is_contents(id) || !OWN.contains(&self.nodes[id].style().table_part())
+    }
+
     fn is_contents(&self, id: Id) -> bool {
         self.nodes.get(id).is_some_and(|n| n.style().is_contents() && !n.is_text_container())
+    }
+
+    /// The space a table's captions take above its box, and the height of the box alone.
+    pub(crate) fn captions_of(&self, id: Id) -> Option<(f32, f32)> {
+        let captions = self.table_captions.get(id)?;
+        let is_table = self.nodes[id].style().table_part() == crate::style::TABLE_PART_TABLE;
+        is_table.then_some(*captions)
     }
 
     /// The nearest ancestor of `id` that has a box.
@@ -379,6 +397,8 @@ impl TreeInner {
             containing_block: Default::default(),
             inline_out_of_flow: Default::default(),
             snapped: Default::default(),
+            table_captions: Default::default(),
+            moved_cells: Default::default(),
             use_rounding: false,
             inline_run_nesting: 0,
             inline_run_pending: Vec::new(),
@@ -410,6 +430,8 @@ impl TreeInner {
             containing_block: Default::default(),
             inline_out_of_flow: Default::default(),
             snapped: Default::default(),
+            table_captions: Default::default(),
+            moved_cells: Default::default(),
             float_context: SecondaryMap::with_capacity(value),
             float_estimates: Vec::new(),
             use_rounding: false,
@@ -2823,7 +2845,7 @@ impl Tree {
         let mut side = None;
         while let Some(id) = current {
             match tree.nodes[id].mark_dirty() {
-                ClearState::AlreadyEmpty if !first_step && !tree.is_contents(id) => break,
+                ClearState::AlreadyEmpty if !first_step && !tree.is_laid_out_outside(id) => break,
                 _ => {
                     side.get_or_insert_with(block_measure_cache)
                         .remove(&block_key(tree.uid, id));
@@ -3112,6 +3134,11 @@ impl LayoutPartialTree for Tree {
         // and only merge the other layout fields. Consume pending entries as they are applied.
         let id: Id = node_id.into();
         let mut tree = self.inner_mut();
+        let mut layout = *layout;
+        if let Some((above, height)) = tree.captions_of(id) {
+            layout.location.y += above;
+            layout.size.height = height;
+        }
         if let Some(pos) = tree.inline_run_pending.iter().position(|&x| x == id) {
             let node = tree.node_from_id_mut(node_id);
             // preserve location, update size/metrics from the computed layout
@@ -3128,7 +3155,7 @@ impl LayoutPartialTree for Tree {
             }
         } else {
             let node = tree.node_from_id_mut(node_id);
-            node.unrounded_layout = *layout;
+            node.unrounded_layout = layout;
             if crate::writing_mode::current_frame().is_vertical() {
                 crate::writing_mode::record_placed(id);
             }
@@ -3136,11 +3163,37 @@ impl LayoutPartialTree for Tree {
     }
 
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
-        self.compute_block_child_layout(node_id, inputs, None)
+        let mut output = self.compute_block_child_layout(node_id, inputs, None);
+        if inputs.run_mode == taffy::RunMode::PerformLayout && self.lines_up_on_baseline(node_id.into()) {
+            let first =
+                self.first_baseline(node_id.into(), output.size, inputs.parent_size.width);
+            output.baselines.first = first.or(output.baselines.first);
+        }
+        output
     }
 }
 
 impl Tree {
+    /// Whether `id` is a flex or grid item with `align-self: baseline`, its own or its container's.
+    fn lines_up_on_baseline(&self, id: Id) -> bool {
+        if crate::writing_mode::current_frame().is_vertical() {
+            return false;
+        }
+        let inner = self.inner();
+        let Some(parent) = inner.box_parent(id) else {
+            return false;
+        };
+        let container = inner.nodes[parent].style();
+        matches!(
+            container.get_display(),
+            Display::Flex | Display::Grid | Display::GridLanes
+        ) && inner.nodes[id]
+            .style()
+            .get_align_self()
+            .or(container.get_align_items())
+            == Some(taffy::AlignItems::BASELINE)
+    }
+
     /// Resolves the sizing keywords in the children's min and max sizes against `id`, which is
     /// about to lay them out: the layout algorithms only take lengths there.
     fn resolve_keyword_limits(&mut self, id: Id, inputs: &LayoutInput) {
@@ -3667,7 +3720,16 @@ impl LayoutBlockContainer for Tree {
             let id: Id = node_id.into();
             let frame = crate::writing_mode::container_frame(tree, id);
             let mut laid_out_in_frame = false;
-            let (has_children, display_mode, display, size, is_text_container, overflow, contain) = {
+            let (
+                has_children,
+                display_mode,
+                display,
+                size,
+                is_text_container,
+                overflow,
+                contain,
+                is_table,
+            ) = {
                 let inner = tree.0.read();
                 let node = inner.nodes.get(id).unwrap();
                 let style = node.style();
@@ -3688,6 +3750,7 @@ impl LayoutBlockContainer for Tree {
                     node.is_text_container(),
                     style.get_overflow(),
                     style.size_containment(),
+                    style.table_part() == crate::style::TABLE_PART_TABLE,
                 )
             };
 
@@ -3824,6 +3887,7 @@ impl LayoutBlockContainer for Tree {
             };
 
             let mut output = match display_mode {
+                _ if is_table => tree.compute_table_layout(node_id, inputs),
                 DisplayMode::None => match (display, has_children) {
                     (Display::None, _) => compute_hidden_layout(tree, node_id),
                     (Display::Block | Display::FlowRoot, true) => {
@@ -3864,6 +3928,7 @@ impl LayoutBlockContainer for Tree {
                         if !width_only
                             && computed_layout.size.height <= 1e-6
                             && analysis.has_children
+                            && !tree.holds_table(id)
                         {
                             let children = tree.inner().boxes(id).cloned().unwrap_or_default();
                             let mixed_out =

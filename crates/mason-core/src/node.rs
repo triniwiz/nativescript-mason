@@ -127,10 +127,25 @@ impl NodeMeasure {
     /// Asks a text leaf for its last line's baseline from the top of a content box `size` big. A leaf
     /// answers with the query in the height, so a measure that doesn't know it gives `None`.
     pub(crate) fn baseline(&self, size: taffy::Size<f32>) -> Option<f32> {
+        self.ask_baseline(size, BASELINE_QUERY)
+    }
+
+    /// The same for its first line.
+    pub(crate) fn first_baseline(&self, size: taffy::Size<f32>) -> Option<f32> {
+        self.ask_baseline(size, FIRST_BASELINE)
+    }
+
+    fn ask_baseline(&self, size: taffy::Size<f32>, line: f32) -> Option<f32> {
         let query = AvailableSpace::Definite(BASELINE_QUERY);
         let answer = self.measure(
-            taffy::Size { width: Some(size.width), height: Some(size.height) },
-            taffy::Size { width: query, height: query },
+            taffy::Size {
+                width: Some(size.width),
+                height: Some(size.height),
+            },
+            taffy::Size {
+                width: query,
+                height: AvailableSpace::Definite(line),
+            },
         );
         (answer.height == BASELINE_QUERY && answer.width.is_finite()).then_some(answer.width)
     }
@@ -473,6 +488,8 @@ pub const KNOWN_NONE: f32 = -3.0;
 /// `available_width` of a measure call that asks a text leaf for its last line's baseline, from
 /// the top of a content box the known size; it answers in the width.
 pub const BASELINE_QUERY: f32 = -4.0;
+/// `available_height` of a baseline query for the first line instead.
+pub const FIRST_BASELINE: f32 = -5.0;
 
 /// HTML `<details>`/`<summary>` roles, set by the platform.
 pub const DETAILS_ROLE_NONE: u8 = 0;
@@ -796,6 +813,11 @@ impl Node {
         );
     }
 
+    pub(crate) fn baseline(&self) -> f32 {
+        let at = NodeStateKeys::BASELINE as usize;
+        f32::from_ne_bytes(self.state[at..at + 4].try_into().unwrap_or_default())
+    }
+
     pub(crate) fn set_baseline(&mut self, from_bottom: f32) {
         let at = NodeStateKeys::BASELINE as usize;
         self.state[at..at + 4].copy_from_slice(&from_bottom.to_ne_bytes());
@@ -1098,6 +1120,7 @@ impl Node {
             // Single-byte enum properties
             if is_pseudo_set!(SK::DISPLAY) {
                 copy_keys!(DISPLAY, POSITION);
+                copy_keys!(TABLE_PART, ITEM_IS_REPLACED);
             }
             if is_pseudo_set!(SK::POSITION) {
                 copy_keys!(POSITION, DIRECTION);
@@ -1204,10 +1227,11 @@ impl Node {
                 copy_keys!(BOX_SIZING, OVERFLOW);
             }
             if is_pseudo_set!(SK::OVERFLOW) {
-                copy_keys!(OVERFLOW, ITEM_IS_TABLE);
+                copy_keys!(OVERFLOW, TABLE_PART);
             }
-            if is_pseudo_set!(SK::ITEM_IS_TABLE) {
-                copy_keys!(ITEM_IS_TABLE, ITEM_IS_REPLACED);
+            if is_pseudo_set!(SK::TABLE_PART) {
+                let table = StyleKeys::TABLE_FLAGS as usize..StyleKeys::BORDER_SPACING_Y as usize + 4;
+                dst.data_mut()[table.clone()].copy_from_slice(&src.data()[table]);
             }
             if is_pseudo_set!(SK::ITEM_IS_REPLACED) {
                 copy_keys!(ITEM_IS_REPLACED, DISPLAY_MODE);
@@ -1366,6 +1390,8 @@ pub(crate) fn remove_unreferenced_subtree(
         tree.hoisted_children.remove(id);
         tree.inline_out_of_flow.remove(id);
         tree.snapped.remove(id);
+        tree.table_captions.remove(id);
+        tree.moved_cells.remove(id);
         tree.float_context.remove(id);
         node_data.remove(id);
         tree.structure_dirty = true;

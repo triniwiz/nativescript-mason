@@ -135,6 +135,10 @@ impl LayoutCache {
         mask
     }
 
+    pub fn clear_final(&mut self) {
+        self.final_layout_entry = None;
+    }
+
     pub fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
         let key = CacheKey::from(input);
         match input.run_mode {

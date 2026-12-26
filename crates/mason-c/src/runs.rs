@@ -28,7 +28,7 @@ pub unsafe extern "C" fn mason_runs_joins_text(style: *const u8, len: usize) -> 
     runs::joins_text(bytes(style, len))
 }
 
-/// Bit 0: only consecutive text shares a line box. Bit 1: a flex, grid or grid-lanes container.
+/// Bit 0: only consecutive text shares a line box. Bit 1: child elements are boxes (flex, grid, table).
 #[no_mangle]
 pub unsafe extern "C" fn mason_runs_layout(style: *const u8, len: usize) -> u8 {
     let style = bytes(style, len);

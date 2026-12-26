@@ -71,5 +71,9 @@ object StyleWrite {
     const val SCROLL_MARGIN_RIGHT = 65
     const val SCROLL_MARGIN_BOTTOM = 66
     const val SCROLL_MARGIN_LEFT = 67
+    const val BORDER_COLLAPSE = 68
+    const val BORDER_SPACING = 69
+    const val CAPTION_SIDE = 70
+    const val TABLE_LAYOUT = 71
   }
 }

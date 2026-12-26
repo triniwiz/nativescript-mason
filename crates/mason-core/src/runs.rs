@@ -1,6 +1,6 @@
 //! Which of a container's children share an anonymous text, for hosts that build those texts themselves.
 
-use crate::style::StyleKeys;
+use crate::style::{StyleKeys, TABLE_PART_ROW, TABLE_PART_TABLE};
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +112,7 @@ pub fn flow_of(style: &[u8]) -> Flow {
     }
 }
 
-pub fn lays_out_items(style: &[u8]) -> bool {
+fn is_flex_or_grid(style: &[u8]) -> bool {
     !is_inline(style)
         && matches!(
             byte(style, StyleKeys::DISPLAY),
@@ -120,8 +120,17 @@ pub fn lays_out_items(style: &[u8]) -> bool {
         )
 }
 
+/// Whether a text element's child elements are boxes of their own: in flex, grid and table layout.
+pub fn lays_out_items(style: &[u8]) -> bool {
+    is_flex_or_grid(style)
+        || (!is_inline(style)
+            && byte(style, StyleKeys::DISPLAY) == DISPLAY_BLOCK
+            && (TABLE_PART_TABLE..=TABLE_PART_ROW)
+                .contains(&(byte(style, StyleKeys::TABLE_PART) as i8)))
+}
+
 pub fn grouping_of(style: &[u8]) -> Grouping {
-    if is_inline(style) || lays_out_items(style) {
+    if is_inline(style) || is_flex_or_grid(style) {
         Grouping::Items
     } else {
         Grouping::Lines
@@ -314,6 +323,11 @@ mod tests {
             assert_eq!(grouping_of(&style(display, MODE_BOX)), Grouping::Items);
         }
         assert!(!lays_out_items(&style(DISPLAY_FLEX, MODE_INLINE)));
+        let mut row = style(DISPLAY_BLOCK, MODE_NONE);
+        assert!(!lays_out_items(&row));
+        row[StyleKeys::TABLE_PART as usize] = TABLE_PART_ROW as u8;
+        assert!(lays_out_items(&row));
+        assert_eq!(grouping_of(&row), Grouping::Lines);
     }
 
     #[test]

@@ -945,12 +945,12 @@ namespace winrt::NativeScript::Mason::implementation
         // The TextBlock made the text hit-testable; a transparent background does it now.
         Background(mason_visual::SharedSolid(0));
         auto cache = m_measureCache;
-        nsm::MeasureFunc cb = [cache](float kw, float kh, float aw, float) -> int64_t
+        nsm::MeasureFunc cb = [cache](float kw, float kh, float aw, float ah) -> int64_t
         {
             auto& c = *cache;
             RefreshUpright(c);
             RefreshBoxes(c);
-            if (aw == mason_leaf::kBaselineQuery) return mason_leaf::PackMeasure(BaselineFromTop(c, kw, kh), mason_leaf::kBaselineQuery);
+            if (aw == mason_leaf::kBaselineQuery) return mason_leaf::PackMeasure(BaselineFromTop(c, kw, kh, ah == mason_leaf::kFirstBaseline), mason_leaf::kBaselineQuery);
             IDWriteTextLayout* layout = c.Layout();
             if (!layout || c.paragraph.text.empty()) return mason_leaf::PackMeasure(0.0f, 0.0f);
             const float slack = SlackFor(mason_visual::g_computeScale);
@@ -3346,7 +3346,7 @@ namespace winrt::NativeScript::Mason::implementation
         }
     }
 
-    float Text::BaselineFromTop(MeasureCache& c, float width, float height)
+    float Text::BaselineFromTop(MeasureCache& c, float width, float height, bool first)
     {
         const float none = std::numeric_limits<float>::quiet_NaN();
         auto node = c.node.get();
@@ -3371,6 +3371,6 @@ namespace winrt::NativeScript::Mason::implementation
         }
         if (lines.empty()) return none;
         const float spare = c.centered ? height - textHeight : 0.0f;
-        return (spare > 0.0f ? spare / 2.0f : 0.0f) + lines.back().baseline;
+        return (spare > 0.0f ? spare / 2.0f : 0.0f) + (first ? lines.front() : lines.back()).baseline;
     }
 }
