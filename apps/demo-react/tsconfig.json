@@ -6,7 +6,7 @@
     "moduleResolution": "bundler",
     "lib": ["ESNext", "DOM"],
     "jsx": "react-jsx",
-    "jsxImportSource": "react",
+    "jsxImportSource": "@triniwiz/nativescript-masonkit/react",
     "rootDirs": [".", "../.."],
     "baseUrl": ".",
     "paths": {

@@ -20,6 +20,11 @@
             "input": "packages/nativescript-masonkit",
             "output": "."
           },
+          {
+            "glob": "*",
+            "input": "packages/nativescript-masonkit/react/",
+            "output": "./react/"
+          },
           "packages/nativescript-masonkit/nativescript.webpack.js",
           "packages/nativescript-masonkit/postcss-guard.js",
           "LICENSE",

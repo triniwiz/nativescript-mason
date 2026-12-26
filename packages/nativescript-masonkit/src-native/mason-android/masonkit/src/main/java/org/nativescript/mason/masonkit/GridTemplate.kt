@@ -95,9 +95,7 @@ sealed class GridTemplate(val isRepeating: Boolean = false) {
 }
 
 val Array<GridTemplate>.jsonValue: String
-  get() {
-    return Mason.gson.toJson(this)
-  }
+  get() = joinToString(",", "[", "]") { Json.string(it.cssValue) }
 
 val Array<GridTemplate>.cssValue: String
   get() {

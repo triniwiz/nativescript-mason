@@ -312,4 +312,23 @@ final class CoreLayoutInteropTests: XCTestCase {
     }
     XCTAssertNil(released)
   }
+
+  @MainActor func testARootFillsTheWidthItsHostSettles() {
+    let scale = CGFloat(NSCMason.scale)
+    func widths(_ css: String, mode: Int) -> [CGFloat] {
+      let mason = NSCMason()
+      let root = mason.createView(), child = mason.createView(), inner = mason.createView()
+      root.style.applyDeclarations("padding: 0 10px; " + css)
+      inner.style.applyDeclarations("width: 50px; height: 20px")
+      child.append(inner)
+      root.append(child)
+      let size = unpack(root.measure(spec(300 * scale, mode), spec(0, 0), root: true, viewport: false))
+      return [size.width / scale, child.frame.width]
+    }
+    for css in ["display: flex; flex-direction: column", "display: grid", "display: block"] {
+      XCTAssertEqual(widths(css, mode: 1), [300, 280], css)
+    }
+    XCTAssertEqual(widths("display: flex; flex-direction: column", mode: 2), [70, 50])
+    XCTAssertEqual(widths("display: inline-flex; flex-direction: column", mode: 1), [70, 50])
+  }
 }

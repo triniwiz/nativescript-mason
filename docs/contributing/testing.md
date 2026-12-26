@@ -5,7 +5,7 @@ MasonKit has three layers of tests. The rule that keeps bugs cheap: **a unit or 
 | Layer | Command | Needs |
 | --- | --- | --- |
 | TypeScript value layer | `npm test` | Node only |
-| Generated code checks | `npm run test:keys`, `npm run test:jsx-types` | Node only |
+| Generated code checks | `npm run test:keys` | Node only |
 | Rust engine | `npm run test:rust` | Rust |
 | Kotlin / Swift unit tests | Gradle / `xcodebuild test` | JDK + Android SDK, or Xcode |
 | Layout against a real browser | WebSpec in `apps/demo-solid` | A device or simulator |
@@ -41,11 +41,17 @@ NativeScript core's selector engine and `CssState` need a live view tree and the
 ## Generated code checks
 
 ```bash
-npm run test:keys        # StyleKeys/StateKeys blocks match style-keys.schema
-npm run test:jsx-types   # JSX intrinsic typings match the element registry
+npm run test:keys   # StyleKeys/StateKeys blocks match style-keys.schema
 ```
 
-Both fail in CI when a generated file is stale or was edited by hand. Fix them by running the generator (`npm run gen:style-keys`, `npm run gen:jsx-types`) and committing the result.
+It fails in CI when a generated file is stale or was edited by hand. Fix it by running `npm run gen:style-keys` and committing the result.
+
+## Published types
+
+```bash
+npx tsc -p tools/testing/consumer-types/tsconfig.json         # the public API, as an app sees it
+npx tsc -p tools/testing/consumer-types/react/tsconfig.json   # JSX in a React app
+```
 
 ## Rust (`npm run test:rust`)
 

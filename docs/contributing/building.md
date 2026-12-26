@@ -75,7 +75,9 @@ rm -rf ../../platforms/ios/Mason.xcframework
 cp -R dist/Mason.xcframework ../../platforms/ios/
 ```
 
-`build.sh` builds Release frameworks for each SDK and combines them into `dist/Mason.xcframework`.
+`build.sh` builds Release frameworks for each SDK and combines them into `dist/Mason.xcframework`. Release frameworks have no coverage instrumentation or local symbols. The dSYMs next to them symbolicate crash reports.
+
+On Android and iOS the release builds compile the Rust bindings with `opt-level="s"` and `mason-core` with `opt-level=3`: about 10% smaller, with layout and parsing at full speed.
 
 The package script does the visionOS build and the copy in one step:
 

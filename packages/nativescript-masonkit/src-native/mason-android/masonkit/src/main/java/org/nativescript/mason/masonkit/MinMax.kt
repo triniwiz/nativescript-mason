@@ -113,7 +113,7 @@ sealed class MinMax(
 }
 
 val Array<MinMax>.jsonValue: String
-  get() = Mason.gson.toJson(this)
+  get() = joinToString(",", "[", "]") { Json.string(it.cssValue) }
 
 val Array<MinMax>.cssValue: String
   get() = joinToString(" ") { it.cssValue }

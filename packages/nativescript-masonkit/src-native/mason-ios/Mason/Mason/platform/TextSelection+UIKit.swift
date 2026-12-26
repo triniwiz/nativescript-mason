@@ -185,7 +185,9 @@ final class MasonSelectionPress: UIGestureRecognizer {
       if state == .possible { state = .failed }
       return
     }
+    #if !os(visionOS)
     UISelectionFeedbackGenerator().selectionChanged()
+    #endif
     MasonTextSelection.showHandles()
     startLoupe()
     isSelecting = true
@@ -250,18 +252,24 @@ final class MasonSelectionPress: UIGestureRecognizer {
   // MARK: Loupe
 
   private func startLoupe() {
+    #if !os(visionOS)
     guard #available(iOS 17.0, *), !isMouse, let window = view else { return }
     loupe = UITextLoupeSession.begin(at: start, fromSelectionWidgetView: nil, in: window)
+    #endif
   }
 
   private func moveLoupe(_ point: CGPoint) {
+    #if !os(visionOS)
     guard #available(iOS 17.0, *), let loupe = loupe as? UITextLoupeSession else { return }
     loupe.move(to: point, withCaretRect: .null, trackingCaret: false)
+    #endif
   }
 
   private func endLoupe() {
+    #if !os(visionOS)
     if #available(iOS 17.0, *) { (loupe as? UITextLoupeSession)?.invalidate() }
     loupe = nil
+    #endif
   }
 }
 

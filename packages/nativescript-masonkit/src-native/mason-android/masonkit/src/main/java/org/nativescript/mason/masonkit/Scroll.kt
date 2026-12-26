@@ -292,6 +292,7 @@ class Scroll @JvmOverloads constructor(
 
     if (parent !is Element) {
       if (!node.mason.inCompute) {
+        node.stretchToHost(specWidthMode, specWidth)
         val widthArg = View.mapMeasureSpec(specWidthMode, specWidth).value
         // Only a vertical scroll container measures its content at an unbounded height; a
         // non-scrolling block root lays out in the height it's given, as View does.

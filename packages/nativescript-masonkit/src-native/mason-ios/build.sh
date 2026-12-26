@@ -121,6 +121,9 @@ if [ "${INCLUDE_MACOS:-0}" = "1" ]; then
     -debug-symbols $(PWD)/dist/Release/Mason.framework.dSYM"
 fi
 
+# Apps copy the framework whole, and nothing imports the ABI descriptor or the source locations.
+find $(PWD)/dist -path "*Mason.framework*" \( -name "*.abi.json" -o -name "*.swiftsourceinfo" \) -delete
+
 echo "Creating XCFramework"
 xcodebuild \
     -create-xcframework \
