@@ -2213,8 +2213,38 @@ namespace winrt::NativeScript::Mason::implementation
         return winrt::make<implementation::TextAutomationPeer>(get_strong().as<nsm::Text>());
     }
 
+    static void CollectName(mux::UIElement const& element, std::wstring& out)
+    {
+        winrt::hstring name = winrt::xaml::Automation::AutomationProperties::GetName(element);
+        if (name.empty())
+        {
+            if (auto text = element.try_as<nsm::Text>()) name = winrt::get_self<Text>(text)->AccessibleText();
+        }
+        if (!name.empty())
+        {
+            if (!out.empty()) out += L' ';
+            out += name;
+        }
+        else if (auto panel = element.try_as<muxc::Panel>())
+        {
+            for (auto const& child : panel.Children()) CollectName(child, out);
+        }
+    }
+
     winrt::hstring Text::AccessibleText() const
     {
+        if (m_itemsSynced)
+        {
+            std::wstring name;
+            if (m_isButton || m_isLink)
+            {
+                for (auto const& child : const_cast<Text*>(this)->Children())
+                {
+                    if (!IsOwnChild(child)) CollectName(child, name);
+                }
+            }
+            return winrt::hstring{ name };
+        }
         std::wstring text = m_measureCache->paragraph.text;
         // A marker (list bullet, summary triangle) isn't part of the accessible name.
         if (!m_insideMarker.empty() && text.starts_with(m_insideMarker)) text.erase(0, m_insideMarker.size());

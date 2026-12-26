@@ -15,6 +15,8 @@ mod fonts;
 mod gtk_test;
 mod image;
 mod input;
+#[cfg(test)]
+mod item_tests;
 mod mask;
 mod paint;
 mod pointer;

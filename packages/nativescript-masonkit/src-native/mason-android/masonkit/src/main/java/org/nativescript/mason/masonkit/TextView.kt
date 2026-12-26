@@ -30,6 +30,7 @@ import android.view.ViewStructure
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
@@ -277,6 +278,10 @@ open class TextView @JvmOverloads constructor(
         }
         engine.applyTextIfNeeded()
       }
+      if (node.itemizesChildren) {
+        forgetDrawnLayout()
+        return@onDraw
+      }
       val layout = resolveDrawnLayout() ?: return@onDraw
       drawResolvedLayout(c, layout, true)
       layoutInlineBoxes(layout)
@@ -286,6 +291,7 @@ open class TextView @JvmOverloads constructor(
 
   /** The glyphs opaque black where onDraw draws them: a `background-clip: text` mask. */
   internal fun drawGlyphMask(c: Canvas) {
+    if (node.itemizesChildren) return
     engine.applyTextIfNeeded()
     val layout = resolveDrawnLayout() ?: return
     val paint = layout.paint
@@ -300,6 +306,35 @@ open class TextView @JvmOverloads constructor(
   private fun setPaintColorFilter(c: Canvas, paint: Paint, filter: android.graphics.ColorFilter?) {
     paint.colorFilter = filter
     c.drawText("", 0f, 0f, paint)
+  }
+
+  private var itemOrder: IntArray? = null
+
+  private fun zIndexOf(child: View): Int = (child as? Element)?.node?.style?.let {
+    if (it.isValueInitialized) it.zIndex else 0
+  } ?: 0
+
+  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int =
+    itemOrder?.getOrNull(drawingPosition) ?: drawingPosition
+
+  private fun updateItemOrder() {
+    var ordered = false
+    for (i in 0 until childCount) if (zIndexOf(getChildAt(i)) != 0) ordered = true
+    itemOrder = if (ordered) (0 until childCount).sortedBy { zIndexOf(getChildAt(it)) }.toIntArray() else null
+    isChildrenDrawingOrderEnabled = ordered
+  }
+
+  override fun dispatchDraw(canvas: Canvas) {
+    if (!node.itemizesChildren) {
+      super.dispatchDraw(canvas)
+      return
+    }
+    updateItemOrder()
+    ViewUtils.drawChildrenOutsetShadows(this, canvas)
+    canvas.withSave {
+      Style.applyOverflowClip(style, this, node, width.toFloat(), height.toFloat(), includeBorderRadius = true)
+      super.dispatchDraw(this)
+    }
   }
 
   // A descendant's text moved or changed: a text-clipped background paints through it.
@@ -797,6 +832,7 @@ open class TextView @JvmOverloads constructor(
 
   // The inline boxes in this text are its child views; the text only leaves room for them.
   private fun syncInlineBoxViews() {
+    if (node.itemizesChildren) return
     val wanted = ArrayList<View>()
     engine.forEachInlineBox(currentText) { box, _ -> (box.view as? View)?.let { wanted.add(it) } }
     if (wanted.isEmpty() && childCount == 0) return
@@ -821,6 +857,15 @@ open class TextView @JvmOverloads constructor(
       changed = true
     }
     if (changed) invalidate()
+  }
+
+  internal fun releaseInlineBoxes() {
+    for (i in 0 until childCount) {
+      val box = (getChildAt(i) as? Element)?.node ?: continue
+      if (box.inlineTurn == 0f) continue
+      box.inlineTurn = 0f
+      box.style.applyTransformToView()
+    }
   }
 
   // Lays each inline box out where the drawn text left room for it.
@@ -906,6 +951,7 @@ open class TextView @JvmOverloads constructor(
 
   /** The text for accessibility and autofill, without inline-box placeholders. */
   private fun readableText(): CharSequence {
+    if (node.itemizesChildren) return if (this is Button || type == TextType.A) node.descendantText else ""
     var text = currentText
     // A marker (list bullet, summary triangle) isn't part of the accessible name.
     val marker = engine.insideMarker
@@ -1221,6 +1267,9 @@ open class TextView @JvmOverloads constructor(
     // Spans scale by the paint's density, which a relaunch with a new density leaves behind.
     if (textPaint.density != metrics.density) textPaint.density = metrics.density
     engine.onTextStyleChanged(low, high, textPaint, metrics)
+    if (node.itemizesChildren) {
+      for (i in node.children.indices) Node.invalidateDescendantTextViews(node.children[i], low, high)
+    }
   }
 
   val values: ByteBuffer
@@ -1512,20 +1561,17 @@ open class TextView @JvmOverloads constructor(
       if (it.style.display == Display.Block) it.style.display = Display.InlineBlock
     }
 
-  // Whether Mason attaches [child] as a real child view. Inline content is drawn by this view.
-  private fun attachesView(child: Node): Boolean = false
-
   // Adding a view adds its element to this text. Mason's own attach (under suppression) only
   // attaches the views this text doesn't draw itself.
   override fun addView(child: View?) = addView(child, -1)
 
   override fun addView(child: View?, index: Int) {
     child ?: return
-    val childNode = nodeFor(child)
     if (node.suppressChildOps > 0) {
-      if (attachesView(childNode)) super.addView(child, index)
+      if (node.itemizesChildren) super.addView(child, index, child.layoutParams ?: generateDefaultLayoutParams())
       return
     }
+    val childNode = nodeFor(child)
     if (childNode.parent === node) return
     if (index < 0) node.appendChild(childNode) else node.addChildAt(childNode, index)
     engine.invalidateInlineSegments()
@@ -1571,5 +1617,7 @@ open class TextView @JvmOverloads constructor(
     engine.invalidateInlineSegments()
   }
 
-  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {}
+  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+    if (node.itemizesChildren && parent !is Element) applyLayoutFlat(node, layoutFlat())
+  }
 }

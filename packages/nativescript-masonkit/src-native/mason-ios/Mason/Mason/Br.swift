@@ -55,7 +55,7 @@ public class MasonBr: NSObject,MasonEventTarget, MasonElement, MasonElementObjc 
 
       // Inside a TextContainer the text layout already emits a "\n" segment for
       // this Br — the node itself must not add height (matches Android).
-      if MasonViewKind.isTextContainer(self.node.layoutParent?.view) {
+      if self.node.layoutParent?.isTextHost == true {
         return ret
       }
 

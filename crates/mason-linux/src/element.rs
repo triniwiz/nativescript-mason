@@ -167,8 +167,8 @@ impl Element {
 
     /// A text element as a flex, grid or grid-lanes container lays its children out as items, not inline.
     pub fn lays_out_children(&self) -> bool {
-        if self.kind() != Kind::Text {
-            return !self.kind().is_text();
+        if !self.kind().is_text() {
+            return true;
         }
         let style = self.style();
         matches!(style.u8(StyleKeys::DISPLAY), 1 | 2 | 8) && style.u8(StyleKeys::DISPLAY_MODE) != 1

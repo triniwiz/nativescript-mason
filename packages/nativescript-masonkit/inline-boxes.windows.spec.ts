@@ -8,11 +8,12 @@ vi.mock('./winui', () => ({ Xaml: {}, XAML_NS: 'Microsoft.UI.Xaml' }));
 
 import { Text } from './text/index.windows';
 import { Button } from './button/index.windows';
-import { native_, runMember_ } from './symbols';
+import { isText_, native_, runMember_ } from './symbols';
 
 function host(cls: any) {
   const view = Object.create(cls.prototype) as any;
   view._children = [];
+  view[isText_] = true;
   view[native_] = { IsButton: cls === Button, SetInlineBox: vi.fn(), RemoveInlineBox: vi.fn() };
   Object.defineProperty(view, '_styleHelper', { value: { display: 'block' }, writable: true });
   return view;
@@ -55,9 +56,14 @@ describe.each([
   });
 });
 
-describe('a Windows Text flex or grid container', () => {
+describe.each([
+  ['Text', Text],
+  ['Button', Button],
+])('a Windows %s flex or grid container', (_name, cls) => {
   function container(display: string) {
-    const parent = host(Text);
+    const parent = host(cls);
+    parent.requestLayout = vi.fn();
+    parent._view.ClearRuns = vi.fn();
     parent._view.SetInlineText = vi.fn();
     parent._view.RemoveInlineText = vi.fn();
     parent._styleHelper = { display };
@@ -67,6 +73,7 @@ describe('a Windows Text flex or grid container', () => {
   it.each(['flex', 'grid', 'inline-flex', 'inline-grid', 'grid-lanes', 'inline-grid-lanes'])('hosts a %s child as an item, not an inline box', (display) => {
     const parent = container(display);
     const child = plain();
+    parent._children.push(child);
     parent._addViewToNativeVisualTree(child, 0);
     expect(engine.ReparentChild).toHaveBeenCalledExactlyOnceWith(parent._view, child.nativeViewProtected, 0);
     expect(parent._view.SetInlineBox).not.toHaveBeenCalled();

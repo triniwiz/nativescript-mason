@@ -560,7 +560,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   public func requestLayout() {
     engine.invalidateInlineSegments()
     // handle text nesting
-    if(MasonViewKind.isTextContainer(node.layoutParent?.view)){
+    if(node.layoutParent?.isTextHost == true){
       if(!engine.shouldFlattenTextContainer(self)){
         setNeedsDisplay()
       }
@@ -644,6 +644,16 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
       node.suppressChildOperations { addSubview(view) }
       inlineBoxes[ObjectIdentifier(view)] = view
     }
+  }
+
+  internal func releaseInlineBoxes() {
+    for view in inlineBoxes.values {
+      if let box = (view as? MasonElement)?.node, box.inlineTurn != 0 {
+        box.inlineTurn = 0
+        box.style.applyTransformFromBuffer()
+      }
+    }
+    inlineBoxes.removeAll()
   }
 
   internal func ownsInlineBox(_ view: UIView) -> Bool {
@@ -771,6 +781,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   private var accessibilityElementOverride: Bool?
 
   private var accessibilityText: String {
+    if node.itemizesChildren { return type == .A ? node.descendantText : "" }
     var text = engine.buildAttributedString().string.replacingOccurrences(of: "\u{FFFC}", with: "")
     // A marker (list bullet, summary triangle) isn't part of the accessible name.
     let marker = engine.insideMarker
@@ -880,6 +891,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   }
 
   public func removeAllViews() {
+    node.clearItems()
     if let ptr = node.nativePtr {
       mason_node_remove_children(node.mason.nativePtr, ptr)
     }

@@ -1,9 +1,9 @@
 import { CSSType, GestureTypes } from '@nativescript/core';
-import { ButtonBase, textContentProperty } from '../common';
+import { ButtonBase } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
-import { style_, isText_, isMasonView_, native_, runMember_ } from '../symbols';
-import { masonDelegate, removeNativeChild } from '../panel-helpers';
+import { style_, isText_, isMasonView_, native_ } from '../symbols';
+import { masonDelegate } from '../panel-helpers';
 import { XAML_NS } from '../winui';
 
 @CSSType('Button')
@@ -87,41 +87,20 @@ export class Button extends ButtonBase {
     }
   }
 
-  // Like Text, nested text elements render inside the label's runs.
+  _windowsInlineKind(child: any) {
+    return child?.[isText_] && child._view && !child._view.IsButton ? 'text' : 'box';
+  }
+
   // @ts-ignore
   public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (child?.[isText_] && child._view && !child._view.IsButton) {
-      this._view.SetInlineText(child._view, this._windowsNativeIndexOf(child, atIndex));
-      child._isMasonChild = true;
-      return true;
-    }
     if (!(child?.[isMasonView_] ? child._view : child?.nativeViewProtected)) return super._addViewToNativeVisualTree(child, atIndex);
-    this._view.SetInlineBox(child.nativeViewProtected ?? child._view, this._windowsNativeIndexOf(child, atIndex));
-    child[runMember_] = 'box';
-    child._isMasonChild = true;
-    this._masonAdoptForeign(child);
+    this._windowsAddContent(child, atIndex);
     return true;
   }
 
   // @ts-ignore
   public _removeViewFromNativeVisualTree(child: any): void {
-    if (child?.[isText_] && child._view && !child._view.IsButton) {
-      this._view.RemoveInlineText(child._view);
-      child._isMasonChild = false;
-    } else if (child?.[runMember_] === 'box') {
-      this._view.RemoveInlineBox(child.nativeViewProtected ?? child._view);
-      child[runMember_] = undefined;
-      child._isMasonChild = false;
-    } else {
-      removeNativeChild(this._view, child);
-    }
+    this._windowsRemoveContent(child);
     super._removeViewFromNativeVisualTree(child);
-  }
-
-  [textContentProperty.setNative](value) {
-    const nativeView = this._view;
-    if (nativeView) {
-      nativeView.Content = value ?? '';
-    }
   }
 }

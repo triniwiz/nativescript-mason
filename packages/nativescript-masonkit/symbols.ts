@@ -33,6 +33,8 @@ export const windowsFontSource_ = Symbol('[[windowsFontSource]]');
 // panel that needs an anonymous Text for them; fixed once the native view exists.
 export const hostsRuns_ = Symbol('[[hostsRuns]]');
 export const needsAnonymousText_ = Symbol('[[needsAnonymousText]]');
+// On a Windows text element whose flex or grid display makes its children items.
+export const itemizes_ = Symbol('[[itemizes]]');
 
 // Per-corner / per-side caches for the CSS-class border-radius and
 // border-color longhands core's shorthand expansion hands us — see

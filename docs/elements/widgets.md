@@ -94,6 +94,15 @@ Shows an image from `src`: a remote URL or a local file path. A path starting wi
 
 A button that lays out its label like text. The label comes from the button's children, or from `textContent` in code. It is `inline-block` and centres its label, multi-line labels included.
 
+Give it `display: flex` or `display: grid` to lay out an icon and a label as items:
+
+```html
+<button style="display: flex; align-items: center; gap: 8px">
+  <img src="~/save.png" style="width: 20px; height: 20px" />
+  Save
+</button>
+```
+
 ```html
 <Button class="primary">Save changes</Button>
 ```

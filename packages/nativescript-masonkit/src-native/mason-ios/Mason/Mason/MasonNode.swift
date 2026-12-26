@@ -121,6 +121,7 @@ public class MasonNode: NSObject {
   // Radians an inline box is turned to follow vertical text, on top of its own transform.
   internal var inlineTurn: CGFloat = 0
   fileprivate var runsEstablished = false
+  internal private(set) var itemizesChildren = false
   internal var isPlaceholder: Bool = false
 
   /// True while a deferred font-metrics flush is already queued for this node
@@ -1124,6 +1125,7 @@ extension MasonNode {
   
   
   public func appendChild(_ child: MasonNode) {
+    updateItemization(incoming: child)
     if establishesInlineRuns() {
       runsEstablished = true
       let lastIsRun = children.last.map { isRunContainer($0) } ?? false
@@ -1133,7 +1135,7 @@ extension MasonNode {
       }
     }
     if (child is MasonTextNode) {
-      let container = if (MasonViewKind.textContainer(view) != nil) {
+      let container = if isTextHost {
         self
       } else {
         getOrCreateAnonymousTextContainer()
@@ -1155,7 +1157,7 @@ extension MasonNode {
       NodeUtils.addView(self, child.view)
       // A non-text child (e.g. a Br) changes the parent's composed text —
       // rebuild the inline segment cache when the parent renders text.
-      if let tc = MasonViewKind.textContainer(view) {
+      if let tc = textHost {
         tc.engine.invalidateInlineSegments()
       }
       // Single pass invalidation of descendants with text styles
@@ -1170,6 +1172,86 @@ extension MasonNode {
   // inline elements, inline-blocks, buttons, images) share one anonymous text container, an
   // anonymous block box, so text wraps across them and the whitespace between them is kept.
   // Other containers (flex, grid) keep one anonymous box per text run: each is an item there.
+
+  internal var textHost: TextContainer? {
+    itemizesChildren ? nil : MasonViewKind.textContainer(view)
+  }
+
+  internal var isTextHost: Bool {
+    !itemizesChildren && MasonViewKind.isTextContainer(view)
+  }
+
+  /// Flex and grid text elements itemize their children; text alone stays the element's own text.
+  private func shouldItemize(_ author: [MasonNode]) -> Bool {
+    guard !isAnonymous, MasonViewKind.isTextContainer(view), style.isValueInitialized else { return false }
+    switch style.display {
+    case .Flex, .InlineFlex, .Grid, .InlineGrid, .GridLanes, .InlineGridLanes: break
+    default: return false
+    }
+    return author.contains { !($0 is MasonTextNode) && !($0.view is MasonBr.FakeView) }
+  }
+
+  private func updateItemization(incoming: MasonNode? = nil) {
+    guard !isAnonymous, MasonViewKind.isTextContainer(view), !normalizingRuns else { return }
+    // Adding text never changes the mode.
+    if let incoming, itemizesChildren || incoming is MasonTextNode { return }
+    let author = getChildren()
+    let itemize = shouldItemize(incoming.map { author + [$0] } ?? author)
+    guard itemize != itemizesChildren else { return }
+    (view as? MasonText)?.releaseInlineBoxes()
+    if itemize {
+      itemizesChildren = true
+      normalizeInlineRuns(author, force: true)
+    } else {
+      joinItems(author)
+    }
+    MasonViewKind.textContainer(view)?.engine.invalidateInlineSegments()
+    for child in author { MasonNode.invalidateDescendantTextViews(child, .invalidateText) }
+    NodeUtils.invalidateLayout(self)
+  }
+
+  private func joinItems(_ author: [MasonNode]) {
+    let anonymous = children.filter { isRunContainer($0) }
+    for child in children { if let childView = child.view { detachViewQuietly(childView) } }
+    itemizesChildren = false
+    for anon in anonymous {
+      anon.children.removeAll()
+      anon.parent = nil
+    }
+    children = author
+    for child in author {
+      if let text = child as? MasonTextNode {
+        text.attributesStale = true
+        text.container = textHost
+      }
+      child.parent = self
+    }
+    NodeUtils.syncNode(self, author)
+  }
+
+  internal func clearItems() {
+    guard itemizesChildren else { return }
+    for child in getChildren() { removeChild(child) }
+    updateItemization()
+  }
+
+  internal var descendantText: String {
+    var parts: [String] = []
+    func collect(_ node: MasonNode) {
+      if node.style.isValueInitialized && node.style.display == .None { return }
+      for child in node.getChildren() {
+        if let text = child as? MasonTextNode {
+          parts.append(text.data)
+        } else if MasonViewKind.isElement(child.view) {
+          collect(child)
+        } else if let label = child.view?.accessibleName {
+          parts.append(label)
+        }
+      }
+    }
+    collect(self)
+    return parts.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+  }
 
   /// Whether this node groups its inline-level children into shared runs.
   internal func establishesInlineRuns() -> Bool {
@@ -1214,8 +1296,8 @@ extension MasonNode {
   }
 
   /// Re-groups this node's children, in `author` order, into runs and direct children.
-  internal func normalizeInlineRuns(_ author: [MasonNode]? = nil) {
-    if normalizingRuns || MasonViewKind.isTextContainer(view) { return }
+  internal func normalizeInlineRuns(_ author: [MasonNode]? = nil, force: Bool = false) {
+    if normalizingRuns || isTextHost { return }
     let author = author ?? getChildren()
     let inlineRuns = establishesInlineRuns()
     var plan: [RunItem] = []
@@ -1234,7 +1316,7 @@ extension MasonNode {
     }
     if let open = run { plan.append(.run(open)) }
     runsEstablished = inlineRuns
-    if layoutMatches(plan, inlineRuns) { return }
+    if !force && layoutMatches(plan, inlineRuns) { return }
     normalizingRuns = true
     defer { normalizingRuns = false }
     applyRunPlan(plan, inlineRuns)
@@ -1384,8 +1466,9 @@ extension MasonNode {
   /// Called when this node's display, position or float changes.
   internal func onFlowTypeChanged() {
     if isAnonymous || normalizingRuns { return }
+    updateItemization()
     if runsEstablished != establishesInlineRuns() { normalizeInlineRuns() }
-    guard let owner = parent, !MasonViewKind.isTextContainer(owner.view), !owner.normalizingRuns else { return }
+    guard let owner = parent, !owner.isTextHost, !owner.normalizingRuns else { return }
     let inRun = layoutParent?.isAnonymous == true
     let shouldJoin = owner.establishesInlineRuns() && owner.joinsInlineRun(self, runOpen: inRun)
     if inRun != shouldJoin { owner.normalizeInlineRuns() }
@@ -1406,7 +1489,7 @@ extension MasonNode {
 
     // `view` is weak: only the view hierarchy keeps the anonymous MasonText alive, so attach it
     // even when `append` is false.
-    if !MasonViewKind.isTextContainer(view) {
+    if !isTextHost {
       suppressChildOperations {
         view?.addSubview(textView)
       }
@@ -1455,6 +1538,7 @@ extension MasonNode {
   
   
   internal func replaceChildAt(_ child: MasonNode, _ index: Int) {
+    updateItemization(incoming: child)
     // Handle invalid indices
     if index <= -1 {
       appendChild(child)
@@ -1694,7 +1778,7 @@ extension MasonNode {
 
     // Swapping a non-text child changes the parent's composed text —
     // rebuild the inline segment cache when the parent renders text.
-    if let tc = MasonViewKind.textContainer(view) {
+    if let tc = textHost {
       tc.engine.invalidateInlineSegments()
     }
 
@@ -1714,6 +1798,7 @@ extension MasonNode {
   
   
   internal func addChildAt(_ child: MasonNode, _ index: Int) {
+    updateItemization(incoming: child)
     if index <= -1 {
       appendChild(child)
       return
@@ -1740,7 +1825,7 @@ extension MasonNode {
       // A text container hosts its runs directly, as appendChild does. An
       // anonymous wrapper here would be a separate inline box, and its
       // trailing space would collapse as block-end whitespace ("a <b>" lost it).
-      if let tv = MasonViewKind.textContainer(view) {
+      if let tv = textHost {
         let pos = children.firstIndex(of: reference) ?? max(0, min(index, children.count))
         children.insert(textChild, at: pos)
         textChild.attributesStale = true
@@ -1815,6 +1900,20 @@ extension MasonNode {
           return
         }
         
+        if idxInContainer == 0 {
+          children.insert(child, at: containerIndexInParent)
+          child.parent = self
+          if let childView = child.view, let host = view {
+            detachViewQuietly(childView)
+            let at = containerNode.view.flatMap { host.subviews.firstIndex(of: $0) } ?? host.subviews.count
+            suppressChildOperations { host.insertSubview(childView, at: at) }
+          }
+          MasonNode.invalidateDescendantTextViews(child, .invalidateText)
+          NodeUtils.syncNode(self, children)
+          if !style.inBatch { (view as? MasonElement)?.invalidateLayout() }
+          return
+        }
+
         // Split container
         let leftSlice = Array(containerNode.children[..<idxInContainer])
         let rightSlice = Array(containerNode.children[idxInContainer...])
@@ -1922,7 +2021,7 @@ extension MasonNode {
 
     // A non-text child (e.g. a Br) changes the parent's composed text —
     // rebuild the inline segment cache when the parent renders text.
-    if let tc = MasonViewKind.textContainer(view) {
+    if let tc = textHost {
       tc.engine.invalidateInlineSegments()
     }
 
@@ -1953,18 +2052,18 @@ extension MasonNode {
     if !(reference is MasonTextNode) {
       return removeElementChild(reference)
     }
-    guard let idx =
-            reference.layoutParent?.children.firstIndex(of: reference) else {return nil}
-    guard let removed = reference.layoutParent?.children.remove(at: idx) else {return nil}
+    // Removing the text drops its link to the box.
+    let box = reference.layoutParent
+    guard let idx = box?.children.firstIndex(of: reference) else {return nil}
+    guard let removed = box?.children.remove(at: idx) else {return nil}
     if let removed = removed as? MasonTextNode {
       removed.container?.engine.invalidateInlineSegments()
       removed.container = nil
-      if (reference.layoutParent?.children.isEmpty == true) {
-        if let layoutParent = reference.layoutParent?.layoutParent {
-          NodeUtils.removeView(layoutParent, reference.layoutParent?.view)
-        }
-        reference.layoutParent?.parent = nil
-        NodeUtils.syncNode(self, children)
+      if let box, box !== self, box.children.isEmpty {
+        NodeUtils.removeView(self, box.view)
+        self.children.removeAll { $0 === box }
+        box.parent = nil
+        NodeUtils.syncNode(self, self.children)
       }
     }
     return removed
@@ -1986,7 +2085,7 @@ extension MasonNode {
     removed.parent = nil
     // Removing a non-text child (e.g. a Br) changes the parent's composed
     // text, so rebuild the inline segment cache when the parent renders text.
-    if let tc = MasonViewKind.textContainer(view) {
+    if let tc = textHost {
       tc.engine.invalidateInlineSegments()
     }
     NodeUtils.invalidateLayout(self)
@@ -2157,4 +2256,14 @@ func applyingFontStretch(_ font: CTFont, percent: CGFloat) -> CTFont {
   let mandatory: Set<String> = [kCTFontFamilyNameAttribute as String]
   guard let match = CTFontDescriptorCreateMatchingFontDescriptor(desc, mandatory as CFSet) else { return font }
   return CTFontCreateWithFontDescriptor(match, CTFontGetSize(font), nil)
+}
+
+private extension UIView {
+  var accessibleName: String? {
+#if canImport(UIKit)
+    return accessibilityLabel
+#else
+    return accessibilityLabel()
+#endif
+  }
 }

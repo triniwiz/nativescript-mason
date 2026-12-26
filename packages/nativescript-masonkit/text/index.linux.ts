@@ -1,8 +1,7 @@
-import { TextBase, textContentProperty, windowsMemberKind, UA_FONT_SCALE } from '../common';
+import { TextBase, UA_FONT_SCALE } from '../common';
 import { Style } from '../style';
 import { Tree } from '../tree';
-import { style_, isText_, isMasonView_, native_, runMember_, uaFontScale_, textNode_, isPlaceholder_ } from '../symbols';
-import { masonEngine, removeNativeChild } from '../panel-helpers';
+import { style_, isText_, isMasonView_, native_, uaFontScale_, windowsFontSource_ } from '../symbols';
 import type * as Native from '../native.linux';
 
 // crates/mason-core/src/utils/ua_defaults.rs as [font size, margin top, bottom, left, right] in CSS
@@ -26,6 +25,7 @@ const BOLD = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'b', 'strong']);
 
 export class Text extends TextBase {
   [style_];
+  [uaFontScale_]: any;
   _inBatch = false;
   private _type: number;
   constructor(type = 0) {
@@ -64,7 +64,10 @@ export class Text extends TextBase {
     }
     if (BOLD.has(tag)) style.fontWeight = 'bold';
     if (tag === 'em' || tag === 'i') style.fontStyle = 'italic';
-    if (tag === 'code' || tag === 'pre') this._view.SetFontFamily('monospace');
+    if (tag === 'code' || tag === 'pre') {
+      this._view.SetFontFamily('monospace');
+      (this as any)[windowsFontSource_] = 'monospace';
+    }
     if (tag === 'pre') style.whiteSpace = 'pre';
   }
 
@@ -91,92 +94,16 @@ export class Text extends TextBase {
     return this._view;
   }
 
-  // Text lays out runs, not child panels: a nested inline text element renders inside this one's
-  // runs, and any other element is an inline box placed in the text. As a flex or grid container
-  // its children are items instead.
   // @ts-ignore
   public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (child?.[isMasonView_] ? child._view : child?.nativeViewProtected) {
-      const index = this._windowsNativeIndexOf(child, atIndex);
-      if (this._laysOutChildren()) this._hostItem(child, index);
-      else this._windowsHost(child, index);
-      this._masonAdoptForeign(child);
-      return true;
-    }
-    return super._addViewToNativeVisualTree(child, atIndex);
+    if (!(child?.[isMasonView_] ? child._view : child?.nativeViewProtected)) return super._addViewToNativeVisualTree(child, atIndex);
+    this._windowsAddContent(child, atIndex);
+    return true;
   }
 
   // @ts-ignore
   public _removeViewFromNativeVisualTree(child: any): void {
-    if (child?.[runMember_]) {
-      this._windowsUnhost(child);
-    } else if (child?._isMasonChild && !child[isPlaceholder_]) {
-      this._unhostItem(child);
-    } else {
-      removeNativeChild(this._view, child);
-    }
+    this._windowsRemoveContent(child);
     super._removeViewFromNativeVisualTree(child);
-  }
-
-  private _laysOutChildren(): boolean {
-    const display = this._styleHelper.display;
-    return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid' || display === 'grid-lanes' || display === 'inline-grid-lanes';
-  }
-
-  private _hostItem(child: any, index: number) {
-    masonEngine().ReparentChild(this._view as never, child.nativeViewProtected ?? child._view, index);
-    child._isMasonChild = true;
-  }
-
-  private _unhostItem(child: any) {
-    masonEngine().RemoveChild(this._view as never, child.nativeViewProtected ?? child._view);
-    child._isMasonChild = false;
-  }
-
-  // CSS usually sets display after the children are hosted.
-  _windowsFlowTypeChanged() {
-    // @ts-ignore
-    super._windowsFlowTypeChanged();
-    const items = this._laysOutChildren();
-    for (const child of (this as any)._children as any[]) {
-      if (!child?._isMasonChild || child[textNode_] || child[isPlaceholder_]) continue;
-      const kind = child[runMember_];
-      if (items && (kind === 'text' || kind === 'box')) {
-        this._windowsUnhost(child);
-        this._hostItem(child, this._windowsNativeIndexOf(child, -1));
-      } else if (!items && !kind) {
-        this._unhostItem(child);
-        this._windowsHost(child, this._windowsNativeIndexOf(child, -1));
-      }
-    }
-  }
-
-  private _windowsHost(child: any, index: number) {
-    const kind = windowsMemberKind(child);
-    if (kind === 'text') this._view.SetInlineText(child._view, index);
-    else this._view.SetInlineBox(child.nativeViewProtected ?? child._view, index);
-    child[runMember_] = kind;
-    child._isMasonChild = true;
-  }
-
-  private _windowsUnhost(child: any) {
-    if (child[runMember_] === 'text') this._view.RemoveInlineText(child._view);
-    else this._view.RemoveInlineBox(child.nativeViewProtected ?? child._view);
-    child[runMember_] = undefined;
-    child._isMasonChild = false;
-  }
-
-  _windowsRehost(child: any) {
-    if (!child[runMember_]) return;
-    const index = this._windowsNativeIndexOf(child, -1);
-    this._windowsUnhost(child);
-    this._windowsHost(child, index);
-  }
-
-  [textContentProperty.setNative](value) {
-    const nativeView = this._view;
-    if (nativeView) {
-      nativeView.Content = value ?? '';
-    }
   }
 }
