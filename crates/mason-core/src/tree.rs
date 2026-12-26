@@ -66,6 +66,8 @@ pub(crate) struct TreeInner {
     pub(crate) inline_out_of_flow: SecondaryMap<Id, taffy::OofCandidates>,
     // Space a table's captions take above its box, and the height of the box alone.
     pub(crate) table_captions: SecondaryMap<Id, (f32, f32)>,
+    // What `space` has to know of `transform`, on the few nodes in 3D.
+    pub(crate) transforms: SecondaryMap<Id, crate::space::Transform>,
     // Table cells whose content `vertical-align` moved in the last pass.
     pub(crate) moved_cells: SecondaryMap<Id, f32>,
     // What a scroll container last snapped to on x and y, and the offsets there.
@@ -398,6 +400,7 @@ impl TreeInner {
             inline_out_of_flow: Default::default(),
             snapped: Default::default(),
             table_captions: Default::default(),
+            transforms: Default::default(),
             moved_cells: Default::default(),
             use_rounding: false,
             inline_run_nesting: 0,
@@ -431,6 +434,7 @@ impl TreeInner {
             inline_out_of_flow: Default::default(),
             snapped: Default::default(),
             table_captions: Default::default(),
+            transforms: Default::default(),
             moved_cells: Default::default(),
             float_context: SecondaryMap::with_capacity(value),
             float_estimates: Vec::new(),

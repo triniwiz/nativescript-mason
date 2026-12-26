@@ -129,6 +129,14 @@ public class NativeHelpers {
   @FastNative
   static native float[] nativeNodeTableBackdrop(long mason, long node);
 
+  // Keeps the node's transform for nativeNodePlacedIn3d; whether it is a 3D one.
+  static native boolean nativeNodeSetTransform(
+    long mason, long node, String value, float em, float rem, float viewportWidth, float viewportHeight, float scale);
+
+  // How the node is drawn in 3D: flags, depth and a row-major 3x3 matrix (see mason_core::Placed). False when nothing is.
+  @FastNative
+  static native boolean nativeNodePlacedIn3d(long mason, long node, float[] out);
+
   // How far a sticky box laid out at (x, y) in the scroller is held, packed as the scroll offsets are.
   @CriticalNative
   static native long nativeNodeStickyShift(

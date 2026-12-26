@@ -33,7 +33,7 @@ object Geometry {
     val matrix = Matrix()
     var at = view
     while (true) {
-      matrix.postConcat(at.matrix)
+      matrix.postConcat(at.drawnMatrix)
       matrix.postTranslate(at.left.toFloat(), at.top.toFloat())
       val parent = at.parent as? AndroidView ?: break
       matrix.postTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())

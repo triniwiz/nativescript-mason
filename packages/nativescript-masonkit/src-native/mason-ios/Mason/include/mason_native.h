@@ -400,6 +400,11 @@ int32_t mason_node_table_backdrop(struct CMason *mason, struct CMasonNode *node,
 bool mason_node_sticky_shift(struct CMason *mason, struct CMasonNode *node, struct CMasonNode *scroller, float x, float y,
                              float offset_x, float offset_y, const float *port, float *out);
 
+bool mason_node_set_transform(struct CMason *mason, struct CMasonNode *node, const char *value, float em, float rem,
+                              float viewport_width, float viewport_height, float scale);
+
+bool mason_node_placed_in_3d(struct CMason *mason, struct CMasonNode *node, float *out);
+
 bool mason_node_moves_children(struct CMason *mason, struct CMasonNode *node);
 
 void mason_node_scroll_edges(struct CMason *mason, struct CMasonNode *node, bool margin, const float *port, float *out);

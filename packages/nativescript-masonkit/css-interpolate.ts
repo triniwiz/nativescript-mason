@@ -1,12 +1,13 @@
 import { Color } from '@nativescript/core';
 import { tokenizeCss } from './css-shorthands';
 import { interpolatePositionList } from './css-keyframes';
+import { type Matrix3d, mixMatrix3d, multiply, perspective, rotation, scaling, translation } from './css-matrix3d';
 
 /** A value between two others, at a progress that easing can take outside 0-1. */
 export type Mix = (t: number) => unknown;
 
 const NUMERIC = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]+|%)?$/i;
-const FUNCTION = /^([a-z-]+)\((.*)\)$/is;
+const FUNCTION = /^([a-z][a-z0-9-]*)\((.*)\)$/is;
 const MATH = /^(calc|min|max|clamp)$/i;
 const DEGREES: Record<string, number> = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
 const FILTER_AMOUNT = /^(brightness|contrast|grayscale|invert|opacity|saturate|sepia)$/;
@@ -148,7 +149,7 @@ interface Call {
   args: string[];
 }
 
-function callsOf(value: string): Call[] | null {
+export function callsOf(value: string): Call[] | null {
   if (isNone(value)) return [];
   const calls: Call[] = [];
   for (const token of tokenizeCss(value)) {
@@ -166,6 +167,10 @@ function callsOf(value: string): Call[] | null {
 function identity({ name, args }: Call): Call {
   if (name === 'drop-shadow') return { name, args: ['0px', '0px', '0px', 'transparent'] };
   if (name === 'matrix') return { name, args: ['1', '0', '0', '1', '0', '0'] };
+  if (name === 'matrix3d') return { name, args: '1000010000100001'.split('') };
+  if (name === 'perspective') return { name, args: ['none'] };
+  // About the other's axis.
+  if (name === 'rotate3d') return { name, args: [...args.slice(0, 3), '0deg'] };
   return { name, args: args.map(() => (IDENTITY_ONE.test(name) ? '1' : '0')) };
 }
 
@@ -240,6 +245,52 @@ function mixMatrices(from: Call[], to: Call[]): TextMix | null {
   };
 }
 
+export function matrix3dOf(calls: Call[]): Matrix3d | null {
+  let m = translation(0, 0, 0);
+  for (const call of calls) {
+    const { name, args } = call;
+    const flat = matrixOf([call]);
+    const numbers = args.map(Number);
+    let n: Matrix3d;
+    if (flat) n = [flat[0], flat[1], 0, 0, flat[2], flat[3], 0, 0, 0, 0, 1, 0, flat[4], flat[5], 0, 1];
+    else if (name === 'translate3d') n = translation(pixels(args[0]), pixels(args[1]), pixels(args[2]));
+    else if (name === 'translatez') n = translation(0, 0, pixels(args[0]));
+    else if (name === 'scale3d') n = scaling(numbers[0], numbers[1], numbers[2]);
+    else if (name === 'scalez') n = scaling(1, 1, numbers[0]);
+    else if (name === 'rotatex') n = rotation(1, 0, 0, radians(args[0]));
+    else if (name === 'rotatey') n = rotation(0, 1, 0, radians(args[0]));
+    else if (name === 'rotate3d') n = rotation(numbers[0], numbers[1], numbers[2], radians(args[3]));
+    else if (name === 'perspective') n = isNone(args[0]) ? translation(0, 0, 0) : perspective(pixels(args[0]));
+    else if (name === 'matrix3d' && args.length === 16) n = numbers;
+    else return null;
+    m = multiply(m, n);
+  }
+  return m.every(Number.isFinite) ? m : null;
+}
+
+function mixMatrices3d(from: Call[], to: Call[]): TextMix | null {
+  const a = matrix3dOf(from);
+  const b = a && matrix3dOf(to);
+  const mix = b && mixMatrix3d(a, b);
+  return (
+    mix &&
+    ((t) =>
+      `matrix3d(${mix(t)
+        .map((v) => Math.round(v * 1e6) / 1e6)
+        .join(', ')})`)
+  );
+}
+
+// Its inverse is what changes evenly.
+function mixPerspective(from: string, to: string): TextMix | null {
+  const [a, b] = [from, to].map((value) => (isNone(value) ? 0 : 1 / Math.max(pixels(value), 1)));
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return (t) => {
+    const inverse = lerp(a, b, t);
+    return inverse > 0 ? `${round(1 / inverse)}px` : 'none';
+  };
+}
+
 /** `transform`, `filter` and `backdrop-filter`: function by function, a missing one from its identity. */
 export function mixFunctions(from: string, to: string, transform: boolean): TextMix | null {
   const a = callsOf(from);
@@ -252,8 +303,12 @@ export function mixFunctions(from: string, to: string, transform: boolean): Text
     let y = b[i] ?? identity(a[i]);
     if (transform && (x.name !== y.name || x.args.length !== y.args.length)) [x, y] = [inPlane(x), inPlane(y)];
     if (x.name === 'drop-shadow' && y.name === 'drop-shadow') [x, y] = [x, y].map((call) => ({ name: call.name, args: shadow(call.args, 3).tokens }));
-    const args = x.name === y.name && x.args.length === y.args.length ? x.args.map((arg, j) => mixToken(arg, y.args[j])) : [null];
-    if (!args.every((arg) => arg)) return transform ? mixMatrices(a, b) : null;
+    const isAlike = x.name === y.name && x.args.length === y.args.length;
+    let args = isAlike ? x.args.map((arg, j) => mixToken(arg, y.args[j])) : [null];
+    if (isAlike && x.name === 'perspective') args = [mixPerspective(x.args[0], y.args[0])];
+    // About two axes, or between two matrices.
+    if (x.name === 'matrix3d' || (x.name === 'rotate3d' && isAlike && x.args.slice(0, 3).some((arg, j) => Number(arg) !== Number(y.args[j])))) args = [null];
+    if (!args.every((arg) => arg)) return transform ? (mixMatrices(a, b) ?? mixMatrices3d(a, b)) : null;
     parts.push((t) => `${x.name}(${args.map((arg) => arg(t)).join(comma)})`);
   }
   return (t) => parts.map((part) => part(t)).join(' ');

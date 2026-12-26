@@ -50,7 +50,7 @@ import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowP
 // The per-corner radius and per-side colour longhands core's `border-radius`
 // / `border-color` shorthands expand into. They live in the styling module
 // rather than core's root export, unlike the border *width* longhands above.
-import { fontInternalProperty, fontScaleInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty } from '@nativescript/core/ui/styling/style-properties';
+import { fontInternalProperty, fontScaleInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, perspectiveProperty as corePerspectiveProperty } from '@nativescript/core/ui/styling/style-properties';
 import { iosAccessibilityAdjustsFontSizeProperty, iosAccessibilityMaxFontScaleProperty, iosAccessibilityMinFontScaleProperty } from '@nativescript/core/accessibility/accessibility-properties';
 import { _forceStyleUpdate } from './utils';
 import { _getStyleProperties } from '@nativescript/core/ui/core/properties';
@@ -4214,6 +4214,8 @@ for (const property of [translateXProperty, translateYProperty, scaleXProperty, 
     coreSetNative.call(this, value);
   };
 }
+// The element's own style has it, as the web's.
+(ViewBase.prototype as any)[(corePerspectiveProperty as any).setNative] = () => {};
 
 // Core's Windows Font resolves app/fonts files to an ms-appx URI (and generics to system fonts);
 // the bare family name only finds installed fonts.

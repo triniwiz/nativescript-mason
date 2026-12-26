@@ -54,7 +54,7 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 896,
+  STYLE_BUFFER_SIZE = 920,
 
   CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   DISPLAY_MODE_CONTENTS = 4, // display: contents
@@ -83,6 +83,10 @@ enum StyleKeys {
   STACKING_ISOLATE = 2, // isolation: isolate
   CONTAIN_INLINE_SIZE = 1, // its content doesn't set its width
   CONTAIN_BLOCK_SIZE = 2, // nor its height
+  SPACE_PRESERVE = 1, // transform-style: preserve-3d
+  SPACE_HIDDEN_BACK = 2, // backface-visibility: hidden
+  SPACE_ORIGIN = 4, // perspective-origin is set
+  SPACE_TRANSFORMED = 8, // has a transform, set by the platform
 
   DISPLAY = 0,
   POSITION = 1,
@@ -435,6 +439,14 @@ enum StyleKeys {
   ROW_SPAN = 886, // 0 is 1, 255 to the end of the row group
   BORDER_SPACING_X = 887, // f32 (887-890)
   BORDER_SPACING_Y = 891, // f32 (891-894)
+
+  SPACE_3D = 895, // SPACE_* bits
+  PERSPECTIVE = 896, // f32 (896-899), 0 none
+  PERSPECTIVE_ORIGIN_X_TYPE = 900, // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+  PERSPECTIVE_ORIGIN_Y_TYPE = 901,
+  PERSPECTIVE_ORIGIN_X_VALUE = 902, // f32 (902-905)
+  PERSPECTIVE_ORIGIN_Y_VALUE = 906, // f32 (906-909)
+  TRANSFORM_ORIGIN_Z = 910, // f32 (910-913)
   // </style-keys:offsets>
 }
 
@@ -1057,6 +1069,7 @@ class StateKeys {
   static readonly ORDER = StateKeys.flag(88);
   static readonly OUTLINE = StateKeys.flag(89);
   static readonly SCROLL_SNAP = StateKeys.flag(90);
+  static readonly SPACE_3D = StateKeys.flag(91);
   // </style-keys:state>
 
   static readonly DISPLAY_AND_MODE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE);
@@ -1233,6 +1246,10 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'border-spacing': StyleWriteProperty.BorderSpacing,
   'caption-side': StyleWriteProperty.CaptionSide,
   'table-layout': StyleWriteProperty.TableLayout,
+  perspective: StyleWriteProperty.Perspective,
+  'perspective-origin': StyleWriteProperty.PerspectiveOrigin,
+  'transform-style': StyleWriteProperty.TransformStyle,
+  'backface-visibility': StyleWriteProperty.BackfaceVisibility,
 };
 
 const MATH_VALUE_KEYS: Partial<Record<StyleWriteProperty, StyleKeys>> = {
@@ -1310,6 +1327,10 @@ const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
   [StyleWriteProperty.BorderSpacing]: StateKeys.TABLE_PART,
   [StyleWriteProperty.CaptionSide]: StateKeys.TABLE_PART,
   [StyleWriteProperty.TableLayout]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.Perspective]: StateKeys.SPACE_3D,
+  [StyleWriteProperty.PerspectiveOrigin]: StateKeys.SPACE_3D,
+  [StyleWriteProperty.TransformStyle]: StateKeys.SPACE_3D,
+  [StyleWriteProperty.BackfaceVisibility]: StateKeys.SPACE_3D,
 };
 
 /** Corners in CSS shorthand order. */
@@ -7109,7 +7130,8 @@ export class Style {
 
   get transformOrigin(): string {
     if (!this.style_view || !getUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_STATE)) return '50% 50%';
-    return `${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}`;
+    const z = getFloat32(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Z);
+    return `${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}${z ? ` ${cssLengthAt(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Z)}` : ''}`;
   }
 
   set transformOrigin(value: string) {
@@ -8009,6 +8031,8 @@ const SNAP_ALIGNS = ['none', 'start', 'center', 'end'];
 const cssLengthAt = (view: DataView, key: number) => `${+layout.toDeviceIndependentPixels(getFloat32(view, key)).toFixed(3)}px`;
 const tableFlag = (view: DataView, flag: number) => (getUint8(view, StyleKeys.TABLE_FLAGS) & flag) !== 0;
 
+const spaceFlag = (view: DataView, flag: number) => (getUint8(view, StyleKeys.SPACE_3D) & flag) !== 0;
+
 const WRITTEN_TEXT: Record<string, (view: DataView) => string> = {
   'scroll-snap-type': (view) => {
     const code = getUint8(view, StyleKeys.SCROLL_SNAP_TYPE);
@@ -8027,6 +8051,14 @@ const WRITTEN_TEXT: Record<string, (view: DataView) => string> = {
     const [x, y] = [cssLengthAt(view, StyleKeys.BORDER_SPACING_X), cssLengthAt(view, StyleKeys.BORDER_SPACING_Y)];
     return x === y ? x : `${x} ${y}`;
   },
+  perspective: (view) => (getFloat32(view, StyleKeys.PERSPECTIVE) > 0 ? cssLengthAt(view, StyleKeys.PERSPECTIVE) : 'none'),
+  'perspective-origin': (view) => {
+    if (!spaceFlag(view, StyleKeys.SPACE_ORIGIN)) return '50% 50%';
+    const side = (type: number, value: number) => (getUint8(view, type) === 1 ? `${+getFloat32(view, value).toFixed(3)}%` : cssLengthAt(view, value));
+    return `${side(StyleKeys.PERSPECTIVE_ORIGIN_X_TYPE, StyleKeys.PERSPECTIVE_ORIGIN_X_VALUE)} ${side(StyleKeys.PERSPECTIVE_ORIGIN_Y_TYPE, StyleKeys.PERSPECTIVE_ORIGIN_Y_VALUE)}`;
+  },
+  'transform-style': (view) => (spaceFlag(view, StyleKeys.SPACE_PRESERVE) ? 'preserve-3d' : 'flat'),
+  'backface-visibility': (view) => (spaceFlag(view, StyleKeys.SPACE_HIDDEN_BACK) ? 'hidden' : 'visible'),
 };
 (['top', 'right', 'bottom', 'left'] as const).forEach((side, i) => {
   WRITTEN_TEXT[`scroll-padding-${side}`] = (view) => (getUint8(view, StyleKeys.SCROLL_PADDING_PERCENT) & (1 << i) ? `${+(getFloat32(view, StyleKeys.SCROLL_PADDING_TOP + i * 4) * 100).toFixed(3)}%` : cssLengthAt(view, StyleKeys.SCROLL_PADDING_TOP + i * 4));

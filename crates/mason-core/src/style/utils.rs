@@ -44,6 +44,10 @@ pub const STACKING_Z_INDEX: i8 = 1;    // a z-index other than auto
 pub const STACKING_ISOLATE: i8 = 2;    // isolation: isolate
 pub const CONTAIN_INLINE_SIZE: i8 = 1; // its content doesn't set its width
 pub const CONTAIN_BLOCK_SIZE: i8 = 2;  // nor its height
+pub const SPACE_PRESERVE: i8 = 1;      // transform-style: preserve-3d
+pub const SPACE_HIDDEN_BACK: i8 = 2;   // backface-visibility: hidden
+pub const SPACE_ORIGIN: i8 = 4;        // perspective-origin is set
+pub const SPACE_TRANSFORMED: i8 = 8;   // has a transform, set by the platform
 // </style-keys:codes>
 
 /// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so

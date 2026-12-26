@@ -58,7 +58,7 @@ import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowP
 import { parseCSSShadow } from '@nativescript/core/ui/styling/css-shadow';
 import { FontWeight } from '@nativescript/core/ui/styling/font-common';
 import { installKeyframes, interpolatePositionList, interpolateSizeList, registerKeyframeProperty } from './css-keyframes';
-import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
+import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, perspectiveProperty as corePerspectiveProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
 import { transformConverter } from '@nativescript/core/ui/styling/css-transform';
 import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGrid, splitGridTemplate, splitGap, splitMargin, splitOutline, splitOverflow, splitPadding } from './css-shorthands';
 import { cssLength, isCssLength, toCamelCase } from './css-shorthands';
@@ -3326,8 +3326,24 @@ function writtenLonghand(cssName: string) {
 const physicalSides = (prefix: string) => ['top', 'right', 'bottom', 'left'].map((side) => writtenLonghand(`${prefix}-${side}`));
 const scrollPaddingLonghands = physicalSides('scroll-padding');
 const scrollMarginLonghands = physicalSides('scroll-margin');
+// Core's own `perspective` is a number of the element itself, and `css:perspective` can't be redefined.
+export const perspectiveProperty = new CssProperty<Style, string>({ name: 'perspective', cssName: '-mason-perspective' });
+registerAlongsideCore(perspectiveProperty);
+new ShorthandProperty<Style, string>({
+  name: 'perspective',
+  cssName: 'perspective',
+  getter(this: Style) {
+    return (this as any).perspective;
+  },
+  converter: (value) => [
+    [corePerspectiveProperty, value],
+    [perspectiveProperty, value],
+  ],
+});
+export const perspectiveOriginProperty = writtenLonghand('perspective-origin');
+
 /** Written to the element's style as they are, in setNative (common.ts). */
-export const writtenLonghands = [...['scroll-snap-type', 'scroll-snap-align', 'scroll-snap-stop', 'border-collapse', 'border-spacing', 'caption-side', 'table-layout'].map(writtenLonghand), ...scrollPaddingLonghands, ...scrollMarginLonghands];
+export const writtenLonghands = [perspectiveProperty, perspectiveOriginProperty, ...['transform-style', 'backface-visibility', 'scroll-snap-type', 'scroll-snap-align', 'scroll-snap-stop', 'border-collapse', 'border-spacing', 'caption-side', 'table-layout'].map(writtenLonghand), ...scrollPaddingLonghands, ...scrollMarginLonghands];
 const scrollPaddingLogicalLonghands = logicalBoxGroup('sides', scrollPaddingLonghands, sideNames('scroll-padding', ''), 'auto') as unknown as Sides;
 const scrollMarginLogicalLonghands = logicalBoxGroup('sides', scrollMarginLonghands, sideNames('scroll-margin', ''), 0) as unknown as Sides;
 

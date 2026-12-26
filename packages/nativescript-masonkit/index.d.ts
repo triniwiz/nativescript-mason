@@ -144,6 +144,10 @@ declare module '@nativescript/core/ui/styling/style' {
     textIndent: string;
     lineClamp: number | 'none';
     transformOrigin: string;
+    perspective: string;
+    perspectiveOrigin: string;
+    transformStyle: 'flat' | 'preserve-3d';
+    backfaceVisibility: 'visible' | 'hidden';
     placeItems: string;
     placeContent: string;
     placeSelf: string;
@@ -315,6 +319,10 @@ interface Style {
   textIndent: string;
   lineClamp: number | 'none';
   transformOrigin: string;
+  perspective: string;
+  perspectiveOrigin: string;
+  transformStyle: 'flat' | 'preserve-3d';
+  backfaceVisibility: 'visible' | 'hidden';
   placeItems: string;
   placeContent: string;
   placeSelf: string;
@@ -470,6 +478,10 @@ interface IViewBase {
   textIndent: string;
   lineClamp: number | 'none';
   transformOrigin: string;
+  perspective: string;
+  perspectiveOrigin: string;
+  transformStyle: 'flat' | 'preserve-3d';
+  backfaceVisibility: 'visible' | 'hidden';
   placeItems: string;
   placeContent: string;
   placeSelf: string;

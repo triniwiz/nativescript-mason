@@ -51,7 +51,7 @@ internal object Outline {
     for (child in pending) {
       canvas.withSave {
         translate(child.left.toFloat(), child.top.toFloat())
-        concat(child.matrix)
+        concat(child.drawnMatrix)
         draw(this, child, (child as Element).style)
       }
     }
@@ -135,9 +135,12 @@ internal object Outline {
 }
 
 internal inline fun ViewGroup.drawChildAndOutline(style: Style, canvas: Canvas, child: View, draw: () -> Boolean): Boolean {
+  if (MasonSpace.of(child)?.hidden == true) return false
+  val placed = MasonSpace.begin(canvas, child)
   val group = if (MasonStacking.usesGroups) MasonStacking.beginGroup(canvas, child) else -1
   val more = drawWithOutline(style, canvas, child, draw)
   if (group != -1) MasonStacking.endGroup(canvas, child, group)
+  if (placed != -1) canvas.restoreToCount(placed)
   return more
 }
 

@@ -5,7 +5,7 @@
 
 use crate::element::{element_of, Element};
 use crate::engine::StyleView;
-use crate::{content, positioning, scroll};
+use crate::{content, positioning, scroll, space};
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -81,6 +81,7 @@ fn has_effects(el: &Element) -> bool {
         || !css.filters.is_empty()
         || !css.backdrop.is_empty()
         || css.mask.is_some()
+        || space::is_space(el)
 }
 
 /// Whether it paints with the positioned boxes.

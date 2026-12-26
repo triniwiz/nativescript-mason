@@ -3,7 +3,7 @@
 
 use crate::element::{element_of, Element};
 use crate::positioning::{self, StandIn};
-use crate::stacking;
+use crate::{space, stacking};
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -99,7 +99,7 @@ pub fn arrange(el: &Element) {
     let document = authored(el);
     let mut painted = document.clone();
     place_lifted(el, &mut painted);
-    painted.sort_by_cached_key(key);
+    painted.sort_by_cached_key(|c| (space::depth(c), key(c)));
     put(el, &painted);
     let order = if painted == document {
         Vec::new()

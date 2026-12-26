@@ -46,10 +46,10 @@ class ViewUtils {
       if (view !is ViewGroup) return
       for (i in 0 until view.childCount) {
         val child = view.getChildAt(i)
-        if (child.visibility != android.view.View.VISIBLE) continue
+        if (child.visibility != android.view.View.VISIBLE || MasonSpace.of(child)?.hidden == true) continue
         canvas.withSave {
           translate(child.left.toFloat(), child.top.toFloat())
-          if (!child.matrix.isIdentity) concat(child.matrix)
+          child.drawnMatrix.let { if (!it.isIdentity) concat(it) }
           translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
           drawGlyphMasks(child, this)
         }

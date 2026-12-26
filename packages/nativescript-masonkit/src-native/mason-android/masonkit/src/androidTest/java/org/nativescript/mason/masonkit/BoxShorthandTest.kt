@@ -125,9 +125,9 @@ class BoxShorthandTest {
     s.transformOrigin = "bottom right"
     assertEquals("100% 100%", s.transformOrigin)
     s.transformOrigin = "5px 25% 2px"
-    assertEquals("5px 25%", s.transformOrigin)
+    assertEquals("5px 25% 2px", s.transformOrigin)
     s.transformOrigin = "left right"
-    assertEquals("5px 25%", s.transformOrigin)
+    assertEquals("5px 25% 2px", s.transformOrigin)
 
     s.textIndent = "1.5em hanging"
     assertEquals("24px", s.textIndent)

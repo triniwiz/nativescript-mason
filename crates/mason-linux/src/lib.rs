@@ -49,6 +49,9 @@ mod scroll;
 mod selection;
 #[cfg(test)]
 mod selection_tests;
+mod space;
+#[cfg(test)]
+mod space_tests;
 mod stacking;
 #[cfg(test)]
 mod stacking_tests;

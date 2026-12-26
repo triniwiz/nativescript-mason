@@ -1418,7 +1418,11 @@ pub unsafe extern "C" fn mason_gtk_css_apply_transform(
     dy: f64,
 ) {
     let Some(el) = element(el) else { return };
-    el.css().matrix = Some([m11, m12, m21, m22, dx, dy]);
+    {
+        let mut css = el.css();
+        css.matrix = Some([m11, m12, m21, m22, dx, dy]);
+        css.basis = None;
+    }
     css_changed(&el, true);
 }
 
@@ -1430,9 +1434,15 @@ pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char
     let Some(el) = element(el) else { return };
     let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
     let basis = LengthBasis { em, rem, viewport };
-    el.css().matrix = parse_transform(&string(value))
-        .filter(|fns| !fns.is_empty())
-        .map(|fns| affine(&fns, &basis, (width as f32, height as f32)).map(f64::from));
+    let functions = parse_transform(&string(value)).unwrap_or_default();
+    {
+        let mut css = el.css();
+        css.matrix = (!functions.is_empty())
+            .then(|| affine(&functions, &basis, (width as f32, height as f32)).map(f64::from));
+        css.functions = functions;
+        css.basis = Some(basis);
+    }
+    crate::space::set_transform(&el, &string(value), basis);
     css_changed(&el, true);
 }
 
@@ -1440,6 +1450,8 @@ pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char
 pub unsafe extern "C" fn mason_gtk_css_clear_transform(el: W) {
     let Some(el) = element(el) else { return };
     el.css().matrix = None;
+    let none = mason_core::css::filter::LengthBasis { em: 0.0, rem: 0.0, viewport: (0.0, 0.0) };
+    crate::space::set_transform(&el, "", none);
     css_changed(&el, true);
 }
 

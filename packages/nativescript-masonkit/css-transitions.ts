@@ -4,7 +4,7 @@ import { flexGrowProperty, flexShrinkProperty } from '@nativescript/core/ui/layo
 import { cubicBezier, interpolateSizeList, nextFrame } from './css-keyframes';
 import { type Mix, mixColors, mixFunctions, mixPositions, mixShadows, mixText } from './css-interpolate';
 import { tokenizeCss } from './css-shorthands';
-import { backdropFilterProperty, backgroundPositionProperty, backgroundSizeProperty, bottomProperty, caretColorProperty, clipPathProperty, columnGapProperty, filterProperty, flexBasisProperty, boxShadowProperty, leftProperty, maskPositionProperty, maskSizeProperty, masonRawDeclaration, maxHeightProperty, maxWidthProperty, objectPositionProperty, outlineColorProperty, outlineOffsetProperty, outlineWidthProperty, rightProperty, rowGapProperty, splitLocalShorthand, textDecorationColorProperty, textDecorationThicknessProperty, textIndentProperty, topProperty, transformOriginProperty, transformProperty, wordSpacingProperty } from './properties';
+import { backdropFilterProperty, backgroundPositionProperty, backgroundSizeProperty, bottomProperty, caretColorProperty, clipPathProperty, columnGapProperty, filterProperty, flexBasisProperty, boxShadowProperty, leftProperty, maskPositionProperty, maskSizeProperty, masonRawDeclaration, maxHeightProperty, maxWidthProperty, objectPositionProperty, outlineColorProperty, outlineOffsetProperty, outlineWidthProperty, perspectiveOriginProperty, perspectiveProperty, rightProperty, rowGapProperty, splitLocalShorthand, textDecorationColorProperty, textDecorationThicknessProperty, textIndentProperty, topProperty, transformOriginProperty, transformProperty, wordSpacingProperty } from './properties';
 import { restoreDefault, withoutDefaults } from './element-defaults';
 import { isMasonView_ } from './symbols';
 
@@ -39,7 +39,7 @@ interface Animatable {
 const animatable: Animatable[] = [];
 
 function animates(kind: Kind, initial: unknown, properties: unknown[], ...names: string[]) {
-  for (const property of properties as StyleProperty[]) animatable.push({ property, kind, initial, names: ['all', property.cssLocalName, ...names] });
+  for (const property of properties as StyleProperty[]) animatable.push({ property, kind, initial, names: ['all', property.cssLocalName.replace('-mason-', ''), ...names] });
 }
 
 animates('number', 1, [opacityProperty]);
@@ -73,7 +73,8 @@ animates('text', '0', [outlineWidthProperty, outlineOffsetProperty], 'outline');
 animates('text', undefined, [clipPathProperty]);
 animates('position', '0% 0%', [backgroundPositionProperty], 'background');
 animates('position', '0% 0%', [maskPositionProperty], 'mask');
-animates('position', '50% 50%', [objectPositionProperty, transformOriginProperty]);
+animates('position', '50% 50%', [objectPositionProperty, transformOriginProperty, perspectiveOriginProperty]);
+animates('text', 'none', [perspectiveProperty]);
 animates('size', 'auto', [backgroundSizeProperty], 'background');
 animates('size', 'auto', [maskSizeProperty], 'mask');
 animates('shadow', 'none', [boxShadowProperty]);
@@ -313,7 +314,7 @@ function advance(run: Running, time: number) {
 function dispatch(run: Running, eventName: string, elapsed: number) {
   for (let view = run.view; view; view = view.parent) {
     if (view.hasListeners?.(eventName)) {
-      view.notify({ eventName, object: view, target: run.view, propertyName: run.entry.property.cssLocalName, elapsedTime: elapsed / 1000, pseudoElement: '' });
+      view.notify({ eventName, object: view, target: run.view, propertyName: run.entry.names[1], elapsedTime: elapsed / 1000, pseudoElement: '' });
     }
   }
 }

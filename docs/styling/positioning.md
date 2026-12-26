@@ -143,6 +143,7 @@ These make an element a stacking context, which keeps every `z-index` inside it 
 - `isolation: isolate`, or a `mix-blend-mode` other than `normal`
 - `position: fixed` or `sticky`
 - an `opacity` below 1, a `transform`, `filter`, `backdrop-filter`, `mask` or `clip-path`
+- a `perspective`, or `transform-style: preserve-3d`
 
 The outermost Mason element is one as well. Use `isolation: isolate` on a component whose own layers shouldn't mix with the page's.
 

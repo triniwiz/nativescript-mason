@@ -297,7 +297,7 @@ fn text_view(control: &gtk::Widget) -> Option<gtk::TextView> {
 
 /// Whether a point is on `el` but beside its control, which its padding and border belong to.
 pub fn on_padding(el: &Element, x: f64, y: f64) -> bool {
-    el.is_sensitive() && el.pick(x, y, gtk::PickFlags::DEFAULT).as_ref() == Some(el.upcast_ref())
+    el.is_sensitive() && crate::space::pick_in(el, x, y).as_ref() == Some(el.upcast_ref())
 }
 
 pub fn press_padding(el: &Element) {

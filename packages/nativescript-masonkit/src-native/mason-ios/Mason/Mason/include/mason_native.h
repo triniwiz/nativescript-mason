@@ -648,6 +648,26 @@ bool mason_node_sticky_shift(CMason *mason,
                              float *out);
 
 /**
+ * Keeps the node's `transform` for `mason_node_placed_in_3d`. Lengths are in units of `scale` layout
+ * pixels. Returns whether it is a 3D one.
+ */
+bool mason_node_set_transform(CMason *mason,
+                              CMasonNode *node,
+                              const char *value,
+                              float em,
+                              float rem,
+                              float viewport_width,
+                              float viewport_height,
+                              float scale);
+
+/**
+ * How the node is drawn when it or what is around it is in 3D, else false. `out` takes 11 values:
+ * flags (1 replaces its 2D transform, 2 hidden, 4 has a depth), the depth, and a row-major 3x3
+ * matrix about its top left corner.
+ */
+bool mason_node_placed_in_3d(CMason *mason, CMasonNode *node, float *out);
+
+/**
  * Whether the node's children can move while its own layout stays the same and nothing in it is dirty.
  */
 bool mason_node_moves_children(CMason *mason,

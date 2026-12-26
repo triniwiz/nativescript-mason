@@ -1703,6 +1703,53 @@ pub extern "C" fn mason_node_sticky_shift(
     }
 }
 
+/// Keeps the node's `transform` for `mason_node_placed_in_3d`. Lengths are in units of `scale` layout
+/// pixels. Returns whether it is a 3D one.
+#[no_mangle]
+pub extern "C" fn mason_node_set_transform(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    value: *const std::ffi::c_char,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    scale: f32,
+) -> bool {
+    if mason.is_null() || node.is_null() {
+        return false;
+    }
+    let basis = mason_core::css::filter::LengthBasis {
+        em,
+        rem,
+        viewport: (viewport_width, viewport_height),
+    };
+    unsafe {
+        let value = match value.is_null() {
+            true => Default::default(),
+            false => std::ffi::CStr::from_ptr(value).to_string_lossy(),
+        };
+        (*mason).0.set_transform((*node).0.id(), &value, basis, scale)
+    }
+}
+
+/// How the node is drawn when it or what is around it is in 3D, else false. `out` takes 11 values:
+/// flags (1 replaces its 2D transform, 2 hidden, 4 has a depth), the depth, and a row-major 3x3
+/// matrix about its top left corner.
+#[no_mangle]
+pub extern "C" fn mason_node_placed_in_3d(mason: *mut CMason, node: *mut CMasonNode, out: *mut f32) -> bool {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let Some(placed) = (*mason).0.placed_in_3d((*node).0.id()) else {
+            return false;
+        };
+        std::ptr::copy_nonoverlapping(placed.to_array().as_ptr(), out, 11);
+    }
+    true
+}
+
 /// Whether the node's children can move while its own layout stays the same and nothing in it is dirty.
 #[no_mangle]
 pub extern "C" fn mason_node_moves_children(mason: *mut CMason, node: *mut CMasonNode) -> bool {

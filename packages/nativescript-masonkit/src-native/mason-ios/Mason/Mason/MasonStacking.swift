@@ -17,6 +17,7 @@ enum MasonStacking {
 
   // Positioned boxes without a z-index: over plain ones, under any z-index above 0.
   private static let positioned: CGFloat = 0.5
+  private static let inSpace: CGFloat = 5000
 
   private static func numbered(_ node: MasonNode) -> Bool {
     guard node.style.getUInt8(StyleKeys.STACKING) & UInt8(StyleKeys.STACKING_Z_INDEX) != 0 else { return false }
@@ -30,10 +31,17 @@ enum MasonStacking {
   }
 
   private static func isIsolated(_ node: MasonNode) -> Bool {
-    node.blendMode != 0 || node.style.getUInt8(StyleKeys.STACKING) & UInt8(StyleKeys.STACKING_ISOLATE) != 0
+    node.blendMode != 0 || node.style.getUInt8(StyleKeys.STACKING) & UInt8(StyleKeys.STACKING_ISOLATE) != 0 || MasonSpace.isContext(node.style)
   }
 
   private static func order(_ node: MasonNode, _ view: UIView) -> CGFloat {
+    let flat = flatOrder(node, view)
+    guard let depth = node.placement?.depth else { return flat }
+    // By depth first, to a quarter of a pixel, all of them over plain boxes.
+    return inSpace + (depth * 4).rounded() / 4 + min(max(flat, -100), 100) * 0.002
+  }
+
+  private static func flatOrder(_ node: MasonNode, _ view: UIView) -> CGFloat {
     let z = numbered(node) ? node.style.zIndex : 0
     if z != 0 { return CGFloat(z) }
     return node.style.position != .Static || isIsolated(node) || view.alpha < 1 || hasTransform(node, view) ? positioned : 0

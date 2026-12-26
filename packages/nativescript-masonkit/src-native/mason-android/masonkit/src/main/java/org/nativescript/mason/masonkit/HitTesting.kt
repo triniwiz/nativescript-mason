@@ -9,21 +9,6 @@ internal object HitTesting {
     return x >= 0f && x < view.width && y >= 0f && y < view.height
   }
 
-  private fun childPoint(parent: ViewGroup, child: View, x: Float, y: Float): FloatArray {
-    val point = floatArrayOf(
-      x + parent.scrollX - child.left,
-      y + parent.scrollY - child.top
-    )
-    val matrix = child.matrix
-    if (!matrix.isIdentity) {
-      val inverse = android.graphics.Matrix()
-      if (matrix.invert(inverse)) {
-        inverse.mapPoints(point)
-      }
-    }
-    return point
-  }
-
   private fun clipsAxis(value: Overflow, contentExtent: Float, viewExtent: Int): Boolean {
     return when (value) {
       Overflow.Hidden, Overflow.Scroll, Overflow.Clip -> true
@@ -49,6 +34,10 @@ internal object HitTesting {
     return MasonStacking.sorted(parent).map(parent::getChildAt)
   }
 
+  fun topDown(parent: ViewGroup): List<View> = zSortedChildren(parent).asReversed()
+
+  fun hits(view: View, x: Float, y: Float): Boolean = hitTest(view, x, y, null) != null
+
   fun elementFromPoint(root: View, x: Float, y: Float): View? {
     var hit = hitTest(root, x, y, null)
     // The box around loose text is no element.
@@ -62,7 +51,7 @@ internal object HitTesting {
     val children = zSortedChildren(view)
     for (i in children.size - 1 downTo 0) {
       val child = children[i]
-      val point = childPoint(view, child, x, y)
+      val point = MasonSpace.toChild(view, child, x, y)
       if (hitTest(child, point[0], point[1], null) != null) return true
     }
     return false
@@ -99,13 +88,14 @@ internal object HitTesting {
 
   private fun hitTest(view: View, x: Float, y: Float, point: FloatArray?): View? {
     if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return null
+    if (MasonSpace.of(view)?.hidden == true) return null
     if (clippedOutside(view, x, y)) return null
 
     if (view is ViewGroup) {
       val children = zSortedChildren(view)
       for (i in children.size - 1 downTo 0) {
         val child = children[i]
-        val childPoint = childPoint(view, child, x, y)
+        val childPoint = MasonSpace.toChild(view, child, x, y)
         val hit = hitTest(child, childPoint[0], childPoint[1], point)
         if (hit != null) return hit
       }

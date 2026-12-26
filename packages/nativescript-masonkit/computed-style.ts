@@ -53,6 +53,11 @@ const INITIAL: Record<string, string> = {
   borderSpacing: '0px',
   captionSide: 'top',
   tableLayout: 'auto',
+  transformOrigin: '50% 50%',
+  transformStyle: 'flat',
+  backfaceVisibility: 'visible',
+  perspective: 'none',
+  perspectiveOrigin: '50% 50%',
 };
 
 const BLACK = 0xff000000;

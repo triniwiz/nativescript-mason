@@ -8,6 +8,7 @@ use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS, STACKING_ISOLATE, ST
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
 use super::scroll_snap;
+use super::space;
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
 use super::style_write_keys::property;
 use super::table;
@@ -166,7 +167,10 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
         _ => match table::property_of(name) {
             Some(property) => (property, StateKeys::TABLE_PART),
-            None => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
+            None => match space::property_of(name) {
+                Some(property) => (property, StateKeys::SPACE_3D),
+                None => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
+            },
         },
     })
 }
@@ -691,7 +695,7 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::OBJECT_FIT)
         }
         "transform-origin" | "object-position" => {
-            let ((xt, x), (yt, y)) = or_ignore!(position(v, basis, name == "transform-origin"));
+            let ((xt, x), (yt, y), z) = or_ignore!(position(v, basis, name == "transform-origin"));
             let keys = if name == "transform-origin" {
                 (K::TRANSFORM_ORIGIN_X_TYPE, K::TRANSFORM_ORIGIN_X_VALUE, K::TRANSFORM_ORIGIN_Y_TYPE, K::TRANSFORM_ORIGIN_Y_VALUE, K::TRANSFORM_ORIGIN_STATE)
             } else {
@@ -702,7 +706,14 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             put_u8(buf, keys.2, yt);
             put_f32(buf, keys.3, y);
             put_u8(buf, keys.4, 1);
-            done(if name == "transform-origin" { StateKeys::TRANSFORM_ORIGIN } else { StateKeys::OBJECT_POSITION })
+            if name == "transform-origin" {
+                put_f32(buf, K::TRANSFORM_ORIGIN_Z, z);
+            }
+            done(if name == "transform-origin" {
+                StateKeys::TRANSFORM_ORIGIN
+            } else {
+                StateKeys::OBJECT_POSITION
+            })
         }
         "text-indent" => {
             // `hanging` and `each-line` are accepted and not modelled.
@@ -773,17 +784,21 @@ fn percent_or_length(css: &str, basis: &BoxBasis) -> Option<(u8, f32)> {
     }
 }
 
-/// `transform-origin` (x y z, z ignored) or `object-position` (x y): keywords in either order, a
-/// missing axis centred; percentages as written (type 1), lengths in platform pixels (type 0).
-fn position(css: &str, basis: &BoxBasis, allow_z: bool) -> Option<((u8, f32), (u8, f32))> {
+/// `transform-origin` (x y z) or `object-position` (x y): keywords in either order, a missing
+/// axis centred; percentages as written (type 1), lengths in platform pixels (type 0).
+pub(super) fn position(
+    css: &str,
+    basis: &BoxBasis,
+    allow_z: bool,
+) -> Option<((u8, f32), (u8, f32), f32)> {
     let parts: Vec<&str> = css.split_whitespace().collect();
     if parts.is_empty() || parts.len() > if allow_z { 3 } else { 2 } {
         return None;
     }
-    if allow_z && parts.len() == 3 {
-        // The z offset must still be a length.
-        percent_or_length(parts[2], basis).filter(|(t, _)| *t == 0)?;
-    }
+    let z = match parts.get(2) {
+        Some(z) => percent_or_length(z, basis).filter(|(t, _)| *t == 0)?.1,
+        None => 0.0,
+    };
     let x_kw = |t: &str| keyword(t, &[("left", 0.0), ("center", 50.0), ("right", 100.0)]);
     let y_kw = |t: &str| keyword(t, &[("top", 0.0), ("center", 50.0), ("bottom", 100.0)]);
     let (mut first, mut second) = (parts[0], parts.get(1).copied().unwrap_or("center"));
@@ -799,7 +814,7 @@ fn position(css: &str, basis: &BoxBasis, allow_z: bool) -> Option<((u8, f32), (u
         Some(p) => (1, p),
         None => percent_or_length(second, basis)?,
     };
-    Some((x, y))
+    Some((x, y, z))
 }
 
 /// `none | auto | initial | <grow> <shrink>? <basis>? | <basis>`, as grow, shrink and basis.
@@ -1009,14 +1024,14 @@ mod tests {
     #[test]
     fn position_keywords_and_lengths() {
         for (css, want) in [
-            ("center", ((1, 50.0), (1, 50.0))),
-            ("top left", ((1, 0.0), (1, 0.0))),
-            ("left top", ((1, 0.0), (1, 0.0))),
-            ("top", ((1, 50.0), (1, 0.0))),
-            ("right", ((1, 100.0), (1, 50.0))),
-            ("bottom center", ((1, 50.0), (1, 100.0))),
-            ("10px 20%", ((0, 20.0), (1, 20.0))),
-            ("25% 75% 10px", ((1, 25.0), (1, 75.0))),
+            ("center", ((1, 50.0), (1, 50.0), 0.0)),
+            ("top left", ((1, 0.0), (1, 0.0), 0.0)),
+            ("left top", ((1, 0.0), (1, 0.0), 0.0)),
+            ("top", ((1, 50.0), (1, 0.0), 0.0)),
+            ("right", ((1, 100.0), (1, 50.0), 0.0)),
+            ("bottom center", ((1, 50.0), (1, 100.0), 0.0)),
+            ("10px 20%", ((0, 20.0), (1, 20.0), 0.0)),
+            ("25% 75% 10px", ((1, 25.0), (1, 75.0), 20.0)),
         ] {
             assert_eq!(position(css, &BASIS, true), Some(want), "{css}");
         }

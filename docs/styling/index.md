@@ -192,7 +192,7 @@ This needs a version of NativeScript core whose CSS engine keeps `::before` and 
 }
 ```
 
-- **Properties**: colors, `opacity`, `transform`, `transform-origin`, `filter`, `backdrop-filter`, `clip-path`, shadows, sizes and their limits, margins, paddings, insets, gaps, border widths and radii, outlines, `flex-grow`, `flex-shrink`, `flex-basis`, font size, line height, letter and word spacing, `text-indent`, background and mask position and size, `object-position` and `visibility`. A shorthand name such as `margin` or `border` covers its longhands, and `all` covers everything.
+- **Properties**: colors, `opacity`, `transform`, `transform-origin`, `perspective`, `perspective-origin`, `filter`, `backdrop-filter`, `clip-path`, shadows, sizes and their limits, margins, paddings, insets, gaps, border widths and radii, outlines, `flex-grow`, `flex-shrink`, `flex-basis`, font size, line height, letter and word spacing, `text-indent`, background and mask position and size, `object-position` and `visibility`. A shorthand name such as `margin` or `border` covers its longhands, and `all` covers everything.
 - **Values with nothing in between** change at once, as on the web: `auto`, keyword sizes, and `background-image`, gradients included.
 - **Timing functions**: `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier()`, `steps()`, `step-start`, `step-end` and `linear()`.
 - A change made while a transition is running starts from the value on screen. Going back to the old value takes as long as it had taken to get there.
