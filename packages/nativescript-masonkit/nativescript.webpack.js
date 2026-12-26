@@ -50,6 +50,19 @@ module.exports = (webpack) => {
     { order: 10 },
   );
 
+  // Core's CSS parsers fail on `@container`; container-loader.js rewrites it first.
+  webpack.chainWebpack(
+    (config) => {
+      for (const name of ['css', 'scss', 'css|component', 'scss|component']) {
+        if (!config.module?.rules.has(name)) continue;
+        const rule = config.module.rule(name);
+        const parser = ['css2json-loader', 'raw-loader'].find((loader) => rule.uses.has(loader));
+        if (parser) rule.use('masonkit-container-loader').loader(require.resolve('./container-loader')).after(parser);
+      }
+    },
+    { order: 10 },
+  );
+
   // MasonKit branches on __WINDOWS__, which older @nativescript/webpack releases don't define.
   webpack.chainWebpack((config) => {
     if (!config.plugins.has('DefinePlugin')) {

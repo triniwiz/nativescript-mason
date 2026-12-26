@@ -728,6 +728,47 @@ export const isolationProperty = new CssProperty<Style, 'auto' | 'isolate'>({
   },
 });
 
+let containersChanged: () => void = () => {};
+
+/** `changed` runs when an element starts or stops being a query container, or is renamed. */
+export function onContainersChanged(changed: () => void) {
+  containersChanged = changed;
+}
+
+export const containerTypeProperty = new CssProperty<Style, 'normal' | 'inline-size' | 'size'>({
+  name: 'containerType',
+  cssName: 'container-type',
+  defaultValue: 'normal',
+  valueConverter: (value) => (/^(inline-)?size$/i.test(value.trim()) ? (value.trim().toLowerCase() as 'inline-size' | 'size') : 'normal'),
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) view.sizeContainment = newValue === 'size' ? 'both' : newValue === 'inline-size' ? 'inline' : 'none';
+    containersChanged();
+  },
+});
+
+export const containerNameProperty = new CssProperty<Style, string>({
+  name: 'containerName',
+  cssName: 'container-name',
+  defaultValue: 'none',
+  valueChanged: () => containersChanged(),
+});
+
+const containerShorthand: MasonShorthand = {
+  cssName: 'container',
+  longhands: [containerNameProperty, containerTypeProperty],
+  split(value) {
+    const [name, type, ...rest] = value.split('/');
+    if (rest.length) throw new Error(`Invalid container "${value}"`);
+    return [name.trim() || 'none', type?.trim() || 'normal'];
+  },
+};
+
+export const containerProperty = masonShorthandProperty(containerShorthand, function (this: Style) {
+  const { containerName, containerType } = this as unknown as { containerName: string; containerType: string };
+  return containerType === 'normal' ? containerName : `${containerName} / ${containerType}`;
+});
+
 export const marginProperty = new CssProperty<Style, string>({
   name: 'margin',
   cssName: 'margin',
@@ -2919,6 +2960,9 @@ pointerEventsProperty.register(Style);
 cursorProperty.register(Style);
 userSelectProperty.register(Style);
 isolationProperty.register(Style);
+containerTypeProperty.register(Style);
+containerNameProperty.register(Style);
+containerProperty.register(Style);
 webkitUserSelectProperty.register(Style);
 textJustifyProperty.register(Style);
 textDecorationThicknessProperty.register(Style);

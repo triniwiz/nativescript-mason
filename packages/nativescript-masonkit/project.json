@@ -27,6 +27,9 @@
           },
           "packages/nativescript-masonkit/nativescript.webpack.js",
           "packages/nativescript-masonkit/postcss-guard.js",
+          "packages/nativescript-masonkit/container-rules.js",
+          "packages/nativescript-masonkit/container-rules.d.ts",
+          "packages/nativescript-masonkit/container-loader.js",
           "LICENSE",
           {
             "glob": "**/*",

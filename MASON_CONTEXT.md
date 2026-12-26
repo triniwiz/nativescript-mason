@@ -1026,6 +1026,22 @@ a box that reaches outside its parent, or has a negative `z-index`; Linux decide
 | Android | `MasonStacking.kt` | `getChildDrawingOrder` | a `<div>` is a `Scroll`, so it needs `OrdersChildren` too |
 | Linux | `stacking.rs`, `order.rs` | GTK sibling order | reordering while allocating makes GTK measure without allocating: `settle_measured` before painting |
 
+## Container queries
+
+`container-rules.js` rewrites the CSS text before any parser sees it (the `css` package throws on
+`@container`): rules inside get a `--mason-container: <query>` declaration each, and declarations
+with `cq*` units become `--mason-cq-<name>`. It runs in `container-loader.js` at build time and
+around `addCss` / `setCss` / `appendCss` at run time.
+
+`container-queries.ts` takes the markers off a ruleset the first time it is matched, and wraps
+`CssState.updateDynamicState` to hand core only the selectors whose containers answer yes, with
+`cq*` values in px. Each element keeps the answers it was styled with. When a container raises
+`layoutChanged` its size is read in a microtask, and only elements whose answers differ are styled
+again, so running keyframes aren't restarted.
+
+Size containment is in the engine: `CONTAIN` in the style buffer, `contain_size` in `tree.rs`
+gives a box its empty size where its content would have set it. Vertical boxes aren't contained.
+
 ## SVG background images
 
 `url("data:image/svg+xml,...")` images (and local `.svg` files) are drawn by a small static-SVG

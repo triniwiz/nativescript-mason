@@ -1245,7 +1245,7 @@ impl Node {
             // Z-Index
             if is_pseudo_set!(SK::Z_INDEX) {
                 copy_keys!(Z_INDEX, ITEM_IS_LIST);
-                copy_keys!(STACKING, FONT_VARIANT_NUMERIC);
+                copy_keys!(STACKING, CONTAIN);
             }
 
             if is_pseudo_set!(SK::ORDER) {
