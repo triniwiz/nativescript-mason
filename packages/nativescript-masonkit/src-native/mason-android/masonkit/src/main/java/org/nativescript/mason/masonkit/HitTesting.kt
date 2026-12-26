@@ -5,6 +5,8 @@ import android.view.ViewGroup
 import org.nativescript.mason.masonkit.enums.Overflow
 
 internal object HitTesting {
+  private val childPoint = FloatArray(2)
+
   private fun contains(view: View, x: Float, y: Float): Boolean {
     return x >= 0f && x < view.width && y >= 0f && y < view.height
   }
@@ -17,24 +19,18 @@ internal object HitTesting {
     }
   }
 
-  private fun clippedOutside(view: View, x: Float, y: Float): Boolean {
-    val element = view as? Element ?: return !contains(view, x, y)
-    // clip-path clips the element and its subtree, hit testing included.
-    if (element.style.mClipPath?.contains(view, x, y) == false) return true
-    if (!element.style.isValueInitialized) return false
-
-    val overflow = element.style.overflow
-    val clipsX = clipsAxis(overflow.x, element.node.overflowWidth.toFloat(), view.width)
-    val clipsY = clipsAxis(overflow.y, element.node.overflowHeight.toFloat(), view.height)
-
-    return (clipsX && (x < 0f || x >= view.width)) || (clipsY && (y < 0f || y >= view.height))
+  // For a point outside the box.
+  private fun clipsOverflow(view: View, x: Float, y: Float): Boolean {
+    val element = view as? Element ?: return true
+    val style = element.style
+    if (!style.isValueInitialized) return false
+    return (x < 0f || x >= view.width) && clipsAxis(style.overflowX, element.node.overflowWidth.toFloat(), view.width) ||
+      (y < 0f || y >= view.height) && clipsAxis(style.overflowY, element.node.overflowHeight.toFloat(), view.height)
   }
 
-  private fun zSortedChildren(parent: ViewGroup): List<View> {
-    return MasonStacking.sorted(parent).map(parent::getChildAt)
-  }
-
-  fun topDown(parent: ViewGroup): List<View> = zSortedChildren(parent).asReversed()
+  /** The child of [parent] painted at [position]. */
+  fun painted(parent: ViewGroup, position: Int): View? =
+    parent.getChildAt((parent as? OrdersChildren)?.paintedAt(position) ?: position)
 
   fun hits(view: View, x: Float, y: Float): Boolean = hitTest(view, x, y, null) != null
 
@@ -48,9 +44,8 @@ internal object HitTesting {
   /** Whether a descendant of [view] takes a touch at (x, y): a pointer-events: none element passes the rest through. */
   fun childTakesPoint(view: View, x: Float, y: Float): Boolean {
     if (view !is ViewGroup) return false
-    val children = zSortedChildren(view)
-    for (i in children.size - 1 downTo 0) {
-      val child = children[i]
+    for (i in view.childCount - 1 downTo 0) {
+      val child = painted(view, i) ?: continue
       val point = MasonSpace.toChild(view, child, x, y)
       if (hitTest(child, point[0], point[1], null) != null) return true
     }
@@ -87,21 +82,22 @@ internal object HitTesting {
     (view as? Element)?.node?.takesPointer != false
 
   private fun hitTest(view: View, x: Float, y: Float, point: FloatArray?): View? {
-    if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) return null
+    if (view.visibility != View.VISIBLE) return null
+    val isInside = contains(view, x, y)
+    val children = (view as? ViewGroup)?.childCount ?: 0
+    if (!isInside && (children == 0 || clipsOverflow(view, x, y))) return null
     if (MasonSpace.of(view)?.hidden == true) return null
-    if (clippedOutside(view, x, y)) return null
+    // clip-path clips the element and its subtree, hit testing included.
+    if ((view as? Element)?.style?.mClipPath?.contains(view, x, y) == false) return null
 
-    if (view is ViewGroup) {
-      val children = zSortedChildren(view)
-      for (i in children.size - 1 downTo 0) {
-        val child = children[i]
-        val childPoint = MasonSpace.toChild(view, child, x, y)
-        val hit = hitTest(child, childPoint[0], childPoint[1], point)
-        if (hit != null) return hit
-      }
+    for (i in children - 1 downTo 0) {
+      val child = painted(view as ViewGroup, i) ?: continue
+      MasonSpace.toChild(view, child, x, y, childPoint)
+      val hit = hitTest(child, childPoint[0], childPoint[1], point)
+      if (hit != null) return hit
     }
 
-    if (!contains(view, x, y) || !takesPointer(view)) return null
+    if (!isInside || !takesPointer(view)) return null
     point?.let {
       it[0] = x
       it[1] = y

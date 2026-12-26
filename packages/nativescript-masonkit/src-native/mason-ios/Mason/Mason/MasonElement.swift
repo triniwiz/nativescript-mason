@@ -1137,7 +1137,7 @@ class MasonElementHelpers: NSObject {
   }
 
   private static func clippedOutside(_ view: UIView, _ point: CGPoint) -> Bool {
-    guard let element = view as? MasonElement else {
+    guard let element = MasonViewKind.element(view) else {
       return !contains(view, point)
     }
     if !element.style.isValueInitialized {
@@ -1155,15 +1155,23 @@ class MasonElementHelpers: NSObject {
       || (clipsY && (point.y < view.bounds.minY || point.y >= view.bounds.maxY))
   }
 
-  static func zSortedSubviews(_ view: UIView) -> [UIView] {
-    return view.subviews.enumerated().sorted { lhs, rhs in
-      let left = lhs.element
-      let right = rhs.element
-      if left.backingLayer.zPosition == right.backingLayer.zPosition {
-        return lhs.offset < rhs.offset
+  /// The subviews of `view`, the ones painted last at the end.
+  static func paintOrder(_ view: UIView) -> [UIView] {
+    let views = view.subviews
+    var last = -CGFloat.infinity
+    var isSorted = true
+    for child in views {
+      let z = child.backingLayer.zPosition
+      if z < last {
+        isSorted = false
+        break
       }
-      return left.backingLayer.zPosition < right.backingLayer.zPosition
-    }.map { $0.element }
+      last = z
+    }
+    if isSorted { return views }
+    let depths = views.map { $0.backingLayer.zPosition }
+    let order = views.indices.sorted { depths[$0] == depths[$1] ? $0 < $1 : depths[$0] < depths[$1] }
+    return order.map { views[$0] }
   }
 
   /// True when overflowing, unclipped children of `view` may be hit at `point` outside its bounds.
@@ -1182,22 +1190,33 @@ class MasonElementHelpers: NSObject {
     if view.isHidden || view.alpha <= 0.01 {
       return nil
     }
-    if clippedOutside(view, point) || !MasonStyle.clipPathAllows(view, point) {
+    let isInside = contains(view, point)
+    if !isInside && clippedOutside(view, point) || !MasonStyle.clipPathAllows(view, point) {
       return nil
     }
 
-    let children = zSortedSubviews(view)
-    for child in children.reversed() {
-      let childPoint = child.convert(point, from: view)
-      if let hit = hitTest(child, childPoint) {
+    for child in paintOrder(view).reversed() {
+      if let hit = hitTestChild(child, view, point) {
         return hit
       }
     }
 
-    let skipped = (view as? MasonElement)?.node.takesPointer == false
-    return contains(view, point) && !skipped ? view : nil
+    let isSkipped = MasonViewKind.element(view)?.node.takesPointer == false
+    return isInside && !isSkipped ? view : nil
   }
-  
+
+  private static func hitTestChild(_ child: UIView, _ view: UIView, _ point: CGPoint) -> UIView? {
+#if canImport(UIKit)
+    if CATransform3DIsIdentity(child.layer.transform) {
+      let frame = child.frame
+      if !frame.contains(point) && child.subviews.isEmpty { return nil }
+      let origin = child.bounds.origin
+      return hitTest(child, CGPoint(x: point.x - frame.minX + origin.x, y: point.y - frame.minY + origin.y))
+    }
+#endif
+    return hitTest(child, child.convert(point, from: view))
+  }
+
   public static func applyToView(_ node: MasonNode , _ layout: MasonLayout){
     let previous = node.computedLayout
     node.computedLayout = layout

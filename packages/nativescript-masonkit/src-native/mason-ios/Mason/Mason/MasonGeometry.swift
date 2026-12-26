@@ -111,6 +111,30 @@ enum MasonGeometry {
     return values
   }
 
+  // MARK: - Results for script
+
+  static let maxRects = 64
+  static let shared = NSMutableData(length: maxRects * 4 * MemoryLayout<Double>.size)!
+  private static let values = shared.mutableBytes.assumingMemoryBound(to: Double.self)
+
+  static func readClientRects(_ view: UIView) -> Int {
+    let rects = clientRects(view)
+    if rects.count > maxRects { return -1 }
+    var at = values
+    for rect in rects {
+      at[0] = Double(rect.minX)
+      at[1] = Double(rect.minY)
+      at[2] = Double(rect.width)
+      at[3] = Double(rect.height)
+      at += 4
+    }
+    return rects.count
+  }
+
+  static func readOffsetBox(_ view: UIView, from ancestor: UIView?) {
+    for (i, value) in offsetBox(view, from: ancestor).enumerated() { values[i] = Double(value) }
+  }
+
   static func join(_ values: [CGFloat]) -> String {
     values.map { "\(Double($0))" }.joined(separator: " ")
   }
@@ -122,6 +146,19 @@ extension UIView {
     var values: [CGFloat] = []
     for rect in MasonGeometry.clientRects(self) { values += [rect.minX, rect.minY, rect.width, rect.height] }
     return MasonGeometry.join(values)
+  }
+
+  /// Where `mason_readClientRects` and `mason_readOffsetBox` leave their results, as doubles.
+  @objc public var mason_geometryBuffer: NSMutableData { MasonGeometry.shared }
+
+  /// `mason_clientRects` into the buffer: how many boxes there are, or -1 when they don't fit.
+  @objc public func mason_readClientRects() -> Int {
+    MasonGeometry.readClientRects(self)
+  }
+
+  /// `mason_offsetBox` into the buffer.
+  @objc public func mason_readOffsetBox(_ ancestor: UIView?) {
+    MasonGeometry.readOffsetBox(self, from: ancestor)
   }
 
   @objc public func mason_offsetBox(_ ancestor: UIView?) -> String {

@@ -237,7 +237,8 @@ class Scroll @JvmOverloads constructor(
   private val paintOrder = PaintOrder(this)
 
   override fun childOrderChanged() {
-    isChildrenDrawingOrderEnabled = paintOrder.update()
+    paintOrder.invalidate()
+    isChildrenDrawingOrderEnabled = true
     invalidate()
   }
 
@@ -250,6 +251,8 @@ class Scroll @JvmOverloads constructor(
     super.onViewRemoved(child)
     if (paintOrder.isActive) childOrderChanged()
   }
+
+  override fun paintedAt(position: Int): Int = paintOrder.childAt(position)
 
   override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int = paintOrder.childAt(drawingPosition)
 
