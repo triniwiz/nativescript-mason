@@ -10,6 +10,7 @@ That is all a plain NativeScript app needs. The native libraries for iOS, Androi
 
 | | Minimum |
 | --- | --- |
+| NativeScript CLI (iOS and visionOS builds) | 8.9 |
 | NativeScript iOS runtime | 8.0 |
 | NativeScript Android runtime | 8.0 |
 | NativeScript Windows runtime | 9.1 |
@@ -17,6 +18,12 @@ That is all a plain NativeScript app needs. The native libraries for iOS, Androi
 | Android `minSdk` | 21 |
 
 On Android the plugin pulls in its own Gradle dependencies (including `org.nativescript:fontmanager` for font loading), so there is no extra setup step.
+
+On iOS the CLI adds the native library to the Xcode project as a Swift package, from a zip inside the npm package.
+
+::: warning Upgrading from 1.0.0-rc.12 or earlier
+Run `ns clean` once after upgrading. The existing Xcode project still points at `Mason.xcframework`, which is no longer in the package, so iOS builds fail with "There is no XCFramework found".
+:::
 
 ## Load order (handled for you)
 

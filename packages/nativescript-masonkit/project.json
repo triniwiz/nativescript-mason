@@ -90,7 +90,7 @@
     "build.all": {
       "executor": "nx:run-commands",
       "options": {
-        "commands": ["node tools/scripts/build-finish.ts nativescript-masonkit"],
+        "commands": ["node tools/scripts/build-finish.ts nativescript-masonkit", "node tools/scripts/masonkit-pack-ios.ts"],
         "parallel": false
       },
       "outputs": ["{workspaceRoot}/dist/packages/nativescript-masonkit"],

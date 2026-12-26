@@ -41,7 +41,7 @@ Layout is computed by **Mason**, a layout engine written in Rust on top of [taff
 
 | Platform | Native backing |
 | --- | --- |
-| iOS | `Mason.xcframework` (Swift + Rust) |
+| iOS | `Mason.xcframework` (Swift + Rust), added as a Swift package |
 | Android | `masonkit` AAR (Kotlin + Rust via JNI) |
 | Windows | `NativeScript.Mason` WinRT component (C++/WinRT + Rust), for the NativeScript Windows runtime |
 

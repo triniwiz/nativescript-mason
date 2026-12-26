@@ -134,6 +134,8 @@ npx nx run nativescript-masonkit:build.all
 
 This compiles the TypeScript and the Angular, Vue and Svelte entry points, and copies `platforms/` into `dist/packages/nativescript-masonkit`. `@nx/js:tsc` infers ESM from the tsconfig and writes `"type": "module"` into the dist `package.json`, which would make Node load `nativescript.webpack.js` as ESM; `tools/scripts/build-finish.ts` restores the source package's `type` and `module` fields.
 
+`tools/scripts/masonkit-pack-ios.ts` then replaces `Mason.xcframework` in the dist package with a zip, a `Package.swift` and a `nativescript.config.ts` that lists it under `SPMPackages`. The Mac Catalyst framework needs its symbolic links, and npm leaves those out of a package. `apps/demo` depends on the source folder, so it still uses the xcframework directly.
+
 ## Running a demo
 
 ```bash
