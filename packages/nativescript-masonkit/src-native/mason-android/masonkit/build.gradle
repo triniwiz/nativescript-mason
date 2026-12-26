@@ -103,6 +103,13 @@ cargo {
   targetDirectory = "../../../../../target"
   verbose = false
   extraCargoBuildArguments = ['-p', 'mason-android']
+  if (rustProfile == "release") {
+    // Layout and parsing stay at full speed; the bindings around them are built for size.
+    extraCargoBuildArguments += [
+      '--config', 'profile.release.opt-level="s"',
+      '--config', 'profile.release.package.mason-core.opt-level=3'
+    ]
+  }
 
   exec = { spec, toolchain ->
     spec.environment("RUSTFLAGS", "-C link-arg=-Wl,--hash-style=sysv -C link-arg=-Wl,-z,max-page-size=16384")
@@ -134,7 +141,6 @@ dependencies {
   implementation 'androidx.core:core-ktx:1.12.0'
   implementation 'androidx.appcompat:appcompat:1.6.1'
   implementation 'androidx.activity:activity:1.10.1'
-  implementation 'com.google.code.gson:gson:2.13.2'
   implementation 'androidx.recyclerview:recyclerview:1.4.0'
   testImplementation 'junit:junit:4.13.2'
   androidTestImplementation 'androidx.test.ext:junit:1.2.1'
@@ -142,8 +148,8 @@ dependencies {
   androidTestImplementation 'androidx.benchmark:benchmark-junit4:1.2.4'
   androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
   androidTestImplementation 'androidx.test:rules:1.6.1'
+  androidTestImplementation 'com.google.code.gson:gson:2.13.2'
   implementation 'com.github.bumptech.glide:glide:4.16.0'
-  annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
   api 'org.nativescript:fontmanager:[1.0.8,2.0)'
 }
 

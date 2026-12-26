@@ -13,7 +13,7 @@ MasonKit runs on iOS, Android, Windows and Linux. The Rust layout engine (`mason
 
 The runtime minimums come from the `nativescript.platforms` field of the package's `package.json`. The OS minimums come from the native projects: `MinimumOSVersion` in the xcframework and `minSdk` in the AAR's Gradle build.
 
-The Android library also depends on Glide (images) and Gson, declared in `platforms/android/include.gradle` and resolved by Gradle when you build your app.
+The Android library also depends on Glide (images), declared in `platforms/android/include.gradle` and resolved by Gradle when you build your app.
 
 Fonts come from `@nativescript/font-manager`, a dependency of MasonKit. It adds its native library on each platform (Maven on Android, SPM on iOS, NuGet on Windows); on Linux it registers fonts with fontconfig, which MasonKit's text reads.
 

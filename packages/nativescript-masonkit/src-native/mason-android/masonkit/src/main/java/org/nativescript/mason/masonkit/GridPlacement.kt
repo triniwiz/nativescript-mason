@@ -9,9 +9,7 @@ sealed class GridPlacement {
 
 
   val jsonValue: String
-    get() {
-      return Mason.gson.toJson(this)
-    }
+    get() = Json.string(cssValue)
 
   val cssValue: String
     get() {

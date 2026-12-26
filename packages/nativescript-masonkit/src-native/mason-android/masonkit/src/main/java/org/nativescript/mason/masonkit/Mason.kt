@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.Resources
 import android.text.TextPaint
 import android.util.Log
-import com.google.gson.Gson
 import dalvik.annotation.optimization.CriticalNative
 import org.nativescript.fontmanager.FontFace
 import org.nativescript.fontmanager.FontFaceSet
@@ -750,13 +749,6 @@ class Mason {
 
     @JvmStatic
     val shared = Mason()
-
-    internal val gson =
-      Gson().newBuilder().registerTypeAdapter(Dimension::class.java, DimensionSerializer())
-        .registerTypeAdapter(LengthPercentageSerializer::class.java, LengthPercentageSerializer())
-        .registerTypeAdapter(
-          LengthPercentageAutoSerializer::class.java, LengthPercentageAutoSerializer()
-        ).create()
 
     @JvmStatic
     @CriticalNative

@@ -233,7 +233,7 @@ final class MasonSelectInput: UIControl {
   /// Opens the menu; iOS has no way to before 17.4.
   func open() {
     guard isEnabled else { return }
-    if #available(iOS 17.4, *) { performPrimaryAction() }
+    if #available(iOS 17.4, visionOS 1.1, *) { performPrimaryAction() }
   }
 #else
   func makeMenu() -> NSMenu {
