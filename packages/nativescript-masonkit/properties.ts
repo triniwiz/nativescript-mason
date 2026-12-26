@@ -51,7 +51,7 @@ import { cursor_, elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBox
 /** Marks a Style whose size accessors already resolve Mason's units. */
 const MASON_SIZE_UNITS = Symbol('mason:size-units');
 import type { LogicalGroupName, Style as MasonStyle } from './style';
-import { beginStyleWrite, cssLengthToDip, endStyleWrite, isSizingKeyword, parseAspectRatio } from './style';
+import { beginStyleWrite, cssLengthToDip, endStyleWrite, isPercentMath, isSizingKeyword, parseAspectRatio } from './style';
 import { isCssMathFunction } from './css-math';
 import { restoringDefault } from './element-defaults';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
@@ -1159,7 +1159,7 @@ function masonLengthEquals(a: unknown, b: unknown): boolean {
 
 /** As `masonSizeConverter`, for Mason's own max-* properties (core has none). */
 function masonMaxSizeConverter(value: string) {
-  const resolved = masonSizeValue(value) ?? sizingKeywordLength(value);
+  const resolved = masonSizeValue(value) ?? carriedLength(value);
   return (resolved ?? masonLengthPercentParse(value)) as never;
 }
 
@@ -1223,7 +1223,7 @@ function masonSizeValue(value: string): { value: number; unit: 'dip' } | undefin
 
 function masonMinSizeConverter(this: Style, value: string) {
   if (isMasonView(this)) {
-    const resolved = masonSizeValue(value) ?? sizingKeywordLength(value);
+    const resolved = masonSizeValue(value) ?? carriedLength(value);
     if (resolved) {
       return resolved as never;
     }
@@ -1264,7 +1264,7 @@ function masonLengthDeclaration(value: unknown): unknown {
   if (typeof value !== 'string') {
     return value;
   }
-  const keyword = sizingKeywordLength(value);
+  const keyword = carriedLength(value);
   if (keyword) {
     return keyword;
   }
@@ -1273,9 +1273,9 @@ function masonLengthDeclaration(value: unknown): unknown {
   return dip === undefined ? value : String(dip);
 }
 
-/** Core throws on sizing keywords; a negative length reads as auto to core and carries the keyword as its unit. */
-function sizingKeywordLength(value: string): { unit: string; value: number } | undefined {
-  return isSizingKeyword(value) ? { unit: value.trim(), value: -2 } : undefined;
+/** Core throws on sizing keywords and math with percentages; a negative length reads as auto to core and carries them as its unit. */
+function carriedLength(value: string): { unit: string; value: number } | undefined {
+  return isSizingKeyword(value) || isPercentMath(value) ? { unit: value.trim(), value: -2 } : undefined;
 }
 
 const MASON_SIZE_KEYS = [widthProperty, heightProperty].flatMap((property) => [property.name, property.cssName, property.cssLocalName]).filter((key): key is string => typeof key === 'string' && key.length > 0);

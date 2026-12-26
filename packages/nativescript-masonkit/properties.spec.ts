@@ -228,6 +228,34 @@ describe('width/height resolve the units core cannot', () => {
     expect(under.getFloat32(styleKey('HEIGHT_VALUE'))).toBeCloseTo(0.5, 5);
   });
 
+  it('math with percentages survives core and reaches the buffer', () => {
+    setScreenScale(2);
+    const { under, style } = masonSizeHost();
+    for (const [name, key] of [
+      ['width', 'WIDTH'],
+      ['height', 'HEIGHT'],
+    ]) {
+      (style as any)[name] = 'calc(100% - 32px)';
+      const stored = (style as any)[name];
+      expect(PercentLength.toDevicePixels(stored, -2, 300)).toBeLessThan(0);
+      (under.style as any)[name] = stored;
+      expect(under.getInt8(styleKey(`${key}_TYPE`))).toBe(styleKey('CALC_TYPE'));
+      expect(under.getFloat32(styleKey(`${key}_VALUE`))).toBeCloseTo(1, 5);
+      expect(under.getFloat32(styleKey(`${key}_CALC_LENGTH`))).toBeCloseTo(-64, 4);
+
+      const write = ((under.style as any).applyStyleWrite = vi.fn());
+      (style as any)[name] = 'min(50%, 70px)';
+      (under.style as any)[name] = (style as any)[name];
+      expect(write.mock.calls[0]?.[2]).toBe('min(50%, 70px)');
+
+      (style as any)[name] = 'calc(100% - 25%)';
+      (under.style as any)[name] = (style as any)[name];
+      expect(under.getInt8(styleKey(`${key}_TYPE`))).toBe(2);
+      expect(under.getFloat32(styleKey(`${key}_VALUE`))).toBeCloseTo(0.75, 5);
+    }
+    expect(() => ((style as any)['width'] = 'calc(50% -)')).toThrow();
+  });
+
   it('a change between two keywords is a change to core', () => {
     const { style } = masonSizeHost();
     (style as any)['width'] = 'min-content';

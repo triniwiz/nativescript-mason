@@ -848,9 +848,16 @@ export function isSizingKeyword(value: unknown): value is string {
   return typeof value === 'string' && SIZING_KEYWORD.test(value.trim());
 }
 
-/** The keyword carried as the unit of a core length object, if any. */
-function sizingKeywordOf(value: { unit?: unknown }): string | undefined {
-  return isSizingKeyword(value?.unit) ? (value.unit as string) : undefined;
+/** A `calc()`, `min()`, `max()` or `clamp()` that only layout can resolve, as it has a percentage. */
+export function isPercentMath(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.includes('%') || !isCssMathFunction(value.trim())) return false;
+  const math = evaluateCssMathMixed(value.trim(), (n, unit) => unitToCssPx(n, unit));
+  return math?.kind === 'percent' || math?.kind === 'mixed' || math?.kind === 'deferred';
+}
+
+/** The keyword or math function carried as the unit of a core length object, if any. */
+function carriedSizeOf(value: { unit?: unknown }): string | undefined {
+  return isSizingKeyword(value?.unit) || isPercentMath(value?.unit) ? (value.unit as string) : undefined;
 }
 
 // `calc` lets a calc() mixing % with a length through (type 10), for the slots that store one.
@@ -1511,7 +1518,7 @@ function logicalTypeValue(value: unknown, kind: LogicalKind, emBasis: number | u
         case '%':
           return { type: kind === 'length' ? 1 : 2, value: length.value };
       }
-      const keyword = kind === 'dimension' ? sizingKeywordOf(length) : undefined;
+      const keyword = kind === 'dimension' ? carriedSizeOf(length) : undefined;
       return keyword ? dimensionFromString(keyword) : undefined;
     }
   }
@@ -3189,7 +3196,7 @@ export class Style {
   // get flexFlow(): string
 
   private setSizeLimit(value: SizeLimit, typeKey: number, valueKey: number, calcKey: number, property: StyleWriteProperty, stamp: number, state: StateKeys) {
-    const text = typeof value === 'string' ? value : typeof value === 'object' && value ? sizingKeywordOf(value) : undefined;
+    const text = typeof value === 'string' ? value : typeof value === 'object' && value ? carriedSizeOf(value) : undefined;
     const limit = text === undefined ? logicalTypeValue(value, 'dimension', undefined) : dimensionFromString(text === 'none' ? 'auto' : text, this.emBasisFor(text), true);
     if (!limit) return;
     this.prepareMut();
@@ -3258,15 +3265,16 @@ export class Style {
             setFloat32(this.style_view, StyleKeys.WIDTH_VALUE, value.value);
             break;
           default: {
-            // A sizing keyword routed through core (see sizingKeywordLength in properties.ts).
-            const keyword = sizingKeywordOf(value);
-            if (!keyword) {
+            // Routed through core (see carriedLength in properties.ts).
+            const text = carriedSizeOf(value);
+            if (!text) {
               return;
             }
             this.prepareMut();
-            const dim = dimensionFromString(keyword);
+            const dim = dimensionFromString(text, this.emBasisFor(text), true);
             setInt8(this.style_view, StyleKeys.WIDTH_TYPE, dim.type);
             setFloat32(this.style_view, StyleKeys.WIDTH_VALUE, dim.value);
+            if (dim.length !== undefined) this.setCalcLength(StyleKeys.WIDTH_CALC_LENGTH, dim.length, StyleWriteProperty.Width, text);
             break;
           }
         }
@@ -3316,15 +3324,16 @@ export class Style {
             setFloat32(this.style_view, StyleKeys.HEIGHT_VALUE, value.value);
             break;
           default: {
-            // A sizing keyword routed through core (see sizingKeywordLength in properties.ts).
-            const keyword = sizingKeywordOf(value);
-            if (!keyword) {
+            // Routed through core (see carriedLength in properties.ts).
+            const text = carriedSizeOf(value);
+            if (!text) {
               return;
             }
             this.prepareMut();
-            const dim = dimensionFromString(keyword);
+            const dim = dimensionFromString(text, this.emBasisFor(text), true);
             setInt8(this.style_view, StyleKeys.HEIGHT_TYPE, dim.type);
             setFloat32(this.style_view, StyleKeys.HEIGHT_VALUE, dim.value);
+            if (dim.length !== undefined) this.setCalcLength(StyleKeys.HEIGHT_CALC_LENGTH, dim.length, StyleWriteProperty.Height, text);
             break;
           }
         }
