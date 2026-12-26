@@ -6,6 +6,7 @@
 #include "CssMask.h"
 #include "ScrollHost.h"
 #include "Viewport.h"
+#include "VisualApply.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -793,7 +794,7 @@ namespace
         if (IsNone(element))
         {
             auto solid = current ? current.try_as<mux::Media::SolidColorBrush>() : nullptr;
-            if (solid && solid.Color().A == 0) panel.Background(nullptr);
+            if ((solid && solid.Color().A == 0) || mason_visual::IsBorderOnly(current)) panel.Background(nullptr);
             return;
         }
         if (current) return;
