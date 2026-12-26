@@ -82,11 +82,11 @@ internal object Opacity {
       if (child.visibility != View.VISIBLE) continue
       val left = x + child.left
       val top = y + child.top
-      if (child.matrix.isIdentity) {
+      if (child.drawnMatrix.isIdentity) {
         reach.union(left, top, left + child.width, top + child.height)
       } else {
         bounds.set(0f, 0f, child.width.toFloat(), child.height.toFloat())
-        child.matrix.mapRect(bounds)
+        child.drawnMatrix.mapRect(bounds)
         bounds.offset(left, top)
         reach.union(bounds)
       }

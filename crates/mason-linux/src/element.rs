@@ -9,7 +9,7 @@ use gtk::glib::translate::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{glib, graphene, gsk};
-use mason_core::style::{DisplayMode, StyleKeys};
+use mason_core::style::{DisplayMode, StateKeys, StyleKeys};
 use mason_core::{AvailableSpace, Id, NodeRef, Size};
 use std::cell::{Cell, RefCell};
 
@@ -97,6 +97,7 @@ mod imp {
         pub order: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
         /// The `z-index` its parent was last told of.
         pub stacking: crate::stacking::StackingState,
+        pub space: crate::space::SpaceState,
         /// A root GTK measured since it was allocated: the layout is the measure's.
         pub measured: Cell<bool>,
         /// The window height a root scroller was last laid out for.
@@ -175,6 +176,7 @@ mod imp {
         // GTK picks children before asking the parent, so a pointer-events: none element's
         // children are still hit.
         fn contains(&self, x: f64, y: f64) -> bool {
+            let (x, y) = crate::space::picked_point(&self.obj(), x, y);
             self.pointer_events.get() != 1
                 && !self.obj().is_contents()
                 && self.parent_contains(x, y)
@@ -781,15 +783,20 @@ impl Element {
                 l.location.x += dx - ox;
                 l.location.y += dy - oy;
             }
-            stacked |= order::key(&c) != order::PLAIN;
+            let placed = crate::space::place(self, &c, &l);
+            stacked |= order::key(&c) != order::PLAIN || crate::space::depth(&c) != 0;
+            let is_hidden = crate::space::is_hidden(&c);
             if let (Some(view), true) = (&viewport, c.is::<Element>()) {
                 let frame =
                     graphene::Rect::new(l.location.x, l.location.y, l.size.width, l.size.height);
-                c.set_can_target(frame.intersection(view).is_some());
+                c.set_can_target(!is_hidden && frame.intersection(view).is_some());
+            } else if c.is::<Element>() && c.can_target() == is_hidden {
+                c.set_can_target(!is_hidden);
             }
-            let transform = c
-                .downcast_ref::<Element>()
-                .and_then(|el| el.css_ref().transform(l.size.width, l.size.height));
+            let transform = placed.or_else(|| {
+                c.downcast_ref::<Element>()
+                    .and_then(|el| el.css_ref().transform(l.size.width, l.size.height))
+            });
             if !c.is::<Element>() {
                 // NativeScript lays its own views out in the frame Mason gave them
                 if let Some(cb) = FOREIGN_LAYOUT.with(|f| f.get()) {
@@ -850,6 +857,9 @@ impl Element {
             self.invalidate_layout();
         } else {
             self.queue_draw();
+        }
+        if dirty & (StateKeys::SPACE_3D.bits() | StateKeys::TRANSFORM_ORIGIN.bits()) != 0 {
+            crate::space::style_changed(self);
         }
         crate::stacking::style_changed(self);
         if let Some(p) = self.parent() {

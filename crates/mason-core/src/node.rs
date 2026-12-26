@@ -1275,6 +1275,9 @@ impl Node {
                 copy_keys!(STACKING, CONTAIN);
                 copy_keys!(MIX_BLEND_MODE, FONT_VARIANT_NUMERIC);
             }
+            if is_pseudo_set!(SK::SPACE_3D) {
+                copy_keys!(SPACE_3D, TRANSFORM_ORIGIN_Z);
+            }
 
             if is_pseudo_set!(SK::ORDER) {
                 let order = src.get_order();
@@ -1394,6 +1397,7 @@ pub(crate) fn remove_unreferenced_subtree(
         tree.inline_out_of_flow.remove(id);
         tree.snapped.remove(id);
         tree.table_captions.remove(id);
+        tree.transforms.remove(id);
         tree.moved_cells.remove(id);
         tree.float_context.remove(id);
         node_data.remove(id);

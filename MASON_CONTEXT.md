@@ -1092,6 +1092,39 @@ gives a box its empty size where its content would have set it. Vertical boxes a
   which `restoreDefault` skips through `logicallySet_`: the physical property itself was never
   set, and going back to its default would wipe the side.
 
+## 3D transforms
+
+`crates/mason-core/src/space.rs`. A box is a plane, so perspective and the 3D
+space of its ancestors come to one projective map of that plane (3x3).
+
+- Platforms hand the raw `transform` to the core (`set_transform`) and ask
+  `placed_in_3d(node)` for the map of the box inside its parent, about its top
+  left corner. The parent is mapped itself, so its map is divided out.
+- `None` or `is_3d` false: the platform keeps its own 2D path.
+- `depth` orders the children of a `preserve-3d` box, before `z-index`. Planes
+  that cross are not split. A space seen edge-on is tilted by 0.0009 rad, since
+  its children can't be mapped back from a line.
+- `StyleKeys.SPACE_3D` holds `SPACE_*` bits. `SPACE_TRANSFORMED` is written by the
+  platform with the transform; with it, `perspective` or `preserve-3d` the box is
+  a containing block for absolute ones (`Style::holds_absolute`).
+- A turned `preserve-3d` box moves its children's maps too: they have to be
+  placed again though nothing of theirs changed.
+
+Per platform:
+
+- **Android** (`MasonSpace.kt`): a view can't hold a matrix, so the parent draws
+  each child through `canvas.concat`, and touches are dispatched by Mason. An
+  outermost element uses `setAnimationMatrix` (API 29).
+- **iOS** (`MasonSpace.swift`): the map embedded in a `CATransform3D`; depth goes
+  into `zPosition`. UIKit's `convert` clips at each level, so client rects use
+  `MasonSpace.inWindow`.
+- **Linux** (`space.rs`): the map embedded in a `gsk::Transform`. GTK maps picked
+  points without dividing by w, which `space::picked_point` puts right in
+  `contains`. The software renderer paints 3D nodes pink: it gets the flat map
+  that agrees at the middle of the box.
+- Core's own `css:perspective` can't be redefined, so a stylesheet's `perspective`
+  reaches Mason through a shorthand onto `-mason-perspective`.
+
 ## Subgrid
 
 The work is in our taffy fork (`compute/grid/subgrid.rs`): the parent places the items of its

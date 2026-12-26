@@ -74,4 +74,8 @@ pub mod property {
     pub const BORDER_SPACING: u8 = 69;
     pub const CAPTION_SIDE: u8 = 70;
     pub const TABLE_LAYOUT: u8 = 71;
+    pub const PERSPECTIVE: u8 = 72;
+    pub const PERSPECTIVE_ORIGIN: u8 = 73;
+    pub const TRANSFORM_STYLE: u8 = 74;
+    pub const BACKFACE_VISIBILITY: u8 = 75;
 }

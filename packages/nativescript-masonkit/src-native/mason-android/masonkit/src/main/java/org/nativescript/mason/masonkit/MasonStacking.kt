@@ -23,10 +23,14 @@ internal class PaintOrder(private val host: ViewGroup) {
   fun update(): Boolean {
     val count = host.childCount
     var last = Long.MIN_VALUE
+    var lastDepth = Int.MIN_VALUE
     var reordered = false
     for (i in 0 until count) {
       val child = host.getChildAt(i)
       val at = MasonStacking.orderOf(child)
+      val depth = MasonSpace.of(child)?.depth ?: 0
+      if (depth < lastDepth) reordered = true
+      lastDepth = depth
       if (at < last || (child as? Element)?.node?.isLifted == true) reordered = true
       last = at
     }
@@ -39,7 +43,7 @@ internal class PaintOrder(private val host: ViewGroup) {
   fun childAt(position: Int): Int = order?.getOrNull(position) ?: position
 
   /** Whether adding or removing [child] can change the order. */
-  fun affectedBy(child: View): Boolean = isActive || MasonStacking.orderOf(child) != 0L
+  fun affectedBy(child: View): Boolean = isActive || MasonSpace.of(child) != null || MasonStacking.orderOf(child) != 0L
 }
 
 internal interface OrdersChildren {
@@ -69,16 +73,16 @@ internal object MasonStacking {
     val places = (0 until host.childCount).map { i ->
       val child = host.getChildAt(i)
       val node = (child as? Element)?.node?.takeIf { it.isLifted }
-      Place(i, orderOf(child), node?.let { branchIndex(host, it) } ?: i, node)
+      Place(i, orderOf(child), node?.let { branchIndex(host, it) } ?: i, node, MasonSpace.of(child)?.depth ?: 0)
     }
     return places.sortedWith(
-      compareBy<Place> { it.order }.thenBy { it.branch }.thenBy { it.lifted != null }.thenComparator { a, b ->
+      compareBy<Place> { it.depth }.thenBy { it.order }.thenBy { it.branch }.thenBy { it.lifted != null }.thenComparator { a, b ->
         if (a.lifted != null && b.lifted != null) comparePaths(a.lifted, b.lifted) else 0
       }
     ).map { it.index }
   }
 
-  private class Place(val index: Int, val order: Long, val branch: Int, val lifted: Node?)
+  private class Place(val index: Int, val order: Long, val branch: Int, val lifted: Node?, val depth: Int)
 
   // The child of [host] the lifted box is written in.
   private fun branchIndex(host: ViewGroup, node: Node): Int? {
@@ -100,7 +104,7 @@ internal object MasonStacking {
   private fun hasZIndex(style: Style) = bits(style) and StyleKeys.STACKING_Z_INDEX.toInt() != 0
 
   private fun isIsolated(node: Node) =
-    node.blendMode != 0 || bits(node.style) and StyleKeys.STACKING_ISOLATE.toInt() != 0
+    node.blendMode != 0 || bits(node.style) and StyleKeys.STACKING_ISOLATE.toInt() != 0 || MasonSpace.isContext(node.style)
 
   private fun isNumbered(node: Node): Boolean {
     if (!hasZIndex(node.style)) return false

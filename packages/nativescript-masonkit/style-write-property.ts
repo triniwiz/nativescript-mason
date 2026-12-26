@@ -74,4 +74,8 @@ export const enum StyleWriteProperty {
   BorderSpacing = 69,
   CaptionSide = 70,
   TableLayout = 71,
+  Perspective = 72,
+  PerspectiveOrigin = 73,
+  TransformStyle = 74,
+  BackfaceVisibility = 75,
 }

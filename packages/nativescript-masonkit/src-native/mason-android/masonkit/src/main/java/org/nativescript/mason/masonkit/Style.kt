@@ -63,7 +63,7 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 896
+  const val STYLE_BUFFER_SIZE = 920
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents
@@ -92,6 +92,10 @@ object StyleKeys {
   const val STACKING_ISOLATE: Byte = 2 // isolation: isolate
   const val CONTAIN_INLINE_SIZE: Byte = 1 // its content doesn't set its width
   const val CONTAIN_BLOCK_SIZE: Byte = 2 // nor its height
+  const val SPACE_PRESERVE: Byte = 1 // transform-style: preserve-3d
+  const val SPACE_HIDDEN_BACK: Byte = 2 // backface-visibility: hidden
+  const val SPACE_ORIGIN: Byte = 4 // perspective-origin is set
+  const val SPACE_TRANSFORMED: Byte = 8 // has a transform, set by the platform
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -444,6 +448,14 @@ object StyleKeys {
   const val ROW_SPAN = 886 // 0 is 1, 255 to the end of the row group
   const val BORDER_SPACING_X = 887 // f32 (887-890)
   const val BORDER_SPACING_Y = 891 // f32 (891-894)
+
+  const val SPACE_3D = 895 // SPACE_* bits
+  const val PERSPECTIVE = 896 // f32 (896-899), 0 none
+  const val PERSPECTIVE_ORIGIN_X_TYPE = 900 // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+  const val PERSPECTIVE_ORIGIN_Y_TYPE = 901
+  const val PERSPECTIVE_ORIGIN_X_VALUE = 902 // f32 (902-905)
+  const val PERSPECTIVE_ORIGIN_Y_VALUE = 906 // f32 (906-909)
+  const val TRANSFORM_ORIGIN_Z = 910 // f32 (910-913)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -563,6 +575,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val ORDER = flag(88)
     val OUTLINE = flag(89)
     val SCROLL_SNAP = flag(90)
+    val SPACE_3D = flag(91)
     // </style-keys:state>
 
     /**
@@ -613,7 +626,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       ALIGN or BOX_SIZING or OVERFLOW or TABLE_PART or ITEM_IS_REPLACED or DISPLAY_MODE or
       FORCE_INLINE or MIN_CONTENT_WIDTH or MIN_CONTENT_HEIGHT or MAX_CONTENT_WIDTH or
       MAX_CONTENT_HEIGHT or ORDER or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
-      SCROLL_SNAP or TEXT_LAYOUT
+      SCROLL_SNAP or SPACE_3D or TEXT_LAYOUT
 
     val TREE_HINTS: StateKeys = DIRECTION or FLOAT or DISPLAY_MODE or ORDER or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT
@@ -1446,8 +1459,18 @@ class Style internal constructor(@Transient internal var node: Node) {
       val fns = parseTransformList(value) ?: return
       mTransformRaw = value
       mTransformFns = fns
+      markTransformed(fns.isNotEmpty())
       applyTransformToView()
     }
+
+  // Such a box holds the absolutely positioned ones in it.
+  private fun markTransformed(value: Boolean) {
+    val bit = StyleKeys.SPACE_TRANSFORMED.toInt()
+    val bits = values.get(StyleKeys.SPACE_3D).toInt()
+    if ((bits and bit != 0) == value) return
+    prepareMut()
+    values.put(StyleKeys.SPACE_3D, (if (value) bits or bit else bits and bit.inv()).toByte())
+  }
 
   private val hasCssTransform: Boolean
     get() = mTransformFns.isNotEmpty()
@@ -1507,7 +1530,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (usesOutline) outlineChanged()
     MasonStacking.syncOrder(node, v)
 
-    if (fns.isEmpty()) {
+    if (MasonSpace.transformChanged(node) || fns.isEmpty()) {
       applyPivot(v, false)
       v.translationX = 0f; v.translationY = 0f
       v.scaleX = 1f; v.scaleY = 1f; v.rotation = node.inlineTurn
@@ -2116,11 +2139,12 @@ class Style internal constructor(@Transient internal var node: Node) {
     values.put(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, (if (yIsPercent) 1 else 0).toByte())
     values.putFloat(StyleKeys.TRANSFORM_ORIGIN_X_VALUE, if (xIsPercent) x else x * scale)
     values.putFloat(StyleKeys.TRANSFORM_ORIGIN_Y_VALUE, if (yIsPercent) y else y * scale)
+    values.putFloat(StyleKeys.TRANSFORM_ORIGIN_Z, 0f)
     values.put(StyleKeys.TRANSFORM_ORIGIN_STATE, StyleState.SET)
     setOrAppendState(StateKeys.TRANSFORM_ORIGIN)
   }
 
-  /** CSS transform-origin, e.g. `left top`, `20px 50%` or `center`. A z component is ignored. */
+  /** CSS transform-origin, e.g. `left top`, `20px 50%` or `left top 10px`. */
   var transformOrigin: String
     get() {
       if (values.get(StyleKeys.TRANSFORM_ORIGIN_STATE) == StyleState.INHERIT) return "50% 50%"
@@ -2129,13 +2153,24 @@ class Style internal constructor(@Transient internal var node: Node) {
         val v = values.getFloat(valueKey)
         return if (values.get(typeKey).toInt() == 1) "${cssNumber(v)}%" else "${cssNumber(v / scale)}px"
       }
+      val z = values.getFloat(StyleKeys.TRANSFORM_ORIGIN_Z)
       return "${side(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} " +
-        side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)
+        side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE) +
+        if (z == 0f) "" else " ${cssNumber(z / scale)}px"
     }
     set(value) {
       applyStyle(StyleWrite.Property.TRANSFORM_ORIGIN, value)
     }
 
+
+  /** CSS `perspective`, `perspective-origin`, `transform-style` and `backface-visibility`. */
+  fun setPerspective(value: String) = applyStyle(StyleWrite.Property.PERSPECTIVE, value)
+
+  fun setPerspectiveOrigin(value: String) = applyStyle(StyleWrite.Property.PERSPECTIVE_ORIGIN, value)
+
+  fun setTransformStyle(value: String) = applyStyle(StyleWrite.Property.TRANSFORM_STYLE, value)
+
+  fun setBackfaceVisibility(value: String) = applyStyle(StyleWrite.Property.BACKFACE_VISIBILITY, value)
 
   private fun cssNumber(v: Float): String =
     if (v == v.toLong().toFloat()) v.toLong().toString() else v.toString()
@@ -3065,6 +3100,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.TEXT_DECORATION_COLOR -> decorationChanged(StateKeys.DECORATION_COLOR)
       StyleWrite.Property.TEXT_DECORATION_THICKNESS -> decorationChanged(StateKeys.DECORATION_THICKNESS)
       StyleWrite.Property.TRANSFORM_ORIGIN -> setOrAppendState(StateKeys.TRANSFORM_ORIGIN)
+      in StyleWrite.Property.PERSPECTIVE..StyleWrite.Property.BACKFACE_VISIBILITY -> setOrAppendState(StateKeys.SPACE_3D)
       StyleWrite.Property.OBJECT_POSITION -> setOrAppendState(StateKeys.OBJECT_POSITION)
       StyleWrite.Property.TEXT_INDENT -> setOrAppendState(StateKeys.TEXT_INDENT)
       StyleWrite.Property.WORD_SPACING -> decorationChanged(StateKeys.WORD_SPACING)
@@ -4509,6 +4545,8 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (stateKeys.hasFlag(StateKeys.TRANSFORM_ORIGIN)) {
       (node.view as? View)?.takeIf { it is Element }?.let { applyPivot(it, hasCssTransform, reset = true) }
     }
+    if (stateKeys.hasFlag(StateKeys.SPACE_3D) || stateKeys.hasFlag(StateKeys.TRANSFORM_ORIGIN)) MasonSpace.changed(node)
+    if (stateKeys.hasFlag(StateKeys.SPACE_3D)) (node.view as? View)?.let { MasonStacking.syncOrder(node, it) }
 
     // Dispatch object-position to image views
     val objectPositionDirty = stateKeys.hasFlag(StateKeys.OBJECT_POSITION)

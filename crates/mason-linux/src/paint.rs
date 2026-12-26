@@ -558,7 +558,7 @@ fn paint_background(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry, css: &crat
 }
 
 fn painted_children(el: &Element) -> impl Iterator<Item = gtk::Widget> {
-    std::iter::successors(el.first_child(), |w| w.next_sibling()).filter(|c| c.is_visible() && c.is_child_visible())
+    std::iter::successors(el.first_child(), |w| w.next_sibling()).filter(|c| c.is_visible() && c.is_child_visible() && !crate::space::is_hidden(c))
 }
 
 fn blend_of(child: &gtk::Widget) -> u8 {
@@ -629,6 +629,7 @@ fn snapshot_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
     let turned = c.downcast_ref::<Element>().is_some_and(|c| {
         let css = c.css_ref();
         css.matrix.is_some_and(|m| m[1] != 0.0 || m[2] != 0.0) || css.transforms.is_some_and(|t| t.angle != 0.0)
+            || crate::space::is_mapped(c)
     });
     if !turned || !turns_groups_twice(el) {
         return el.snapshot_child(c, s);

@@ -217,6 +217,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeNodeStickyShift",
                 "nativeNodeInlineMargins",
                 "nativeNodeTableBackdrop",
+                "nativeNodeSetTransform",
+                "nativeNodePlacedIn3d",
             ];
 
             let native_helper_signatures = if ret >= ANDROID_O {
@@ -273,6 +275,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJJFFFF)J",
                     "(JJFZ)J",
                     "(JJ)[F",
+                    "(JJLjava/lang/String;FFFFF)Z",
+                    "(JJ[F)Z",
                 ]
             } else {
                 [
@@ -328,6 +332,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "!(JJJFFFF)J",
                     "!(JJFZ)J",
                     "!(JJ)[F",
+                    "(JJLjava/lang/String;FFFFF)Z",
+                    "(JJ[F)Z",
                 ]
             };
 
@@ -388,6 +394,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeStickyShift as *mut c_void,
                     node::NodeNativeInlineMargins as *mut c_void,
                     node::nativeTableBackdrop as *mut c_void,
+                    node::nativeSetTransform as *mut c_void,
+                    node::nativePlacedIn3d as *mut c_void,
                 ]
             } else {
                 [
@@ -443,6 +451,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::NodeNativeStickyShiftNormal as *mut c_void,
                     node::NodeNativeInlineMarginsNormal as *mut c_void,
                     node::nativeTableBackdrop as *mut c_void,
+                    node::nativeSetTransform as *mut c_void,
+                    node::nativePlacedIn3d as *mut c_void,
                 ]
             };
 

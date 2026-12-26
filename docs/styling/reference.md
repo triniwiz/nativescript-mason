@@ -13,6 +13,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `align-self` | as `align-items` | no | | [Flexbox](/styling/flexbox) |
 | `aspect-ratio` | a number or `<w> / <h>` | no | | [Box model](/styling/box-model) |
 | `backdrop-filter` | filter functions, as `filter` | no | `drop-shadow()` has no effect | [Effects](/styling/effects#backdrop-filter) |
+| `backface-visibility` | `visible`, `hidden` | no | | [Effects](/styling/effects#_3d) |
 | `background`, `background-color`, `background-image`, `background-position` (`-x`, `-y`), `background-size`, `background-repeat` | CSS background syntax, multiple layers; `background-repeat` includes `space` and `round` | no | | [Backgrounds](/styling/backgrounds-borders#backgrounds) |
 | `background-origin`, `background-clip`, `background-attachment`, `background-blend-mode` | box keywords, plus `text` for the clip; `scroll`/`fixed`/`local`; blend modes | no | Blend modes need Android 10 (API 29) | [Backgrounds](/styling/backgrounds-borders#background-shorthand-and-layers) |
 | `block-size`, `min-block-size`, `max-block-size` | as `height`, `min-height`, `max-height` | no | Logical: the height in horizontal text, the width in vertical text | [Box model](/styling/box-model#logical-properties) |
@@ -89,6 +90,8 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `overflow`, `overflow-x`, `overflow-y` | `visible`, `hidden`, `clip`, `scroll`, `auto` | no | `overflow-inline` and `overflow-block` map by writing mode | [Scrolling](/guide/scrolling) |
 | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left` | length, percentage | no | | [Box model](/styling/box-model) |
 | `padding-block`, `padding-inline`, `padding-block-start`, `padding-block-end`, `padding-inline-start`, `padding-inline-end` | as `padding` | no | Logical | [Box model](/styling/box-model) |
+| `perspective` | `none`, length | no | | [Effects](/styling/effects#_3d) |
+| `perspective-origin` | keywords, lengths, percentages | no | | [Effects](/styling/effects#_3d) |
 | `place-content`, `place-items`, `place-self` | `<align> [<justify>]` | no | Shorthands | [Grid](/styling/grid) |
 | `pointer-events` | `auto`, `none` | yes | `none` leaves the element out of hit testing while children set back to `auto` still take touches; SVG keywords act as `auto`. On Windows, input on a `none` element that paints a background and has `auto` descendants reaches what's beneath only through Mason events, not native controls | [Events](/guide/events#pointer-events-css) |
 | `cursor` | Any CSS keyword; of a list with images, the keyword at the end | yes | Windows, Linux and Mac Catalyst. Systems without a cursor for a keyword show the nearest one or the arrow. Links with an `href` show a hand |
@@ -111,8 +114,9 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `text-wrap` | `wrap`, `nowrap`, `balance`, `pretty`, `stable` | yes | `balance`, `pretty` and `stable` lay out as `wrap` | [Typography](/styling/typography#text-wrap) |
 | `touch-action` | `auto`, `none`, `manipulation`, `pan-x`, `pan-y`, `pinch-zoom` | no | | [Events](/guide/events) |
 | `user-select`, `-webkit-user-select` | `auto`, `none`, `text`, `contain`, `all` | through `auto` | `auto` takes the parent's value, and text is not selectable until an ancestor sets `text` or `all`. `contain` acts as `text` | [Selecting text](/guide/events#selecting-text) |
-| `transform` | transform functions | no | 3D functions are flattened to 2D; platform differences in the linked table | [Effects](/styling/effects#transform) |
+| `transform` | transform functions, 3D ones included | no | | [Effects](/styling/effects#transform) |
 | `transform-origin` | keywords, lengths, percentages | no | | [Effects](/styling/effects#transform-origin) |
+| `transform-style` | `flat`, `preserve-3d` | no | | [Effects](/styling/effects#_3d) |
 | `transition`, `transition-property`, `transition-duration`, `transition-timing-function`, `transition-delay` | CSS transition syntax | no | | [Transitions](/styling/#transitions) |
 | `unicode-bidi` | `normal`, `embed`, `bidi-override`, `isolate`, `isolate-override`, `plaintext` | no | | [Typography](/styling/typography#writing-direction) |
 | `vertical-align` | `baseline`, `sub`, `super`, `text-top`, `text-bottom`, `middle`, `top`, `bottom`, length, percentage | no | Inline content and table cells | [Typography](/styling/typography#vertical-align) |
@@ -127,7 +131,6 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 These have no effect on MasonKit elements today:
 
 - `font-weight: bolder` / `lighter`, `font-style: oblique <angle>`
-- `perspective` and 3D rendering (3D transform functions are flattened to 2D, and iOS ignores most of them)
 - `url()` references to SVG filters, masks and paint servers
 
 ## Stylesheet features

@@ -844,6 +844,7 @@ extension MasonElement {
         let layout: MasonLayout = Unmanaged.fromOpaque(points).takeRetainedValue()
         MasonElementHelpers.applyToView(node, layout)
         MasonStacking.settle(node)
+        MasonSpace.settle()
       }
       if !mason.settleDeferredRoots() { return }
     }
@@ -932,6 +933,7 @@ extension MasonElement {
     let layout = self.layout()
     MasonElementHelpers.applyToView(node, layout)
     MasonStacking.settle(node.getRootNode())
+    MasonSpace.settle()
   }
 
   /// Whether a compute for `(width, height)` would change anything already applied.
@@ -1171,7 +1173,7 @@ class MasonElementHelpers: NSObject {
     let layout = element.node.computedLayout
     let contentWidth = CGFloat(layout.contentWidth.isNaN ? 0 : layout.contentWidth / NSCMason.scale)
     let contentHeight = CGFloat(layout.contentHeight.isNaN ? 0 : layout.contentHeight / NSCMason.scale)
-    guard contentWidth > view.bounds.width || contentHeight > view.bounds.height else { return false }
+    guard contentWidth > view.bounds.width || contentHeight > view.bounds.height || MasonSpace.movesChildren(view) else { return false }
     return !clippedOutside(view, point) && MasonStyle.clipPathAllows(view, point)
   }
 

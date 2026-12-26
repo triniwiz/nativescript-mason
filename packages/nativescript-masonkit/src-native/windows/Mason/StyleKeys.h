@@ -5,7 +5,7 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 896;
+    inline constexpr uint32_t kStyleBufferSize = 920;
 
     inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
     inline constexpr int8_t kDisplayModeContents = 4; // display: contents
@@ -34,6 +34,10 @@ namespace mason_style_keys
     inline constexpr int8_t kStackingIsolate = 2; // isolation: isolate
     inline constexpr int8_t kContainInlineSize = 1; // its content doesn't set its width
     inline constexpr int8_t kContainBlockSize = 2; // nor its height
+    inline constexpr int8_t kSpacePreserve = 1; // transform-style: preserve-3d
+    inline constexpr int8_t kSpaceHiddenBack = 2; // backface-visibility: hidden
+    inline constexpr int8_t kSpaceOrigin = 4; // perspective-origin is set
+    inline constexpr int8_t kSpaceTransformed = 8; // has a transform, set by the platform
 
     inline constexpr uint32_t kDisplay = 0;
     inline constexpr uint32_t kPosition = 1;
@@ -386,6 +390,14 @@ namespace mason_style_keys
     inline constexpr uint32_t kRowSpan = 886; // 0 is 1, 255 to the end of the row group
     inline constexpr uint32_t kBorderSpacingX = 887; // f32 (887-890)
     inline constexpr uint32_t kBorderSpacingY = 891; // f32 (891-894)
+
+    inline constexpr uint32_t kSpace3d = 895; // SPACE_* bits
+    inline constexpr uint32_t kPerspective = 896; // f32 (896-899), 0 none
+    inline constexpr uint32_t kPerspectiveOriginXType = 900; // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+    inline constexpr uint32_t kPerspectiveOriginYType = 901;
+    inline constexpr uint32_t kPerspectiveOriginXValue = 902; // f32 (902-905)
+    inline constexpr uint32_t kPerspectiveOriginYValue = 906; // f32 (906-909)
+    inline constexpr uint32_t kTransformOriginZ = 910; // f32 (910-913)
 }
 
 // Bit numbers of the 128-bit style dirty mask.
@@ -482,4 +494,5 @@ namespace mason_state_keys
     inline constexpr uint32_t kOrder = 88;
     inline constexpr uint32_t kOutline = 89;
     inline constexpr uint32_t kScrollSnap = 90;
+    inline constexpr uint32_t kSpace3d = 91;
 }

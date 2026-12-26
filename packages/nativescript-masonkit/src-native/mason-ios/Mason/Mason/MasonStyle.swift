@@ -40,7 +40,7 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 896
+  public static let STYLE_BUFFER_SIZE = 920
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents
@@ -69,6 +69,10 @@ public struct StyleKeys {
   public static let STACKING_ISOLATE: Int8 = 2 // isolation: isolate
   public static let CONTAIN_INLINE_SIZE: Int8 = 1 // its content doesn't set its width
   public static let CONTAIN_BLOCK_SIZE: Int8 = 2 // nor its height
+  public static let SPACE_PRESERVE: Int8 = 1 // transform-style: preserve-3d
+  public static let SPACE_HIDDEN_BACK: Int8 = 2 // backface-visibility: hidden
+  public static let SPACE_ORIGIN: Int8 = 4 // perspective-origin is set
+  public static let SPACE_TRANSFORMED: Int8 = 8 // has a transform, set by the platform
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -421,6 +425,14 @@ public struct StyleKeys {
   public static let ROW_SPAN = 886 // 0 is 1, 255 to the end of the row group
   public static let BORDER_SPACING_X = 887 // f32 (887-890)
   public static let BORDER_SPACING_Y = 891 // f32 (891-894)
+
+  public static let SPACE_3D = 895 // SPACE_* bits
+  public static let PERSPECTIVE = 896 // f32 (896-899), 0 none
+  public static let PERSPECTIVE_ORIGIN_X_TYPE = 900 // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+  public static let PERSPECTIVE_ORIGIN_Y_TYPE = 901
+  public static let PERSPECTIVE_ORIGIN_X_VALUE = 902 // f32 (902-905)
+  public static let PERSPECTIVE_ORIGIN_Y_VALUE = 906 // f32 (906-909)
+  public static let TRANSFORM_ORIGIN_Z = 910 // f32 (910-913)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -568,6 +580,7 @@ public struct StateKeys: Equatable {
   public static let order = StateKeys(88)
   public static let outline = StateKeys(89)
   public static let scrollSnap = StateKeys(90)
+  public static let space3d = StateKeys(91)
   // </style-keys:state>
 
   /// Union of all text-relevant keys that may differ in a pseudo buffer.
@@ -1146,14 +1159,24 @@ public class MasonStyle: NSObject {
       setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
       setUInt8(StyleKeys.TRANSFORM_FLAGS, 0)
     }
+    // Such a box holds the absolutely positioned ones in it.
+    let bit = UInt8(StyleKeys.SPACE_TRANSFORMED)
+    let bits = getUInt8(StyleKeys.SPACE_3D) & ~bit
+    let isTransformed = getUInt8(StyleKeys.TRANSFORM_COUNT) != 0 || getUInt8(StyleKeys.TRANSFORM_FLAGS) & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX != 0
+    setUInt8(StyleKeys.SPACE_3D, isTransformed ? bits | bit : bits)
   }
+
+  // A transform is applied a turn late, unless another came since.
+  private var transformChange = 0
 
   internal func applyTransformFromBuffer() {
     guard let view = node.view else { return }
+    transformChange &+= 1
     MasonStacking.syncOrder(node, view)
     let count = Int(getUInt8(StyleKeys.TRANSFORM_COUNT))
     let flags = getUInt8(StyleKeys.TRANSFORM_FLAGS)
 
+    if MasonSpace.transformChanged(node) { return }
     let turn = node.inlineTurn
     if count == 0 && (flags & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX) == 0 {
       if turn != 0 {
@@ -1176,35 +1199,12 @@ public class MasonStyle: NSObject {
       return
     }
 
+    let compose: (CGSize) -> CGAffineTransform
     if (flags & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX) != 0 {
-      let base = StyleKeys.TRANSFORM_MATRIX
-      if (flags & StyleKeys.TRANSFORM_FLAG_IS_3D) != 0 {
-        // Full 4x4 matrix
-        var t = CATransform3DIdentity
-        t.m11 = CGFloat(getFloat(base));      t.m12 = CGFloat(getFloat(base + 4))
-        t.m13 = CGFloat(getFloat(base + 8));  t.m14 = CGFloat(getFloat(base + 12))
-        t.m21 = CGFloat(getFloat(base + 16)); t.m22 = CGFloat(getFloat(base + 20))
-        t.m23 = CGFloat(getFloat(base + 24)); t.m24 = CGFloat(getFloat(base + 28))
-        t.m31 = CGFloat(getFloat(base + 32)); t.m32 = CGFloat(getFloat(base + 36))
-        t.m33 = CGFloat(getFloat(base + 40)); t.m34 = CGFloat(getFloat(base + 44))
-        t.m41 = CGFloat(getFloat(base + 48)); t.m42 = CGFloat(getFloat(base + 52))
-        t.m43 = CGFloat(getFloat(base + 56)); t.m44 = CGFloat(getFloat(base + 60))
-        DispatchQueue.main.async { [weak self] in
-          let about = self?.layerTransformAboutOrigin(t, view.bounds.size) ?? t
-          view.backingLayer.transform = turn == 0 ? about : CATransform3DConcat(CATransform3DMakeRotation(turn, 0, 0, 1), about)
-          self?.updateShadowLayer(for: view.bounds)
-        }
-      } else {
-        // 2D affine embedded in 4x4
-        let a = CGFloat(getFloat(base)); let b = CGFloat(getFloat(base + 4))
-        let c = CGFloat(getFloat(base + 16)); let d = CGFloat(getFloat(base + 20))
-        let tx = CGFloat(getFloat(base + 48)); let ty = CGFloat(getFloat(base + 52))
-        let affine = CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
-        DispatchQueue.main.async { [weak self] in
-          view.transform = (self?.aboutTransformOrigin(affine, view.bounds.size) ?? affine).rotated(by: turn)
-          self?.updateShadowLayer(for: view.bounds)
-        }
-      }
+      // 2D affine embedded in 4x4
+      func at(_ index: Int) -> CGFloat { CGFloat(getFloat(StyleKeys.TRANSFORM_MATRIX + index * 4)) }
+      let affine = CGAffineTransform(a: at(0), b: at(1), c: at(4), d: at(5), tx: at(12), ty: at(13))
+      compose = { _ in affine }
     } else {
       // Compose inline ops; percentages resolve against the size on the main thread.
       let ops: [(type: TransformOpType, percent: UInt8, a: CGFloat, b: CGFloat)] = (0..<count).map { i in
@@ -1212,12 +1212,13 @@ public class MasonStyle: NSObject {
         return (TransformOpType(rawValue: getUInt8(opBase)) ?? .none, getUInt8(opBase + 1),
                 CGFloat(getFloat(opBase + 4)), CGFloat(getFloat(opBase + 8)))
       }
-      DispatchQueue.main.async { [weak self] in
-        let size = view.bounds.size
-        let composed = MasonStyle.composeTransformOps(ops, size: size)
-        view.transform = (self?.aboutTransformOrigin(composed, size) ?? composed).rotated(by: turn)
-        self?.updateShadowLayer(for: view.bounds)
-      }
+      compose = { MasonStyle.composeTransformOps(ops, size: $0) }
+    }
+    let change = transformChange
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, change == self.transformChange else { return }
+      view.transform = self.aboutTransformOrigin(compose(view.bounds.size), view.bounds.size).rotated(by: turn)
+      self.updateShadowLayer(for: view.bounds)
     }
   }
 
@@ -1239,10 +1240,10 @@ public class MasonStyle: NSObject {
         case .rotate: affine = affine.rotated(by: a * .pi / 180.0)
         case .skewX:
           let t = tan(a * .pi / 180.0)
-          affine = affine.concatenating(CGAffineTransform(a: 1, b: 0, c: t, d: 1, tx: 0, ty: 0))
+          affine = CGAffineTransform(a: 1, b: 0, c: t, d: 1, tx: 0, ty: 0).concatenating(affine)
         case .skewY:
           let t = tan(a * .pi / 180.0)
-          affine = affine.concatenating(CGAffineTransform(a: 1, b: t, c: 0, d: 1, tx: 0, ty: 0))
+          affine = CGAffineTransform(a: 1, b: t, c: 0, d: 1, tx: 0, ty: 0).concatenating(affine)
         case .none: break
         }
       }
@@ -1265,12 +1266,6 @@ public class MasonStyle: NSObject {
     let d = transformOriginOffset(size)
     if d == .zero { return t }
     return CGAffineTransform(translationX: -d.x, y: -d.y).concatenating(t).concatenating(CGAffineTransform(translationX: d.x, y: d.y))
-  }
-
-  internal func layerTransformAboutOrigin(_ t: CATransform3D, _ size: CGSize) -> CATransform3D {
-    let d = transformOriginOffset(size)
-    if d == .zero { return t }
-    return CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-d.x, -d.y, 0), t), CATransform3DMakeTranslation(d.x, d.y, 0))
   }
 
   /// A translate length in CSS px, or a percentage of the border box (`percent`).
@@ -3333,6 +3328,7 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.TRANSFORM_ORIGIN:
       if inBatch { setOrAppendState(.transformOrigin) } else if transformDependsOnOrigin { applyTransformFromBuffer() }
       return true
+    case StyleWrite.Property.PERSPECTIVE...StyleWrite.Property.BACKFACE_VISIBILITY: setOrAppendState(.space3d); return true
     case StyleWrite.Property.OBJECT_POSITION: setOrAppendState(.objectPosition); return true
     case StyleWrite.Property.TEXT_INDENT: decorationChanged(.textIndent); return true
     case StyleWrite.Property.WORD_SPACING: decorationChanged(.wordSpacing); return true
@@ -4228,6 +4224,7 @@ public class MasonStyle: NSObject {
       }
       side(newValue.x, StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)
       side(newValue.y, StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)
+      setFloat(StyleKeys.TRANSFORM_ORIGIN_Z, 0)
       setUInt8(StyleKeys.TRANSFORM_ORIGIN_STATE, StyleState.SET)
 
       if(inBatch){
@@ -4250,6 +4247,12 @@ public class MasonStyle: NSObject {
     return hasTransformOrigin && (getUInt8(StyleKeys.TRANSFORM_COUNT) != 0
       || (flags & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX) != 0)
   }
+
+  /// CSS `perspective`, `perspective-origin`, `transform-style` and `backface-visibility`.
+  @discardableResult public func setPerspective(_ value: String) -> Bool { applyStyle(StyleWrite.Property.PERSPECTIVE, value) }
+  @discardableResult public func setPerspectiveOrigin(_ value: String) -> Bool { applyStyle(StyleWrite.Property.PERSPECTIVE_ORIGIN, value) }
+  @discardableResult public func setTransformStyle(_ value: String) -> Bool { applyStyle(StyleWrite.Property.TRANSFORM_STYLE, value) }
+  @discardableResult public func setBackfaceVisibility(_ value: String) -> Bool { applyStyle(StyleWrite.Property.BACKFACE_VISIBILITY, value) }
 
   private var _transformRaw: String?
   public var transform: String {
@@ -4800,6 +4803,7 @@ public class MasonStyle: NSObject {
         if state.contains(.transformOrigin) && transformDependsOnOrigin {
           applyTransformFromBuffer()
         }
+        if state.contains(.space3d) { MasonSpace.changed(node) }
       }
       
       isSlowDirty = false
@@ -4820,10 +4824,8 @@ public class MasonStyle: NSObject {
       styleVersion &+= 1
       updateTextStyle()
       
-      if(isDirty > 0){
-        if(state.contains(.zIndex)){
-          MasonStacking.zIndexChanged(node)
-        }
+      if state.contains(.zIndex) {
+        MasonStacking.zIndexChanged(node)
       }
 
       // Dispatch caret-color to input views
@@ -4839,6 +4841,7 @@ public class MasonStyle: NSObject {
       if state.contains(.transformOrigin) && transformDependsOnOrigin {
         applyTransformFromBuffer()
       }
+      if state.contains(.space3d) { MasonSpace.changed(node) }
       
       isDirty = 0
       isDirtyHigh = 0

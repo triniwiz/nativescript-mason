@@ -74,5 +74,9 @@ public enum StyleWrite {
     public static let BORDER_SPACING: UInt8 = 69
     public static let CAPTION_SIDE: UInt8 = 70
     public static let TABLE_LAYOUT: UInt8 = 71
+    public static let PERSPECTIVE: UInt8 = 72
+    public static let PERSPECTIVE_ORIGIN: UInt8 = 73
+    public static let TRANSFORM_STYLE: UInt8 = 74
+    public static let BACKFACE_VISIBILITY: UInt8 = 75
   }
 }

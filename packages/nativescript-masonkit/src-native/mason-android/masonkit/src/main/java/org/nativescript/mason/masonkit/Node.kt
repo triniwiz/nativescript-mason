@@ -257,6 +257,10 @@ open class Node internal constructor(
 
   internal var blendMode = 0
 
+  // See MasonSpace.kt.
+  internal var space: Space? = null
+  internal var touchedInSpace: android.view.View? = null
+
   // CSS opacity, and what the parent fades the element in when the platform would clip it.
   internal var opacity = 1f
   internal var fadeBounds: android.graphics.RectF? = null

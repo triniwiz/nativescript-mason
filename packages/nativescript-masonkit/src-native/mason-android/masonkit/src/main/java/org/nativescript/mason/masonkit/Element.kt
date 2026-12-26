@@ -1409,6 +1409,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
     releaseDfsState()
   }
   MasonStacking.settle(rootNode)
+  MasonSpace.settle()
 }
 
 // Dimension types 1 (points) and 2 (percent) are definite; 0 is auto, the rest are keywords.

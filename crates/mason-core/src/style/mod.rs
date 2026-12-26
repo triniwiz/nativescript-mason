@@ -16,6 +16,7 @@ pub use crate::style::utils::{
     SCROLL_SNAP_BLOCK, SCROLL_SNAP_BOTH, SCROLL_SNAP_INLINE, SCROLL_SNAP_MANDATORY, SCROLL_SNAP_X,
     SCROLL_SNAP_Y,
 };
+pub use crate::style::utils::{SPACE_HIDDEN_BACK, SPACE_ORIGIN, SPACE_PRESERVE, SPACE_TRANSFORMED};
 use crate::utils::{
     align_content_from_enum, align_content_to_enum, align_items_from_enum, align_items_to_enum,
     align_self_from_enum, align_self_to_enum, boxing_size_from_enum, boxing_size_to_enum,
@@ -827,6 +828,14 @@ pub enum StyleKeys {
     ROW_SPAN = 886,                   // 0 is 1, 255 to the end of the row group
     BORDER_SPACING_X = 887,           // f32 (887-890)
     BORDER_SPACING_Y = 891,           // f32 (891-894)
+
+    SPACE_3D = 895,                  // SPACE_* bits
+    PERSPECTIVE = 896,               // f32 (896-899), 0 none
+    PERSPECTIVE_ORIGIN_X_TYPE = 900, // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+    PERSPECTIVE_ORIGIN_Y_TYPE = 901,
+    PERSPECTIVE_ORIGIN_X_VALUE = 902, // f32 (902-905)
+    PERSPECTIVE_ORIGIN_Y_VALUE = 906, // f32 (906-909)
+    TRANSFORM_ORIGIN_Z = 910,         // f32 (910-913)
     // </style-keys:offsets>
 }
 
@@ -969,6 +978,7 @@ bitflags! {
         const ORDER = 1u128 << 88;
         const OUTLINE = 1u128 << 89;
         const SCROLL_SNAP = 1u128 << 90;
+        const SPACE_3D = 1u128 << 91;
         // </style-keys:state>
     }
 }
@@ -1873,6 +1883,15 @@ impl Style {
     pub fn set_scrollbar_width(&mut self, value: f32) {
         self.prepare_mut();
         set_style_data_f32(self.data_mut(), StyleKeys::SCROLLBAR_WIDTH, value)
+    }
+
+    /// Whether absolutely positioned descendants are placed in this box.
+    pub fn holds_absolute(&self) -> bool {
+        let data = self.data();
+        let perspective = StyleKeys::PERSPECTIVE as usize;
+        self.get_position() != Position::Static
+            || data[StyleKeys::SPACE_3D as usize] & (SPACE_PRESERVE | SPACE_TRANSFORMED) as u8 != 0
+            || data[perspective..perspective + 4] != [0; 4]
     }
 
     pub fn get_position(&self) -> Position {

@@ -53,7 +53,10 @@ enum MasonGeometry {
   }
 
   static func inWindow(_ rects: [CGRect], of host: UIView) -> [CGRect] {
-    rects.map { rect in
+#if canImport(UIKit)
+    if let placed = MasonSpace.inWindow(rects, of: host) { return placed }
+#endif
+    return rects.map { rect in
 #if canImport(UIKit)
       return host.convert(rect, to: nil)
 #else

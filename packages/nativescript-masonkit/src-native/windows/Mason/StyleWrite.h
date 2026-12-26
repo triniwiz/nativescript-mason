@@ -78,5 +78,9 @@ namespace mason_style_write
         inline constexpr uint8_t kBorderSpacing = 69;
         inline constexpr uint8_t kCaptionSide = 70;
         inline constexpr uint8_t kTableLayout = 71;
+        inline constexpr uint8_t kPerspective = 72;
+        inline constexpr uint8_t kPerspectiveOrigin = 73;
+        inline constexpr uint8_t kTransformStyle = 74;
+        inline constexpr uint8_t kBackfaceVisibility = 75;
     }
 }

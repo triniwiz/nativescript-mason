@@ -4,6 +4,7 @@ use super::box_values::{self, BoxBasis};
 use super::decoration;
 use super::outline;
 use super::scroll_snap;
+use super::space;
 use super::style_write_keys::property;
 use super::table;
 use crate::style::arena::STYLE_BUFFER_SIZE;
@@ -56,6 +57,7 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
             scroll_snap::apply(prop, css, basis, buf)
         }
         property::BORDER_COLLAPSE..=property::TABLE_LAYOUT => table::apply(prop, css, basis, buf),
+        property::PERSPECTIVE..=property::BACKFACE_VISIBILITY => space::apply(prop, css, basis, buf),
         _ => box_values::apply(prop, css, basis, current_argb, buf),
     }
 }

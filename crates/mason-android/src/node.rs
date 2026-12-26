@@ -1,6 +1,6 @@
 use crate::style::{JAVA_FLOAT_TYPE, JAVA_INT_TYPE, JAVA_LONG_TYPE};
 use crate::INLINE_SEGMENT;
-use jni::objects::{
+use jni::objects::{JString, 
     JClass, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JPrimitiveArray, ReleaseMode,
 };
 use jni::signature::ReturnType;
@@ -1951,6 +1951,54 @@ pub extern "system" fn nativeTableBackdrop(
     };
     let _ = env.set_float_array_region(&array, 0, &values);
     array.into_raw()
+}
+
+pub extern "system" fn nativeSetTransform(
+    env: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    value: JString,
+    em: jfloat,
+    rem: jfloat,
+    viewport_width: jfloat,
+    viewport_height: jfloat,
+    scale: jfloat,
+) -> jboolean {
+    if mason == 0 || node == 0 {
+        return JNI_FALSE;
+    }
+    let basis = mason_core::css::filter::LengthBasis {
+        em,
+        rem,
+        viewport: (viewport_width, viewport_height),
+    };
+    let value = crate::style::get_string_lossy(&env, &value);
+    unsafe {
+        let mason = &mut *(mason as *mut Mason);
+        let id = (*(node as *mut NodeRef)).id();
+        mason.set_transform(id, value.as_deref().unwrap_or(""), basis, scale) as jboolean
+    }
+}
+
+pub extern "system" fn nativePlacedIn3d(
+    env: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    out: jni::objects::JFloatArray,
+) -> jboolean {
+    if mason == 0 || node == 0 {
+        return JNI_FALSE;
+    }
+    let placed = unsafe {
+        let mason = &*(mason as *mut Mason);
+        mason.placed_in_3d((*(node as *mut NodeRef)).id())
+    };
+    let Some(placed) = placed else {
+        return JNI_FALSE;
+    };
+    env.set_float_array_region(&out, 0, &placed.to_array()).is_ok() as jboolean
 }
 
 fn native_inline_margins(mason: jlong, node: jlong, basis: jfloat, vertical: jboolean) -> jlong {

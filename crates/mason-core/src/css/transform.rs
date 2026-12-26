@@ -237,6 +237,11 @@ pub fn affine(fns: &[TransformFn], basis: &LengthBasis, size: (f32, f32)) -> [f3
     [m[0], m[1], m[4], m[5], m[12], m[13]]
 }
 
+/// Whether the list leaves the plane of the box.
+pub fn has_3d(fns: &[TransformFn]) -> bool {
+    fns.iter().any(is_3d)
+}
+
 fn is_3d(f: &TransformFn) -> bool {
     match *f {
         TransformFn::Translate(_, _, z) => z.value != 0.0,

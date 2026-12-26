@@ -75,5 +75,9 @@ object StyleWrite {
     const val BORDER_SPACING = 69
     const val CAPTION_SIDE = 70
     const val TABLE_LAYOUT = 71
+    const val PERSPECTIVE = 72
+    const val PERSPECTIVE_ORIGIN = 73
+    const val TRANSFORM_STYLE = 74
+    const val BACKFACE_VISIBILITY = 75
   }
 }

@@ -373,6 +373,14 @@ ROW_SPAN                             u8      # 0 is 1, 255 to the end of the row
 BORDER_SPACING_X                     f32
 BORDER_SPACING_Y                     f32
 
+SPACE_3D                             u8      # SPACE_* bits
+PERSPECTIVE                          f32     # 0 none
+PERSPECTIVE_ORIGIN_X_TYPE            u8      # as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+PERSPECTIVE_ORIGIN_Y_TYPE            u8
+PERSPECTIVE_ORIGIN_X_VALUE           f32
+PERSPECTIVE_ORIGIN_Y_VALUE           f32
+TRANSFORM_ORIGIN_Z                   f32
+
 [codes]
 CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 DISPLAY_MODE_CONTENTS                i8     4   # display: contents
@@ -401,6 +409,10 @@ STACKING_Z_INDEX                     i8     1       # a z-index other than auto
 STACKING_ISOLATE                     i8     2       # isolation: isolate
 CONTAIN_INLINE_SIZE                  i8     1       # its content doesn't set its width
 CONTAIN_BLOCK_SIZE                   i8     2       # nor its height
+SPACE_PRESERVE                       i8     1       # transform-style: preserve-3d
+SPACE_HIDDEN_BACK                    i8     2       # backface-visibility: hidden
+SPACE_ORIGIN                         i8     4       # perspective-origin is set
+SPACE_TRANSFORMED                    i8     8       # has a transform, set by the platform
 
 [state]
 DISPLAY
@@ -494,3 +506,4 @@ FIT_TOLERANCE
 ORDER
 OUTLINE
 SCROLL_SNAP
+SPACE_3D

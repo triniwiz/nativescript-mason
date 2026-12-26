@@ -95,6 +95,14 @@ impl<'a> CoreStyle for StyleGuard<'a> {
     }
 
     #[inline(always)]
+    fn is_containing_block(&self) -> taffy::style::ContainingBlockClaims {
+        taffy::style::ContainingBlockClaims {
+            absolute: self.0.holds_absolute(),
+            fixed: false,
+        }
+    }
+
+    #[inline(always)]
     fn position(&self) -> Position {
         self.get_position()
     }
