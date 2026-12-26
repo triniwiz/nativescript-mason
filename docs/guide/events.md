@@ -66,6 +66,7 @@ In the Solid renderer, use the `on:` namespace (`on:click`, `on:input`, `on:scro
 | `toggle` | `details`, see [details and summary](/elements/details) | No |
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerover`, `pointerout`, `gotpointercapture`, `lostpointercapture` | Any element, see [Pointer events](#pointer-events) | Yes |
 | `pointerenter`, `pointerleave` | Any element | No |
+| `selectstart`, `selectionchange` | The element a [text selection](#selecting-text) starts in | Yes |
 
 Adding a `click` listener is what makes an element tappable, so you do not need a button to make a card clickable:
 
@@ -209,6 +210,61 @@ Mouse hover (with no button down) is reported on Android, macOS, iPad and Mac Ca
 ```
 
 On Windows, a `none` element that paints a background and has an `auto` descendant still covers native controls beneath its background; MasonKit's own events (`click`, pointer events) go to the element beneath. Without a background (the usual overlay or toolbar wrapper), input reaches native controls too.
+
+## Selecting text
+
+Text can't be selected until you say so, so labels in an app don't react to a long press. Set `user-select` on the content people should be able to copy; it applies to everything inside:
+
+```css
+.article {
+  user-select: text;
+}
+.article .toolbar {
+  user-select: none;
+}
+.article code {
+  user-select: all;
+}
+```
+
+`text` allows any part of the text, across paragraphs and columns. `all` selects the whole element at once. `none` leaves its text out, even in the middle of a selection. `auto`, the default, takes the parent's value. Buttons and form controls are never part of a selection.
+
+| | Select | Copy |
+|---|---|---|
+| iOS, Android | Long press a word and drag on, or move the handles | The menu above the selection |
+| Windows, Linux, macOS | Drag, double-click a word, triple-click a paragraph, Shift+click to extend | Ctrl+C (Cmd+C on a Mac) or the right-click menu; Ctrl+A selects everything |
+
+Dragging to the edge of a scroll container scrolls it.
+
+`getSelection()` reads the selection and changes it:
+
+```ts
+import { getSelection } from '@triniwiz/nativescript-masonkit';
+
+article.addEventListener('selectionchange', () => {
+  const selection = getSelection();
+  if (selection.isCollapsed) {
+    toolbar.hide();
+  } else {
+    const box = selection.getRangeAt(0).getBoundingClientRect();
+    toolbar.showAt(box.x, box.y);
+  }
+});
+
+getSelection().selectAllChildren(codeBlock); // selects it
+getSelection().toString(); // its text
+getSelection().removeAllRanges(); // selects nothing
+```
+
+`selectstart` is raised before a selection begins; `preventDefault()` stops it.
+
+What differs from a browser:
+
+- There is one selection for the app. It has no `anchorNode` or `focusNode`, and ranges can't be built by hand.
+- `::selection` is not supported. The highlight takes the system's color.
+- Shift with the arrow keys doesn't extend a selection.
+- A row that a list recycles while it is selected drops the selection.
+- Not on Windows yet.
 
 ## Bubbling
 

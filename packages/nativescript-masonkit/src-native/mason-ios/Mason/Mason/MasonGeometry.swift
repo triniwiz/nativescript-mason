@@ -16,7 +16,7 @@ enum MasonGeometry {
   }
 
   /// The view that draws `view`: itself, or the text it is a part of.
-  private static func host(of view: UIView) -> UIView {
+  static func host(of view: UIView) -> UIView {
     if view.superview != nil { return view }
     var node = (view as? MasonElement)?.node.layoutParent
     while let current = node {
@@ -29,12 +29,7 @@ enum MasonGeometry {
   private static func localRects(of view: UIView, in host: UIView) -> [CGRect] {
     if host === view { return [CGRect(origin: view.bounds.origin, size: view.bounds.size)] }
     guard let text = host as? MasonText, let node = (view as? MasonElement)?.node else { return [] }
-    // The lines are known once drawn.
-#if canImport(UIKit)
-    text.layer.displayIfNeeded()
-#else
-    text.displayIfNeeded()
-#endif
+    text.displayTextIfNeeded()
     return text.engine.inlineRects(of: node)
   }
 
@@ -54,7 +49,11 @@ enum MasonGeometry {
     element?.flushPendingLayout()
     let host = host(of: view)
     guard isShown(host), element?.node.style.isContents != true else { return [] }
-    return localRects(of: view, in: host).map { rect in
+    return inWindow(localRects(of: view, in: host), of: host)
+  }
+
+  static func inWindow(_ rects: [CGRect], of host: UIView) -> [CGRect] {
+    rects.map { rect in
 #if canImport(UIKit)
       return host.convert(rect, to: nil)
 #else

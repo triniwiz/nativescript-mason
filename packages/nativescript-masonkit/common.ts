@@ -133,7 +133,7 @@ import {
 import { masonLayout } from './display-density';
 import type { DOMRect } from './dom-rect';
 import { boundingRect, clientRects, offsetBox, offsetParentOf } from './geometry';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, userSelect_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -194,6 +194,12 @@ interface NativeListener {
   tapped?: any;
 }
 
+/** The engine node of a native element. Android text, image and input views have it as a getter only. */
+function nativeNodeOf(view: any, native: any): any {
+  if (__ANDROID__) return native.getNode?.() ?? native.node;
+  return native.node ?? (__IOS__ ? view.ios?.node : undefined);
+}
+
 // The native value for an element without a `tabindex`.
 const NO_TAB_INDEX = -0x80000000;
 
@@ -222,6 +228,8 @@ function masonNativeEventName(eventName: string): string | null {
     case 'keyup':
     case 'scroll':
     case 'scrollend':
+    case 'selectstart':
+    case 'selectionchange':
       return eventName;
     default:
       return null;
@@ -1155,7 +1163,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const flags = this[touchAction_];
     const native = this[native_] as any;
     if (flags === undefined || !native) return;
-    const node = native.node ?? (__IOS__ ? (this as any).ios?.node : undefined);
+    const node = nativeNodeOf(this, native);
     if (node) node.touchAction = flags;
   }
 
@@ -1170,8 +1178,22 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       masonEngine().SetPointerEvents?.(native, value);
       return;
     }
-    const node = native.node ?? (__IOS__ ? (this as any).ios?.node : undefined);
+    const node = nativeNodeOf(this, native);
     if (node) node.pointerEvents = value;
+  }
+
+  [userSelect_]: number | undefined;
+
+  _applyUserSelect() {
+    const value = this[userSelect_];
+    const native = this[native_] as any;
+    if (value === undefined || !native) return;
+    if (__WINDOWS__ || __LINUX__) {
+      masonEngine().SetUserSelect?.(native, value);
+      return;
+    }
+    const node = nativeNodeOf(this, native);
+    if (node) node.userSelect = value;
   }
 
   [cursor_]: string | undefined;
@@ -1315,6 +1337,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super.initNativeView();
     this._applyTouchAction();
     this._applyPointerEvents();
+    this._applyUserSelect();
     if (this[tabIndex_] !== undefined) this._applyTabIndex();
     if (this[cursor_]) this._applyCursor();
     if (this[title_]) this._applyTitle();
@@ -4286,7 +4309,7 @@ function computedMargins(view: any): number[] | null {
     const node = native.getNode?.();
     return node ? [node.getComputedMarginTop(), node.getComputedMarginRight(), node.getComputedMarginBottom(), node.getComputedMarginLeft()] : null;
   }
-  const node = native.node ?? (__IOS__ ? view.ios?.node : undefined);
+  const node = nativeNodeOf(view, native);
   if (!node) return null;
   const l = node.computedLayout;
   return l ? [l.marginTop, l.marginRight, l.marginBottom, l.marginLeft] : null;

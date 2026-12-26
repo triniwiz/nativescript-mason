@@ -11,6 +11,7 @@ export { OrderedList, UnorderedList } from './list';
 export { TextArea } from './textarea';
 export * from './web';
 export { DOMRect } from './dom-rect';
+export * from './selection';
 export * from './resize-observer';
 export * from './computed-style';
 export * from './intersection-observer';

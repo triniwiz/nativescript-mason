@@ -89,6 +89,7 @@ mod imp {
         pub focus: crate::focus::FocusState,
         pub aria: crate::aria::AriaState,
         pub hover: crate::hover::HoverState,
+        pub selection: crate::selection::SelectState,
         pub viewport: crate::viewport::ViewportState,
         /// The 1-based position a recycling list gives its row; 0 counts the items before it.
         pub list_position: Cell<i32>,
@@ -134,6 +135,11 @@ mod imp {
             if !obj.parent().is_some_and(|p| p.is::<super::Element>()) {
                 crate::focus::attach(&obj);
             }
+        }
+
+        fn unroot(&self) {
+            crate::selection::removed(&self.obj());
+            self.parent_unroot();
         }
 
         fn focus(&self, direction: gtk::DirectionType) -> bool {

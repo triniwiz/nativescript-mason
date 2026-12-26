@@ -101,6 +101,13 @@ open class Node internal constructor(
   @JvmField
   var pointerEvents: Int = PointerEvents.AUTO
 
+  /** CSS `user-select` as a [UserSelect] value. */
+  var userSelect: Int = UserSelect.AUTO
+    set(value) {
+      field = value
+      TextSelection.userSelectChanged()
+    }
+
   internal val takesPointer: Boolean
     get() = pointerEvents != PointerEvents.NONE && !style.isContents
 

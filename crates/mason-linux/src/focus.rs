@@ -4,6 +4,7 @@ use crate::details;
 use crate::element::{is_internal, Element, Kind, ROLE_SUMMARY};
 use crate::events::{self, anchor, EventInit};
 use crate::scroll;
+use crate::selection;
 use crate::text::{self, Entry};
 use gtk::gdk;
 use gtk::glib;
@@ -316,7 +317,11 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
 
     let before = gtk::EventControllerLegacy::new();
     before.set_propagation_phase(gtk::PropagationPhase::Capture);
-    before.connect_event(|_, event| {
+    let w = window.downgrade();
+    before.connect_event(move |_, event| {
+        if let Some(window) = w.upgrade() {
+            selection::observe(&window, event);
+        }
         if is_press(event) {
             KEYBOARD.with(|k| k.set(false));
             PRESS_PREVENTED.with(|p| p.set(false));
@@ -331,11 +336,13 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
         if let (true, Some(window)) = (is_press(event), w.upgrade()) {
             if !PRESS_PREVENTED.with(|p| p.get()) {
                 pressed(&window, event);
+                selection::pressed(&window, event);
             }
         }
         glib::Propagation::Proceed
     });
     window.add_controller(after);
+    selection::install(window);
 
     let s = state.clone();
     window.connect_focus_widget_notify(move |window| focus_changed(window, &s));
@@ -410,6 +417,9 @@ pub(crate) fn key_pressed(
     let key = init.key.clone();
     let repeat = init.repeat;
     if events::dispatch(&target, init).default_prevented() {
+        return glib::Propagation::Stop;
+    }
+    if selection::key(window, keyval, mods) {
         return glib::Propagation::Stop;
     }
     if chord || focused_element(window).as_ref() != Some(&target) {

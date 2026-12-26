@@ -35,6 +35,7 @@ export const aria_ = Symbol('[[aria]]');
 export const touchAction_ = Symbol('[[touchAction]]');
 
 export const pointerEvents_ = Symbol('[[pointerEvents]]');
+export const userSelect_ = Symbol('[[userSelect]]');
 export const cursor_ = Symbol('[[cursor]]');
 export const title_ = Symbol('[[title]]');
 

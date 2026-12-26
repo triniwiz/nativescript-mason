@@ -271,6 +271,7 @@ open class TextView @JvmOverloads constructor(
     val ignoreBorder =
       (this.type == TextType.Blockquote && this.engine.shouldFlattenTextContainer(this))
     ViewUtils.onDraw(this, canvas, style, ignoreBorder) { c ->
+      if (selectionTo > selectionFrom) drawSelection(c)
       if (prepared != null) {
         if (drawPreparedLines(c, prepared)) {
           forgetDrawnLayout()
@@ -629,6 +630,69 @@ open class TextView @JvmOverloads constructor(
   internal fun inlineRects(target: Node): List<RectF> {
     val layout = resolveDrawnLayout() ?: return emptyList()
     return engine.inlineRects(layout, target).map { (line, box) -> fromLayoutRect(layout, line, box) }
+  }
+
+  internal var selectionFrom = 0
+    private set
+  internal var selectionTo = 0
+    private set
+
+  internal fun setSelected(from: Int, to: Int): Boolean {
+    if (from == selectionFrom && to == selectionTo) return false
+    selectionFrom = from
+    selectionTo = to
+    invalidate()
+    return true
+  }
+
+  private fun selectionLayout(): android.text.Layout? {
+    if (node.itemizesChildren) return null
+    engine.applyTextIfNeeded()
+    return resolveDrawnLayout()
+  }
+
+  internal fun selectableText(): String = selectionLayout()?.text?.toString() ?: ""
+
+  /** Start, end and node of each element flattened into this text, outermost first. */
+  internal fun inlineRanges(): List<Triple<Int, Int, Node>> {
+    val text = selectionLayout()?.text as? android.text.Spanned ?: return emptyList()
+    return text.getSpans(0, text.length, TextEngine.NodeSpan::class.java)
+      .map { Triple(text.getSpanStart(it), text.getSpanEnd(it), it.node) }.sortedByDescending { it.second - it.first }
+  }
+
+  internal fun rangeRects(start: Int, end: Int): List<RectF> {
+    val layout = selectionLayout() ?: return emptyList()
+    return engine.rangeRects(layout, start, minOf(end, layout.text.length)).map { (line, box) -> fromLayoutRect(layout, line, box) }
+  }
+
+  /** The caret position nearest (x, y). */
+  internal fun offsetAt(x: Float, y: Float): Int {
+    val layout = selectionLayout() ?: return 0
+    val point = toLayoutPoint(x, y) ?: return 0
+    if (point.y < 0) return 0
+    if (point.y >= layout.height) return layout.text.length
+    return layout.getOffsetForHorizontal(layout.getLineForVertical(point.y.toInt()), point.x)
+  }
+
+  /** The caret at [offset]; a selection's [end] stays on the line it ends. */
+  internal fun caretBox(offset: Int, end: Boolean): RectF? {
+    val layout = selectionLayout() ?: return null
+    val at = offset.coerceIn(0, layout.text.length)
+    val line = layout.getLineForOffset(if (end && at > 0) at - 1 else at)
+    val x = if (end && at >= layout.getLineEnd(line)) {
+      if (layout.getParagraphDirection(line) == android.text.Layout.DIR_RIGHT_TO_LEFT) layout.getLineLeft(line) else layout.getLineRight(line)
+    } else layout.getPrimaryHorizontal(at)
+    return fromLayoutRect(layout, line, RectF(x, layout.getLineTop(line).toFloat(), x, layout.getLineBottom(line).toFloat()))
+  }
+
+  private fun drawSelection(c: Canvas) {
+    val paint = Paint().apply { color = TextSelection.highlightColor(context) }
+    for (part in TextSelection.parts(this)) for (box in rangeRects(part.first, part.last + 1)) c.drawRect(box, paint)
+  }
+
+  override fun onDetachedFromWindow() {
+    super.onDetachedFromWindow()
+    if (TextSelection.used) TextSelection.removed(this)
   }
 
   /** The inline element this view draws at (x, y), in view coordinates. */

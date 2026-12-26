@@ -624,6 +624,7 @@ final class MasonPointerRecognizer: MasonGestureRecognizerBase {
 
   override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
     preventingGestureRecognizer is UIPanGestureRecognizer || preventingGestureRecognizer is UIPinchGestureRecognizer
+      || (preventingGestureRecognizer as? MasonSelectionPress)?.isMouse == false
   }
 #endif
 }

@@ -742,6 +742,22 @@ export class Mason {
     if (isElement(element)) mason_gtk_set_pointer_events(element, value | 0);
   }
 
+  SetUserSelect(element: Element, value: number) {
+    if (isElement(element)) mason_gtk_set_user_select(element, value | 0);
+  }
+
+  SelectionText(): string {
+    return mason_gtk_selection_text() ?? '';
+  }
+
+  SelectionRects(): string {
+    return mason_gtk_selection_rects() ?? '';
+  }
+
+  Select(element: any) {
+    mason_gtk_select(element ?? null);
+  }
+
   SetTabIndex(element: Element, value: number) {
     if (isElement(element)) mason_gtk_set_tab_index(element, value);
   }

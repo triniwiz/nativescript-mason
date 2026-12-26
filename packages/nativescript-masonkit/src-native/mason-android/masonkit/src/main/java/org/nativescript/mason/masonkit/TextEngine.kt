@@ -3003,8 +3003,10 @@ class TextEngine(val container: TextContainer) {
   internal fun inlineRects(layout: Layout, target: Node): List<Pair<Int, RectF>> {
     val text = layout.text as? Spanned ?: return emptyList()
     val span = text.getSpans(0, text.length, NodeSpan::class.java).firstOrNull { it.node === target } ?: return emptyList()
-    val start = text.getSpanStart(span)
-    val end = text.getSpanEnd(span)
+    return rangeRects(layout, text.getSpanStart(span), text.getSpanEnd(span))
+  }
+
+  internal fun rangeRects(layout: Layout, start: Int, end: Int): List<Pair<Int, RectF>> {
     if (end <= start) return emptyList()
     val path = android.graphics.Path()
     val rects = ArrayList<Pair<Int, RectF>>()

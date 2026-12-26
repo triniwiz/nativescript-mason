@@ -721,8 +721,15 @@ internal inline fun Element.dispatchMasonTouch(ev: MotionEvent, dispatch: (Motio
     if (clipPathRejectsTouch(view, style, ev)) return false
     if (!node.takesPointer && !HitTesting.childTakesPoint(view, ev.x, ev.y)) return false
   }
+  val selecting = if (TextSelection.used) TextSelection.onTouch(this, ev) else TextSelection.PASS
+  if (selecting == TextSelection.TAKE) return true
+  val action = ev.action
+  // The selection takes the gesture over from the views that had it.
+  if (selecting == TextSelection.TAKE_OVER) ev.action = MotionEvent.ACTION_CANCEL
   val wantsStream = PointerDispatch.onTouch(this, ev)
-  return dispatch(ev) || wantsStream
+  val handled = dispatch(ev) || wantsStream || selecting != TextSelection.PASS
+  if (selecting == TextSelection.TAKE_OVER) ev.action = action
+  return handled
 }
 
 /** Every Mason view's dispatchHoverEvent: raises mouse and pen pointer events. */

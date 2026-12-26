@@ -127,15 +127,17 @@ public class TextEngine: NSObject {
   internal private(set) var hasUprightGlyphs = false
 
   // Hit regions from the last draw, in CoreText coordinates; drawnTransform maps them to the view.
-  internal private(set) var drawnLines: [(line: CTLine, origin: CGPoint)] = []
+  // A line cut short by line-clamp has its own string, from `start` in the text.
+  typealias DrawnLine = (line: CTLine, origin: CGPoint, start: Int)
+  internal private(set) var drawnLines: [DrawnLine] = []
   private var drawnBoxes: [(rect: CGRect, node: InlineNodeRef)] = []
-  private var drawnTransform = CGAffineTransform.identity
+  internal private(set) var drawnTransform = CGAffineTransform.identity
 
   /// The outlines of the glyphs from the last draw, in the view's coordinates; what
   /// `background-clip: text` paints through. Inline boxes are left out.
   internal func glyphOutlinePath() -> CGPath {
     let path = CGMutablePath()
-    for (line, origin) in drawnLines {
+    for (line, origin, _) in drawnLines {
       for case let run as CTRun in CTLineGetGlyphRuns(line) as NSArray {
         let attrs = CTRunGetAttributes(run) as NSDictionary as? [NSAttributedString.Key: Any] ?? [:]
         if attrs[Constants.VIEW_PLACEHOLDER_KEY] != nil { continue }
@@ -167,7 +169,7 @@ public class TextEngine: NSObject {
     for box in drawnBoxes where box.rect.contains(p) {
       return box.node.node
     }
-    for (line, origin) in drawnLines {
+    for (line, origin, _) in drawnLines {
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
       let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
@@ -212,7 +214,7 @@ public class TextEngine: NSObject {
       elements.append(element)
     }
 
-    for (line, origin) in drawnLines {
+    for (line, origin, _) in drawnLines {
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
       CTLineGetTypographicBounds(line, &ascent, &descent, nil)
@@ -1595,7 +1597,8 @@ public class TextEngine: NSObject {
     }
 
     drawInlineBackgrounds(for: drawLine, at: baselineOrigin, in: context)
-    drawnLines.append((drawLine, baselineOrigin))
+    drawnLines.append((drawLine, baselineOrigin, 0))
+    drawSelection(in: context)
 
     // Draw text shadows if any
     let textShadows = style.resolvedTextShadows
@@ -1870,6 +1873,12 @@ public class TextEngine: NSObject {
     func line(_ i: Int) -> CTLine {
       if i == count - 1, let last = clampedLast { return last }
       return unsafeBitCast(CFArrayGetValueAtIndex(lines, i), to: CTLine.self)
+    }
+
+    /// Where the line's own string starts in the text.
+    func start(_ i: Int) -> Int {
+      guard i == count - 1, clampedLast != nil else { return 0 }
+      return CTLineGetStringRange(unsafeBitCast(CFArrayGetValueAtIndex(lines, i), to: CTLine.self)).location
     }
   }
 
@@ -2188,8 +2197,11 @@ public class TextEngine: NSObject {
 
     for i in 0..<linesCount {
       let line = lineAt(i)
-      drawInlineBackgrounds(for: line, at: CGPoint(x: layoutBounds.origin.x + origins[i].x, y: origins[i].y + textBaseY), in: context)
+      let lineOrigin = CGPoint(x: layoutBounds.origin.x + origins[i].x, y: origins[i].y + textBaseY)
+      drawInlineBackgrounds(for: line, at: lineOrigin, in: context)
+      drawnLines.append((line, lineOrigin, layout.start(i)))
     }
+    drawSelection(in: context)
 
     // Draw text shadows if any
     let textShadows = style.resolvedTextShadows
@@ -2233,7 +2245,6 @@ public class TextEngine: NSObject {
       // Same double-alignment pitfall as the shadow pass above - `lineOrigin.x`
       // already reflects the paragraph style's alignment.
       context.textPosition = CGPoint(x: layoutBounds.origin.x + lineOrigin.x, y: lineOrigin.y + textBaseY)
-      drawnLines.append((line, context.textPosition))
       let runsCF = CTLineGetGlyphRuns(line)
       let runCount = CFArrayGetCount(runsCF)
       for j in 0..<runCount {
@@ -2370,23 +2381,15 @@ public class TextEngine: NSObject {
 
   /// Where the last draw put the text and boxes of `node` and the elements in it, one rect a line.
   internal func inlineRects(of node: MasonNode) -> [CGRect] {
-    func isInside(_ other: MasonNode?) -> Bool {
-      var current = other
-      while let n = current {
-        if n === node { return true }
-        current = n.parent
-      }
-      return false
-    }
     var rects: [CGRect] = []
-    for (line, origin) in drawnLines {
+    for (line, origin, _) in drawnLines {
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
       _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
       var rect = CGRect.null
       for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
         let attrs = CTRunGetAttributes(run) as NSDictionary
-        guard isInside((attrs[TextEngine.inlineNodeKey] as? InlineNodeRef)?.node) else { continue }
+        guard TextEngine.isInside((attrs[TextEngine.inlineNodeKey] as? InlineNodeRef)?.node, node) else { continue }
         var position = CGPoint.zero
         CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
         let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), nil, nil, nil))
@@ -2464,11 +2467,30 @@ public class TextEngine: NSObject {
     return max(0, CTFontGetAscent(font) + CTFontGetDescent(font) - paragraph.maximumLineHeight)
   }
 
+  /// Flattened into a parent text container, whose layer draws this text.
+  internal var isDrawnByParent: Bool {
+    guard let parentNode = node.layoutParent, let parentContainer = MasonViewKind.textContainer(parentNode.view) else { return false }
+    return parentContainer.engine.shouldFlattenTextContainer(container)
+  }
+
+  /// The selection's highlight, between the inline backgrounds and the glyphs.
+  private func drawSelection(in context: CGContext) {
+    guard let host = container as? MasonText, host.selectedRange.length > 0 else { return }
+    context.saveGState()
+    context.setFillColor(host.selectionColor.cgColor)
+    for part in MasonTextSelection.parts(host) {
+      for rect in drawnLines.indices.flatMap({ lineRects($0, part) }) {
+        // On whole pixels, so lines meet without a seam.
+        let box = context.convertToDeviceSpace(rect)
+        let left = box.minX.rounded(), top = box.minY.rounded()
+        context.fill(context.convertToUserSpace(CGRect(x: left, y: top, width: box.maxX.rounded() - left, height: box.maxY.rounded() - top)))
+      }
+    }
+    context.restoreGState()
+  }
+
   func drawText(context: CGContext, rect: CGRect){
-    // When this TextContainer is flattened into a parent TextContainer, the parent's
-    // text layer renders our content. Drawing here would produce duplicate text.
-    if let parentNode = node.layoutParent, let parentContainer = MasonViewKind.textContainer(parentNode.view),
-       parentContainer.engine.shouldFlattenTextContainer(container) {
+    if isDrawnByParent {
       drawnLines.removeAll()
       drawState = .idle
       return

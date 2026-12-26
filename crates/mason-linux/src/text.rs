@@ -1479,6 +1479,7 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         .text_state()
         .as_ref()
         .is_some_and(|t| t.pressed && t.dims_when_pressed);
+    crate::selection::snapshot(el, s);
     s.save();
     match vertical {
         Some(_) => {
@@ -1759,17 +1760,19 @@ pub fn holder(text: &Element, child: &gtk::Widget) -> Option<Element> {
 
 /// Where `host` draws a text nested in it, in its own coordinates: a rectangle per line.
 pub fn rects_of(host: &Element, nested: &Element) -> Vec<graphene::Rect> {
-    let content = host.content_box();
-    let vertical = vertical(host);
-    let inline = if vertical.is_some() { content.height() } else { content.width() };
-    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
     let range = host.text_state().as_ref().and_then(|s| {
         let ranges = s.ranges.borrow();
         ranges.iter().find(|(_, _, t)| t == nested).map(|(a, b, _)| (*a as i32, *b as i32))
     });
-    let Some((start, end)) = range else {
-        return Vec::new();
-    };
+    range.map_or_else(Vec::new, |(start, end)| range_rects(host, start, end))
+}
+
+/// Where `host` draws bytes `start..end` of its paragraph, a rectangle per line.
+pub fn range_rects(host: &Element, start: i32, end: i32) -> Vec<graphene::Rect> {
+    let content = host.content_box();
+    let vertical = vertical(host);
+    let inline = if vertical.is_some() { content.height() } else { content.width() };
+    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
     if let Some(lr) = vertical {
         let lines = line_bands(&layout);
         return line_rects(&layout, start, end, 0)
@@ -1833,6 +1836,93 @@ pub fn inline_elements(host: &Element) -> Vec<Element> {
     guard.as_ref().map_or_else(Vec::new, |s| s.ranges.borrow().iter().map(|(_, _, t)| t.clone()).collect())
 }
 
+/// A point of `host` in its layout's coordinates; `flowed` is the height of text around floats.
+fn layout_point(host: &Element, layout: &pango::Layout, x: f64, y: f64, flowed: Option<f32>) -> (f64, f64) {
+    let content = host.content_box();
+    match vertical(host) {
+        Some(lr) => {
+            let unit = pango::SCALE as f64;
+            let ly = if lr {
+                let px = x - content.x() as f64;
+                line_bands(layout)
+                    .into_iter()
+                    .find(|(a, b)| px * unit >= *a as f64 && px * unit < *b as f64)
+                    .map_or(px, |(a, b)| (a + b) as f64 / unit - px)
+            } else {
+                (content.x() + content.width()) as f64 - x
+            };
+            (y - content.y() as f64, ly)
+        }
+        None => {
+            let (dx, dy) = paragraph_offset(host, layout, flowed, content.width(), content.height());
+            (x - (content.x() + dx) as f64, y - (content.y() + dy) as f64)
+        }
+    }
+}
+
+/// The byte nearest a point, for a caret between characters.
+pub fn index_at(host: &Element, x: f64, y: f64) -> usize {
+    let content = host.content_box();
+    let vertical = vertical(host);
+    let inline = if vertical.is_some() { content.height() } else { content.width() };
+    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
+    let flowed = if vertical.is_some() { None } else { flow(host, &layout, inline) };
+    let (mut lx, mut ly) = layout_point(host, &layout, x, y, flowed.as_ref().map(|(_, h)| *h));
+    let mut at = &layout;
+    let mut start = 0;
+    if let Some((bands, _)) = &flowed {
+        if let Some(band) = bands.iter().rev().find(|b| b.y as f64 <= ly).or(bands.first()) {
+            (at, start) = (&band.layout, band.start);
+            lx -= band.x as f64;
+            ly = (ly - band.y as f64).min(if band.lines > 0 { band.height as f64 - 1.0 } else { f64::MAX });
+        }
+    }
+    let unit = pango::SCALE as f64;
+    let (_, index, trailing) = at.xy_to_index((lx * unit) as i32, (ly * unit).min(i32::MAX as f64) as i32);
+    let text = at.text();
+    let index = clamp(index, text.len());
+    let after: usize = text[index..].chars().take(trailing.max(0) as usize).map(char::len_utf8).sum();
+    start + index + after
+}
+
+/// For each character, whether a word starts or ends before it.
+fn word_boundaries(layout: &pango::Layout) -> Vec<bool> {
+    use glib::translate::ToGlibPtr;
+    const IS_WORD_BOUNDARY: u32 = 1 << 12;
+    let mut count = 0;
+    let layout: *mut pango::ffi::PangoLayout = layout.to_glib_none().0;
+    unsafe {
+        let attrs = pango::ffi::pango_layout_get_log_attrs_readonly(layout, &mut count);
+        (0..count.max(0) as usize).map(|i| *attrs.cast::<u32>().add(i) & IS_WORD_BOUNDARY != 0).collect()
+    }
+}
+
+/// The word (or the space, or the mark) at a byte, or the word that ends there.
+pub fn word_at(host: &Element, index: usize) -> (usize, usize) {
+    let Some(layout) = host.text_state().as_ref().and_then(|s| s.layout.borrow().clone()) else {
+        return (index, index);
+    };
+    let text = layout.text();
+    let boundaries = word_boundaries(&layout);
+    let bytes: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+    if bytes.len() < 2 {
+        return (0, text.len());
+    }
+    let edge = |i: usize| i == 0 || i >= bytes.len() - 1 || boundaries.get(i).is_none_or(|b| *b);
+    let around = |at: usize| {
+        let start = (0..=at).rev().find(|i| edge(*i)).unwrap_or(0);
+        let end = (at + 1..bytes.len()).find(|i| edge(*i)).unwrap_or(bytes.len() - 1);
+        (bytes[start], bytes[end])
+    };
+    let is_word = |(a, b): (usize, usize)| text[a..b].contains(char::is_alphanumeric);
+    let at = bytes.partition_point(|b| *b <= index).clamp(1, bytes.len() - 1) - 1;
+    let here = around(at);
+    match at.checked_sub(1).map(around) {
+        Some(before) if here.0 == index && !is_word(here) && is_word(before) => before,
+        _ => here,
+    }
+}
+
 /// The text element (host or a nested one) under a point in the host's coordinates.
 pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
     let content = host.content_box();
@@ -1843,25 +1933,7 @@ pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
     let Some(layout) = state.layout.borrow().clone() else {
         return host.clone();
     };
-    let (lx, ly) = match vertical(host) {
-        Some(lr) => {
-            let unit = pango::SCALE as f64;
-            let ly = if lr {
-                let px = x - content.x() as f64;
-                line_bands(&layout)
-                    .into_iter()
-                    .find(|(a, b)| px * unit >= *a as f64 && px * unit < *b as f64)
-                    .map_or(px, |(a, b)| (a + b) as f64 / unit - px)
-            } else {
-                (content.x() + content.width()) as f64 - x
-            };
-            (y - content.y() as f64, ly)
-        }
-        None => {
-            let (dx, dy) = paragraph_offset(host, &layout, None, content.width(), content.height());
-            (x - (content.x() + dx) as f64, y - (content.y() + dy) as f64)
-        }
-    };
+    let (lx, ly) = layout_point(host, &layout, x, y, None);
     let (inside, index, _) = layout.xy_to_index(
         (lx * pango::SCALE as f64) as i32,
         (ly * pango::SCALE as f64) as i32,

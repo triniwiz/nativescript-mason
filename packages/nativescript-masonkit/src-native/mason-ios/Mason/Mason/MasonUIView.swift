@@ -2438,7 +2438,7 @@ private final class _MasonScrollPanDelegate: NSObject, UIGestureRecognizerDelega
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-  ) -> Bool { true }
+  ) -> Bool { !(other is MasonSelectionPress) }
 }
 #endif
 
