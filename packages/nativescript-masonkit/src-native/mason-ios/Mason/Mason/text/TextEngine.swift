@@ -192,10 +192,13 @@ public class TextEngine: NSObject {
     if let cached = accessibilityElementsCache { return cached }
     var elements: [Any] = []
     var interactive = false
+    // The pieces of a heading each read as part of the heading.
+    let heading = view.type.isHeading
+    let plainTraits: UIAccessibilityTraits = heading ? .header : .staticText
 
     func add(_ node: MasonNode?, _ label: String, _ traits: UIAccessibilityTraits, _ rect: CGRect) {
       let frame = rect.applying(drawnTransform)
-      if let last = elements.last as? InlineAccessibilityElement, last.node === node, last.traits == traits, node != nil || traits == .staticText {
+      if let last = elements.last as? InlineAccessibilityElement, last.node === node, last.traits == traits, node != nil || traits == plainTraits {
         last.label += label
         last.frameInContainer = last.frameInContainer.union(frame)
         return
@@ -235,9 +238,10 @@ public class TextEngine: NSObject {
         if let child = (attrs[TextEngine.inlineNodeKey] as? InlineNodeRef)?.node,
            (child.view as? MasonText)?.type == .A || child.mason.hasListener(child, "click") {
           interactive = true
-          add(child, label, (child.view as? MasonText)?.type == .A ? .link : .button, rect)
+          let traits: UIAccessibilityTraits = (child.view as? MasonText)?.type == .A ? .link : .button
+          add(child, label, heading ? traits.union(.header) : traits, rect)
         } else {
-          add(nil, label, .staticText, rect)
+          add(nil, label, plainTraits, rect)
         }
       }
     }

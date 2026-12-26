@@ -89,6 +89,20 @@ class ViewHelper {
 }
 
 
+extension MasonTextType {
+  var isHeading: Bool {
+    switch self {
+    case .H1, .H2, .H3, .H4, .H5, .H6: return true
+    default: return false
+    }
+  }
+
+  var accessibilityTraits: UIAccessibilityTraits {
+    if self == .A { return .link }
+    return isHeading ? .header : .staticText
+  }
+}
+
 @objc(MasonTextType)
 public enum MasonTextType: Int, RawRepresentable, CustomStringConvertible {
   case None
@@ -787,7 +801,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   }
 
   public override var accessibilityTraits: UIAccessibilityTraits {
-    get { super.accessibilityTraits.union(type == .A ? .link : .staticText) }
+    get { super.accessibilityTraits.union(type.accessibilityTraits) }
     set { super.accessibilityTraits = newValue }
   }
 
@@ -809,7 +823,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   }
 
   public override func accessibilityRole() -> NSAccessibility.Role? {
-    type == .A ? .link : .staticText
+    type.accessibilityTraits.role
   }
 
   public override func accessibilityChildren() -> [Any]? {
