@@ -179,6 +179,7 @@ mod imp {
             let (x, y) = crate::space::picked_point(&self.obj(), x, y);
             self.pointer_events.get() != 1
                 && !self.obj().is_contents()
+                && !self.obj().is_table_track()
                 && self.parent_contains(x, y)
                 && crate::mask::clip_contains(&self.obj(), x, y)
         }
@@ -284,6 +285,13 @@ impl Element {
     /// `display: contents`: no box, so nothing of its own is drawn or hit.
     pub fn is_contents(&self) -> bool {
         !self.kind().is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
+    }
+
+    /// A row, a row group or a column of a table: a click there is the cell's, or the table's between them.
+    pub fn is_table_track(&self) -> bool {
+        use mason_core::style::{TABLE_PART_CAPTION, TABLE_PART_CELL, TABLE_PART_TABLE};
+        let part = self.style().i8(StyleKeys::TABLE_PART);
+        part > TABLE_PART_TABLE && part != TABLE_PART_CELL && part != TABLE_PART_CAPTION
     }
 
     /// Where a table's row or column paints its background; see `Mason::table_backdrop`.

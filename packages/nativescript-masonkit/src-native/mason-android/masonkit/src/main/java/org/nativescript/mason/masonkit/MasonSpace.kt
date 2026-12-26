@@ -46,6 +46,7 @@ internal object MasonSpace {
   private val inverse = Matrix()
   private val drawnValues = FloatArray(9)
   private var delivering: Node? = null
+  private val touched = FloatArray(2)
 
   private fun bits(style: Style): Int =
     if (style.isValueInitialized) style.values.get(StyleKeys.SPACE_3D).toInt() else 0
@@ -177,19 +178,21 @@ internal object MasonSpace {
   fun isMisplaced(node: Node): Boolean =
     node.space?.let { it.matrix != null || it.hidden } == true && delivering !== node && (node.view as? View)?.parent is Element
 
-  /** Sends [ev] to the child in 3D it is for, if any. */
+  /** Sends [ev] to the child it is for when the platform wouldn't: one in 3D, or with children outside its own box. */
   fun dispatchTouch(element: Element, ev: MotionEvent): Boolean {
     val parent = element.view as? ViewGroup ?: return false
     val node = element.node
     if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
       node.touchedInSpace = null
-      if ((0 until parent.childCount).none { of(parent.getChildAt(it))?.matrix != null }) return false
-      if (parent.onInterceptTouchEvent(ev)) return false
+      if ((0 until parent.childCount).none { i -> parent.getChildAt(i).let { missesTouch(it, toChild(parent, it, ev.x, ev.y, touched)) } }) return false
+      var asked = false
       for (i in parent.childCount - 1 downTo 0) {
         val child = HitTesting.painted(parent, i) ?: continue
         val point = toChild(parent, child, ev.x, ev.y)
         if (HitTesting.hits(child, point[0], point[1])) {
-          if (of(child)?.matrix == null) return false
+          if (!missesTouch(child, point)) return false
+          if (!asked && parent.onInterceptTouchEvent(ev)) return false
+          asked = true
           if (deliver(child, ev, point)) {
             node.touchedInSpace = child
             return true
@@ -214,6 +217,10 @@ internal object MasonSpace {
     deliver(child, ev, point)
     return true
   }
+
+  /** Whether the platform wouldn't offer [child] a touch at [point], in its own coordinates. */
+  private fun missesTouch(child: View, point: FloatArray): Boolean =
+    of(child)?.matrix != null || HitTesting.overflowMayHit(child, point[0], point[1])
 
   private fun deliver(child: View, ev: MotionEvent, point: FloatArray): Boolean {
     val event = MotionEvent.obtain(ev)

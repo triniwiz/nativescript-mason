@@ -219,6 +219,36 @@ fn a_box_is_picked_where_it_is_drawn_on_top() {
 }
 
 #[test]
+fn a_table_row_is_never_picked() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let part = |parent: &Element, part: i8| {
+            let el = child(Kind::View, parent);
+            byte(&el, StyleKeys::TABLE_PART, part as u8);
+            el
+        };
+        let cell = |row: &Element, rows: u8| {
+            let el = part(row, mason_core::style::TABLE_PART_CELL);
+            byte(&el, StyleKeys::ROW_SPAN, rows);
+            css(&el, property::WIDTH, "40px");
+            css(&el, property::HEIGHT, "20px");
+            el
+        };
+        let table = part(&root, mason_core::style::TABLE_PART_TABLE);
+        let first = part(&table, mason_core::style::TABLE_PART_ROW);
+        let spanning = cell(&first, 2);
+        cell(&first, 1);
+        let second = part(&table, mason_core::style::TABLE_PART_ROW);
+        let last = cell(&second, 1);
+        let window = show(&root);
+        // The second row's box covers the lower half of the spanning cell.
+        assert_eq!(picked(&window, 10.0, 30.0).as_ref(), Some(&spanning));
+        assert_eq!(picked(&window, 50.0, 30.0).as_ref(), Some(&last));
+        window.destroy();
+    });
+}
+
+#[test]
 fn widths_stay_while_a_box_scrolls() {
     on_gtk(|| {
         let root = Element::new(Kind::View);

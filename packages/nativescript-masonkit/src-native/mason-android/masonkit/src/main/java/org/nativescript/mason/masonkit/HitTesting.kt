@@ -28,6 +28,15 @@ internal object HitTesting {
       (y < 0f || y >= view.height) && clipsAxis(style.overflowY, element.node.overflowHeight.toFloat(), view.height)
   }
 
+  /** Whether (x, y) is outside the box of [view] and a child may be there. */
+  fun overflowMayHit(view: View, x: Float, y: Float): Boolean {
+    if (view !is ViewGroup || view !is Element || view.childCount == 0 || contains(view, x, y)) return false
+    val node = view.node
+    // A row's own content doesn't count the cells that span the rows after it.
+    if (node.overflowWidth <= view.width && node.overflowHeight <= view.height && !node.style.isTableTrack) return false
+    return !clipsOverflow(view, x, y)
+  }
+
   /** The child of [parent] painted at [position]. */
   fun painted(parent: ViewGroup, position: Int): View? =
     parent.getChildAt((parent as? OrdersChildren)?.paintedAt(position) ?: position)

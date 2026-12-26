@@ -733,7 +733,7 @@ internal inline fun Element.dispatchMasonTouch(ev: MotionEvent, dispatch: (Motio
     node.tapX = ev.x
     node.tapY = ev.y
   }
-  val handled = MasonSpace.used && MasonSpace.dispatchTouch(this, ev) || dispatch(ev) || wantsStream || selecting != TextSelection.PASS
+  val handled = MasonSpace.dispatchTouch(this, ev) || dispatch(ev) || wantsStream || selecting != TextSelection.PASS
   // Runs after the click, which the view posts while it handles the touch.
   if (lifted) view.post { node.tapX = Float.NaN }
   if (selecting == TextSelection.TAKE_OVER) ev.action = action

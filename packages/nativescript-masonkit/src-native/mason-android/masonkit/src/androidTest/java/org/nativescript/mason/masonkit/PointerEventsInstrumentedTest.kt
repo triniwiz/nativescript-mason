@@ -263,4 +263,30 @@ class PointerEventsInstrumentedTest {
     instr.runOnMainSync { tree.root.performClick() }
     assertEquals(listOf("a", "b", "root", "root"), clicks)
   }
+
+  @Test
+  fun aChildOutsideItsParentTakesTheWholeGesture() = withTree { tree ->
+    val menu = instr.targetContext.let { tree.root.node.mason.createView(it) }
+    val seen = ArrayList<Int>()
+    instr.runOnMainSync {
+      absolute(menu, 20f, 80f, 60f, 100f)
+      tree.a.addView(menu)
+      menu.setOnTouchListener { _, ev -> seen += ev.actionMasked; true }
+    }
+    instr.waitForIdleSync()
+    // Below a, whose box ends at 100, and beside b.
+    send(tree.root, MotionEvent.ACTION_DOWN, 30f, 170f)
+    send(tree.root, MotionEvent.ACTION_MOVE, 30f, 175f, 1)
+    send(tree.root, MotionEvent.ACTION_UP, 30f, 175f, 2)
+    assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), seen)
+    seen.clear()
+    // b is above it here.
+    send(tree.root, MotionEvent.ACTION_DOWN, 60f, 140f)
+    send(tree.root, MotionEvent.ACTION_UP, 60f, 140f, 1)
+    assertTrue(seen.isEmpty())
+    instr.runOnMainSync { tree.a.style.overflow = Point(Overflow.Hidden, Overflow.Hidden) }
+    instr.waitForIdleSync()
+    send(tree.root, MotionEvent.ACTION_DOWN, 30f, 170f)
+    assertTrue(seen.isEmpty())
+  }
 }
