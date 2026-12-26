@@ -704,6 +704,14 @@ export class Mason {
     if (isElement(element)) mason_gtk_set_aria(element, name, value);
   }
 
+  SetCursor(element: Element, name: string) {
+    if (isElement(element)) mason_gtk_set_cursor(element, name);
+  }
+
+  SetTitle(element: Element, text: string) {
+    if (isElement(element)) mason_gtk_set_title(element, text);
+  }
+
   Focus(element: Element): boolean {
     return isElement(element) && mason_gtk_focus(element);
   }

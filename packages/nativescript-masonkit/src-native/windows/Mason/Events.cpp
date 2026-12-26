@@ -32,6 +32,7 @@ namespace
         std::vector<Listener> listeners;
         bool hooked{ false };
         bool pointerHooked{ false };
+        bool hovered{ false };
     };
 
     std::unordered_map<void*, Entry>& Registry()
@@ -796,7 +797,7 @@ namespace
         }
         if (current) return;
         auto* entry = Find(element);
-        if ((entry && (entry->hooked || entry->pointerHooked)) || element.try_as<nsm::Text>())
+        if ((entry && (entry->hooked || entry->pointerHooked || entry->hovered)) || element.try_as<nsm::Text>())
         {
             panel.Background(mux::Media::SolidColorBrush(winrt::Windows::UI::Color{ 0, 0, 0, 0 }));
         }
@@ -868,6 +869,12 @@ namespace mason_events
         element.AddHandler(mux::UIElement::PointerPressedEvent(), winrt::box_value(muxi::PointerEventHandler(&OnPointerPressed)), true);
         // Hovering raises pointer events too; the first move hooks the window content.
         element.AddHandler(mux::UIElement::PointerMovedEvent(), winrt::box_value(muxi::PointerEventHandler(&OnPointerMoved)), true);
+        SyncHitBrush(element);
+    }
+
+    void TakeHits(mux::UIElement const& element)
+    {
+        EnsureEntry(element).hovered = true;
         SyncHitBrush(element);
     }
 

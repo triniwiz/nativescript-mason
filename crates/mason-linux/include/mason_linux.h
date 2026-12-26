@@ -52,6 +52,8 @@ void *mason_gtk_element_from_point(void *element, float x, float y);
 void mason_gtk_set_pointer_events(void *element, int32_t value);
 void mason_gtk_set_tab_index(void *element, int32_t value);
 void mason_gtk_set_aria(void *element, const char *name, const char *value);
+void mason_gtk_set_cursor(void *element, const char *name);
+void mason_gtk_set_title(void *element, const char *text);
 bool mason_gtk_focus(void *element);
 void mason_gtk_blur(void *element);
 bool mason_gtk_is_focus_visible(void *element);

@@ -2,6 +2,7 @@
 #include "Aria.h"
 #include "Events.h"
 #include "Focus.h"
+#include "Hover.h"
 #include "Text.h"
 #include "View.h"
 #include <algorithm>
@@ -382,7 +383,7 @@ namespace
             WriteLandmark(element, target);
         }
         else if (name == L"aria-label") Write(target, AutomationProperties::NameProperty(), Text(value));
-        else if (name == L"aria-description") Write(target, AutomationProperties::HelpTextProperty(), Text(value));
+        else if (name == L"aria-description") Write(target, AutomationProperties::HelpTextProperty(), Text(value.empty() ? mason_hover::Title(element) : value));
         else if (name == L"aria-roledescription") Write(target, AutomationProperties::LocalizedControlTypeProperty(), Text(value));
         else if (name == L"aria-keyshortcuts") Write(target, AutomationProperties::AcceleratorKeyProperty(), Text(value));
         else if (name == L"aria-posinset") Write(target, AutomationProperties::PositionInSetProperty(), Count(value));
@@ -496,7 +497,7 @@ namespace mason_aria
     bool IsExposed(mux::UIElement const& element)
     {
         auto* state = Find(element);
-        return (state && !state->attributes.empty()) || !OneOf(RoleOf(element), { L"", L"text" }) || mason_focus::IsFocusable(element);
+        return (state && !state->attributes.empty()) || !mason_hover::Title(element).empty() || !OneOf(RoleOf(element), { L"", L"text" }) || mason_focus::IsFocusable(element);
     }
 
     bool IsControl(mux::UIElement const& element)
@@ -510,7 +511,8 @@ namespace mason_aria
         const auto label = AutomationProperties::GetName(element);
         if (!label.empty()) return label;
         const bool deep = NamedByContent(RoleOf(element));
-        return deep || element.try_as<nsm::Text>() ? TextOf(element, deep) : winrt::hstring{};
+        const auto text = deep || element.try_as<nsm::Text>() ? TextOf(element, deep) : winrt::hstring{};
+        return text.empty() ? mason_hover::Title(element) : text;
     }
 
     winrt::hstring Description(mux::UIElement const& element)
@@ -557,6 +559,8 @@ namespace mason_aria
         }
         return provides ? winrt::make<Provider>(element).as<IInspectable>() : nullptr;
     }
+
+    void TitleChanged(mux::UIElement const& element) { Apply(element, L"aria-description", Attribute(element, L"aria-description")); }
 
     void ExpandedChanged(mux::UIElement const& element, bool open)
     {

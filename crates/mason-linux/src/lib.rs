@@ -22,6 +22,9 @@ mod focus_tests;
 mod fonts;
 #[cfg(test)]
 mod gtk_test;
+mod hover;
+#[cfg(test)]
+mod hover_tests;
 mod image;
 mod input;
 #[cfg(test)]

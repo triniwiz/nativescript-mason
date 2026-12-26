@@ -115,6 +115,7 @@ namespace winrt::NativeScript::Mason::implementation
         // Gives every focusable inline element a stop, in tab order with the boxes.
         void SyncStops();
         winrt::NativeScript::Mason::InlineStop Stop() const { return m_stop; }
+        winrt::Windows::Foundation::Rect InlineBounds(winrt::NativeScript::Mason::Text const& text);
         winrt::Windows::Foundation::IInspectable InlineElementAt(winrt::Windows::Foundation::Point const& point);
 
         struct InlineItem
@@ -195,12 +196,12 @@ namespace winrt::NativeScript::Mason::implementation
         void HookInput();
         void SetPressed(winrt::Windows::Foundation::IInspectable const& target);
         void ArrangeBoxes();
+        bool HoldsHover() const;
         void CollectStops(std::vector<winrt::NativeScript::Mason::Text>& out) const;
         void CollectOrder(std::vector<winrt::xaml::UIElement>& out) const;
         void DropStop(winrt::NativeScript::Mason::InlineStop const& stop);
         void DropStops();
         void ArrangeStops();
-        winrt::Windows::Foundation::Rect InlineBounds(winrt::NativeScript::Mason::Text const& text);
         void ConfigureDrawn(IDWriteTextLayout* layout) const;
         void MeasureItems(winrt::Windows::Foundation::Size const& available);
         void ArrangeItems();

@@ -21,6 +21,7 @@ namespace mason_aria
     winrt::xaml::Automation::Peers::AutomationOrientation Orientation(winrt::xaml::UIElement const& element);
     // The provider of a pattern the element's role has, else null.
     winrt::Windows::Foundation::IInspectable Pattern(winrt::xaml::UIElement const& element, winrt::xaml::Automation::Peers::PatternInterface pattern);
+    void TitleChanged(winrt::xaml::UIElement const& element);
     void ExpandedChanged(winrt::xaml::UIElement const& element, bool open);
 
     bool HasLiveRegions();

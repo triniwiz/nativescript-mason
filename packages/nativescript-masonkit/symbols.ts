@@ -36,6 +36,8 @@ export const aria_ = Symbol('[[aria]]');
 export const touchAction_ = Symbol('[[touchAction]]');
 
 export const pointerEvents_ = Symbol('[[pointerEvents]]');
+export const cursor_ = Symbol('[[cursor]]');
+export const title_ = Symbol('[[title]]');
 
 /** Rewrites a view's logical borders, corners and overflow (and, unless passed false, its descendants') after its writing mode or direction changed. */
 export const remapLogicalBoxes_ = Symbol('[[remapLogicalBoxes]]');

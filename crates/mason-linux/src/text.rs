@@ -1010,6 +1010,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
         state.ranges.replace(built.ranges);
     }
     crate::aria::text_changed(el);
+    crate::hover::laid_out(el);
     layout
 }
 
@@ -1781,6 +1782,12 @@ fn line_rects(layout: &pango::Layout, start: i32, end: i32, count: i32) -> Vec<g
     }
 }
 
+/// The text elements drawn in a laid out paragraph.
+pub fn inline_elements(host: &Element) -> Vec<Element> {
+    let guard = host.text_state();
+    guard.as_ref().map_or_else(Vec::new, |s| s.ranges.borrow().iter().map(|(_, _, t)| t.clone()).collect())
+}
+
 /// The text element (host or a nested one) under a point in the host's coordinates.
 pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
     let content = host.content_box();
@@ -1818,9 +1825,10 @@ pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
         return host.clone();
     }
     let ranges = state.ranges.borrow();
-    // innermost (shortest) range containing the index
+    // innermost: the shortest range containing the index, and the last of equal ones
     ranges
         .iter()
+        .rev()
         .filter(|(s, e, _)| (*s as i32) <= index && index < *e as i32)
         .min_by_key(|(s, e, _)| e - s)
         .map_or(host.clone(), |(_, _, t)| t.clone())

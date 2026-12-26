@@ -6,20 +6,20 @@ use crate::textnode::TextNode;
 use gtk::glib;
 use gtk::prelude::*;
 
-fn child(kind: Kind, parent: &Element) -> Element {
+pub fn child(kind: Kind, parent: &Element) -> Element {
     let el = Element::new(kind);
     insert(parent, el.upcast_ref(), -1);
     el
 }
 
-fn run(parent: &Element, data: &str) -> TextNode {
+pub fn run(parent: &Element, data: &str) -> TextNode {
     let run = TextNode::new();
     run.set_data(data);
     insert(parent, run.upcast_ref(), -1);
     run
 }
 
-fn show(root: &Element) -> gtk::Window {
+pub fn show(root: &Element) -> gtk::Window {
     flush();
     let window = gtk::Window::new();
     window.set_default_size(300, 300);

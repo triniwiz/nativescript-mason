@@ -84,6 +84,7 @@ mod imp {
         pub itemized: Cell<bool>,
         pub focus: crate::focus::FocusState,
         pub aria: crate::aria::AriaState,
+        pub hover: crate::hover::HoverState,
     }
 
     #[glib::object_subclass]

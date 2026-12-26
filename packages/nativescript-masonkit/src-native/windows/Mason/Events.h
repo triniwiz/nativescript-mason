@@ -15,6 +15,8 @@ namespace mason_events
 
     void HookTaps(winrt::xaml::UIElement const& element);
     void HookPointers(winrt::xaml::UIElement const& element);
+    // Gives an element the brush a panel needs to be hit.
+    void TakeHits(winrt::xaml::UIElement const& element);
 
     // CSS pointer-events: 0 auto, 1 none.
     void SetPointerEvents(winrt::xaml::UIElement const& element, int32_t value);

@@ -48,6 +48,17 @@ describe("role and aria-* as core's accessibility properties", () => {
     expect(view.accessibilityHint).toBe('More');
   });
 
+  it('describes an element by its title', () => {
+    const view = new ViewBase() as any;
+    view.title = 'Opens settings';
+    expect(view.accessibilityHint).toBe('Opens settings');
+    view.ariaDescription = 'More';
+    expect(view.accessibilityHint).toBe('More');
+    view.ariaDescription = null;
+    view.title = '';
+    expect(view.accessibilityHint).toBeUndefined();
+  });
+
   it('keeps a heading one when it is labelled', () => {
     const heading = new H2() as any;
     heading.ariaLabel = 'Orders';

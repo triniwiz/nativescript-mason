@@ -78,6 +78,10 @@ namespace NativeScript.Mason
         void SetFocusRing(XAML_NAMESPACE.UIElement element, Boolean on);
         // `role` or an `aria-*` attribute; an empty value clears it.
         void SetAria(XAML_NAMESPACE.UIElement element, String name, String value);
+        // CSS `cursor`; empty for an element that takes its parent's.
+        void SetCursor(XAML_NAMESPACE.UIElement element, String name);
+        // The tooltip; empty for none.
+        void SetTitle(XAML_NAMESPACE.UIElement element, String text);
         // Pointer capture; SetPointerCapture is false for a pointer that isn't down.
         Boolean SetPointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
         void ReleasePointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
