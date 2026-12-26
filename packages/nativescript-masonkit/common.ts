@@ -123,7 +123,7 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_ } from './symbols';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
@@ -174,6 +174,18 @@ function nativeViewFor(owner: any): any {
   return owner?.nativeViewProtected ?? owner?.[native_];
 }
 
+interface NativeListener {
+  arg: string;
+  callback: any;
+  thisArg: any;
+  id: any;
+  listener?: any;
+  tapped?: any;
+}
+
+// The native value for an element without a `tabindex`.
+const NO_TAB_INDEX = -0x80000000;
+
 const POINTER_EVENTS = new Set(['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'gotpointercapture', 'lostpointercapture']);
 
 function masonNativeEventName(eventName: string): string | null {
@@ -193,7 +205,10 @@ function masonNativeEventName(eventName: string): string | null {
     case 'compositionend':
     case 'focus':
     case 'blur':
+    case 'focusin':
+    case 'focusout':
     case 'keydown':
+    case 'keyup':
     case 'scroll':
     case 'scrollend':
       return eventName;
@@ -447,6 +462,24 @@ function onWindowsFocus(this: any) {
 
 function onWindowsBlur(this: any) {
   this._removeVisualState('focus');
+}
+
+function onWindowsFocusVisible(this: any) {
+  if (masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
+}
+
+function onWindowsFocusVisibleEnd(this: any) {
+  this._removeVisualState('focus-visible');
+}
+
+function onWindowsFocusIn(this: any) {
+  this._addVisualState('focus-within');
+}
+
+function onWindowsFocusOut(this: any, event: FocusEvent) {
+  let to = event.relatedTarget;
+  while (to && to !== this) to = to.parent;
+  if (!to) this._removeVisualState('focus-within');
 }
 
 function windowsNativeOf(child: any) {
@@ -893,6 +926,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   _pendingEventsRegistration: Array<{ arg: string; callback: any; thisArg?: any }> = [];
 
+  [nativeListeners_]: NativeListener[] | undefined;
+
   _registerNativeEvent(arg: string, callback: any, thisArg?: any) {
     if (!this[native_]) {
       this._pendingEventsRegistration.push({ arg, callback, thisArg });
@@ -900,6 +935,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
     //@ts-ignore
     if (this._view) {
+      const registration: NativeListener = { arg, callback, thisArg, id: undefined };
+      (this[nativeListeners_] ??= []).push(registration);
       if (__ANDROID__) {
         const ref = new WeakRef(this);
         const cb = new kotlin.jvm.functions.Function1({
@@ -917,7 +954,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         //@ts-ignore
         const id = (this._view as never as org.nativescript.mason.masonkit.Element).addEventListener(arg, cb);
 
-        callback['mason:event:id'] = id;
+        registration.id = id;
       }
       if (__APPLE__) {
         //@ts-ignore
@@ -928,7 +965,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           callback.call(thisArg || this, ret);
         });
 
-        callback['mason:event:id'] = id;
+        registration.id = id;
       }
       if (__WINDOWS__ || __LINUX__) {
         if (typeof masonEngine().AddEventListener === 'function') {
@@ -941,8 +978,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
             ret._target = owner;
             callback.call(thisArg || owner, ret);
           });
-          callback['mason:event:id'] = masonEngine().AddEventListener((this as any)._view, arg, listener);
-          callback['mason:event:listener'] = listener;
+          registration.id = masonEngine().AddEventListener((this as any)._view, arg, listener);
+          registration.listener = listener;
         } else if (arg === 'click' || arg === 'tap') {
           try {
             const NSWinRT_: any = (globalThis as any).NSWinRT;
@@ -967,14 +1004,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
             if (tappedEvent && typeof view.AddHandler === 'function') {
               try {
                 view.AddHandler(tappedEvent, delegate, true);
-                callback['mason:event:tapped'] = tappedEvent;
+                registration.tapped = tappedEvent;
                 attached = true;
               } catch (_e) {}
             }
             if (!attached) {
               view.Tapped = delegate;
             }
-            callback['mason:event:id'] = delegate;
+            registration.id = delegate;
           } catch (_) {}
         } else if (typeof (this as any)._view.AddEventListener === 'function') {
           const ref = new WeakRef(this);
@@ -986,61 +1023,53 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
             ret._target = owner;
             callback.call(thisArg || owner, ret);
           });
-          callback['mason:event:id'] = (this as any)._view.AddEventListener(arg, listener);
+          registration.id = (this as any)._view.AddEventListener(arg, listener);
           // Held so the delegate isn't collected.
-          callback['mason:event:listener'] = listener;
+          registration.listener = listener;
         }
       }
     }
   }
 
   _unregisterNativeEvent(arg: string, callback: any, thisArg?: any) {
-    const id = callback['mason:event:id'];
     if (!this[native_]) {
       this._pendingEventsRegistration = this._pendingEventsRegistration.filter((registration) => {
         return !(registration.arg === arg && registration.callback === callback && registration.thisArg === thisArg);
       });
       return;
     }
+    const listeners = this[nativeListeners_];
+    const index = listeners?.findIndex((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg) ?? -1;
+    if (index < 0) return;
+    const { id, listener, tapped } = listeners.splice(index, 1)[0];
     //@ts-ignore
     if (this._view) {
       if (__ANDROID__) {
         if (id) {
           //@ts-ignore
           const removed = (this._view as org.nativescript.mason.masonkit.Element).removeEventListener(arg, id);
-
-          callback['mason:event:id'] = undefined;
         }
       }
       if (__APPLE__) {
         if (id) {
           //@ts-ignore
           const removed = (this._view as NSObject).mason_removeEventListenerId(arg, id);
-
-          callback['mason:event:id'] = undefined;
         }
       }
       if (__WINDOWS__ || __LINUX__) {
-        if (id && callback['mason:event:listener'] && !callback['mason:event:tapped']) {
+        if (id && listener && !tapped) {
           masonEngine().RemoveEventListener((this as any)._view, arg, id);
-          callback['mason:event:id'] = undefined;
-          callback['mason:event:listener'] = undefined;
         } else if (id && (arg === 'click' || arg === 'tap')) {
           try {
             const view: any = (this as any)._view;
-            const tappedEvent = callback['mason:event:tapped'];
-            if (tappedEvent && typeof view.RemoveHandler === 'function') {
-              view.RemoveHandler(tappedEvent, id);
+            if (tapped && typeof view.RemoveHandler === 'function') {
+              view.RemoveHandler(tapped, id);
             } else if (view) {
               view.Tapped = null;
             }
           } catch (_) {}
-          callback['mason:event:id'] = undefined;
-          callback['mason:event:tapped'] = undefined;
         } else if (id && typeof (this as any)._view.RemoveEventListener === 'function') {
           (this as any)._view.RemoveEventListener(arg, id);
-          callback['mason:event:id'] = undefined;
-          callback['mason:event:listener'] = undefined;
         }
       }
     }
@@ -1070,6 +1099,54 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
     const node = native.node ?? (__IOS__ ? (this as any).ios?.node : undefined);
     if (node) node.pointerEvents = value;
+  }
+
+  [tabIndex_]: number | undefined;
+
+  /** What `tabIndex` reads without a `tabindex`: 0 for elements that take focus by themselves. */
+  _defaultTabIndex(): number {
+    return -1;
+  }
+
+  /** As on the web: 0 or more makes the element a Tab stop, negative leaves it to clicks and `focus()`. */
+  get tabIndex(): number {
+    return this[tabIndex_] ?? this._defaultTabIndex();
+  }
+
+  set tabIndex(value: number) {
+    const index = value == null || (value as any) === '' ? NaN : Math.trunc(Number(value));
+    this[tabIndex_] = Number.isNaN(index) ? undefined : index;
+    this._applyTabIndex();
+  }
+
+  get tabindex(): number {
+    return this.tabIndex;
+  }
+
+  set tabindex(value: number) {
+    this.tabIndex = value;
+  }
+
+  _applyTabIndex() {
+    const native = this[native_] as any;
+    if (native && (__WINDOWS__ || __LINUX__)) {
+      const index = this[tabIndex_] ?? (this._defaultTabIndex() < 0 ? NO_TAB_INDEX : 0);
+      masonEngine().SetTabIndex?.(native, index);
+    }
+  }
+
+  focus(): boolean {
+    if (!(__WINDOWS__ || __LINUX__)) return super.focus();
+    const native = this[native_] as any;
+    return native ? !!masonEngine().Focus?.(native) : false;
+  }
+
+  blur(): void {
+    const native = this[native_] as any;
+    if (!native) return;
+    if (__ANDROID__) native.clearFocus();
+    else if (__APPLE__) native.endEditing?.(true);
+    else if (__WINDOWS__ || __LINUX__) masonEngine().Blur?.(native);
   }
 
   /** Pointer events for `pointerId` target this element until it's released or the pointer goes up. */
@@ -1111,6 +1188,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super.initNativeView();
     this._applyTouchAction();
     this._applyPointerEvents();
+    if (this[tabIndex_] !== undefined) this._applyTabIndex();
     const scroll = this._masonPendingScroll;
     if (scroll) {
       this._masonPendingScroll = undefined;
@@ -1254,6 +1332,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   private _applyPseudoClassStyles(pseudoClass: string, view, styles: Record<string, any>) {
+    // Core re-matches the stylesheet on each state change there; no per-state style buffers.
+    if (__WINDOWS__ || __LINUX__) return;
     if (pseudoClass && styles && pseudoClass in styles) {
       const current = styles[pseudoClass];
       //@ts-ignore
@@ -1346,19 +1426,45 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   @PseudoClassHandler('focus')
   _focusHandler(subscribe: boolean) {
-    const styles = compile(this);
+    this._watchFocus('focus', 'focus', 'blur', onWindowsFocus, onWindowsBlur, subscribe);
+    this._syncFocusRing('focus', subscribe);
+  }
+
+  @PseudoClassHandler('focus-visible')
+  _focusVisibleHandler(subscribe: boolean) {
+    this._watchFocus('focus-visible', 'focus', 'blur', onWindowsFocusVisible, onWindowsFocusVisibleEnd, subscribe);
+    this._syncFocusRing('focus-visible', subscribe);
+  }
+
+  @PseudoClassHandler('focus-within')
+  _focusWithinHandler(subscribe: boolean) {
+    this._watchFocus('focus-within', 'focusin', 'focusout', onWindowsFocusIn, onWindowsFocusOut, subscribe);
+  }
+
+  private _watchFocus(state: string, start: string, end: string, onStart: any, onEnd: any, subscribe: boolean) {
     //@ts-ignore
-    this._applyPseudoClassStyles('focus', this._view, styles);
-    if (__WINDOWS__ || __LINUX__) {
-      if (subscribe) {
-        this.on('focus', onWindowsFocus, this);
-        this.on('blur', onWindowsBlur, this);
-      } else {
-        this.off('focus', onWindowsFocus, this);
-        this.off('blur', onWindowsBlur, this);
-        (this as any)._removeVisualState('focus');
-      }
+    this._applyPseudoClassStyles(state, this._view, compile(this));
+    if (!(__WINDOWS__ || __LINUX__)) return;
+    if (subscribe) {
+      this.on(start, onStart, this);
+      this.on(end, onEnd, this);
+    } else {
+      this.off(start, onStart, this);
+      this.off(end, onEnd, this);
+      (this as any)._removeVisualState(state);
     }
+  }
+
+  private _focusStyles: Set<string> | undefined;
+
+  // The default ring gives way to an element's own :focus or :focus-visible style.
+  private _syncFocusRing(state: string, styled: boolean) {
+    if (!(__WINDOWS__ || __LINUX__)) return;
+    const styles = (this._focusStyles ??= new Set());
+    if (styled) styles.add(state);
+    else styles.delete(state);
+    //@ts-ignore
+    if (this._view) masonEngine().SetFocusRing?.(this._view, styles.size === 0);
   }
 
   @PseudoClassHandler('blur')
@@ -4025,7 +4131,11 @@ export class TextBase extends ViewBase {
 
 textContentProperty.register(ViewBase);
 
-export class ButtonBase extends TextBase {}
+export class ButtonBase extends TextBase {
+  _defaultTabIndex(): number {
+    return 0;
+  }
+}
 
 if (__WINDOWS__ || __LINUX__) {
   const guarded = [
@@ -4429,11 +4539,16 @@ export class CompositionEvent extends Event {
   }
 }
 
-/** DOM KeyboardEvent: dispatched on Windows and iOS. */
 export class KeyboardEvent extends Event {
   get key(): string {
     const native = this[native_];
     return native?.Key ?? native?.key ?? '';
+  }
+
+  /** The physical key, whatever the layout: `KeyA`, `ArrowLeft`, `Space`. */
+  get code(): string {
+    const native = this[native_];
+    return native?.Code ?? native?.code ?? '';
   }
 
   get repeat(): boolean {
@@ -4470,6 +4585,26 @@ function pointerField(event: Event, name: string, androidGetter: string, pascal:
   if (__APPLE__) return native[name];
   if (__WINDOWS__ || __LINUX__) return native[pascal];
   return undefined;
+}
+
+function relatedTargetOf(event: Event): any {
+  const related = pointerField(event, 'relatedTarget', 'getRelatedTarget', 'RelatedTarget');
+  if (!related) return null;
+  const known = nativeOwnerFor(related);
+  if (known) return known;
+  // It can be anywhere in the tree, not just under the listener.
+  let root = event['_target'];
+  while (root?.parent) root = root.parent;
+  const found: any = findOwnerForNativeView(root, related);
+  found?._rememberNativeOwner?.(related);
+  return found;
+}
+
+/** DOM FocusEvent: `relatedTarget` is the element the focus came from or goes to. */
+export class FocusEvent extends Event {
+  get relatedTarget(): any {
+    return relatedTargetOf(this);
+  }
 }
 
 /** DOM PointerEvent. Coordinates are CSS pixels; client coordinates are relative to the window. */
@@ -4573,16 +4708,7 @@ export class PointerEvent extends Event {
 
   /** pointerover/out/enter/leave: the element the pointer came from or went to. */
   get relatedTarget(): any {
-    const related = pointerField(this, 'relatedTarget', 'getRelatedTarget', 'RelatedTarget');
-    if (!related) return null;
-    const known = nativeOwnerFor(related);
-    if (known) return known;
-    // It can be anywhere in the tree, not just under the listener.
-    let root = this['_target'];
-    while (root?.parent) root = root.parent;
-    const found: any = findOwnerForNativeView(root, related);
-    found?._rememberNativeOwner?.(related);
-    return found;
+    return relatedTargetOf(this);
   }
 
   getCoalescedEvents(): PointerEvent[] {
@@ -4601,7 +4727,13 @@ function wrapNativeEvent(type: string): Event {
     case 'input':
       return new InputEvent();
     case 'keydown':
+    case 'keyup':
       return new KeyboardEvent();
+    case 'focus':
+    case 'blur':
+    case 'focusin':
+    case 'focusout':
+      return new FocusEvent();
     case 'compositionstart':
     case 'compositionupdate':
     case 'compositionend':

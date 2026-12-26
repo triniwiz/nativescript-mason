@@ -366,6 +366,7 @@ namespace winrt::NativeScript::Mason::implementation
             toggle.Unchecked(toggled);
         }
         m_events->Wire(m_control);
+        mason_focus::Sync(get_strong().as<mux::UIElement>());
     }
 
     void Input::StripChrome()

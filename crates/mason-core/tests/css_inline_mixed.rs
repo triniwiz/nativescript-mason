@@ -351,3 +351,42 @@ fn inline_element_inside_text_lays_out_its_content() {
         link_layout.size.height
     );
 }
+
+#[test]
+fn block_beside_inline_content_reports_its_border_and_padding() {
+    let mut mason = Mason::new();
+    let parent = mason.create_node();
+    let block = mason.create_node();
+    let grandchild = mason.create_node();
+    let inline = mason.create_node();
+    let edges = |v: f32| Rect {
+        left: LengthPercentage::length(v),
+        right: LengthPercentage::length(v),
+        top: LengthPercentage::length(v),
+        bottom: LengthPercentage::length(v),
+    };
+    for id in [parent.id(), block.id(), grandchild.id()] {
+        mason.with_style_mut(id, |s| s.set_display(Display::Block));
+    }
+    mason.with_style_mut(block.id(), |s| {
+        s.set_border(edges(1.0));
+        s.set_padding(edges(8.0));
+    });
+    mason.with_style_mut(grandchild.id(), |s| {
+        s.set_size(taffy::geometry::Size {
+            width: taffy::style::Dimension::length(20.0),
+            height: taffy::style::Dimension::length(20.0),
+        });
+    });
+    mason.with_style_mut(inline.id(), |s| s.set_display_mode(DisplayMode::Inline));
+    mason.set_measure(inline.id(), Some(measure_40x20), std::ptr::null_mut());
+    mason.append(block.id(), grandchild.id());
+    mason.append(parent.id(), block.id());
+    mason.append(parent.id(), inline.id());
+    mason.compute_wh(parent.id(), 300.0, -2.0);
+
+    let layout = mason.layout_raw(block.id());
+    assert_eq!((layout.border.top, layout.border.left), (1.0, 1.0));
+    assert_eq!((layout.padding.top, layout.padding.left), (8.0, 8.0));
+    assert_eq!(layout.size.height, 38.0);
+}

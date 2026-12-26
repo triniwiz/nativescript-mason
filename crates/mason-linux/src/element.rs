@@ -82,6 +82,7 @@ mod imp {
         /// An inline text laid out as a block because it is a flex or grid item.
         pub blockified: Cell<bool>,
         pub itemized: Cell<bool>,
+        pub focus: crate::focus::FocusState,
     }
 
     #[glib::object_subclass]
@@ -108,6 +109,18 @@ mod imp {
     }
 
     impl WidgetImpl for Element {
+        fn root(&self) {
+            self.parent_root();
+            let obj = self.obj();
+            if !obj.parent().is_some_and(|p| p.is::<super::Element>()) {
+                crate::focus::attach(&obj);
+            }
+        }
+
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
+            crate::focus::move_focus(&self.obj(), direction)
+        }
+
         fn request_mode(&self) -> gtk::SizeRequestMode {
             gtk::SizeRequestMode::HeightForWidth
         }
@@ -166,6 +179,7 @@ impl Element {
             Kind::Input | Kind::TextArea => crate::input::init(&obj, kind == Kind::TextArea),
             _ => {}
         }
+        crate::focus::sync(&obj);
         obj
     }
 

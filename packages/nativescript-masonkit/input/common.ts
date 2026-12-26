@@ -39,6 +39,10 @@ function asTextChange(event: any, owner: InputBase) {
 }
 
 export class InputBase extends ViewBase {
+  _defaultTabIndex(): number {
+    return 0;
+  }
+
   declare type: InputType;
   [pendingValue]: any = null;
   /** The `input` listener standing in for each `textChange` listener. */

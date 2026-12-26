@@ -42,8 +42,9 @@ namespace winrt::NativeScript::Mason::implementation
         bool IsButton() const { return m_isButton; }
         bool DimsWhenPressed() const { return m_dimsWhenPressed; }
         void DimsWhenPressed(bool value) { m_dimsWhenPressed = value; }
-        bool TabStop() const;
-        void TabStop(bool value);
+        // What takes this element's focus: itself, or on UWP a button's proxy.
+        winrt::xaml::UIElement FocusStop();
+        void CancelPress() { AnimatePress(false); }
         winrt::event_token Invoked(winrt::xaml::RoutedEventHandler const& handler) { return m_invoked.add(handler); }
         void Invoked(winrt::event_token const& token) noexcept { m_invoked.remove(token); }
         void RaiseInvoked();

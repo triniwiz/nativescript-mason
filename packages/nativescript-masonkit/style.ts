@@ -1746,6 +1746,12 @@ export class Style {
       case 'focus':
         mask = 4;
         break;
+      case 'focus-within':
+        mask = 8;
+        break;
+      case 'focus-visible':
+        mask = 16;
+        break;
       case 'highlighted':
       case 'pressed':
       case 'active':

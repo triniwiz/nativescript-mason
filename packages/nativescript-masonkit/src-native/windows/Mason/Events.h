@@ -10,6 +10,9 @@ namespace mason_events
     bool HasListener(winrt::Windows::Foundation::IInspectable const& element, std::wstring_view type);
     winrt::Windows::Foundation::IInspectable ElementAt(winrt::xaml::UIElement const& element, float x, float y);
 
+    winrt::Windows::Foundation::IInspectable ParentOf(winrt::Windows::Foundation::IInspectable const& element);
+    winrt::xaml::UIElement ContentOf(winrt::Windows::Foundation::IInspectable const& source);
+
     void HookTaps(winrt::xaml::UIElement const& element);
     void HookPointers(winrt::xaml::UIElement const& element);
 

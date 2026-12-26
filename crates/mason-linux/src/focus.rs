@@ -1,0 +1,465 @@
+//! Keyboard focus as on the web: tabindex, Tab order, focus and key events, keyboard activation.
+
+use crate::details;
+use crate::element::{is_internal, Element, Kind, ROLE_SUMMARY};
+use crate::events::{self, EventInit};
+use crate::scroll;
+use crate::text::{self, Entry};
+use gtk::gdk;
+use gtk::glib;
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+use mason_core::style::StyleKeys;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::rc::Rc;
+
+pub const UNSET: i32 = i32::MIN;
+
+const WINDOW_KEY: &str = "mason-focus";
+
+thread_local! {
+    /// Whether the last input was a key, which is what makes a focus `:focus-visible`.
+    static KEYBOARD: Cell<bool> = const { Cell::new(true) };
+    static PRESS_PREVENTED: Cell<bool> = const { Cell::new(false) };
+}
+
+#[derive(Default)]
+pub(crate) struct WindowFocus {
+    focused: glib::WeakRef<Element>,
+    /// Held by Space until it's released.
+    armed: glib::WeakRef<Element>,
+    held: RefCell<HashSet<u32>>,
+    roots: RefCell<Vec<glib::WeakRef<Element>>>,
+}
+
+pub struct FocusState {
+    tab_index: Cell<i32>,
+    visible: Cell<bool>,
+    ring: Cell<bool>,
+}
+
+impl Default for FocusState {
+    fn default() -> Self {
+        Self {
+            tab_index: Cell::new(UNSET),
+            visible: Cell::new(false),
+            ring: Cell::new(true),
+        }
+    }
+}
+
+fn state(el: &Element) -> &FocusState {
+    &el.imp().focus
+}
+
+fn is_input(el: &Element) -> bool {
+    matches!(el.kind(), Kind::Input | Kind::TextArea)
+}
+
+pub fn set_tab_index(el: &Element, value: i32) {
+    state(el).tab_index.set(value);
+    sync(el);
+}
+
+pub fn sync(el: &Element) {
+    let native = el.kind() == Kind::Button || el.role() == ROLE_SUMMARY;
+    let focusable = native || (state(el).tab_index.get() != UNSET && !is_input(el));
+    if el.is_focusable() != focusable {
+        el.set_focusable(focusable);
+    }
+}
+
+fn skips_tab(el: &Element) -> bool {
+    let index = state(el).tab_index.get();
+    index != UNSET && index < 0
+}
+
+pub fn is_visible(el: &Element) -> bool {
+    state(el).visible.get()
+}
+
+pub fn draws_ring(el: &Element) -> bool {
+    is_visible(el) && state(el).ring.get() && !is_input(el)
+}
+
+pub fn set_ring(el: &Element, on: bool) {
+    if state(el).ring.replace(on) != on {
+        el.queue_draw();
+    }
+}
+
+pub fn focus(el: &Element) -> bool {
+    if !is_input(el) {
+        return el.is_focusable() && take(el);
+    }
+    crate::input::focus(el);
+    let focused = el.focus_child().is_some();
+    if focused {
+        scroll::into_view(el, 3, 3);
+    }
+    focused
+}
+
+fn take(el: &Element) -> bool {
+    let focused = el.grab_focus();
+    if focused {
+        scroll::into_view(el, 3, 3);
+    }
+    focused
+}
+
+pub fn blur(el: &Element) {
+    if let Some(window) = window_of(el) {
+        if focused_element(&window).as_ref() == Some(el) {
+            RootExt::set_focus(&window, None::<&gtk::Widget>);
+        }
+    }
+}
+
+/// A canceled `mousedown` doesn't move focus.
+pub fn press_prevented() {
+    PRESS_PREVENTED.with(|p| p.set(true));
+}
+
+/// Children in document order: a text's boxes follow its content, not the order they were added.
+fn tab_children(el: &Element) -> Vec<gtk::Widget> {
+    let mut out = Vec::new();
+    if !el.lays_out_children() {
+        boxes(el, &mut out);
+        return out;
+    }
+    let mut child = el.first_child();
+    while let Some(c) = child {
+        child = c.next_sibling();
+        if is_input(el) || !is_internal(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn boxes(el: &Element, out: &mut Vec<gtk::Widget>) {
+    for entry in text::entries(el) {
+        match entry {
+            Entry::Box(b) => out.push(b),
+            Entry::Text(t) => boxes(&t, out),
+            Entry::Run(_) => {}
+        }
+    }
+}
+
+pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
+    let forward = match direction {
+        gtk::DirectionType::TabForward => true,
+        gtk::DirectionType::TabBackward => false,
+        _ => return false,
+    };
+    if el.style().u8(StyleKeys::DISPLAY) == 0 {
+        return false;
+    }
+    let inside = el.focus_child();
+    if is_input(el) && skips_tab(el) && inside.is_none() {
+        return false;
+    }
+    let hidden = el.style().u8(StyleKeys::VISIBILITY) != 0;
+    let stops = el.is_focusable() && !skips_tab(el) && !hidden;
+    let mut children = tab_children(el);
+    if !forward {
+        children.reverse();
+    }
+    let at = inside.as_ref().and_then(|c| children.iter().position(|w| w == c));
+    let first = at.unwrap_or(0);
+    if at.is_none() {
+        if el.is_focus() {
+            if !forward {
+                return false;
+            }
+        } else if forward && stops {
+            return take(el);
+        }
+    }
+    if children[first.min(children.len())..].iter().any(|c| c.child_focus(direction)) {
+        if is_input(el) && inside.is_none() {
+            scroll::into_view(el, 3, 3);
+        }
+        return true;
+    }
+    !forward && stops && take(el)
+}
+
+fn window_of(widget: &impl IsA<gtk::Widget>) -> Option<gtk::Window> {
+    widget.root()?.downcast().ok()
+}
+
+pub(crate) fn window_state(window: &gtk::Window) -> Option<Rc<WindowFocus>> {
+    unsafe { window.data::<Rc<WindowFocus>>(WINDOW_KEY).map(|s| s.as_ref().clone()) }
+}
+
+pub fn attach(el: &Element) {
+    let Some(window) = window_of(el) else { return };
+    let state = window_state(&window).unwrap_or_else(|| install(&window));
+    let mut roots = state.roots.borrow_mut();
+    roots.retain(|r| r.upgrade().is_some_and(|r| r != *el));
+    roots.push(el.downgrade());
+}
+
+fn install(window: &gtk::Window) -> Rc<WindowFocus> {
+    let state = Rc::new(WindowFocus::default());
+    unsafe { window.set_data(WINDOW_KEY, state.clone()) };
+
+    let key = gtk::EventControllerKey::new();
+    key.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let (s, w) = (state.clone(), window.downgrade());
+    key.connect_key_pressed(move |_, keyval, code, mods| match w.upgrade() {
+        Some(window) => key_pressed(&window, &s, keyval, code, mods),
+        None => glib::Propagation::Proceed,
+    });
+    let (s, w) = (state.clone(), window.downgrade());
+    key.connect_key_released(move |_, keyval, code, mods| {
+        if let Some(window) = w.upgrade() {
+            key_released(&window, &s, keyval, code, mods);
+        }
+    });
+    window.add_controller(key);
+
+    let before = gtk::EventControllerLegacy::new();
+    before.set_propagation_phase(gtk::PropagationPhase::Capture);
+    before.connect_event(|_, event| {
+        if is_press(event) {
+            KEYBOARD.with(|k| k.set(false));
+            PRESS_PREVENTED.with(|p| p.set(false));
+        }
+        glib::Propagation::Proceed
+    });
+    window.add_controller(before);
+
+    let after = gtk::EventControllerLegacy::new();
+    let w = window.downgrade();
+    after.connect_event(move |_, event| {
+        if let (true, Some(window)) = (is_press(event), w.upgrade()) {
+            if !PRESS_PREVENTED.with(|p| p.get()) {
+                pressed(&window, event);
+            }
+        }
+        glib::Propagation::Proceed
+    });
+    window.add_controller(after);
+
+    let s = state.clone();
+    window.connect_focus_widget_notify(move |window| focus_changed(window, &s));
+    let s = state.clone();
+    window.connect_is_active_notify(move |window| {
+        if !window.is_active() {
+            s.held.borrow_mut().clear();
+        }
+        focus_changed(window, &s);
+    });
+    state
+}
+
+fn is_press(event: &gdk::Event) -> bool {
+    matches!(event.event_type(), gdk::EventType::ButtonPress | gdk::EventType::TouchBegin)
+}
+
+/// The Mason element holding the window's focus, an input for the control inside it.
+fn focused_element(window: &gtk::Window) -> Option<Element> {
+    let widget = RootExt::focus(window)?;
+    if let Some(el) = Element::from_widget(&widget) {
+        return Some(el);
+    }
+    Element::mason_parent(&widget).filter(is_input)
+}
+
+/// Where key events start: the focus, or the topmost root when nothing has it, as on `<body>`.
+fn key_target(window: &gtk::Window, state: &WindowFocus) -> Option<Element> {
+    if let Some(widget) = RootExt::focus(window) {
+        return Element::from_widget(&widget).or_else(|| Element::mason_parent(&widget));
+    }
+    let roots = state.roots.borrow();
+    roots
+        .iter()
+        .rev()
+        .filter_map(glib::WeakRef::upgrade)
+        .find(|r| r.is_mapped() && window_of(r).as_ref() == Some(window))
+}
+
+fn key_init(kind: &str, keyval: gdk::Key, code: u32, mods: gdk::ModifierType) -> EventInit {
+    let mut init = EventInit {
+        kind: kind.into(),
+        key: events::key_name(keyval),
+        code: code_name(code).into(),
+        bubbles: true,
+        cancelable: true,
+        ..Default::default()
+    };
+    events::modifiers(&mut init, mods);
+    init
+}
+
+pub(crate) fn key_pressed(
+    window: &gtk::Window,
+    state: &WindowFocus,
+    keyval: gdk::Key,
+    code: u32,
+    mods: gdk::ModifierType,
+) -> glib::Propagation {
+    let mut init = key_init("keydown", keyval, code, mods);
+    init.repeat = !state.held.borrow_mut().insert(code);
+    let chord = init.ctrl || init.alt || init.meta;
+    if !chord {
+        KEYBOARD.with(|k| k.set(true));
+    }
+    let Some(target) = key_target(window, state) else {
+        return glib::Propagation::Proceed;
+    };
+    let key = init.key.clone();
+    let repeat = init.repeat;
+    if events::dispatch(&target, init).default_prevented() {
+        return glib::Propagation::Stop;
+    }
+    if chord || !target.is_focus() {
+        return glib::Propagation::Proceed;
+    }
+    let (enter, space) = activation_keys(&target);
+    if enter && key == "Enter" {
+        activate(&target);
+        return glib::Propagation::Stop;
+    }
+    if space && key == " " {
+        if !repeat {
+            state.armed.set(Some(&target));
+            set_pressed(&target, true);
+        }
+        return glib::Propagation::Stop;
+    }
+    glib::Propagation::Proceed
+}
+
+pub(crate) fn key_released(
+    window: &gtk::Window,
+    state: &WindowFocus,
+    keyval: gdk::Key,
+    code: u32,
+    mods: gdk::ModifierType,
+) {
+    state.held.borrow_mut().remove(&code);
+    let init = key_init("keyup", keyval, code, mods);
+    let space = init.key == " ";
+    let prevented = key_target(window, state)
+        .is_some_and(|target| events::dispatch(&target, init).default_prevented());
+    if space {
+        if let Some(el) = disarm(state) {
+            if !prevented {
+                activate(&el);
+            }
+        }
+    }
+}
+
+fn disarm(state: &WindowFocus) -> Option<Element> {
+    let el = state.armed.upgrade()?;
+    state.armed.set(None);
+    set_pressed(&el, false);
+    Some(el)
+}
+
+fn set_pressed(el: &Element, on: bool) {
+    if let Some(s) = el.text_state_mut().as_mut() {
+        s.pressed = on;
+    }
+    if el.has_listener("mason:active") {
+        events::dispatch_quiet(el, "mason:active", if on { "1" } else { "0" });
+    }
+    el.queue_draw();
+}
+
+/// Whether Enter and Space activate a focused element. A `tabindex` alone doesn't make either do so.
+fn activation_keys(el: &Element) -> (bool, bool) {
+    let pressable = el.kind() == Kind::Button || el.role() == ROLE_SUMMARY;
+    let link = el.text_state().as_ref().is_some_and(|t| t.is_link);
+    (pressable || link, pressable)
+}
+
+fn activate(el: &Element) {
+    if el.kind() == Kind::Button {
+        events::dispatch_quiet(el, "mason:invoked", "");
+    }
+    let click = EventInit {
+        kind: "click".into(),
+        bubbles: true,
+        cancelable: true,
+        ..Default::default()
+    };
+    if !events::dispatch(el, click).default_prevented() && el.role() == ROLE_SUMMARY {
+        details::activate(el);
+    }
+}
+
+fn pressed(window: &gtk::Window, event: &gdk::Event) {
+    let Some((x, y)) = event.position() else { return };
+    let (sx, sy) = window.surface_transform();
+    let mut cur = window.pick(x - sx, y - sy, gtk::PickFlags::DEFAULT);
+    while let Some(widget) = cur {
+        if let Some(el) = Element::from_widget(&widget) {
+            if is_input(&el) {
+                return;
+            }
+            if el.is_focusable() {
+                if !el.is_focus() {
+                    el.grab_focus();
+                }
+                return;
+            }
+        } else if widget.is_focusable()
+            && !widget.is::<gtk::ScrolledWindow>()
+            && !widget.is::<gtk::Window>()
+        {
+            return;
+        }
+        cur = widget.parent();
+    }
+    if focused_element(window).is_some() {
+        RootExt::set_focus(window, None::<&gtk::Widget>);
+    }
+}
+
+fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
+    // a test's window may never be active, without a keyboard on the seat
+    let active = cfg!(test) || window.is_active();
+    let new = active.then(|| focused_element(window)).flatten();
+    let old = state.focused.upgrade();
+    if old == new {
+        return;
+    }
+    state.focused.set(new.as_ref());
+    disarm(state);
+    if let Some(old) = &old {
+        self::state(old).visible.set(false);
+        old.queue_draw();
+        raise(old, "blur", false, new.as_ref());
+        raise(old, "focusout", true, new.as_ref());
+    }
+    let Some(new) = new.filter(|new| state.focused.upgrade().as_ref() == Some(new)) else {
+        return;
+    };
+    self::state(&new).visible.set(is_input(&new) || KEYBOARD.with(|k| k.get()));
+    new.queue_draw();
+    raise(&new, "focus", false, old.as_ref());
+    raise(&new, "focusin", true, old.as_ref());
+}
+
+fn raise(el: &Element, kind: &str, bubbles: bool, related: Option<&Element>) {
+    let init = EventInit {
+        kind: kind.into(),
+        bubbles,
+        ..Default::default()
+    };
+    init.related.set(related);
+    events::dispatch(el, init);
+}
+
+/// DOM `KeyboardEvent.code` for a GTK keycode, which is the evdev code plus 8.
+pub(crate) fn code_name(keycode: u32) -> &'static str {
+    mason_core::keys::code_from_evdev(keycode.wrapping_sub(8)).to_str().unwrap_or_default()
+}

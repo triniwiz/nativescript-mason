@@ -517,7 +517,7 @@ function classForKind(kind: number): any {
   }
 }
 
-const EVENT_STRINGS = { Type: 0, Data: 1, InputType: 2, Key: 3, PointerType: 5 };
+const EVENT_STRINGS = { Type: 0, Data: 1, InputType: 2, Key: 3, PointerType: 5, Code: 6 };
 const EVENT_FLAGS = { Bubbles: 0, Cancelable: 1, DefaultPrevented: 3, PropagationStopped: 4, ImmediatePropagationStopped: 5, Repeat: 6, CtrlKey: 7, ShiftKey: 8, AltKey: 9, MetaKey: 10 };
 
 export class Event extends PointerBase {
@@ -694,6 +694,26 @@ export class Mason {
 
   SetPointerEvents(element: Element, value: number) {
     if (isElement(element)) mason_gtk_set_pointer_events(element, value | 0);
+  }
+
+  SetTabIndex(element: Element, value: number) {
+    if (isElement(element)) mason_gtk_set_tab_index(element, value);
+  }
+
+  Focus(element: Element): boolean {
+    return isElement(element) && mason_gtk_focus(element);
+  }
+
+  Blur(element: Element) {
+    if (isElement(element)) mason_gtk_blur(element);
+  }
+
+  IsFocusVisible(element: Element): boolean {
+    return isElement(element) && mason_gtk_is_focus_visible(element);
+  }
+
+  SetFocusRing(element: Element, on: boolean) {
+    if (isElement(element)) mason_gtk_set_focus_ring(element, on);
   }
 
   SetPointerCapture(element: Element, pointerId: number): boolean {

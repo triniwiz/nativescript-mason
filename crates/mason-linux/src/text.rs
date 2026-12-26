@@ -321,13 +321,12 @@ pub fn remove_inline_text(el: &Element, child: &Element) {
     remove_entry(el, Entry::Text(child.clone()).key());
 }
 
+pub fn entries(el: &Element) -> Vec<Entry> {
+    el.text_state().as_ref().map(|s| s.entries.clone()).unwrap_or_default()
+}
+
 fn adopt_boxes(host: &Element, text: &Element) {
-    let members: Vec<Entry> = text
-        .text_state()
-        .as_ref()
-        .map(|s| s.entries.clone())
-        .unwrap_or_default();
-    for m in members {
+    for m in entries(text) {
         match m {
             Entry::Box(b) => {
                 if b.parent().as_ref() != Some(host.upcast_ref()) {

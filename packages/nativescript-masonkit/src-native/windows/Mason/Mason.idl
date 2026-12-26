@@ -69,6 +69,13 @@ namespace NativeScript.Mason
 
         // CSS pointer-events: 0 auto, 1 none (the element itself takes no input, its children still can).
         void SetPointerEvents(XAML_NAMESPACE.UIElement element, Int32 value);
+        // tabindex; INT32_MIN for an element without one.
+        void SetTabIndex(XAML_NAMESPACE.UIElement element, Int32 value);
+        Boolean Focus(XAML_NAMESPACE.UIElement element);
+        void Blur(XAML_NAMESPACE.UIElement element);
+        Boolean IsFocusVisible(XAML_NAMESPACE.UIElement element);
+        // The system focus ring; off for an element that styles focus itself.
+        void SetFocusRing(XAML_NAMESPACE.UIElement element, Boolean on);
         // Pointer capture; SetPointerCapture is false for a pointer that isn't down.
         Boolean SetPointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);
         void ReleasePointerCapture(XAML_NAMESPACE.UIElement element, Int32 pointerId);

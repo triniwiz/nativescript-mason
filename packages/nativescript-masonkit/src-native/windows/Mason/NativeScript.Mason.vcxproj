@@ -155,6 +155,7 @@
     <ClInclude Include="TextAutomationPeer.h" />
     <ClInclude Include="SummaryAutomationPeer.h" />
     <ClInclude Include="Events.h" />
+    <ClInclude Include="Focus.h" />
     <ClInclude Include="InlineAutomationPeer.h" />
   </ItemGroup>
   <ItemGroup>
@@ -186,6 +187,7 @@
     <ClCompile Include="TextAutomationPeer.cpp" />
     <ClCompile Include="SummaryAutomationPeer.cpp" />
     <ClCompile Include="Events.cpp" />
+    <ClCompile Include="Focus.cpp" />
     <ClCompile Include="InlineAutomationPeer.cpp" />
     <ClCompile Include="exports.cpp" />
     <!-- cppwinrt generates module.g.cpp (DllGetActivationFactory / DllCanUnloadNow) under

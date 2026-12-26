@@ -30,6 +30,7 @@
 #include "ChildContent.h"
 #include "Css.h"
 #include "Events.h"
+#include "Focus.h"
 #include "Node.h"
 
 using namespace winrt;
@@ -801,23 +802,16 @@ namespace winrt::NativeScript::Mason::implementation
             RaiseInvoked();
         });
         LostFocus([this](auto&&, auto&&) { AnimatePress(false); });
+        mason_focus::Watch(get_strong().as<mux::UIElement>());
     }
 
-    bool Text::TabStop() const
+    mux::UIElement Text::FocusStop()
     {
+        if (m_inlineOwner) return nullptr;
 #ifdef NS_XAML_UWP
-        return m_focusProxy && m_focusProxy.IsTabStop();
+        return m_focusProxy;
 #else
-        return IsTabStop();
-#endif
-    }
-
-    void Text::TabStop(bool value)
-    {
-#ifdef NS_XAML_UWP
-        if (m_focusProxy) m_focusProxy.IsTabStop(value);
-#else
-        IsTabStop(value);
+        return get_strong().as<mux::UIElement>();
 #endif
     }
 

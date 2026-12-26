@@ -97,6 +97,16 @@ declare function mason_gtk_register_fonts(directory: string | interop.Pointer | 
 
 declare function mason_gtk_input_flag(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, which: number): boolean;
 
+declare function mason_gtk_blur(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+
+declare function mason_gtk_focus(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): boolean;
+
+declare function mason_gtk_is_focus_visible(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): boolean;
+
+declare function mason_gtk_set_focus_ring(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, on: boolean): void;
+
+declare function mason_gtk_set_tab_index(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: number): void;
+
 declare function mason_gtk_input_focus(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
 declare function mason_gtk_input_int(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, which: number): number;

@@ -30,6 +30,8 @@ export const borderSideColors_ = Symbol('[[borderSideColors]]');
 // event on its way to JS listeners — see `Event` in `common.ts`.
 export const eventType_ = Symbol('[[eventType]]');
 
+export const nativeListeners_ = Symbol('[[nativeListeners]]');
+export const tabIndex_ = Symbol('[[tabIndex]]');
 export const touchAction_ = Symbol('[[touchAction]]');
 
 export const pointerEvents_ = Symbol('[[pointerEvents]]');

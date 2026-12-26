@@ -70,6 +70,7 @@ pub fn role_changed(el: &Element) {
         el.add_controller(gesture);
         el.set_cursor_from_name(Some("pointer"));
     }
+    crate::focus::sync(el);
     hide_closed_content(el);
 }
 
@@ -97,7 +98,7 @@ pub fn details_of(summary: &Element) -> Option<Element> {
         .filter(|d| d.role() == ROLE_DETAILS)
 }
 
-fn activate(summary: &Element) {
+pub fn activate(summary: &Element) {
     let Some(details) = details_of(summary) else {
         return;
     };

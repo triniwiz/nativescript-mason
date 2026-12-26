@@ -23,6 +23,7 @@ pub struct EventInit {
     pub data: String,
     pub input_type: String,
     pub key: String,
+    pub code: String,
     pub files: Vec<String>,
     pub bubbles: bool,
     pub cancelable: bool,
@@ -183,11 +184,9 @@ pub(crate) fn call(event: &Event, current: &Element) {
 
 /// Raises an event at `target`, bubbling through its Mason ancestors.
 pub fn dispatch(target: &Element, init: EventInit) -> Event {
-    let event: Event = glib::Object::new();
+    // Bubbled here; a DOM shim re-dispatching the event must not bubble it again.
     let bubbles = init.bubbles;
-    event.imp().init.replace(init);
-    event.imp().target.set(Some(target));
-    event.imp().time.set(now());
+    let event = make(target, EventInit { bubbles: false, ..init });
     for el in chain(target) {
         call(&event, &el);
         if !bubbles || event.propagation_stopped() {
@@ -230,7 +229,7 @@ fn target_at(widget: &Element, x: f64, y: f64) -> Element {
     element_at(widget.upcast_ref(), x, y).unwrap_or_else(|| widget.clone())
 }
 
-fn modifiers(init: &mut EventInit, state: gtk::gdk::ModifierType) {
+pub(crate) fn modifiers(init: &mut EventInit, state: gtk::gdk::ModifierType) {
     init.ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
     init.shift = state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
     init.alt = state.contains(gtk::gdk::ModifierType::ALT_MASK);
@@ -264,11 +263,11 @@ fn pointer(
         ..Default::default()
     };
     modifiers(&mut init, state);
-    let event: Event = glib::Object::new();
-    event.imp().init.replace(init);
-    event.imp().target.set(Some(&target));
-    event.imp().time.set(now());
+    let event = make(&target, init);
     call(&event, listener);
+    if kind == "mousedown" && event.default_prevented() {
+        crate::focus::press_prevented();
+    }
     event.propagation_stopped()
 }
 
@@ -290,8 +289,6 @@ const MOTION: &[&str] = &[
     "mouseover",
     "mouseout",
 ];
-const KEY: &[&str] = &["keydown", "keyup", "keypress"];
-const FOCUS: &[&str] = &["focus", "blur", "focusin", "focusout"];
 
 fn controller_group(kind: &str) -> Option<&'static str> {
     if crate::pointer::TYPES.contains(&kind) {
@@ -300,10 +297,6 @@ fn controller_group(kind: &str) -> Option<&'static str> {
         Some("click")
     } else if MOTION.contains(&kind) {
         Some("motion")
-    } else if KEY.contains(&kind) {
-        Some("key")
-    } else if FOCUS.contains(&kind) {
-        Some("focus")
     } else if kind == "wheel" || kind == "scroll" {
         Some("scroll")
     } else {
@@ -438,87 +431,6 @@ fn install(listener: &Element, group: &str) -> gtk::EventController {
             });
             motion.upcast()
         }
-        "key" => {
-            listener.set_focusable(true);
-            let key = gtk::EventControllerKey::new();
-            let l = weak.clone();
-            key.connect_key_pressed(move |_, keyval, _, state| {
-                let Some(el) = l.upgrade() else {
-                    return glib::Propagation::Proceed;
-                };
-                let mut init = EventInit {
-                    kind: "keydown".into(),
-                    key: key_name(keyval),
-                    bubbles: true,
-                    cancelable: true,
-                    ..Default::default()
-                };
-                modifiers(&mut init, state);
-                let event = dispatch_one(&el, init.clone());
-                if el.listeners().has("keypress") {
-                    dispatch_one(
-                        &el,
-                        EventInit {
-                            kind: "keypress".into(),
-                            ..init
-                        },
-                    );
-                }
-                if event.default_prevented() || event.propagation_stopped() {
-                    glib::Propagation::Stop
-                } else {
-                    glib::Propagation::Proceed
-                }
-            });
-            let l = weak.clone();
-            key.connect_key_released(move |_, keyval, _, state| {
-                let Some(el) = l.upgrade() else { return };
-                let mut init = EventInit {
-                    kind: "keyup".into(),
-                    key: key_name(keyval),
-                    bubbles: true,
-                    cancelable: true,
-                    ..Default::default()
-                };
-                modifiers(&mut init, state);
-                dispatch_one(&el, init);
-            });
-            key.upcast()
-        }
-        "focus" => {
-            let focus = gtk::EventControllerFocus::new();
-            let l = weak.clone();
-            focus.connect_enter(move |_| {
-                if let Some(el) = l.upgrade() {
-                    for kind in ["focus", "focusin"] {
-                        dispatch_one(
-                            &el,
-                            EventInit {
-                                kind: kind.into(),
-                                bubbles: kind == "focusin",
-                                ..Default::default()
-                            },
-                        );
-                    }
-                }
-            });
-            let l = weak.clone();
-            focus.connect_leave(move |_| {
-                if let Some(el) = l.upgrade() {
-                    for kind in ["blur", "focusout"] {
-                        dispatch_one(
-                            &el,
-                            EventInit {
-                                kind: kind.into(),
-                                bubbles: kind == "focusout",
-                                ..Default::default()
-                            },
-                        );
-                    }
-                }
-            });
-            focus.upcast()
-        }
         _ => {
             let scroll =
                 gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
@@ -550,15 +462,17 @@ fn install(listener: &Element, group: &str) -> gtk::EventController {
     controller
 }
 
-fn key_name(keyval: gtk::gdk::Key) -> String {
+pub(crate) fn key_name(keyval: gtk::gdk::Key) -> String {
     if let Some(c) = keyval.to_unicode() {
         if !c.is_control() {
             return c.to_string();
         }
     }
     let name = keyval.name().map(|n| n.to_string()).unwrap_or_default();
-    match name.as_str() {
-        "Return" | "KP_Enter" => "Enter".into(),
+    let name = name.strip_prefix("KP_").unwrap_or(&name);
+    match name {
+        "Return" => "Enter".into(),
+        "ISO_Left_Tab" => "Tab".into(),
         "BackSpace" => "Backspace".into(),
         "Left" | "Right" | "Up" | "Down" => format!("Arrow{name}"),
         "Page_Up" => "PageUp".into(),
@@ -566,8 +480,15 @@ fn key_name(keyval: gtk::gdk::Key) -> String {
         "Shift_L" | "Shift_R" => "Shift".into(),
         "Control_L" | "Control_R" => "Control".into(),
         "Alt_L" | "Alt_R" => "Alt".into(),
+        "ISO_Level3_Shift" => "AltGraph".into(),
+        "Super_L" | "Super_R" | "Meta_L" | "Meta_R" => "Meta".into(),
+        "Caps_Lock" => "CapsLock".into(),
+        "Num_Lock" => "NumLock".into(),
+        "Scroll_Lock" => "ScrollLock".into(),
+        "Print" => "PrintScreen".into(),
+        "Menu" => "ContextMenu".into(),
         "space" => " ".into(),
-        _ => name,
+        _ => name.into(),
     }
 }
 
@@ -587,7 +508,7 @@ pub(crate) fn dispatch_one(el: &Element, init: EventInit) -> Event {
     event
 }
 
-fn dispatch_quiet(el: &Element, kind: &str, data: &str) -> Event {
+pub(crate) fn dispatch_quiet(el: &Element, kind: &str, data: &str) -> Event {
     dispatch_one(
         el,
         EventInit {

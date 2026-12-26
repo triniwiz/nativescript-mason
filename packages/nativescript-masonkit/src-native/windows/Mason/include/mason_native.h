@@ -643,6 +643,11 @@ uint8_t mason_runs_layout(const uint8_t *style, uintptr_t len);
  */
 void mason_runs_plan(bool items, const uint8_t *flows, uintptr_t count, int32_t *groups);
 
+/**
+ * DOM `KeyboardEvent.code` of a PC scan code, a static string.
+ */
+const char *mason_key_code_name(uint32_t scan, bool extended);
+
 bool mason_runs_blockify(uint8_t *style, uintptr_t len);
 
 bool mason_runs_unblockify(uint8_t *style, uintptr_t len);

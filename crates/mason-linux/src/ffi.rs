@@ -148,6 +148,12 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
         viewport.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
         viewport.set_hscroll_policy(gtk::ScrollablePolicy::Minimum);
     }
+    let weak = content.downgrade();
+    scrolled.vadjustment().connect_value_changed(move |_| {
+        if let Some(content) = weak.upgrade() {
+            content.queue_draw();
+        }
+    });
     scrolled.upcast::<gtk::Widget>().into_glib_ptr()
 }
 
@@ -339,6 +345,39 @@ pub unsafe extern "C" fn mason_gtk_set_pointer_events(el: W, value: i32) {
     }
 }
 
+/// `tabindex`; INT32_MIN for an element without one.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_set_tab_index(el: W, value: i32) {
+    if let Some(el) = element(el) {
+        crate::focus::set_tab_index(&el, value);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_focus(el: W) -> bool {
+    element(el).is_some_and(|el| crate::focus::focus(&el))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_blur(el: W) {
+    if let Some(el) = element(el) {
+        crate::focus::blur(&el);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_is_focus_visible(el: W) -> bool {
+    element(el).is_some_and(|el| crate::focus::is_visible(&el))
+}
+
+/// The ring drawn around an element while its focus is visible; off when it styles focus itself.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_set_focus_ring(el: W, on: bool) {
+    if let Some(el) = element(el) {
+        crate::focus::set_ring(&el, on);
+    }
+}
+
 /// Pointer capture: op 0 sets it (false for a pointer that isn't down), 1 releases it, 2 asks.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_pointer_capture(el: W, pointer_id: i32, op: i32) -> bool {
@@ -364,7 +403,7 @@ pub unsafe extern "C" fn mason_gtk_element_from_point(el: W, x: f32, y: f32) -> 
         .map_or(std::ptr::null_mut(), |hit| hit.upcast_ref::<gtk::Widget>().as_ptr())
 }
 
-/// Event fields: 0 type, 1 data, 2 inputType, 3 key, 4 files ("\n"-joined), 5 pointerType.
+/// Event fields: 0 type, 1 data, 2 inputType, 3 key, 4 files ("\n"-joined), 5 pointerType, 6 code.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_event_string(
     ev: *mut glib::gobject_ffi::GObject,
@@ -381,6 +420,7 @@ pub unsafe extern "C" fn mason_gtk_event_string(
         2 => init.input_type.clone(),
         3 => init.key.clone(),
         5 => init.pointer_type.clone(),
+        6 => init.code.clone(),
         _ => init.files.join("\n"),
     })
 }
@@ -531,65 +571,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_to(el: W, left: f64, top: f64, _smooth
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_scroll_into_view(el: W, block: i32, inline: i32, _smooth: bool) {
     let Some(el) = element(el) else { return };
-    // block / inline: 0 start, 1 center, 2 end, 3 nearest
-    let target = |value: f64, page: f64, start: f64, size: f64, mode: i32| match mode {
-        1 => start - (page - size) / 2.0,
-        2 => start + size - page,
-        3 if start >= value && start + size <= value + page => value,
-        3 if start < value => start,
-        3 => start + size - page,
-        _ => start,
-    };
-    let mut cur = el.parent();
-    while let Some(w) = cur {
-        if let Some(scroller) = w
-            .downcast_ref::<Element>()
-            .filter(|e| crate::scroll::active(e))
-        {
-            if let Some(b) = el.compute_bounds(scroller) {
-                let (ox, oy) = crate::scroll::offset(scroller);
-                let (cw, ch) = crate::scroll::client_size(scroller);
-                let [bt, _, _, bl] = crate::paint::BoxGeometry::of(scroller).border;
-                // bounds are in the scroller's (scrolled) coordinates
-                let y = target(
-                    oy as f64,
-                    ch,
-                    b.y() as f64 - bt as f64 + oy as f64,
-                    b.height() as f64,
-                    block,
-                );
-                let x = target(
-                    ox as f64,
-                    cw,
-                    b.x() as f64 - bl as f64 + ox as f64,
-                    b.width() as f64,
-                    inline,
-                );
-                crate::scroll::scroll_to(scroller, x, y);
-            }
-        } else if let Ok(s) = w.clone().downcast::<gtk::ScrolledWindow>() {
-            if let Some(child) = s.child() {
-                if let Some(b) = el.compute_bounds(&child) {
-                    let (v, h) = (s.vadjustment(), s.hadjustment());
-                    v.set_value(target(
-                        v.value(),
-                        v.page_size(),
-                        b.y() as f64,
-                        b.height() as f64,
-                        block,
-                    ));
-                    h.set_value(target(
-                        h.value(),
-                        h.page_size(),
-                        b.x() as f64,
-                        b.width() as f64,
-                        inline,
-                    ));
-                }
-            }
-        }
-        cur = w.parent();
-    }
+    crate::scroll::into_view(&el, block, inline);
 }
 
 #[no_mangle]
