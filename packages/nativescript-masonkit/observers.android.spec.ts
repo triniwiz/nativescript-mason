@@ -115,6 +115,43 @@ describe('IntersectionObserver', () => {
     expect([root.heard, item.heard]).toEqual([{}, {}]);
   });
 
+  it('reads each view once a check, however many targets share it', () => {
+    const { Geometry } = (globalThis as any).org.nativescript.mason.masonkit;
+    const rects = vi.spyOn(Geometry, 'clientRects');
+    const offsets = vi.spyOn(Geometry, 'offsetBox');
+    const { root, item: list } = scroller([0, 0, 100, 400]);
+    list._styleHelper = { overflowX: 'hidden', overflowY: 'hidden' };
+    const items = Array.from({ length: 10 }, (_, i) => element([0, i * 40, 100, 40], list));
+    const seen = vi.fn();
+    const observer = new IntersectionObserver(seen, { root });
+    for (const item of items) observer.observe(item);
+    vi.runAllTimers();
+    expect(seen.mock.calls[0][0].filter((e: any) => e.isIntersecting)).toHaveLength(3);
+    expect([rects.mock.calls.length, offsets.mock.calls.length]).toEqual([12, 2]);
+  });
+
+  it('follows a target moved to another parent', () => {
+    const seen = vi.fn();
+    const { root, item } = scroller([0, 0, 100, 40]);
+    const other = element([0, 0, 100, 100], root);
+    const observer = new IntersectionObserver(seen, { root });
+    observer.observe(item);
+    vi.runAllTimers();
+    item.parent = other;
+    item.heard.loaded();
+    vi.runAllTimers();
+    item[native_].at = [0, 150, 100, 40];
+    other.heard.layoutChanged();
+    vi.runAllTimers();
+    expect(ratios(seen)).toEqual([
+      [true, 1],
+      [false, 0],
+    ]);
+    observer.unobserve(item);
+    vi.runAllTimers();
+    expect([root.heard, other.heard, item.heard]).toEqual([{}, {}, {}]);
+  });
+
   it('reads its options as the web does', () => {
     const observer = new IntersectionObserver(vi.fn(), { rootMargin: '1px 2%', threshold: [1, 0] });
     expect([observer.rootMargin, observer.thresholds]).toEqual(['1px 2% 1px 2%', [0, 1]]);

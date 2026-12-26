@@ -34,6 +34,7 @@ export class DOMRect {
 }
 
 export function unionOf(rects: DOMRect[]): DOMRect {
+  if (rects.length === 1) return rects[0];
   // An empty fragment counts only when there is nothing else.
   const filled = rects.filter((r) => r.width || r.height);
   if (!filled.length) return rects[0] ?? new DOMRect();
