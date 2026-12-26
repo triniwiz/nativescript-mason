@@ -65,6 +65,8 @@ pub(crate) struct TreeInner {
     pub(crate) containing_block: SecondaryMap<Id, Id>,
     // Boxes laid out for a line, with what they leave to an outer containing block.
     pub(crate) inline_out_of_flow: SecondaryMap<Id, taffy::OofCandidates>,
+    // What a scroll container last snapped to on x and y, and the offsets there.
+    pub(crate) snapped: SecondaryMap<Id, [Option<(Id, f32)>; 2]>,
     // Transient float rectangles collected during pre-layout.
     // Keyed by the container Id (the block/inline container that holds floats).
     pub(crate) float_context: SecondaryMap<Id, Vec<FloatRect>>,
@@ -349,6 +351,7 @@ impl TreeInner {
             hoisted_children: Default::default(),
             containing_block: Default::default(),
             inline_out_of_flow: Default::default(),
+            snapped: Default::default(),
             use_rounding: false,
             inline_run_nesting: 0,
             inline_run_pending: Vec::new(),
@@ -379,6 +382,7 @@ impl TreeInner {
             hoisted_children: SecondaryMap::with_capacity(value),
             containing_block: Default::default(),
             inline_out_of_flow: Default::default(),
+            snapped: Default::default(),
             float_context: SecondaryMap::with_capacity(value),
             float_estimates: Vec::new(),
             use_rounding: false,

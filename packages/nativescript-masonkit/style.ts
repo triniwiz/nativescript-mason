@@ -3,6 +3,7 @@ import { layout as coreLayout } from '@nativescript/core/utils';
 import { cssUnits } from './units';
 import { displayDensity, masonLayout } from './display-density';
 import { isMasonView_, style_ } from './symbols';
+import { toCamelCase } from './css-shorthands';
 import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
@@ -51,12 +52,18 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 856,
+  STYLE_BUFFER_SIZE = 888,
 
   CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   DISPLAY_MODE_CONTENTS = 4, // display: contents
   OUTLINE_STYLE_AUTO = 1,
   OUTLINE_STYLE_NONE = 10, // written by the author; 0 is unset and keeps the focus ring
+  SCROLL_SNAP_X = 1,
+  SCROLL_SNAP_Y = 2,
+  SCROLL_SNAP_BOTH = 3,
+  SCROLL_SNAP_BLOCK = 4,
+  SCROLL_SNAP_INLINE = 5,
+  SCROLL_SNAP_MANDATORY = 16,
 
   DISPLAY = 0,
   POSITION = 1,
@@ -390,6 +397,17 @@ enum StyleKeys {
   OUTLINE_COLOR = 840, // u32 (840-843), the unset color follows the text
   OUTLINE_OFFSET = 844, // f32 (844-847)
   OUTLINE_STYLE = 848, // as BORDER_*_STYLE and OUTLINE_STYLE_*
+  SCROLL_SNAP_TYPE = 849, // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+  SCROLL_SNAP_ALIGN = 850, // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+  SCROLL_PADDING_PERCENT = 851, // bit per side (top, right, bottom, left): its value is a fraction
+  SCROLL_PADDING_TOP = 852, // f32 (852-855)
+  SCROLL_PADDING_RIGHT = 856, // f32 (856-859)
+  SCROLL_PADDING_BOTTOM = 860, // f32 (860-863)
+  SCROLL_PADDING_LEFT = 864, // f32 (864-867)
+  SCROLL_MARGIN_TOP = 868, // f32 (868-871)
+  SCROLL_MARGIN_RIGHT = 872, // f32 (872-875)
+  SCROLL_MARGIN_BOTTOM = 876, // f32 (876-879)
+  SCROLL_MARGIN_LEFT = 880, // f32 (880-883)
   // </style-keys:offsets>
 }
 
@@ -997,6 +1015,7 @@ class StateKeys {
   static readonly FIT_TOLERANCE = StateKeys.flag(87);
   static readonly ORDER = StateKeys.flag(88);
   static readonly OUTLINE = StateKeys.flag(89);
+  static readonly SCROLL_SNAP = StateKeys.flag(90);
   // </style-keys:state>
 
   static readonly DISPLAY_AND_MODE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE);
@@ -1156,6 +1175,19 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'outline-style': StyleWriteProperty.OutlineStyle,
   'outline-color': StyleWriteProperty.OutlineColor,
   'outline-offset': StyleWriteProperty.OutlineOffset,
+  'scroll-snap-type': StyleWriteProperty.ScrollSnapType,
+  'scroll-snap-align': StyleWriteProperty.ScrollSnapAlign,
+  'scroll-snap-stop': StyleWriteProperty.ScrollSnapStop,
+  'scroll-padding': StyleWriteProperty.ScrollPadding,
+  'scroll-padding-top': StyleWriteProperty.ScrollPaddingTop,
+  'scroll-padding-right': StyleWriteProperty.ScrollPaddingRight,
+  'scroll-padding-bottom': StyleWriteProperty.ScrollPaddingBottom,
+  'scroll-padding-left': StyleWriteProperty.ScrollPaddingLeft,
+  'scroll-margin': StyleWriteProperty.ScrollMargin,
+  'scroll-margin-top': StyleWriteProperty.ScrollMarginTop,
+  'scroll-margin-right': StyleWriteProperty.ScrollMarginRight,
+  'scroll-margin-bottom': StyleWriteProperty.ScrollMarginBottom,
+  'scroll-margin-left': StyleWriteProperty.ScrollMarginLeft,
 };
 
 const MATH_VALUE_KEYS: Partial<Record<StyleWriteProperty, StyleKeys>> = {
@@ -1216,6 +1248,19 @@ const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
   [StyleWriteProperty.OutlineStyle]: StateKeys.OUTLINE,
   [StyleWriteProperty.OutlineColor]: StateKeys.OUTLINE,
   [StyleWriteProperty.OutlineOffset]: StateKeys.OUTLINE,
+  [StyleWriteProperty.ScrollSnapType]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollSnapAlign]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollSnapStop]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPadding]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingTop]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingRight]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingBottom]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingLeft]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMargin]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginTop]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginRight]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginBottom]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginLeft]: StateKeys.SCROLL_SNAP,
 };
 
 /** Corners in CSS shorthand order. */
@@ -8041,6 +8086,40 @@ export class Style {
       transformOrigin: this.transformOrigin,
     };
   }
+}
+
+const SNAP_AXES = ['none', 'x', 'y', 'both', 'block', 'inline'];
+const SNAP_ALIGNS = ['none', 'start', 'center', 'end'];
+
+const SCROLL_SNAP_TEXT: Record<string, (view: DataView) => string> = {
+  'scroll-snap-type': (view) => {
+    const code = getUint8(view, StyleKeys.SCROLL_SNAP_TYPE);
+    return SNAP_AXES[code & 7] + (code & StyleKeys.SCROLL_SNAP_MANDATORY ? ' mandatory' : '');
+  },
+  'scroll-snap-align': (view) => {
+    const code = getUint8(view, StyleKeys.SCROLL_SNAP_ALIGN);
+    const [block, inline] = [SNAP_ALIGNS[code & 3], SNAP_ALIGNS[(code >> 2) & 3]];
+    return block === inline ? block : `${block} ${inline}`;
+  },
+  'scroll-snap-stop': (view) => (getUint8(view, StyleKeys.SCROLL_SNAP_ALIGN) & 0x10 ? 'always' : 'normal'),
+};
+(['top', 'right', 'bottom', 'left'] as const).forEach((side, i) => {
+  const length = (view: DataView, key: number) => `${+layout.toDeviceIndependentPixels(getFloat32(view, key)).toFixed(3)}px`;
+  SCROLL_SNAP_TEXT[`scroll-padding-${side}`] = (view) => (getUint8(view, StyleKeys.SCROLL_PADDING_PERCENT) & (1 << i) ? `${+(getFloat32(view, StyleKeys.SCROLL_PADDING_TOP + i * 4) * 100).toFixed(3)}%` : length(view, StyleKeys.SCROLL_PADDING_TOP + i * 4));
+  SCROLL_SNAP_TEXT[`scroll-margin-${side}`] = (view) => length(view, StyleKeys.SCROLL_MARGIN_TOP + i * 4);
+});
+
+for (const cssName of Object.keys(SCROLL_SNAP_TEXT)) {
+  Object.defineProperty(Style.prototype, toCamelCase(cssName), {
+    configurable: true,
+    get(this: Style) {
+      const view = this['style_view'];
+      return view ? SCROLL_SNAP_TEXT[cssName](view) : '';
+    },
+    set(this: Style, value: string | number) {
+      this['applyStyleWrite'](cssName, STYLE_WRITES[cssName], value);
+    },
+  });
 }
 
 {

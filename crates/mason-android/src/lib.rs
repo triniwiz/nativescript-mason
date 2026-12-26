@@ -211,6 +211,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeNodeComputeWithSizeAndLayoutInto",
                 "nativeNodeSetStretchRoot",
                 "nativeNodeSetDetails",
+                "nativeNodeSnapScroll",
+                "nativeNodeResnapScroll",
+                "nativeNodeScrollEdge",
             ];
 
             let native_helper_signatures = if ret >= ANDROID_O {
@@ -261,6 +264,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJFF[F)I",
                     "(JJZ)V",
                     "(JJIZ)V",
+                    "(JJFFFFFFZ)J",
+                    "(JJFFFF)J",
+                    "(JJI)F",
                 ]
             } else {
                 [
@@ -310,6 +316,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "!(JJFF[F)I",
                     "!(JJZ)V",
                     "!(JJIZ)V",
+                    "!(JJFFFFFFZ)J",
+                    "!(JJFFFF)J",
+                    "!(JJI)F",
                 ]
             };
 
@@ -364,6 +373,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
                     node::NodeNativeSetStretchRoot as *mut c_void,
                     node::NodeNativeSetDetails as *mut c_void,
+                    node::NodeNativeSnapScroll as *mut c_void,
+                    node::NodeNativeResnapScroll as *mut c_void,
+                    node::NodeNativeScrollEdge as *mut c_void,
                 ]
             } else {
                 [
@@ -413,6 +425,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
                     node::NodeNativeSetStretchRootNormal as *mut c_void,
                     node::NodeNativeSetDetailsNormal as *mut c_void,
+                    node::NodeNativeSnapScrollNormal as *mut c_void,
+                    node::NodeNativeResnapScrollNormal as *mut c_void,
+                    node::NodeNativeScrollEdgeNormal as *mut c_void,
                 ]
             };
 

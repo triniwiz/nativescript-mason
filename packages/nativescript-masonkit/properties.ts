@@ -3203,12 +3203,37 @@ const borderColorLogicalLonghands = logicalBoxGroup('sides', borderColorLonghand
 export const radiusLogicalLonghands = logicalBoxGroup('corners', radiusLonghands, ['border-start-start-radius', 'border-start-end-radius', 'border-end-end-radius', 'border-end-start-radius'], 0);
 export const overflowLogicalLonghands = logicalBoxGroup('axes', [overflowXProperty, overflowYProperty], ['overflow-inline', 'overflow-block'], 'visible');
 
+function scrollSnapLonghand(cssName: string) {
+  const property = new CssProperty<Style, string>({ name: toCamelCase(cssName), cssName });
+  property.register(Style);
+  return property;
+}
+const physicalSides = (prefix: string) => ['top', 'right', 'bottom', 'left'].map((side) => scrollSnapLonghand(`${prefix}-${side}`));
+const scrollPaddingLonghands = physicalSides('scroll-padding');
+const scrollMarginLonghands = physicalSides('scroll-margin');
+/** Written to the element's style as they are, in setNative (common.ts). */
+export const scrollSnapLonghands = [...['scroll-snap-type', 'scroll-snap-align', 'scroll-snap-stop'].map(scrollSnapLonghand), ...scrollPaddingLonghands, ...scrollMarginLonghands];
+const scrollPaddingLogicalLonghands = logicalBoxGroup('sides', scrollPaddingLonghands, sideNames('scroll-padding', ''), 'auto') as unknown as Sides;
+const scrollMarginLogicalLonghands = logicalBoxGroup('sides', scrollMarginLonghands, sideNames('scroll-margin', ''), 0) as unknown as Sides;
+
+const scrollSideShorthands: MasonShorthand[] = [
+  { cssName: 'scroll-padding', longhands: scrollPaddingLonghands, split: splitMargin },
+  { cssName: 'scroll-margin', longhands: scrollMarginLonghands, split: splitPadding },
+];
+for (const entry of scrollSideShorthands) {
+  masonShorthandProperty(entry, function (this: Style) {
+    return entry.longhands.map((longhand) => cssText((this as never)[longhand.name])).join(' ');
+  }).register(Style);
+}
+
 const borderSideLonghands = (i: number) => [borderWidthLogicalLonghands[i], borderStyleLogicalLonghands[i], borderColorLogicalLonghands[i]];
 
 const logicalShorthands: MasonShorthand[] = [
   ...logicalSides('margin', '', marginLogicalLonghands, splitMarginStartEnd),
   ...logicalSides('padding', '', paddingLogicalLonghands, splitPaddingStartEnd),
   ...logicalSides('inset', '', insetLogicalLonghands, splitInsetStartEnd),
+  ...logicalSides('scroll-padding', '', scrollPaddingLogicalLonghands, splitMarginStartEnd),
+  ...logicalSides('scroll-margin', '', scrollMarginLogicalLonghands, splitPaddingStartEnd),
   ...logicalSides('border', '-width', borderWidthLogicalLonghands, splitBorderWidthStartEnd),
   ...logicalSides('border', '-style', borderStyleLogicalLonghands, splitBorderStyleStartEnd),
   ...logicalSides('border', '-color', borderColorLogicalLonghands, splitBorderColorStartEnd),
@@ -3226,4 +3251,4 @@ for (const entry of logicalShorthands) {
   }).register(Style);
 }
 
-export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, gridTemplateShorthand, gridShorthand, flexFlowShorthand, flexShorthand, outlineShorthand];
+export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, gridTemplateShorthand, gridShorthand, flexFlowShorthand, flexShorthand, outlineShorthand, ...scrollSideShorthands];

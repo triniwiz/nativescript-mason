@@ -657,6 +657,8 @@ declare class NSObject implements NSObjectProtocol {
 
 	readonly mason_scrollLeft: number;
 
+	mason_scrollRelative(x: number, y: number, smooth: boolean): void;
+
 	mason_scrollTo(x: number, y: number, smooth: boolean): void;
 
 	readonly mason_scrollTop: number;

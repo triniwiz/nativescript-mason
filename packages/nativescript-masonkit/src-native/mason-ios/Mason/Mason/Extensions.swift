@@ -566,6 +566,12 @@ func setInnerHTML<T: MasonElement>(_ element: T,_ value: String) {
     MasonWebScroll.scrollTo(element, CGFloat(x), CGFloat(y), smooth: smooth)
   }
 
+  /// A `scrollBy`, given where it ends: it snaps in its own direction.
+  @objc public func mason_scrollRelative(_ x: Double, _ y: Double, _ smooth: Bool) {
+    guard let element = self as? MasonElement else { return }
+    MasonWebScroll.scrollTo(element, CGFloat(x), CGFloat(y), smooth: smooth, relative: true)
+  }
+
   /// `block`/`inline`: 0 start, 1 center, 2 end, 3 nearest.
   @objc public func mason_scrollIntoView(_ block: Int, _ inline: Int, _ smooth: Bool) {
     guard let element = self as? MasonElement else { return }

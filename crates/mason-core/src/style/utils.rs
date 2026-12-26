@@ -21,6 +21,12 @@ pub const CALC_TYPE: i8 = 10;            // calc() mixing % with a length: VALUE
 pub const DISPLAY_MODE_CONTENTS: i8 = 4; // display: contents
 pub const OUTLINE_STYLE_AUTO: i8 = 1;
 pub const OUTLINE_STYLE_NONE: i8 = 10; // written by the author; 0 is unset and keeps the focus ring
+pub const SCROLL_SNAP_X: i8 = 1;
+pub const SCROLL_SNAP_Y: i8 = 2;
+pub const SCROLL_SNAP_BOTH: i8 = 3;
+pub const SCROLL_SNAP_BLOCK: i8 = 4;
+pub const SCROLL_SNAP_INLINE: i8 = 5;
+pub const SCROLL_SNAP_MANDATORY: i8 = 16;
 // </style-keys:codes>
 
 /// A percentage and a length packed into a calc handle. Taffy keeps its tag in the low 3 bits, so

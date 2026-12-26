@@ -1570,3 +1570,92 @@ pub extern "C" fn mason_node_set_apple_node(
         mason.set_apple_data(node_id.id(), apple_node);
     }
 }
+
+/// Where the scroll container `node` comes to rest for a scroll from `from` to `to`, written to
+/// `out` (x, y). False when it doesn't snap. `directional` is a fling or a relative scroll; `port`
+/// is the scrollport's width and height when another view scrolls the container, else null.
+#[no_mangle]
+pub extern "C" fn mason_node_snap_scroll(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    max_x: f32,
+    max_y: f32,
+    directional: bool,
+    port: *const f32,
+    out: *mut f32,
+) -> bool {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let scroll = mason_core::SnapScroll {
+            from: (from_x, from_y),
+            to: (to_x, to_y),
+            max: (max_x, max_y),
+            directional,
+            port: port_of(port),
+        };
+        write_offset((*mason).0.snap_scroll((*node).0.id(), scroll), out)
+    }
+}
+
+/// The offset of the scroll container `node` after a layout: what it snapped to stays snapped.
+#[no_mangle]
+pub extern "C" fn mason_node_resnap_scroll(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    x: f32,
+    y: f32,
+    max_x: f32,
+    max_y: f32,
+    port: *const f32,
+    out: *mut f32,
+) -> bool {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let at = (*mason)
+            .0
+            .resnap_scroll((*node).0.id(), (x, y), (max_x, max_y), port_of(port));
+        write_offset(at, out)
+    }
+}
+
+unsafe fn port_of(port: *const f32) -> Option<(f32, f32)> {
+    (!port.is_null()).then(|| (*port, *port.add(1)))
+}
+
+unsafe fn write_offset(at: Option<(f32, f32)>, out: *mut f32) -> bool {
+    let Some((x, y)) = at else { return false };
+    *out = x;
+    *out.add(1) = y;
+    true
+}
+
+/// `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
+#[no_mangle]
+pub extern "C" fn mason_node_scroll_edges(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    margin: bool,
+    port: *const f32,
+    out: *mut f32,
+) {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return;
+    }
+    unsafe {
+        let (mason, id) = (&(*mason).0, (*node).0.id());
+        let edges = if margin {
+            mason.scroll_margin(id)
+        } else {
+            mason.scroll_padding(id, port_of(port))
+        };
+        std::ptr::copy_nonoverlapping(edges.as_ptr(), out, 4);
+    }
+}

@@ -1363,6 +1363,7 @@ pub(crate) fn remove_unreferenced_subtree(
         tree.parents.remove(id);
         tree.hoisted_children.remove(id);
         tree.inline_out_of_flow.remove(id);
+        tree.snapped.remove(id);
         tree.float_context.remove(id);
         node_data.remove(id);
         tree.structure_dirty = true;

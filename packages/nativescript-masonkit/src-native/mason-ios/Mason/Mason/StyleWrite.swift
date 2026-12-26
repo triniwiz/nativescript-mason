@@ -57,5 +57,18 @@ public enum StyleWrite {
     public static let OUTLINE_STYLE: UInt8 = 52
     public static let OUTLINE_COLOR: UInt8 = 53
     public static let OUTLINE_OFFSET: UInt8 = 54
+    public static let SCROLL_SNAP_TYPE: UInt8 = 55
+    public static let SCROLL_SNAP_ALIGN: UInt8 = 56
+    public static let SCROLL_SNAP_STOP: UInt8 = 57
+    public static let SCROLL_PADDING: UInt8 = 58
+    public static let SCROLL_PADDING_TOP: UInt8 = 59
+    public static let SCROLL_PADDING_RIGHT: UInt8 = 60
+    public static let SCROLL_PADDING_BOTTOM: UInt8 = 61
+    public static let SCROLL_PADDING_LEFT: UInt8 = 62
+    public static let SCROLL_MARGIN: UInt8 = 63
+    public static let SCROLL_MARGIN_TOP: UInt8 = 64
+    public static let SCROLL_MARGIN_RIGHT: UInt8 = 65
+    public static let SCROLL_MARGIN_BOTTOM: UInt8 = 66
+    public static let SCROLL_MARGIN_LEFT: UInt8 = 67
   }
 }

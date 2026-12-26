@@ -109,6 +109,18 @@ public class NativeHelpers {
   @CriticalNative
   static native void nativeNodeSetDetails(long mason, long node, int role, boolean open);
 
+  // Scroll offsets come back as the x and y float bits, NaN without scroll snap.
+  @CriticalNative
+  static native long nativeNodeSnapScroll(
+    long mason, long node, float fromX, float fromY, float toX, float toY, float maxX, float maxY, boolean directional);
+
+  @CriticalNative
+  static native long nativeNodeResnapScroll(long mason, long node, float x, float y, float maxX, float maxY);
+
+  // scroll-padding for edges 0 to 3 (top, right, bottom, left), scroll-margin for 4 to 7.
+  @CriticalNative
+  static native float nativeNodeScrollEdge(long mason, long node, int edge);
+
   @CriticalNative
   static native void nativeNodeSetStretchRoot(long mason, long node, boolean value);
 

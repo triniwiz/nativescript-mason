@@ -70,6 +70,10 @@ mod imp {
         pub listeners: RefCell<Listeners>,
         pub list_ordered: Cell<bool>,
         pub scroll: RefCell<Option<crate::scroll::ScrollState>>,
+        /// The number of the last scroll animation, and whether it runs.
+        pub motion: Cell<(u32, bool)>,
+        /// Counts the steps that put off settling on a snap position, and whether one still does.
+        pub idle: Cell<(u32, bool)>,
         /// Size of the last allocation, and whether a `mason:layout` is queued for it.
         pub allocated: Cell<(i32, i32)>,
         pub layout_pending: Cell<bool>,
@@ -323,6 +327,22 @@ impl Element {
 
     pub fn input_state_mut(&self) -> std::cell::RefMut<'_, Option<InputState>> {
         self.imp().input.borrow_mut()
+    }
+
+    pub fn motion(&self) -> (u32, bool) {
+        self.imp().motion.get()
+    }
+
+    pub fn set_motion(&self, turn: u32, running: bool) {
+        self.imp().motion.set((turn, running));
+    }
+
+    pub fn idle(&self) -> (u32, bool) {
+        self.imp().idle.get()
+    }
+
+    pub fn set_idle(&self, turn: u32, waiting: bool) {
+        self.imp().idle.set((turn, waiting));
     }
 
     pub fn scroll_state(&self) -> std::cell::Ref<'_, Option<crate::scroll::ScrollState>> {
@@ -651,6 +671,9 @@ impl Element {
             return;
         }
         crate::scroll::sync(self);
+        if crate::scroll::window_of(self).is_some() {
+            crate::scroll::snap_after_layout(self);
+        }
         let (ox, oy) = crate::scroll::offset(self);
         if let Some(s) = self.scroll_state().as_ref() {
             s.moved.set(false);

@@ -353,12 +353,29 @@ OUTLINE_WIDTH                        f32
 OUTLINE_COLOR                        u32     # the unset color follows the text
 OUTLINE_OFFSET                       f32
 OUTLINE_STYLE                        u8      # as BORDER_*_STYLE and OUTLINE_STYLE_*
+SCROLL_SNAP_TYPE                     u8      # SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+SCROLL_SNAP_ALIGN                    u8      # block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+SCROLL_PADDING_PERCENT               u8      # bit per side (top, right, bottom, left): its value is a fraction
+SCROLL_PADDING_TOP                   f32
+SCROLL_PADDING_RIGHT                 f32
+SCROLL_PADDING_BOTTOM                f32
+SCROLL_PADDING_LEFT                  f32
+SCROLL_MARGIN_TOP                    f32
+SCROLL_MARGIN_RIGHT                  f32
+SCROLL_MARGIN_BOTTOM                 f32
+SCROLL_MARGIN_LEFT                   f32
 
 [codes]
 CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
 DISPLAY_MODE_CONTENTS                i8     4   # display: contents
 OUTLINE_STYLE_AUTO                   i8     1
 OUTLINE_STYLE_NONE                   i8     10  # written by the author; 0 is unset and keeps the focus ring
+SCROLL_SNAP_X                        i8     1
+SCROLL_SNAP_Y                        i8     2
+SCROLL_SNAP_BOTH                     i8     3
+SCROLL_SNAP_BLOCK                    i8     4
+SCROLL_SNAP_INLINE                   i8     5
+SCROLL_SNAP_MANDATORY                i8     16
 
 [state]
 DISPLAY
@@ -451,3 +468,4 @@ GRID_LANES_DIRECTION
 FIT_TOLERANCE
 ORDER
 OUTLINE
+SCROLL_SNAP

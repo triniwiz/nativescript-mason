@@ -57,4 +57,17 @@ pub mod property {
     pub const OUTLINE_STYLE: u8 = 52;
     pub const OUTLINE_COLOR: u8 = 53;
     pub const OUTLINE_OFFSET: u8 = 54;
+    pub const SCROLL_SNAP_TYPE: u8 = 55;
+    pub const SCROLL_SNAP_ALIGN: u8 = 56;
+    pub const SCROLL_SNAP_STOP: u8 = 57;
+    pub const SCROLL_PADDING: u8 = 58;
+    pub const SCROLL_PADDING_TOP: u8 = 59;
+    pub const SCROLL_PADDING_RIGHT: u8 = 60;
+    pub const SCROLL_PADDING_BOTTOM: u8 = 61;
+    pub const SCROLL_PADDING_LEFT: u8 = 62;
+    pub const SCROLL_MARGIN: u8 = 63;
+    pub const SCROLL_MARGIN_TOP: u8 = 64;
+    pub const SCROLL_MARGIN_RIGHT: u8 = 65;
+    pub const SCROLL_MARGIN_BOTTOM: u8 = 66;
+    pub const SCROLL_MARGIN_LEFT: u8 = 67;
 }

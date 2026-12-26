@@ -834,6 +834,10 @@ export class Mason {
     if (isElement(element)) mason_gtk_scroll_to(element, left, top, !!smooth);
   }
 
+  ScrollRelative(element: Element, left: number, top: number, smooth: boolean) {
+    if (isElement(element)) mason_gtk_scroll_relative(element, left, top, !!smooth);
+  }
+
   ScrollIntoView(element: Element, block: number, inline: number, smooth: boolean) {
     if (isElement(element)) mason_gtk_scroll_into_view(element, block, inline, !!smooth);
   }

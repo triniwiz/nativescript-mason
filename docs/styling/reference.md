@@ -87,6 +87,9 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `cursor` | Any CSS keyword; of a list with images, the keyword at the end | yes | Windows, Linux and Mac Catalyst. Systems without a cursor for a keyword show the nearest one or the arrow. Links with an `href` show a hand |
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | no | `fixed` and `sticky` don't stay in place while scrolling on Linux | [Positioning](/styling/positioning) |
 | `scrollbar-width` | a number | no | A width, not the CSS `auto`/`thin`/`none` keywords | [Scrolling](/guide/scrolling) |
+| `scroll-snap-type` | `none`, or `x`/`y`/`block`/`inline`/`both` with `mandatory`/`proximity` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |
+| `scroll-snap-align`, `scroll-snap-stop` | `none`/`start`/`center`/`end`, one or two values; `normal`/`always` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |
+| `scroll-padding`, `scroll-margin` | shorthands, sides and logical sides; lengths, plus percentages for the padding | no | `scrollIntoView` keeps clear of them too | [Scroll snap](/guide/scrolling#scroll-snap) |
 | `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` | yes | | [Typography](/styling/typography#text-align) |
 | `text-decoration`, `text-decoration-line`, `text-decoration-style`, `text-decoration-color`, `text-decoration-thickness` | full CSS values, including `overline` and `wavy` | no | | [Typography](/styling/typography#text-decoration) |
 | `text-indent` | length, percentage | yes | | [Typography](/styling/typography#text-indent) |

@@ -443,6 +443,7 @@ class Scroll @JvmOverloads constructor(
       fromEnd >= 0 -> scrollTo(maxScrollX - fromEnd, scrollY)
       else -> scrollTo(scrollX, scrollY)
     }
+    snapAfterLayout()
   }
 
   override fun generateDefaultLayoutParams(): LayoutParams {

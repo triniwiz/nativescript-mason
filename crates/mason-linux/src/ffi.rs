@@ -152,6 +152,9 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
     scrolled.vadjustment().connect_value_changed(move |_| {
         if let Some(content) = weak.upgrade() {
             content.queue_draw();
+            if let Some(el) = content.downcast_ref::<Element>().filter(|el| !el.motion().1) {
+                crate::scroll::settle_when_idle(el);
+            }
         }
     });
     scrolled.upcast::<gtk::Widget>().into_glib_ptr()
@@ -590,9 +593,7 @@ pub unsafe extern "C" fn mason_gtk_offset_box(el: W, ancestor: W) -> *const c_ch
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let Some(el) = element(el) else { return 0.0 };
-    if which > 1 {
-        el.flush_layout();
-    }
+    el.flush_layout();
     if crate::scroll::active(&el) {
         let (x, y) = crate::scroll::offset(&el);
         let (cw, ch) = crate::scroll::client_size(&el);
@@ -624,26 +625,31 @@ pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
 
 /// NaN keeps an axis.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_scroll_to(el: W, left: f64, top: f64, _smooth: bool) {
+pub unsafe extern "C" fn mason_gtk_scroll_to(el: W, left: f64, top: f64, smooth: bool) {
     let Some(el) = element(el) else { return };
-    if crate::scroll::active(&el) {
-        crate::scroll::scroll_to(&el, left, top);
-        return;
-    }
-    let Some(s) = scroller_of(&el) else { return };
-    if !left.is_nan() {
-        s.hadjustment().set_value(left);
-    }
-    if !top.is_nan() {
-        s.vadjustment().set_value(top);
+    scroll_element(&el, left, top, smooth, false);
+}
+
+/// A `scrollBy`, given where it ends: it snaps in its own direction.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_scroll_relative(el: W, left: f64, top: f64, smooth: bool) {
+    let Some(el) = element(el) else { return };
+    scroll_element(&el, left, top, smooth, true);
+}
+
+fn scroll_element(el: &Element, left: f64, top: f64, smooth: bool, relative: bool) {
+    if crate::scroll::active(el) || crate::scroll::window_of(el).is_some() {
+        el.flush_layout();
+        crate::scroll::web_scroll_to(el, left, top, smooth, relative);
     }
 }
 
 /// block / inline: 0 start, 1 center, 2 end, 3 nearest.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_scroll_into_view(el: W, block: i32, inline: i32, _smooth: bool) {
+pub unsafe extern "C" fn mason_gtk_scroll_into_view(el: W, block: i32, inline: i32, smooth: bool) {
     let Some(el) = element(el) else { return };
-    crate::scroll::into_view(&el, block, inline);
+    el.flush_layout();
+    crate::scroll::into_view(&el, block, inline, smooth);
 }
 
 #[no_mangle]

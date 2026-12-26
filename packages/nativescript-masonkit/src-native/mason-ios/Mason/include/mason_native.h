@@ -382,6 +382,14 @@ void mason_node_set_pseudo_states(struct CMason *mason, struct CMasonNode *node,
  */
 void mason_node_set_details(struct CMason *mason, struct CMasonNode *node, uint8_t role, bool open);
 
+bool mason_node_snap_scroll(struct CMason *mason, struct CMasonNode *node, float from_x, float from_y, float to_x, float to_y,
+                            float max_x, float max_y, bool directional, const float *port, float *out);
+
+bool mason_node_resnap_scroll(struct CMason *mason, struct CMasonNode *node, float x, float y, float max_x, float max_y,
+                              const float *port, float *out);
+
+void mason_node_scroll_edges(struct CMason *mason, struct CMasonNode *node, bool margin, const float *port, float *out);
+
 uint16_t mason_node_get_pseudo_states(struct CMason *mason, struct CMasonNode *node);
 
 bool mason_node_has_pseudo_state(struct CMason *mason, struct CMasonNode *node, uint16_t flag);

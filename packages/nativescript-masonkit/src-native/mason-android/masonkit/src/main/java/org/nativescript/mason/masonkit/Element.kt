@@ -1332,6 +1332,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
               )
               view.layout(x, y, right, bottom)
             }
+            view.snapAfterLayout()
 
           } else if (view is Input) {
             if (!skipMeasureAndLayout) {

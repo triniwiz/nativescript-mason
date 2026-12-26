@@ -5,12 +5,18 @@
 // Byte offsets into the shared style buffer.
 namespace mason_style_keys
 {
-    inline constexpr uint32_t kStyleBufferSize = 856;
+    inline constexpr uint32_t kStyleBufferSize = 888;
 
     inline constexpr int8_t kCalcType = 10; // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
     inline constexpr int8_t kDisplayModeContents = 4; // display: contents
     inline constexpr int8_t kOutlineStyleAuto = 1;
     inline constexpr int8_t kOutlineStyleNone = 10; // written by the author; 0 is unset and keeps the focus ring
+    inline constexpr int8_t kScrollSnapX = 1;
+    inline constexpr int8_t kScrollSnapY = 2;
+    inline constexpr int8_t kScrollSnapBoth = 3;
+    inline constexpr int8_t kScrollSnapBlock = 4;
+    inline constexpr int8_t kScrollSnapInline = 5;
+    inline constexpr int8_t kScrollSnapMandatory = 16;
 
     inline constexpr uint32_t kDisplay = 0;
     inline constexpr uint32_t kPosition = 1;
@@ -344,6 +350,17 @@ namespace mason_style_keys
     inline constexpr uint32_t kOutlineColor = 840; // u32 (840-843), the unset color follows the text
     inline constexpr uint32_t kOutlineOffset = 844; // f32 (844-847)
     inline constexpr uint32_t kOutlineStyle = 848; // as BORDER_*_STYLE and OUTLINE_STYLE_*
+    inline constexpr uint32_t kScrollSnapType = 849; // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+    inline constexpr uint32_t kScrollSnapAlign = 850; // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+    inline constexpr uint32_t kScrollPaddingPercent = 851; // bit per side (top, right, bottom, left): its value is a fraction
+    inline constexpr uint32_t kScrollPaddingTop = 852; // f32 (852-855)
+    inline constexpr uint32_t kScrollPaddingRight = 856; // f32 (856-859)
+    inline constexpr uint32_t kScrollPaddingBottom = 860; // f32 (860-863)
+    inline constexpr uint32_t kScrollPaddingLeft = 864; // f32 (864-867)
+    inline constexpr uint32_t kScrollMarginTop = 868; // f32 (868-871)
+    inline constexpr uint32_t kScrollMarginRight = 872; // f32 (872-875)
+    inline constexpr uint32_t kScrollMarginBottom = 876; // f32 (876-879)
+    inline constexpr uint32_t kScrollMarginLeft = 880; // f32 (880-883)
 }
 
 // Bit numbers of the 128-bit style dirty mask.
@@ -439,4 +456,5 @@ namespace mason_state_keys
     inline constexpr uint32_t kFitTolerance = 87;
     inline constexpr uint32_t kOrder = 88;
     inline constexpr uint32_t kOutline = 89;
+    inline constexpr uint32_t kScrollSnap = 90;
 }

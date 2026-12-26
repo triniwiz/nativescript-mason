@@ -40,12 +40,18 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 856
+  public static let STYLE_BUFFER_SIZE = 888
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
   public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents
   public static let OUTLINE_STYLE_AUTO: Int8 = 1
   public static let OUTLINE_STYLE_NONE: Int8 = 10 // written by the author; 0 is unset and keeps the focus ring
+  public static let SCROLL_SNAP_X: Int8 = 1
+  public static let SCROLL_SNAP_Y: Int8 = 2
+  public static let SCROLL_SNAP_BOTH: Int8 = 3
+  public static let SCROLL_SNAP_BLOCK: Int8 = 4
+  public static let SCROLL_SNAP_INLINE: Int8 = 5
+  public static let SCROLL_SNAP_MANDATORY: Int8 = 16
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -379,6 +385,17 @@ public struct StyleKeys {
   public static let OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
   public static let OUTLINE_OFFSET = 844 // f32 (844-847)
   public static let OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
+  public static let SCROLL_SNAP_TYPE = 849 // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+  public static let SCROLL_SNAP_ALIGN = 850 // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+  public static let SCROLL_PADDING_PERCENT = 851 // bit per side (top, right, bottom, left): its value is a fraction
+  public static let SCROLL_PADDING_TOP = 852 // f32 (852-855)
+  public static let SCROLL_PADDING_RIGHT = 856 // f32 (856-859)
+  public static let SCROLL_PADDING_BOTTOM = 860 // f32 (860-863)
+  public static let SCROLL_PADDING_LEFT = 864 // f32 (864-867)
+  public static let SCROLL_MARGIN_TOP = 868 // f32 (868-871)
+  public static let SCROLL_MARGIN_RIGHT = 872 // f32 (872-875)
+  public static let SCROLL_MARGIN_BOTTOM = 876 // f32 (876-879)
+  public static let SCROLL_MARGIN_LEFT = 880 // f32 (880-883)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -525,6 +542,7 @@ public struct StateKeys: Equatable {
   public static let fitTolerance = StateKeys(87)
   public static let order = StateKeys(88)
   public static let outline = StateKeys(89)
+  public static let scrollSnap = StateKeys(90)
   // </style-keys:state>
 
   /// Union of all text-relevant keys that may differ in a pseudo buffer.
@@ -3257,6 +3275,7 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP: setOrAppendState(.gap); return true
     case StyleWrite.Property.FLEX_BASIS: setOrAppendState(.flexBasis); return true
     case StyleWrite.Property.OUTLINE...StyleWrite.Property.OUTLINE_OFFSET: outlineChanged(); return true
+    case StyleWrite.Property.SCROLL_SNAP_TYPE...StyleWrite.Property.SCROLL_MARGIN_LEFT: setOrAppendState(.scrollSnap); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius

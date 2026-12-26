@@ -2,16 +2,24 @@
 //! touchpad (kinetic) and touch-drag input and overlay indicators.
 
 use crate::element::Element;
+use crate::engine::mason;
 use crate::events::{self, EventInit};
 use crate::paint::BoxGeometry;
 use gtk::prelude::*;
 use gtk::{glib, graphene, gsk};
 use mason_core::style::StyleKeys;
+use mason_core::SnapScroll;
 use std::cell::Cell;
 
 const SCROLL: u8 = 2;
 const AUTO: u8 = 4;
 const INDICATOR_MS: i64 = 900;
+/// A wheel has no end of its own: this long without a step is one.
+const WHEEL_IDLE_MS: u64 = 150;
+const SMOOTH_SECONDS: f64 = 0.3;
+/// Exponential friction, per second.
+const FRICTION: f64 = 4.0;
+const MIN_FLING: f64 = 50.0;
 
 pub struct ScrollState {
     x: Cell<f64>,
@@ -23,7 +31,17 @@ pub struct ScrollState {
     velocity: Cell<(f64, f64)>,
     ticking: Cell<bool>,
     drag_origin: Cell<(f64, f64)>,
+    drag_speed: Cell<DragSpeed>,
+    /// A touchpad gesture is under way; a wheel never is.
+    gesture: Cell<bool>,
     controllers: Vec<gtk::EventController>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct DragSpeed {
+    at: (f64, f64),
+    time: i64,
+    velocity: (f64, f64),
 }
 
 /// Axes the element scrolls: (horizontal, vertical). A `<scroll>` content element scrolls through
@@ -76,6 +94,7 @@ pub fn sync(el: &Element) {
                 s.x.set(s.x.get().clamp(0.0, mx));
                 s.y.set(s.y.get().clamp(0.0, my));
             }
+            snap_after_layout(el);
         }
         return;
     }
@@ -99,8 +118,11 @@ pub fn sync(el: &Element) {
         velocity: Cell::new((0.0, 0.0)),
         ticking: Cell::new(false),
         drag_origin: Cell::new((0.0, 0.0)),
+        drag_speed: Cell::default(),
+        gesture: Cell::new(false),
         controllers,
     });
+    snap_after_layout(el);
 }
 
 /// Moves the content; returns whether it moved. NaN keeps an axis.
@@ -160,8 +182,243 @@ pub fn scroll_by(el: &Element, dx: f64, dy: f64) -> bool {
     scroll_to(el, x as f64 + dx, y as f64 + dy)
 }
 
+/// The GtkScrolledWindow that scrolls a `<scroll>`'s content element.
+pub fn window_of(el: &Element) -> Option<gtk::ScrolledWindow> {
+    el.parent()
+        .and_downcast::<gtk::Viewport>()?
+        .parent()
+        .and_downcast()
+}
+
+/// Offset, largest offset and scrollport of the element, or of the window that scrolls it.
+fn range(el: &Element) -> ((f64, f64), (f64, f64), Option<(f32, f32)>) {
+    if let Some(w) = window_of(el) {
+        let (h, v) = (w.hadjustment(), w.vadjustment());
+        let max = |a: &gtk::Adjustment| (a.upper() - a.page_size()).max(0.0);
+        return (
+            (h.value(), v.value()),
+            (max(&h), max(&v)),
+            Some((h.page_size() as f32, v.page_size() as f32)),
+        );
+    }
+    let (x, y) = offset(el);
+    ((x as f64, y as f64), max_offset(el), None)
+}
+
+fn move_to(el: &Element, x: f64, y: f64) {
+    match window_of(el) {
+        Some(w) => {
+            w.hadjustment().set_value(x);
+            w.vadjustment().set_value(y);
+        }
+        None => {
+            scroll_to(el, x, y);
+        }
+    }
+}
+
+fn snaps(el: &Element) -> bool {
+    el.style().u8(StyleKeys::SCROLL_SNAP_TYPE) != 0
+}
+
+/// Where a scroll to `to` comes to rest; none when the element doesn't snap.
+fn rest(el: &Element, to: (f64, f64), directional: bool) -> Option<(f64, f64)> {
+    if !snaps(el) {
+        return None;
+    }
+    let (from, max, port) = range(el);
+    let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
+    let scroll = SnapScroll {
+        from: f(from),
+        to: f(to),
+        max: f(max),
+        directional,
+        port,
+    };
+    mason()
+        .snap_scroll(el.node().id(), scroll)
+        .map(|(x, y)| (x as f64, y as f64))
+}
+
+/// `scrollTo`, and `scrollBy` when `relative`. NaN keeps an axis.
+pub fn web_scroll_to(el: &Element, x: f64, y: f64, smooth: bool, relative: bool) {
+    stop_kinetic(el);
+    stop_motion(el);
+    let (at, max, _) = range(el);
+    let to = (
+        if x.is_nan() { at.0 } else { x },
+        if y.is_nan() { at.1 } else { y },
+    );
+    let (x, y) = rest(el, to, relative)
+        .unwrap_or((to.0.clamp(0.0, max.0), to.1.clamp(0.0, max.1)));
+    if smooth && el.is_mapped() {
+        animate(el, (x, y), None);
+    } else {
+        move_to(el, x, y);
+    }
+}
+
+/// A gesture or a fling is moving the element.
+fn held(el: &Element) -> bool {
+    el.scroll_state()
+        .as_ref()
+        .is_some_and(|s| s.gesture.get() || s.velocity.get() != (0.0, 0.0))
+}
+
+/// Goes to the snap position the user's scroll ended near.
+pub fn settle(el: &Element) {
+    let (at, _, _) = range(el);
+    if el.motion().1 {
+        return;
+    }
+    if let Some(to) = rest(el, at, false) {
+        spring_to(el, to, (0.0, 0.0));
+    }
+}
+
+/// Settles once no wheel step, touchpad gesture or fling has moved the element for a moment.
+pub fn settle_when_idle(el: &Element) {
+    if !snaps(el) {
+        return;
+    }
+    let turn = el.idle().0.wrapping_add(1);
+    el.set_idle(turn, true);
+    let weak = el.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(WHEEL_IDLE_MS), move || {
+        let Some(el) = weak.upgrade().filter(|el| el.idle().0 == turn) else {
+            return;
+        };
+        el.set_idle(turn, false);
+        if !held(&el) {
+            settle(&el);
+        }
+    });
+}
+
+/// Ends a fling on a snap position; one that already does, or doesn't snap, keeps its own motion.
+fn snap_fling(el: &Element, vx: f64, vy: f64) -> bool {
+    let (at, max, _) = range(el);
+    let end = (at.0 + vx / FRICTION, at.1 + vy / FRICTION);
+    let Some(to) = rest(el, end, vx.hypot(vy) > MIN_FLING) else {
+        return false;
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+    if near(to.0, end.0.clamp(0.0, max.0)) && near(to.1, end.1.clamp(0.0, max.1)) {
+        return false;
+    }
+    spring_to(el, to, (vx, vy));
+    true
+}
+
+/// Keeps what the element was snapped to snapped after a layout.
+pub fn snap_after_layout(el: &Element) {
+    if !snaps(el) || el.motion().1 || el.idle().1 || held(el) {
+        return;
+    }
+    let (at, max, port) = range(el);
+    let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
+    let Some((x, y)) = mason().resnap_scroll(el.node().id(), f(at), f(max), port) else {
+        return;
+    };
+    if (x as f64 - at.0).abs() < 0.01 && (y as f64 - at.1).abs() < 0.01 {
+        return;
+    }
+    if let Some(s) = el.scroll_state().as_ref() {
+        s.x.set(x as f64);
+        s.y.set(y as f64);
+        return;
+    }
+    // the window's own allocation is still running
+    let weak = el.downgrade();
+    glib::idle_add_local_once(move || {
+        if let Some(el) = weak.upgrade().filter(|el| !el.motion().1 && !el.idle().1) {
+            move_to(&el, x as f64, y as f64);
+        }
+    });
+}
+
+/// A critically damped spring that carries on at the speed the finger left off.
+#[derive(Clone, Copy)]
+struct Spring {
+    frequency: f64,
+    speed: f64,
+    seconds: f64,
+}
+
+impl Spring {
+    fn new(distance: f64, velocity: f64) -> Self {
+        let speed = velocity.max(0.0) / distance;
+        let frequency = (1.5 * speed).max((4000.0 / distance).clamp(3.0, 12.0));
+        Self {
+            frequency,
+            speed,
+            seconds: ((distance * 2.0 + 1.0).ln() + 2.0) / frequency,
+        }
+    }
+
+    fn at(&self, t: f64) -> f64 {
+        1.0 - (1.0 + (self.frequency - self.speed) * t) * (-self.frequency * t).exp()
+    }
+}
+
+fn spring_to(el: &Element, to: (f64, f64), velocity: (f64, f64)) {
+    let (at, _, _) = range(el);
+    let (dx, dy) = (to.0 - at.0, to.1 - at.1);
+    let (distance, v) = if dx.abs() > dy.abs() {
+        (dx, velocity.0)
+    } else {
+        (dy, velocity.1)
+    };
+    stop_kinetic(el);
+    if distance.abs() > 0.01 {
+        animate(el, to, Some(Spring::new(distance.abs(), v * distance.signum())));
+    }
+}
+
+fn stop_motion(el: &Element) {
+    el.set_motion(el.motion().0.wrapping_add(1), false);
+}
+
+/// Moves to `to` over the next frames, until another motion or the user takes over.
+fn animate(el: &Element, to: (f64, f64), spring: Option<Spring>) {
+    let turn = el.motion().0.wrapping_add(1);
+    el.set_motion(turn, true);
+    let (from, _, _) = range(el);
+    let start = Cell::new(0i64);
+    el.add_tick_callback(move |widget, clock| {
+        let Some(el) = widget
+            .downcast_ref::<Element>()
+            .filter(|el| el.motion() == (turn, true))
+        else {
+            return glib::ControlFlow::Break;
+        };
+        let now = clock.frame_time();
+        if start.get() == 0 {
+            start.set(now);
+        }
+        let t = (now - start.get()) as f64 / 1_000_000.0;
+        let seconds = spring.map_or(SMOOTH_SECONDS, |s| s.seconds);
+        let done = t >= seconds;
+        let k = match spring {
+            _ if done => 1.0,
+            Some(s) => s.at(t),
+            None => 1.0 - (1.0 - t / seconds).powi(3),
+        };
+        move_to(
+            el,
+            from.0 + (to.0 - from.0) * k,
+            from.1 + (to.1 - from.1) * k,
+        );
+        if done {
+            el.set_motion(turn, false);
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
 /// block / inline: 0 start, 1 center, 2 end, 3 nearest.
-pub fn into_view(el: &Element, block: i32, inline: i32) {
+pub fn into_view(el: &Element, block: i32, inline: i32, smooth: bool) {
     let target = |value: f64, page: f64, start: f64, size: f64, mode: i32| match mode {
         1 => start - (page - size) / 2.0,
         2 => start + size - page,
@@ -171,6 +428,15 @@ pub fn into_view(el: &Element, block: i32, inline: i32) {
         _ => start,
     };
     let host = events::anchor(el);
+    let [mt, mr, mb, ml] = mason().scroll_margin(el.node().id());
+    let with_margin = |b: graphene::Rect| {
+        graphene::Rect::new(
+            b.x() - ml,
+            b.y() - mt,
+            b.width() + ml + mr,
+            b.height() + mt + mb,
+        )
+    };
     let nested = (host != *el).then(|| {
         let rects = crate::text::rects_of(&host, el);
         rects.into_iter().reduce(|a, b| a.union(&b)).unwrap_or_else(graphene::Rect::zero)
@@ -178,7 +444,8 @@ pub fn into_view(el: &Element, block: i32, inline: i32) {
     let bounds_in = |to: &gtk::Widget| match &nested {
         Some(r) => host.compute_transform(to).map(|m| m.transform_bounds(r)),
         None => el.compute_bounds(to),
-    };
+    }
+    .map(with_margin);
     let mut cur = host.parent();
     while let Some(w) = cur {
         if let Some(scroller) = w
@@ -189,46 +456,83 @@ pub fn into_view(el: &Element, block: i32, inline: i32) {
                 let (ox, oy) = offset(scroller);
                 let (cw, ch) = client_size(scroller);
                 let [bt, _, _, bl] = BoxGeometry::of(scroller).border;
+                let [pt, pr, pb, pl] = mason()
+                    .scroll_padding(scroller.node().id(), None)
+                    .map(|v| v as f64);
                 // bounds are in the scroller's (scrolled) coordinates
                 let y = target(
                     oy as f64,
-                    ch,
-                    b.y() as f64 - bt as f64 + oy as f64,
+                    ch - pt - pb,
+                    b.y() as f64 - bt as f64 + oy as f64 - pt,
                     b.height() as f64,
                     block,
                 );
                 let x = target(
                     ox as f64,
-                    cw,
-                    b.x() as f64 - bl as f64 + ox as f64,
+                    cw - pl - pr,
+                    b.x() as f64 - bl as f64 + ox as f64 - pl,
                     b.width() as f64,
                     inline,
                 );
-                scroll_to(scroller, x, y);
+                web_scroll_to(scroller, x, y, smooth, false);
             }
         } else if let Ok(s) = w.clone().downcast::<gtk::ScrolledWindow>() {
             let viewport = s.child().and_downcast::<gtk::Viewport>();
             if let Some(content) = viewport.and_then(|v| v.child()) {
                 if let Some(b) = bounds_in(&content) {
                     let (v, h) = (s.vadjustment(), s.hadjustment());
-                    v.set_value(target(
+                    let content = content.downcast_ref::<Element>();
+                    let port = (h.page_size() as f32, v.page_size() as f32);
+                    let [pt, pr, pb, pl] = content
+                        .map_or([0.0; 4], |c| {
+                            mason().scroll_padding(c.node().id(), Some(port))
+                        })
+                        .map(|v| v as f64);
+                    let y = target(
                         v.value(),
-                        v.page_size(),
-                        b.y() as f64,
+                        v.page_size() - pt - pb,
+                        b.y() as f64 - pt,
                         b.height() as f64,
                         block,
-                    ));
-                    h.set_value(target(
+                    );
+                    let x = target(
                         h.value(),
-                        h.page_size(),
-                        b.x() as f64,
+                        h.page_size() - pl - pr,
+                        b.x() as f64 - pl,
                         b.width() as f64,
                         inline,
-                    ));
+                    );
+                    match content {
+                        Some(c) => web_scroll_to(c, x, y, smooth, false),
+                        None => {
+                            v.set_value(y);
+                            h.set_value(x);
+                        }
+                    }
                 }
             }
         }
         cur = w.parent();
+    }
+}
+
+impl DragSpeed {
+    fn moved(self, dx: f64, dy: f64, time: i64) -> Self {
+        let seconds = (time - self.time) as f64 / 1_000_000.0;
+        let velocity = if self.time == 0 || seconds <= 0.0 {
+            self.velocity
+        } else {
+            let mix = |old: f64, new: f64| old * 0.4 + new / seconds * 0.6;
+            (
+                mix(self.velocity.0, dx - self.at.0),
+                mix(self.velocity.1, dy - self.at.1),
+            )
+        };
+        Self {
+            at: (dx, dy),
+            time,
+            velocity,
+        }
     }
 }
 
@@ -259,7 +563,9 @@ fn wheel(el: &Element) -> gtk::EventController {
             return glib::Propagation::Proceed;
         };
         stop_kinetic(&el);
+        stop_motion(&el);
         let (sx, sy) = step(&el);
+        settle_when_idle(&el);
         // an element that can't move further lets its parent scroll
         if scroll_by(&el, dx * sx, dy * sy) {
             glib::Propagation::Stop
@@ -267,6 +573,24 @@ fn wheel(el: &Element) -> gtk::EventController {
             glib::Propagation::Proceed
         }
     });
+    for begins in [true, false] {
+        let weak = el.downgrade();
+        let mark = move |_: &gtk::EventControllerScroll| {
+            if let Some(el) = weak.upgrade() {
+                if let Some(s) = el.scroll_state().as_ref() {
+                    s.gesture.set(begins);
+                }
+                if !begins {
+                    settle_when_idle(&el);
+                }
+            }
+        };
+        if begins {
+            c.connect_scroll_begin(mark);
+        } else {
+            c.connect_scroll_end(mark);
+        }
+    }
     let weak = el.downgrade();
     c.connect_decelerate(move |_, vx, vy| {
         if let Some(el) = weak.upgrade() {
@@ -284,8 +608,11 @@ fn touch_drag(el: &Element) -> gtk::EventController {
     drag.connect_drag_begin(move |_, _, _| {
         if let Some(el) = weak.upgrade() {
             stop_kinetic(&el);
+            stop_motion(&el);
             let (x, y) = offset(&el);
             if let Some(s) = el.scroll_state().as_ref() {
+                s.gesture.set(true);
+                s.drag_speed.set(DragSpeed::default());
                 s.drag_origin.set((x as f64, y as f64));
             }
         }
@@ -297,9 +624,27 @@ fn touch_drag(el: &Element) -> gtk::EventController {
                 .scroll_state()
                 .as_ref()
                 .map_or((0.0, 0.0), |s| s.drag_origin.get());
+            if let Some(s) = el.scroll_state().as_ref() {
+                s.drag_speed.set(s.drag_speed.get().moved(dx, dy, glib::monotonic_time()));
+            }
             if scroll_to(&el, origin.0 - dx, origin.1 - dy) {
                 g.set_state(gtk::EventSequenceState::Claimed);
             }
+        }
+    });
+    let weak = el.downgrade();
+    drag.connect_drag_end(move |_, _, _| {
+        let Some(el) = weak.upgrade() else { return };
+        let speed = el.scroll_state().as_ref().map(|s| {
+            s.gesture.set(false);
+            s.drag_speed.get()
+        });
+        let still = |s: &DragSpeed| glib::monotonic_time() - s.time > 50_000;
+        let (vx, vy) = speed.filter(|s| !still(s)).map_or((0.0, 0.0), |s| s.velocity);
+        if vx.hypot(vy) > MIN_FLING {
+            start_kinetic(&el, -vx, -vy);
+        } else {
+            settle(&el);
         }
     });
     drag.upcast()
@@ -312,6 +657,9 @@ fn stop_kinetic(el: &Element) {
 }
 
 fn start_kinetic(el: &Element, vx: f64, vy: f64) {
+    if snap_fling(el, vx, vy) {
+        return;
+    }
     let start = {
         let guard = el.scroll_state();
         let Some(s) = guard.as_ref() else { return };
@@ -339,7 +687,7 @@ fn start_kinetic(el: &Element, vx: f64, vy: f64) {
             .map_or((0.0, 0.0), |s| s.velocity.get());
         let moved = scroll_by(&el, vx * dt, vy * dt);
         // exponential friction
-        let k = (-4.0 * dt).exp();
+        let k = (-FRICTION * dt).exp();
         let (vx, vy) = (vx * k, vy * k);
         let done = !moved || vx.hypot(vy) < 10.0;
         if let Some(s) = el.scroll_state().as_ref() {

@@ -58,5 +58,18 @@ object StyleWrite {
     const val OUTLINE_STYLE = 52
     const val OUTLINE_COLOR = 53
     const val OUTLINE_OFFSET = 54
+    const val SCROLL_SNAP_TYPE = 55
+    const val SCROLL_SNAP_ALIGN = 56
+    const val SCROLL_SNAP_STOP = 57
+    const val SCROLL_PADDING = 58
+    const val SCROLL_PADDING_TOP = 59
+    const val SCROLL_PADDING_RIGHT = 60
+    const val SCROLL_PADDING_BOTTOM = 61
+    const val SCROLL_PADDING_LEFT = 62
+    const val SCROLL_MARGIN = 63
+    const val SCROLL_MARGIN_TOP = 64
+    const val SCROLL_MARGIN_RIGHT = 65
+    const val SCROLL_MARGIN_BOTTOM = 66
+    const val SCROLL_MARGIN_LEFT = 67
   }
 }

@@ -9,11 +9,18 @@ import android.view.View as AndroidView
 /** Element scroll offsets, sizes and scrolling, in device pixels. */
 object WebScroll {
   @JvmStatic
-  fun scrollLeft(view: AndroidView): Float =
-    (view as? TwoDScrollView)?.let { it.toWebScrollLeft(it.scrollX.toFloat()) } ?: 0f
+  fun scrollLeft(view: AndroidView): Float {
+    val scroller = view as? TwoDScrollView ?: return 0f
+    flushPendingLayout(view)
+    return scroller.toWebScrollLeft(scroller.scrollX.toFloat())
+  }
 
   @JvmStatic
-  fun scrollTop(view: AndroidView): Float = (view as? TwoDScrollView)?.scrollY?.toFloat() ?: 0f
+  fun scrollTop(view: AndroidView): Float {
+    if (view !is TwoDScrollView) return 0f
+    flushPendingLayout(view)
+    return view.scrollY.toFloat()
+  }
 
   /** The padding box (scrollbars overlay, so they take no room). */
   @JvmStatic
@@ -52,9 +59,15 @@ object WebScroll {
    * laid out, the request waits for its next layout pass.
    */
   @JvmStatic
-  fun scrollTo(view: AndroidView, x: Float, y: Float, smooth: Boolean) {
+  fun scrollTo(view: AndroidView, x: Float, y: Float, smooth: Boolean) = scroll(view, x, y, smooth, false)
+
+  /** A `scrollBy`, given where it ends: it snaps in its own direction. */
+  @JvmStatic
+  fun scrollRelative(view: AndroidView, x: Float, y: Float, smooth: Boolean) = scroll(view, x, y, smooth, true)
+
+  private fun scroll(view: AndroidView, x: Float, y: Float, smooth: Boolean, relative: Boolean) {
     val scroller = view as? TwoDScrollView ?: return
-    scroller.setPendingScroll(x, y, smooth)
+    scroller.setPendingScroll(x, y, smooth, relative)
     if (flushPendingLayout(view) && view.isLaidOut) {
       scroller.applyPendingScroll()
     } else {
@@ -71,6 +84,7 @@ object WebScroll {
   fun scrollIntoView(view: AndroidView, block: Int, inline: Int, smooth: Boolean) {
     flushPendingLayout(view)
     val rect = Rect()
+    val target = (view as? Element)?.node
     // How far the planned inner scrolls move the view in outer containers.
     var shiftX = 0
     var shiftY = 0
@@ -84,11 +98,17 @@ object WebScroll {
         view.getDrawingRect(rect)
         host.offsetDescendantRectToMyCoords(view, rect)
         rect.offset(-shiftX, -shiftY)
+        if (target != null) {
+          rect.top -= ScrollSnap.margin(target, 0).roundToInt()
+          rect.right += ScrollSnap.margin(target, 1).roundToInt()
+          rect.bottom += ScrollSnap.margin(target, 2).roundToInt()
+          rect.left -= ScrollSnap.margin(target, 3).roundToInt()
+        }
         val node = (host as Element).node
-        val bl = node.computedBorderLeft.orZero()
-        val bt = node.computedBorderTop.orZero()
-        val portW = host.width - bl - node.computedBorderRight.orZero()
-        val portH = host.height - bt - node.computedBorderBottom.orZero()
+        val bl = node.computedBorderLeft.orZero() + ScrollSnap.padding(node, 3)
+        val bt = node.computedBorderTop.orZero() + ScrollSnap.padding(node, 0)
+        val portW = host.width - bl - node.computedBorderRight.orZero() - ScrollSnap.padding(node, 1)
+        val portH = host.height - bt - node.computedBorderBottom.orZero() - ScrollSnap.padding(node, 2)
         val style = node.style
         val rtl = style.direction == org.nativescript.mason.masonkit.enums.Direction.RTL
         val along = if (rtl) flipped(inline) else inline
@@ -173,7 +193,10 @@ object WebScroll {
     if (!rootView.isAttachedToWindow || rootView.isInLayout) return false
     rootElement.computeAndLayout(root.lastRootWidthArg, root.lastRootHeightArg)
     rootElement.applyLayoutFlat(root, root.layoutTree)
-    (view as? Scroll)?.updateScrollState()
+    (view as? Scroll)?.run {
+      updateScrollState()
+      snapAfterLayout()
+    }
     return !root.computeCacheDirty
   }
 }

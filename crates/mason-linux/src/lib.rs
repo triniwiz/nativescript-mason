@@ -21,6 +21,8 @@ mod geometry;
 #[cfg(test)]
 mod geometry_tests;
 #[cfg(test)]
+mod scroll_snap_tests;
+#[cfg(test)]
 mod focus_tests;
 mod fonts;
 #[cfg(test)]

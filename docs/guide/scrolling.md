@@ -103,6 +103,42 @@ const atBottom = feed.scrollTop + feed.clientHeight >= feed.scrollHeight;
 item.scrollIntoView({ block: 'center', behavior: 'smooth' });
 ```
 
+## Scroll snap
+
+`scroll-snap-type` on a scroll container and `scroll-snap-align` on its items make every scroll come to rest on an item, as in browsers: a pager, a card carousel or a picker without any script.
+
+```css
+.pager {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+}
+
+.page {
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+}
+```
+
+| Property | On | Values |
+|---|---|---|
+| `scroll-snap-type` | the container | `none`, or `x`, `y`, `block`, `inline`, `both` with an optional `mandatory` or `proximity` (the default) |
+| `scroll-snap-align` | an item | `none`, `start`, `center`, `end`; two values set the block axis, then the inline axis |
+| `scroll-snap-stop` | an item | `normal`, or `always` so a fling can't pass it |
+| `scroll-padding` and its sides | the container | lengths and percentages |
+| `scroll-margin` and its sides | an item | lengths |
+
+`mandatory` always rests on an item. `proximity` only snaps when one is near, and otherwise leaves the scroll where it ended.
+
+- A slow drag goes to the nearest item, a flick to the next one in its direction, and a mouse wheel to the nearest.
+- `scrollTo`, `scrollBy`, `scrollTop` and `scrollLeft` snap too, so `scrollBy(1, 0)` turns the page.
+- An item larger than the container can rest anywhere it fills it.
+- After a layout the container stays on the item it was snapped to, even when items before it change size.
+- `scrollIntoView` keeps clear of `scroll-padding` and `scroll-margin`, also without snapping. Use them to leave room for a sticky header.
+
+The virtualized list doesn't snap, transforms on items are ignored, and there are no `scrollsnapchange` events. On Linux, a `<scroll>` snaps once a fling ends.
+
 ## Scroll events
 
 Listen for `scroll` while the position changes and `scrollend` once it settles. Neither event bubbles, so add the listener to the scroll container itself. They are only raised for elements that have a listener.

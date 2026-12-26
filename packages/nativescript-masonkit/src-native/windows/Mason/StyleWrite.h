@@ -61,5 +61,18 @@ namespace mason_style_write
         inline constexpr uint8_t kOutlineStyle = 52;
         inline constexpr uint8_t kOutlineColor = 53;
         inline constexpr uint8_t kOutlineOffset = 54;
+        inline constexpr uint8_t kScrollSnapType = 55;
+        inline constexpr uint8_t kScrollSnapAlign = 56;
+        inline constexpr uint8_t kScrollSnapStop = 57;
+        inline constexpr uint8_t kScrollPadding = 58;
+        inline constexpr uint8_t kScrollPaddingTop = 59;
+        inline constexpr uint8_t kScrollPaddingRight = 60;
+        inline constexpr uint8_t kScrollPaddingBottom = 61;
+        inline constexpr uint8_t kScrollPaddingLeft = 62;
+        inline constexpr uint8_t kScrollMargin = 63;
+        inline constexpr uint8_t kScrollMarginTop = 64;
+        inline constexpr uint8_t kScrollMarginRight = 65;
+        inline constexpr uint8_t kScrollMarginBottom = 66;
+        inline constexpr uint8_t kScrollMarginLeft = 67;
     }
 }

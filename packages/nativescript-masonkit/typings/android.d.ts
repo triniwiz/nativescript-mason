@@ -7437,6 +7437,7 @@ declare module org {
 					public static clientWidth(view: globalAndroid.view.View): number;
 					public static clientHeight(view: globalAndroid.view.View): number;
 					public static scrollTo(view: globalAndroid.view.View, x: number, y: number, smooth: boolean): void;
+					public static scrollRelative(view: globalAndroid.view.View, x: number, y: number, smooth: boolean): void;
 					public static scrollIntoView(view: globalAndroid.view.View, block: number, inline: number, smooth: boolean): void;
 				}
 			}
