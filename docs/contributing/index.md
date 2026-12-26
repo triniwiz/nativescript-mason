@@ -75,7 +75,7 @@ Every PR and push to `main` runs `.github/workflows/pr.yml` on a plain Ubuntu ru
 | Job | What it checks |
 | --- | --- |
 | Generated StyleKeys are up to date | `node tools/scripts/style-keys/generate.mjs --check` |
-| TypeScript CSS value layer | `npm test`, `npm run test:jsx-types`, and a typecheck of the plugin (`tsc --noEmit`) |
+| TypeScript CSS value layer | `npm test`, and a typecheck of the plugin (`tsc --noEmit`) |
 | mason-core | `cargo fmt --all -- --check` and `cargo test -p mason-core --all-targets` |
 
 `.github/workflows/nightly.yml` runs the slower checks once a day (and on demand):

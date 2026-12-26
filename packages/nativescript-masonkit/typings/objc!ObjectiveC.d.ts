@@ -657,6 +657,8 @@ declare class NSObject implements NSObjectProtocol {
 
 	readonly mason_scrollLeft: number;
 
+	mason_scrollRelative(x: number, y: number, smooth: boolean): void;
+
 	mason_scrollTo(x: number, y: number, smooth: boolean): void;
 
 	readonly mason_scrollTop: number;
@@ -680,6 +682,18 @@ declare class NSObject implements NSObjectProtocol {
 	mason_appendWithTexts(texts: NSArray<string> | string[]): void;
 
 	mason_attachAndApply(): void;
+
+	mason_blur(): void;
+
+	mason_focus(): boolean;
+
+	mason_isFocusVisible(): boolean;
+
+	mason_setFocusRing(on: boolean): void;
+
+	mason_setTabIndex(index: number): void;
+
+	mason_setTextScale(scale: number): void;
 
 	mason_compute(): void;
 
@@ -1656,3 +1670,15 @@ declare function sel_isMapped(sel: string): boolean;
  * @since 2.0
  */
 declare function sel_registerName(str: string | interop.Pointer | interop.Reference<any>): string;
+
+declare class MasonTextSelection extends NSObject {
+	static alloc(): MasonTextSelection; // inherited from NSObject
+
+	static new(): MasonTextSelection; // inherited from NSObject
+
+	static readonly text: string;
+
+	static readonly rects: string;
+
+	static select(view: UIView | null): void;
+}

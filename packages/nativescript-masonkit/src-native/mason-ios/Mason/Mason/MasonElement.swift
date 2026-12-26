@@ -481,7 +481,7 @@ extension MasonElement {
       if(at <= -1){
         uiView.addSubview(view)
       }else {
-        uiView.insertSubview(view, at: at)
+        uiView.insertSubview(view, at: MasonStacking.subviewIndex(at, in: uiView))
       }
     }
     
@@ -843,6 +843,8 @@ extension MasonElement {
       if let points = points {
         let layout: MasonLayout = Unmanaged.fromOpaque(points).takeRetainedValue()
         MasonElementHelpers.applyToView(node, layout)
+        MasonStacking.settle(node)
+        MasonSpace.settle()
       }
       if !mason.settleDeferredRoots() { return }
     }
@@ -876,6 +878,7 @@ extension MasonElement {
       let (height, heightMode) = MasonElementHelpers.decodeMeasureSpec(heightSpec)
       let w: Float = widthMode == .unspecified || (widthMode == .atMost && width == 0) ? -2 : Float(width)
       let h: Float = heightMode == .unspecified || (heightMode == .atMost && height == 0) ? -2 : Float(height)
+      if self is MasonUIView { node.stretchToHost(widthMode == .exactly && width > 0) }
       size = node.mason.inCompute ? deferredRootSize(w, h) : computeRoot(w, h)
       if viewport {
         if w != -2 { size.width = widthMode == .exactly ? CGFloat(width) : min(size.width, CGFloat(width)) }
@@ -929,6 +932,8 @@ extension MasonElement {
   public func attachAndApply(){
     let layout = self.layout()
     MasonElementHelpers.applyToView(node, layout)
+    MasonStacking.settle(node.getRootNode())
+    MasonSpace.settle()
   }
 
   /// Whether a compute for `(width, height)` would change anything already applied.
@@ -1110,7 +1115,10 @@ class MasonElementHelpers: NSObject {
   }
 
   @objc public static func elementFromPoint(_ root: UIView, x: CGFloat, y: CGFloat) -> UIView? {
-    return hitTest(root, CGPoint(x: x + root.bounds.origin.x, y: y + root.bounds.origin.y))
+    var hit = hitTest(root, CGPoint(x: x + root.bounds.origin.x, y: y + root.bounds.origin.y))
+    // The box around loose text is no element.
+    while let view = hit, view !== root, (view as? MasonElement)?.node.isAnonymous == true { hit = view.superview }
+    return hit
   }
 
   private static func contains(_ view: UIView, _ point: CGPoint) -> Bool {
@@ -1147,7 +1155,7 @@ class MasonElementHelpers: NSObject {
       || (clipsY && (point.y < view.bounds.minY || point.y >= view.bounds.maxY))
   }
 
-  private static func zSortedSubviews(_ view: UIView) -> [UIView] {
+  static func zSortedSubviews(_ view: UIView) -> [UIView] {
     return view.subviews.enumerated().sorted { lhs, rhs in
       let left = lhs.element
       let right = rhs.element
@@ -1165,7 +1173,7 @@ class MasonElementHelpers: NSObject {
     let layout = element.node.computedLayout
     let contentWidth = CGFloat(layout.contentWidth.isNaN ? 0 : layout.contentWidth / NSCMason.scale)
     let contentHeight = CGFloat(layout.contentHeight.isNaN ? 0 : layout.contentHeight / NSCMason.scale)
-    guard contentWidth > view.bounds.width || contentHeight > view.bounds.height else { return false }
+    guard contentWidth > view.bounds.width || contentHeight > view.bounds.height || MasonSpace.movesChildren(view) else { return false }
     return !clippedOutside(view, point) && MasonStyle.clipPathAllows(view, point)
   }
 
@@ -1186,7 +1194,7 @@ class MasonElementHelpers: NSObject {
       }
     }
 
-    let skipped = (view as? MasonElement)?.node.pointerEvents == MasonPointerEventsValue.none
+    let skipped = (view as? MasonElement)?.node.takesPointer == false
     return contains(view, point) && !skipped ? view : nil
   }
   
@@ -1205,12 +1213,15 @@ class MasonElementHelpers: NSObject {
         view.isHidden = hidden
       }
       if removed {
+        MasonPositioning.subtreeHidden(node)
         return
       }
       // Same box, style and view as the last pass: only the children can need work.
-      // Foreign views (sizeThatFits fallback) and inline boxes (placed by their text) always apply.
+      // Foreign views (sizeThatFits fallback), inline boxes (placed by their text), fixed boxes (new
+      // siblings put them back) and sticky ones (what is around them may have moved) always apply.
       let unchanged = node.appliedView === view && node.appliedStyleVersion == node.style.styleVersion
         && previous.sameBox(as: layout) && MasonViewKind.isElement(view) && !(view.superview is MasonText)
+        && node.style.position != .Fixed && node.style.position != .Sticky
       if !unchanged {
         applyBox(node, view, layout)
         node.appliedView = view
@@ -1218,6 +1229,9 @@ class MasonElementHelpers: NSObject {
       }
     }
     
+    // Its background follows the cells, which may have moved in it.
+    if node.style.isTableTrack { node.view?.setNeedsDisplay() }
+
     if layout.tree.childCount[layout.index] > 0 {
       // Sweep orphaned outset-shadow layers (safety net for missed per-child
       // willMove cleanup under heavy churn).
@@ -1225,7 +1239,11 @@ class MasonElementHelpers: NSObject {
       applyToChildren(node, layout)
     }
 
-    if node.hasPendingScroll { (node.view as? MasonUIView)?.applyPendingScroll() }
+    if node.hasPendingScroll {
+      (node.view as? MasonUIView)?.applyPendingScroll()
+    } else if layout.tree.childCount[layout.index] > 0, let view = node.view as? MasonUIView {
+      view.snapAfterLayout()
+    }
   }
   
   
@@ -1260,6 +1278,20 @@ class MasonElementHelpers: NSObject {
     }
   }
 
+  /// Where the flattened elements around an absolute box put it in the text that draws them.
+  private static func flattenedOffset(_ node: MasonNode) -> CGPoint {
+    var offset = CGPoint.zero
+    guard node.isOutOfFlowBox, node.style.position != .Fixed else { return offset }
+    var parent = node.layoutParent
+    while let at = parent, let text = MasonViewKind.textContainer(at.view),
+          let host = MasonViewKind.textContainer(at.layoutParent?.view), host.engine.shouldFlattenTextContainer(text) {
+      offset.x += CGFloat(at.computedLayout.x / NSCMason.scale)
+      offset.y += CGFloat(at.computedLayout.y / NSCMason.scale)
+      parent = at.layoutParent
+    }
+    return offset
+  }
+
   /// Applies `layout` to `view`: frame, clipping, mask, shadow and scroll content size.
   private static func applyBox(_ node: MasonNode, _ view: UIView, _ layout: MasonLayout) {
     var isTextView = false
@@ -1267,7 +1299,7 @@ class MasonElementHelpers: NSObject {
     var hasWidthConstraint: Bool = false
     var hasHeightConstraint: Bool = false
     // One read each: these getters decode the style buffer every call.
-    let nodeOverflow = node.style.overflow
+    let nodeOverflow = node.style.isContents ? MasonPoint(.Visible, .Visible) : node.style.overflow
     if let view = view as? MasonText, !view.node.itemizesChildren {
       isTextView = true
       realLayout = view.node.computedLayout
@@ -1280,9 +1312,11 @@ class MasonElementHelpers: NSObject {
     
     let heightIsNan = realLayout.height.isNaN
     
-    let x = CGFloat(realLayout.x.isNaN ? 0 : realLayout.x/NSCMason.scale)
+    let shift = flattenedOffset(node)
+
+    let x = CGFloat(realLayout.x.isNaN ? 0 : realLayout.x/NSCMason.scale) + shift.x
     
-    let y = CGFloat(realLayout.y.isNaN ? 0 : realLayout.y/NSCMason.scale)
+    let y = CGFloat(realLayout.y.isNaN ? 0 : realLayout.y/NSCMason.scale) + shift.y
     
     var width = CGFloat(widthIsNan ? 0 : realLayout.width/NSCMason.scale)
     
@@ -1292,7 +1326,10 @@ class MasonElementHelpers: NSObject {
       // Only grow past the resolved size for overflow:visible content. With
       // hidden/clip/scroll/auto, keep the resolved size so content clips instead.
       let overflow = nodeOverflow
-      if(overflow.x == .Visible && !hasWidthConstraint && realLayout.contentWidth > realLayout.width){
+      // Unwrapped lines are drawn past the box instead (see TextEngine.inkOverflow).
+      let engine = (view as? MasonText)?.engine
+      let spills = engine.map { !$0.canWrap && $0.verticalWritingMode == 0 } ?? false
+      if(overflow.x == .Visible && !spills && !hasWidthConstraint && realLayout.contentWidth > realLayout.width){
         var grown = CGFloat(realLayout.contentWidth.isNaN ? 0 : realLayout.contentWidth/NSCMason.scale)
         // Rust measures the runs as one line; wrapping text only overflows by
         // what CoreText can't break (a long word).
@@ -1382,8 +1419,13 @@ class MasonElementHelpers: NSObject {
     case .Sticky:
       MasonPositioning.captureSticky(node: node, view: view, frame: &newFrame)
     default:
-      MasonPositioning.clearPositioning(node: node, view: view)
+      if node.isLifted {
+        MasonStacking.applyLifted(node, view, &newFrame)
+      } else {
+        MasonPositioning.clearPositioning(node: node, view: view)
+      }
     }
+    MasonStacking.syncOrder(node, view)
 
     let sizeBefore = view.bounds.size
     let frameBefore = view.frame
@@ -1553,9 +1595,9 @@ class MasonElementHelpers: NSObject {
       default:      scrollHeight = bh
       }
       let newContentSize = CGSize(width: scrollWidth, height: scrollHeight)
-      // vertical-rl content starts at the right (mason-core moves its left overflow into the
+      // vertical-rl and right-to-left content starts at the right (mason-core moves its left overflow into the
       // content box): the horizontal offset keeps its distance from the end, starting there.
-      let fromEnd = node.style.resolvedWritingMode == 1
+      let fromEnd = node.style.scrollsFromRight
 
       if let scroll = node.view as? Scroll {
         let oldEnd = max(0, scroll.contentSize.width - bw) - scroll.contentOffset.x
@@ -1597,6 +1639,10 @@ class MasonElementHelpers: NSObject {
         if ownerView == nil || (ownerView !== container && ownerView?.superview !== container) {
           output.removeFromSuperlayer()
         }
+        continue
+      }
+      if let outline = layer as? MasonOutlineLayer {
+        if outline.masonStyle?.node.view?.superview !== container { outline.removeFromSuperlayer() }
         continue
       }
       guard let shadow = layer as? MasonShadowLayer else { continue }
@@ -1658,6 +1704,7 @@ internal enum MasonViewKind {
   private static var cache: [ObjectIdentifier: UInt8] = [:]
   private static let elementBit: UInt8 = 1
   private static let textBit: UInt8 = 2
+  private static let fieldBit: UInt8 = 4
 
   @inline(__always)
   private static func bits(_ obj: AnyObject) -> UInt8 {
@@ -1666,6 +1713,7 @@ internal enum MasonViewKind {
     var b: UInt8 = 0
     if obj is MasonElement { b |= elementBit }
     if obj is TextContainer { b |= textBit }
+    if obj is MasonInput || obj is MasonTextArea { b |= fieldBit }
     cache[key] = b
     return b
   }
@@ -1683,6 +1731,11 @@ internal enum MasonViewKind {
   static func isTextContainer(_ obj: AnyObject?) -> Bool {
     guard let obj = obj else { return false }
     return bits(obj) & textBit != 0
+  }
+
+  static func isField(_ obj: AnyObject?) -> Bool {
+    guard let obj = obj else { return false }
+    return bits(obj) & fieldBit != 0
   }
 
   static func textContainer(_ obj: AnyObject?) -> TextContainer? {

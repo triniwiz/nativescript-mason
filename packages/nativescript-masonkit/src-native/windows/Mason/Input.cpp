@@ -45,7 +45,7 @@ namespace
     {
         kText = 0, kButton = 1, kCheckbox = 2, kEmail = 3, kPassword = 4, kDate = 5, kRadio = 6, kNumber = 7,
         kRange = 8, kTel = 9, kUrl = 10, kColor = 11, kFile = 12, kSubmit = 13, kSearch = 14, kTime = 15,
-        kDateTimeLocal = 16, kMonth = 17, kWeek = 18, kReset = 19, kHidden = 20,
+        kDateTimeLocal = 16, kMonth = 17, kWeek = 18, kReset = 19, kHidden = 20, kSelect = 21,
     };
 
     bool IsCheckable(int32_t type) { return type == kCheckbox || type == kRadio; }
@@ -79,12 +79,60 @@ namespace
         return v;
     }
 
-    double RangeValue(winrt::hstring const& s, double min, double max)
+    // A range's limits; empty or invalid ones take HTML's defaults, and a step of 0 is `any`.
+    struct Bounds
     {
-        const auto v = ParseNumber(s);
-        if (!v) return min + (max - min) / 2.0;
-        return (std::clamp)(std::round(*v), min, max);
+        double min{ 0.0 };
+        double max{ 100.0 };
+        double step{ 1.0 };
+
+        Bounds(winrt::hstring const& low, winrt::hstring const& high, winrt::hstring const& by)
+        {
+            min = ParseNumber(low).value_or(0.0);
+            max = (std::max)(min, ParseNumber(high).value_or(100.0));
+            const auto given = ParseNumber(by);
+            if (given && *given > 0.0) step = *given;
+            else if (CompareStringOrdinal(by.c_str(), -1, L"any", -1, TRUE) == CSTR_EQUAL) step = 0.0;
+        }
+
+        double Snap(winrt::hstring const& s) const
+        {
+            const double v = (std::clamp)(ParseNumber(s).value_or(min + (max - min) / 2.0), min, max);
+            if (step <= 0.0) return v;
+            double steps = std::round((v - min) / step);
+            if (min + steps * step > max + step * 1e-9) steps -= 1.0;
+            // Steps such as 0.1 add up with an error in the last digits.
+            return std::round((min + steps * step) * 1e10) / 1e10;
+        }
+    };
+
+    struct Choice
+    {
+        std::wstring_view label;
+        bool title{ false };
+        bool grouped{ false };
+        bool disabled{ false };
+    };
+
+    std::vector<Choice> ParseChoices(std::wstring_view text)
+    {
+        std::vector<Choice> out;
+        while (!text.empty())
+        {
+            const size_t end = (std::min)(text.find(L'\x1e'), text.size());
+            const auto line = text.substr(0, end);
+            text = text.substr((std::min)(end + 1, text.size()));
+            const size_t field = line.find(L'\x1f');
+            if (field == std::wstring_view::npos) continue;
+            const auto flags = line.substr(0, field);
+            auto has = [&](wchar_t flag) { return flags.find(flag) != std::wstring_view::npos; };
+            out.push_back({ line.substr(field + 1), has(L'g'), has(L'i'), has(L'd') });
+        }
+        return out;
     }
+
+    // The arrow's column in the ComboBox template.
+    constexpr float kMenuArrow = 38.0f;
 
     std::optional<DateTime> ParseDate(winrt::hstring const& s)
     {
@@ -263,24 +311,35 @@ namespace winrt::NativeScript::Mason::implementation
     Input::Input()
     {
         m_node = nsm::Mason::Instance().CreateNode(false);
+        winrt::get_self<implementation::Node>(m_node)->MarkControl();
         RequestedTheme(mux::ElementTheme::Light);
         m_events = std::make_shared<mason_form::Events>();
         m_events->value = [this]() -> hstring
         {
             if (IsCheckable(m_type)) return m_checked ? L"true" : L"false";
+            if (m_type == kSelect) return winrt::to_hstring(m_selected);
             return Value();
         };
+        m_events->refuse = [this]
+        {
+            if (!m_readOnly || IsCheckable(m_type) || m_type == kSelect || m_type == kRange || m_type == kColor) return false;
+            ApplyValue(m_events->reported);
+            return true;
+        };
+        AddHandler(mux::UIElement::PointerPressedEvent(), winrt::box_value(muxi::PointerEventHandler([this](auto&&, muxi::PointerRoutedEventArgs const& args) { PressAround(args); })), false);
+        mason_events::TakeHits(get_strong().as<mux::UIElement>());
         Rebuild();
 
         nsm::MeasureFunc cb = [this](float kw, float kh, float aw, float ah) -> int64_t
         {
             if (!m_control) return mason_leaf::PackMeasure(0.0f, 0.0f);
+            if (aw == mason_leaf::kBaselineQuery) return mason_leaf::PackMeasure(TextBaseline(kh), mason_leaf::kBaselineQuery);
             if (Bare()) return mason_leaf::PackMeasure(std::isnan(kw) ? 0.0f : kw, std::isnan(kh) ? 0.0f : kh);
             SyncOrientation();
             auto slider = m_control.try_as<muxc::Slider>();
             if (!slider)
             {
-                if (!IsField(m_control) || !std::isnan(kw)) return mason_leaf::MeasureXaml(m_control, kw, kh, aw, ah);
+                if ((!IsField(m_control) && m_type != kSelect) || !std::isnan(kw)) return mason_leaf::MeasureXaml(m_control, kw, kh, aw, ah);
                 const float width = FieldWidth();
                 m_control.Measure(Size{ width, mason_leaf::XamlConstraint(kh, ah) });
                 return mason_leaf::PackMeasure(width, std::isnan(kh) ? m_control.DesiredSize().Height : kh);
@@ -316,6 +375,7 @@ namespace winrt::NativeScript::Mason::implementation
         case kNumber: control = muxc::NumberBox(); break;
 #endif
         case kRange: control = muxc::Slider(); break;
+        case kSelect: control = muxc::ComboBox(); break;
         case kCheckbox: control = muxc::CheckBox(); break;
         case kRadio: control = muxc::RadioButton(); break;
         case kButton: case kSubmit: case kReset: control = muxc::Button(); break;
@@ -348,6 +408,8 @@ namespace winrt::NativeScript::Mason::implementation
         m_fieldWidth = -1.0f;
         StripChrome();
         Children().Append(m_control);
+        ApplyLimits();
+        FillMenu();
         ApplyValue(m_value);
         ApplyChecked();
         ApplyAppearance();
@@ -355,6 +417,19 @@ namespace winrt::NativeScript::Mason::implementation
         if (m_placeholderColor) ApplyPlaceholderColor();
         SyncOrientation();
         SyncTextStyle(true);
+        if (auto menu = m_control.try_as<muxc::ComboBox>())
+        {
+            menu.SelectionChanged([weak = get_weak()](winrt::Windows::Foundation::IInspectable const& sender, auto&&)
+            {
+                auto self = weak.get();
+                if (!self || self->m_events->applying) return;
+                const int32_t line = sender.as<muxc::ComboBox>().SelectedIndex();
+                const auto choices = ParseChoices(self->m_options);
+                if (line < 0 || static_cast<size_t>(line) >= choices.size() || choices[line].title) return;
+                self->m_selected = static_cast<int32_t>(std::count_if(choices.begin(), choices.begin() + line, [](auto const& c) { return !c.title; }));
+                self->m_events->pendingData = hstring{ choices[line].label };
+            });
+        }
         if (auto toggle = m_control.try_as<muxc::Primitives::ToggleButton>())
         {
             auto toggled = [weak = get_weak()](winrt::Windows::Foundation::IInspectable const& sender, auto&&)
@@ -368,6 +443,7 @@ namespace winrt::NativeScript::Mason::implementation
             toggle.Unchecked(toggled);
         }
         m_events->Wire(m_control);
+        Enable(m_enabled);
         mason_focus::Sync(get_strong().as<mux::UIElement>());
         mason_aria::Reapply(get_strong().as<mux::UIElement>());
         mason_hover::Reapply(get_strong().as<mux::UIElement>());
@@ -382,7 +458,7 @@ namespace winrt::NativeScript::Mason::implementation
             mason_form::StripFieldChrome(control);
             return;
         }
-        if (!IsCheckable(m_type) && !IsButtonLike(m_type)) return;
+        if (!IsCheckable(m_type) && !IsButtonLike(m_type) && m_type != kSelect) return;
         control.MinWidth(0);
         control.MinHeight(0);
         control.Padding(mux::Thickness{});
@@ -393,6 +469,8 @@ namespace winrt::NativeScript::Mason::implementation
     // A range follows the writing mode: vertical runs from the top as in browsers, and rtl flips it.
     void Input::SyncOrientation()
     {
+        // An inherited direction changes without a style of its own.
+        if (mason_form::IsRtl(*winrt::get_self<implementation::Node>(m_node)) != m_textApplied.rtl) SyncTextStyle(false);
         auto slider = m_control ? m_control.try_as<muxc::Slider>() : nullptr;
         if (!slider) return;
         auto* node = winrt::get_self<implementation::Node>(m_node);
@@ -410,7 +488,7 @@ namespace winrt::NativeScript::Mason::implementation
         mason_form::TextStyle style;
         mason_form::ReadTextStyle(m_node, style);
         style.fontFamily = m_fontFamily;
-        if (m_control && (IsField(m_control) || IsButtonLike(m_type))) style.hasBackground = true;
+        if (m_control && (IsField(m_control) || IsButtonLike(m_type) || m_type == kSelect)) style.hasBackground = true;
         if (!force && style == m_textApplied) return;
         m_fieldWidth = -1.0f;
         mason_form::ApplyTextStyle(control, style, m_textApplied, force);
@@ -419,7 +497,9 @@ namespace winrt::NativeScript::Mason::implementation
             auto align = mux::HorizontalAlignment::Left;
             switch (style.textAlign)
             {
-            case 2: case 6: align = mux::HorizontalAlignment::Right; break;
+            case 1: align = style.rtl ? mux::HorizontalAlignment::Right : mux::HorizontalAlignment::Left; break;
+            case 2: align = style.rtl ? mux::HorizontalAlignment::Left : mux::HorizontalAlignment::Right; break;
+            case 6: align = mux::HorizontalAlignment::Right; break;
             case 3: align = mux::HorizontalAlignment::Center; break;
             default: break;
             }
@@ -647,6 +727,7 @@ namespace winrt::NativeScript::Mason::implementation
         m_visual.styleDirty = true;
         const auto dirty = mason_leaf::DirtyWords(d0, d1, d2, d3);
         if (mason_leaf::AnyDirty(dirty, mason_leaf::kControlKeys)) SyncTextStyle(false);
+        if (mason_leaf::AnyDirty(dirty, mason_leaf::kLayoutKeys)) InvalidateMeasure();
         mason_leaf::StyleSynced(get_strong().as<mux::UIElement>(), m_node, dirty);
     }
 
@@ -697,7 +778,7 @@ namespace winrt::NativeScript::Mason::implementation
 #ifndef NS_XAML_UWP
         else if (auto nb = m_control.try_as<muxc::NumberBox>()) { nb.Value(value.empty() ? std::nan("") : ParseDouble(value)); }
 #endif
-        else if (auto sl = m_control.try_as<muxc::Slider>()) { sl.Value(RangeValue(value, sl.Minimum(), sl.Maximum())); }
+        else if (auto sl = m_control.try_as<muxc::Slider>()) { sl.Value(Bounds(m_min, m_max, m_step).Snap(value)); }
         else if (auto btn = m_control.try_as<muxc::Button>())
         {
             const hstring label = !value.empty() ? value : m_type == kSubmit ? hstring{ L"Submit" } : m_type == kReset ? hstring{ L"Reset" } : hstring{};
@@ -722,6 +803,151 @@ namespace winrt::NativeScript::Mason::implementation
         m_events->applying = true;
         struct Done { mason_form::Events& events; ~Done() { events.applying = false; events.Settled(); } } done{ *m_events };
         toggle.IsChecked(m_checked);
+    }
+
+    void Input::ApplyLimits()
+    {
+        if (!m_control) return;
+        if (auto box = m_control.try_as<muxc::TextBox>())
+        {
+            box.MaxLength((std::max)(m_maxLength, 0));
+            box.IsReadOnly(m_readOnly);
+            return;
+        }
+        if (auto box = m_control.try_as<muxc::PasswordBox>())
+        {
+            box.MaxLength((std::max)(m_maxLength, 0));
+            return;
+        }
+        if (auto date = m_control.try_as<muxc::CalendarDatePicker>())
+        {
+            if (auto min = ParseDate(m_min)) date.MinDate(*min);
+            else date.ClearValue(muxc::CalendarDatePicker::MinDateProperty());
+            if (auto max = ParseDate(m_max)) date.MaxDate(*max);
+            else date.ClearValue(muxc::CalendarDatePicker::MaxDateProperty());
+            return;
+        }
+        const Bounds bounds(m_min, m_max, m_step);
+#ifndef NS_XAML_UWP
+        if (auto number = m_control.try_as<muxc::NumberBox>())
+        {
+            number.SmallChange(bounds.step > 0.0 ? bounds.step : 1.0);
+            return;
+        }
+#endif
+        auto slider = m_control.try_as<muxc::Slider>();
+        if (!slider) return;
+        const double range = bounds.max - bounds.min;
+        const double step = bounds.step > 0.0 ? bounds.step : (std::max)(range / 1000.0, 1e-9);
+        slider.Maximum(bounds.max);
+        slider.Minimum(bounds.min);
+        slider.StepFrequency(step);
+        slider.SmallChange(bounds.step > 0.0 ? step : (std::max)(range / 100.0, 1e-9));
+        slider.LargeChange((std::max)(step, range / 10.0));
+    }
+
+    void Input::SetBounds(hstring const& min, hstring const& max, hstring const& step)
+    {
+        if (m_min == min && m_max == max && m_step == step) return;
+        const hstring value = m_type == kRange || m_type == kDate ? Value() : hstring{};
+        m_min = min;
+        m_max = max;
+        m_step = step;
+        m_events->applying = true;
+        ApplyLimits();
+        m_events->applying = false;
+        if (m_type == kRange || m_type == kDate) ApplyValue(value);
+    }
+
+    void Input::MaxLength(int32_t value)
+    {
+        m_maxLength = value;
+        ApplyLimits();
+    }
+
+    void Input::ReadOnly(bool value)
+    {
+        m_readOnly = value;
+        ApplyLimits();
+    }
+
+    void Input::Enable(bool value)
+    {
+        m_enabled = value;
+        auto control = m_fileButton ? m_fileButton.as<muxc::Control>() : m_control ? m_control.try_as<muxc::Control>() : nullptr;
+        if (control) control.IsEnabled(value);
+    }
+
+    void Input::FillMenu()
+    {
+        auto menu = m_control ? m_control.try_as<muxc::ComboBox>() : nullptr;
+        if (!menu) return;
+        m_events->applying = true;
+        menu.Items().Clear();
+        for (auto const& choice : ParseChoices(m_options))
+        {
+            muxc::ComboBoxItem item;
+            item.Content(winrt::box_value(hstring{ choice.label }));
+            item.IsEnabled(!choice.title && !choice.disabled);
+            if (choice.title) item.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+            if (choice.grouped) item.Padding(mux::Thickness{ 23, 5, 11, 7 });
+            menu.Items().Append(item);
+        }
+        ShowSelected();
+    }
+
+    void Input::ShowSelected()
+    {
+        auto menu = m_control ? m_control.try_as<muxc::ComboBox>() : nullptr;
+        if (!menu) return;
+        m_events->applying = true;
+        int32_t line = -1;
+        int32_t left = m_selected;
+        const auto choices = ParseChoices(m_options);
+        for (size_t i = 0; i < choices.size() && left >= 0; ++i)
+        {
+            if (choices[i].title || left-- > 0) continue;
+            line = static_cast<int32_t>(i);
+        }
+        menu.SelectedIndex(line);
+        m_events->applying = false;
+        m_events->Settled();
+    }
+
+    void Input::Options(hstring const& value)
+    {
+        m_options = value;
+        m_fieldWidth = -1.0f;
+        FillMenu();
+        m_node.MarkDirty();
+        InvalidateMeasure();
+    }
+
+    void Input::SelectedIndex(int32_t value)
+    {
+        m_selected = value;
+        ShowSelected();
+    }
+
+    void Input::ActivateControl()
+    {
+        if (!m_control || !m_enabled) return;
+        if (m_type == kCheckbox) m_control.as<muxc::Primitives::ToggleButton>().IsChecked(!m_checked);
+        else if (m_type == kRadio) m_control.as<muxc::Primitives::ToggleButton>().IsChecked(true);
+        else if (m_type == kFile) PickFiles();
+        else if (auto menu = m_control.try_as<muxc::ComboBox>()) menu.IsDropDownOpen(true);
+        else if (auto date = m_control.try_as<muxc::CalendarDatePicker>()) date.IsCalendarOpen(true);
+        else if (auto button = m_control.try_as<muxc::Button>(); button && button.Flyout()) button.Flyout().ShowAt(button);
+    }
+
+    // A press on the padding is one on the control.
+    void Input::PressAround(muxi::PointerRoutedEventArgs const& args)
+    {
+        if (!m_enabled || !m_control || args.OriginalSource() != get_strong().as<winrt::Windows::Foundation::IInspectable>()) return;
+        if (!IsField(m_control) && m_type != kSelect) return;
+        mason_focus::Focus(get_strong().as<mux::UIElement>());
+        if (m_type == kSelect) ActivateControl();
+        args.Handled(true);
     }
 
     void Input::Checked(bool value)
@@ -797,10 +1023,39 @@ namespace winrt::NativeScript::Mason::implementation
         probe.FontWeight(control.FontWeight());
         probe.FontStyle(control.FontStyle());
         probe.CharacterSpacing(control.CharacterSpacing());
+        const Size any{ std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+        if (m_type == kSelect)
+        {
+            // As wide as its widest option.
+            float widest = 0.0f;
+            for (auto const& choice : ParseChoices(m_options))
+            {
+                probe.Text(hstring{ choice.label });
+                probe.Measure(any);
+                widest = (std::max)(widest, probe.DesiredSize().Width);
+            }
+            m_fieldWidth = std::ceil(widest) + kMenuArrow;
+            return m_fieldWidth;
+        }
         probe.Text(L"00000000000000000000");
-        probe.Measure(Size{ std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() });
+        probe.Measure(any);
         m_fieldWidth = std::ceil(probe.DesiredSize().Width);
         return m_fieldWidth;
+    }
+
+    float Input::TextBaseline(float height)
+    {
+        auto control = m_control.try_as<muxc::Control>();
+        const bool text = control && !IsCheckable(m_type) && m_type != kColor && !m_control.try_as<muxc::Slider>();
+        if (!text) return std::numeric_limits<float>::quiet_NaN();
+        muxc::TextBlock probe;
+        probe.FontSize(control.FontSize());
+        probe.FontFamily(control.FontFamily());
+        probe.FontWeight(control.FontWeight());
+        probe.FontStyle(control.FontStyle());
+        probe.Text(L"0");
+        probe.Measure(Size{ std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() });
+        return (height - probe.DesiredSize().Height) * 0.5f + static_cast<float>(probe.BaselineOffset());
     }
 
     void Input::ApplyPlaceholder(hstring const& value)
@@ -869,7 +1124,9 @@ namespace winrt::NativeScript::Mason::implementation
         m_control.Measure(Size{ (std::max)(0.0f, available.Width - left - right), (std::max)(0.0f, available.Height - top - bottom) });
         // A bare checkbox or radio is as big as its CSS box. Reporting the control's size would
         // make XAML arrange the panel at that size and clip it to the smaller box.
-        if (Bare()) return Size{ 0, 0 };
+        // The same goes for a measure from before its Mason parent's last layout.
+        const auto parent = Parent();
+        if (Bare() || (parent && parent.try_as<nsm::IMasonElement>())) return Size{ 0, 0 };
         const auto desired = m_control.DesiredSize();
         return Size{ desired.Width + left + right, desired.Height + top + bottom };
     }

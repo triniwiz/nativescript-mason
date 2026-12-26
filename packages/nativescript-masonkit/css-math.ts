@@ -1,7 +1,7 @@
 /**
  * `calc()`, `min()`, `max()` and `clamp()` evaluated with Mason's units. Lengths resolve to CSS px
  * as read; a pure `%` result stays a percentage. A sum of `%` and a length is kept as both parts
- * for layout to resolve; `min()`/`max()` across them is unresolved.
+ * for layout to resolve, and so is a `min()`/`max()` across them, which only mason-core can hold.
  */
 
 /** `n<unit>` in CSS px, a percentage (e.g. `em` on `font-size`), or undefined if unresolvable. */
@@ -11,6 +11,9 @@ export type CssMathResult = { kind: 'length'; px: number } | { kind: 'percent'; 
 
 /** A length plus a percentage, e.g. `calc(50% - 8px)`, resolved against the containing block during layout. */
 export type CssMathMixed = { kind: 'mixed'; px: number; percent: number };
+
+/** Well formed, but it compares a percentage with a length: `min(100%, 600px)`. */
+export type CssMathDeferred = { kind: 'deferred' };
 
 /** A length (px), a percentage (pct) or both, or a plain number. */
 interface Value {
@@ -95,6 +98,8 @@ function tokenize(source: string): Token[] | undefined {
 
 class Parser {
   private at = 0;
+  /** Set when a comparison has to wait for layout. */
+  deferred = false;
 
   constructor(
     private readonly tokens: Token[],
@@ -205,42 +210,40 @@ class Parser {
       case 'calc':
         return args.length === 1 ? args[0] : undefined;
       case 'min':
-        return compare(args, Math.min);
+        return this.compare(args, Math.min);
       case 'max':
-        return compare(args, Math.max);
+        return this.compare(args, Math.max);
       case 'clamp': {
         if (args.length !== 3) {
           return undefined;
         }
         const [min, preferred, max] = args;
-        const upper = compare([preferred, max], Math.min);
-        return upper && compare([min, upper], Math.max);
+        const upper = this.compare([preferred, max], Math.min);
+        return upper && this.compare([min, upper], Math.max);
       }
       default:
         return undefined;
     }
   }
-}
 
-/**
- * min()/max() over values of one kind. A length and a percentage can't be
- * compared before layout, so mixing them is unresolved.
- */
-function compare(args: Value[], pick: (...values: number[]) => number): Value | undefined {
-  const [first] = args;
-  if (args.some((arg) => arg.number !== first.number)) {
-    return undefined;
+  /** min()/max() over values of one kind. */
+  private compare(args: Value[], pick: (...values: number[]) => number): Value | undefined {
+    const [first] = args;
+    if (args.some((arg) => arg.number !== first.number)) {
+      return undefined;
+    }
+    if (first.number) {
+      return { number: true, px: pick(...args.map((arg) => arg.px)), pct: 0 };
+    }
+    if (args.every((arg) => arg.pct === 0)) {
+      return { number: false, px: pick(...args.map((arg) => arg.px)), pct: 0 };
+    }
+    if (args.every((arg) => arg.px === 0)) {
+      return { number: false, px: 0, pct: pick(...args.map((arg) => arg.pct)) };
+    }
+    this.deferred = true;
+    return { number: false, px: 0, pct: 0 };
   }
-  if (first.number) {
-    return { number: true, px: pick(...args.map((arg) => arg.px)), pct: 0 };
-  }
-  if (args.every((arg) => arg.pct === 0)) {
-    return { number: false, px: pick(...args.map((arg) => arg.px)), pct: 0 };
-  }
-  if (args.every((arg) => arg.px === 0)) {
-    return { number: false, px: 0, pct: pick(...args.map((arg) => arg.pct)) };
-  }
-  return undefined;
 }
 
 /**
@@ -249,15 +252,15 @@ function compare(args: Value[], pick: (...values: number[]) => number): Value | 
  */
 export function evaluateCssMath(value: string, resolveUnit: CssUnitResolver): CssMathResult | undefined {
   const result = evaluate(value, resolveUnit);
-  return result?.kind === 'mixed' ? undefined : result;
+  return result?.kind === 'mixed' || result?.kind === 'deferred' ? undefined : result;
 }
 
-/** As {@link evaluateCssMath}, but a sum of `%` and a length is kept as both parts. */
-export function evaluateCssMathMixed(value: string, resolveUnit: CssUnitResolver): CssMathResult | CssMathMixed | undefined {
+/** As {@link evaluateCssMath}, but a sum of `%` and a length is kept as both parts, and a comparison of them is reported. */
+export function evaluateCssMathMixed(value: string, resolveUnit: CssUnitResolver): CssMathResult | CssMathMixed | CssMathDeferred | undefined {
   return evaluate(value, resolveUnit);
 }
 
-function evaluate(value: string, resolveUnit: CssUnitResolver): CssMathResult | CssMathMixed | undefined {
+function evaluate(value: string, resolveUnit: CssUnitResolver): CssMathResult | CssMathMixed | CssMathDeferred | undefined {
   const source = value.trim();
   if (!MATH_FUNCTION.test(source)) {
     return undefined;
@@ -270,6 +273,9 @@ function evaluate(value: string, resolveUnit: CssUnitResolver): CssMathResult | 
   const result = parser.sum();
   if (!result || !parser.done()) {
     return undefined;
+  }
+  if (parser.deferred) {
+    return { kind: 'deferred' };
   }
   if (result.number) {
     return Number.isFinite(result.px) ? { kind: 'number', value: result.px } : undefined;

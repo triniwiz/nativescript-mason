@@ -40,10 +40,17 @@ final class MasonHover: NSObject, UIToolTipInteractionDelegate {
   @objc private func hovered(_ hover: UIHoverGestureRecognizer) {
     guard let window = hover.view as? UIWindow else { return }
     let ended = hover.state == .ended || hover.state == .cancelled
-    let name = ended ? nil : Self.nearest(in: window, at: hover.location(in: window)) { $0.masonCursor }?.value
+    let at = hover.location(in: window)
+    let name = ended ? nil : Self.nearest(in: window, at: at) { $0.masonCursor }?.value ?? Self.textCursor(in: window, at: at)
     guard name != nil || changedCursor else { return }
     changedCursor = name != nil
     Self.cursor(name).set()
+  }
+
+  private static func textCursor(in window: UIWindow, at point: CGPoint) -> String? {
+    guard MasonTextSelection.used, let hit = window.hitTest(point, with: nil), hit is MasonText,
+          let node = MasonPointerDispatch.target(hitView: hit, point: window.convert(point, to: hit)) else { return nil }
+    return MasonTextSelection.isSelectable(node) ? "text" : nil
   }
 
   func toolTipInteraction(_ interaction: UIToolTipInteraction, configurationAt point: CGPoint) -> UIToolTipConfiguration? {

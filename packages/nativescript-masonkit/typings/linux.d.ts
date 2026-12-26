@@ -66,6 +66,12 @@ declare function mason_gtk_default_style(): interop.Pointer | interop.Reference<
 declare function mason_gtk_details(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): interop.Pointer | interop.Reference<any> | null;
 
 declare function mason_gtk_element_from_point(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, x: number, y: number): interop.Pointer | interop.Reference<any> | null;
+declare function mason_gtk_set_user_select(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: number): void;
+declare function mason_gtk_selection_text(): string | null;
+declare function mason_gtk_selection_rects(): string | null;
+declare function mason_gtk_select(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_client_rects(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
+declare function mason_gtk_offset_box(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, ancestor: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
 
 declare function mason_gtk_element_kind(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): number;
 
@@ -114,6 +120,9 @@ declare function mason_gtk_input_int(element: interop.Pointer | interop.Referenc
 declare function mason_gtk_input_placeholder(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
 
 declare function mason_gtk_input_set_accept(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_input_set_bounds(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, min: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, max: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, step: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_input_set_options(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+declare function mason_gtk_input_activate(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
 
 declare function mason_gtk_input_set_flag(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, which: number, value: boolean): void;
 
@@ -163,6 +172,7 @@ declare function mason_gtk_scroll_metric(element: interop.Pointer | interop.Refe
 declare function mason_gtk_scroll_new(content: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): interop.Pointer | interop.Reference<any> | null;
 
 declare function mason_gtk_scroll_to(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, left: number, top: number, smooth: boolean): void;
+declare function mason_gtk_scroll_relative(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, left: number, top: number, smooth: boolean): void;
 
 declare function mason_gtk_set_event_dispatcher(callback: interop.FunctionReference<(p1: number, p2: interop.Pointer | interop.Reference<any> | null) => void>): void;
 

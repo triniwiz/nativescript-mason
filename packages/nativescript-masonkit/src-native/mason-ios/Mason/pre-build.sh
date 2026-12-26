@@ -134,8 +134,9 @@ for RUST_BUILD_TARGET in $RUST_BUILD_TARGETS; do
     # nightly toolchain (rustup component add rust-src; rustup toolchain install nightly).
     cargo +nightly build -Z build-std=std,panic_abort --manifest-path Cargo.toml --target $RUST_BUILD_TARGET $RUST_BUILD_TYPE -p mason-ios
   elif $IS_RELEASE; then
-    # export RUSTFLAGS="-Zlocation-detail=none -C panic=abort -Zfmt-debug=none -Zunstable-options -Cpanic=immediate-abort"
-    cargo build  --manifest-path Cargo.toml --target $RUST_BUILD_TARGET $RUST_BUILD_TYPE -p mason-ios
+    # Layout and parsing stay at full speed; the bindings around them are built for size.
+    cargo build  --manifest-path Cargo.toml --target $RUST_BUILD_TARGET $RUST_BUILD_TYPE -p mason-ios \
+      --config 'profile.release.opt-level="s"' --config 'profile.release.package.mason-core.opt-level=3'
   else
     cargo build --manifest-path Cargo.toml --target $RUST_BUILD_TARGET $RUST_BUILD_TYPE -p mason-ios
   fi

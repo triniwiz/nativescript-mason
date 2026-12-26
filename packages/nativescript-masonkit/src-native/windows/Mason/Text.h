@@ -40,6 +40,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         static winrt::NativeScript::Mason::Text CreateButton();
         bool IsButton() const { return m_isButton; }
+        void Enable(bool value);
         bool DimsWhenPressed() const { return m_dimsWhenPressed; }
         void DimsWhenPressed(bool value) { m_dimsWhenPressed = value; }
         // What takes this element's focus: itself, its inline stop, or on UWP a button's proxy.
@@ -94,6 +95,7 @@ namespace winrt::NativeScript::Mason::implementation
             winrt::NativeScript::Mason::TextNode run{ nullptr };
             winrt::NativeScript::Mason::Text text{ nullptr };
             winrt::xaml::UIElement box{ nullptr };
+            bool outOfFlow{ false };
         };
         void SetEntries(std::vector<Entry> entries);
         void ReleaseEntries(std::vector<Entry> const& keep);
@@ -116,6 +118,8 @@ namespace winrt::NativeScript::Mason::implementation
         void SyncStops();
         winrt::NativeScript::Mason::InlineStop Stop() const { return m_stop; }
         winrt::Windows::Foundation::Rect InlineBounds(winrt::NativeScript::Mason::Text const& text);
+        // A rectangle for each line of it.
+        std::vector<winrt::Windows::Foundation::Rect> InlineRects(winrt::NativeScript::Mason::Text const& text);
         winrt::Windows::Foundation::IInspectable InlineElementAt(winrt::Windows::Foundation::Point const& point);
 
         struct InlineItem
@@ -179,6 +183,8 @@ namespace winrt::NativeScript::Mason::implementation
             bool isBreak{ false };
             Text const* owner{ nullptr };
             winrt::xaml::UIElement box{ nullptr };
+            // An absolute or fixed box takes no room in the text.
+            bool outOfFlow{ false };
             bool operator==(BuiltRun const&) const = default;
         };
 
@@ -205,6 +211,7 @@ namespace winrt::NativeScript::Mason::implementation
         void HookInput();
         void SetPressed(winrt::Windows::Foundation::IInspectable const& target);
         void ArrangeBoxes();
+        bool ArrangeOutOfFlow(winrt::xaml::UIElement const& child);
         bool HoldsHover() const;
         void CollectStops(std::vector<winrt::NativeScript::Mason::Text>& out) const;
         void CollectOrder(std::vector<winrt::xaml::UIElement>& out) const;
@@ -267,9 +274,8 @@ namespace winrt::NativeScript::Mason::implementation
             // writing-mode: 0 horizontal-tb, 1 vertical-rl, 2 vertical-lr.
             uint8_t writingMode{ 0 };
 
-            // Floats beside the text: their container, the ones the last definite measure wrapped
-            // around, and the layout around them for one width.
-            winrt::weak_ref<winrt::NativeScript::Mason::Node> floatParent;
+            // Floats beside the text: the ones the last definite measure wrapped around, and the
+            // layout around them for one width.
             std::vector<mason_dwrite::Exclusion> measuredFloats;
             std::vector<mason_dwrite::Exclusion> wrappedFloats;
             mason_dwrite::FloatLayout wrapped;
@@ -315,10 +321,9 @@ namespace winrt::NativeScript::Mason::implementation
         static bool RefreshBoxes(MeasureCache& cache);
         static bool RefreshUpright(MeasureCache& cache);
         // The last line's baseline from the top of a content box, where it's drawn; NaN if none.
-        static float BaselineFromTop(MeasureCache& cache, float width, float height);
-        // Margin boxes of the floats beside the text, in its content box, from the last layout.
+        static float BaselineFromTop(MeasureCache& cache, float width, float height, bool first);
+        // Margin boxes of the floats beside the text, in its content box.
         static std::vector<mason_dwrite::Exclusion> FloatExclusions(MeasureCache const& cache);
-        void SyncFloatParent();
 
         // Lays the TextBlock out for a line width, infinity for max-content.
         static void LayOut(winrt::xaml::Controls::TextBlock const& block, MeasureCache& cache, float width);
@@ -335,6 +340,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         std::vector<BuiltRun> m_builtRuns;
         bool m_isButton{ false };
+        bool m_enabled{ true };
         bool m_pressed{ false };
         bool m_dimsWhenPressed{ true };
         winrt::event<winrt::xaml::RoutedEventHandler> m_invoked;

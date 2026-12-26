@@ -129,11 +129,43 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   private let fragmentFactory = FragmentFactory()
   
   public var placeholder: String? {
-    didSet { placeholderLabel.text = placeholder }
+    didSet { syncPlaceholderText() }
+  }
+
+  /// The CSS direction of the value and the placeholder.
+  internal var writingDirection: NSWritingDirection = .natural {
+    didSet {
+      if writingDirection == oldValue { return }
+      applyWritingDirection()
+      syncPlaceholderText()
+      setNeedsLayout()
+    }
+  }
+
+  // A label takes no base direction, but follows a leading mark.
+  private func syncPlaceholderText() {
+    let mark = writingDirection == .rightToLeft ? "\u{200F}" : writingDirection == .leftToRight ? "\u{200E}" : ""
+    placeholderLabel.text = placeholder.map { $0.isEmpty ? $0 : mark + $0 }
+    placeholderLabel.accessibilityLabel = placeholder
+  }
+
+  private func applyWritingDirection() {
+    let current = typingAttributes[.paragraphStyle] as? NSParagraphStyle ?? .default
+    guard current.baseWritingDirection != writingDirection || textStorage.length > 0,
+      let paragraph = current.mutableCopy() as? NSMutableParagraphStyle
+    else { return }
+    paragraph.baseWritingDirection = writingDirection
+    paragraph.alignment = textAlignment
+    typingAttributes[.paragraphStyle] = paragraph
+    textStorage.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: textStorage.length))
   }
   
   public override var text: String! {
-    didSet { updatePlaceholder() }
+    didSet {
+      if writingDirection != .natural { applyWritingDirection() }
+      updatePlaceholder()
+      setNeedsLayout()
+    }
   }
   
   public override var attributedText: NSAttributedString! {
@@ -145,7 +177,10 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   }
   
   public override var textAlignment: NSTextAlignment {
-    didSet { placeholderLabel.textAlignment = textAlignment }
+    didSet {
+      if writingDirection != .natural { applyWritingDirection() }
+      placeholderLabel.textAlignment = textAlignment
+    }
   }
   
   internal var defaultTextContainerInset: UIEdgeInsets = .zero
@@ -193,9 +228,9 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     isScrollEnabled = !singleLineBehavior
     // A single line never scrolls, so its shadows may reach into the element's padding, which
     // browsers clip at. A scrolling editor keeps its content clipped.
-    clipsToBounds = !singleLineBehavior || textShadows.isEmpty
+    clipsToBounds = !singleLineBehavior || textShadows.isEmpty || overflows
     textContainer.maximumNumberOfLines = singleLineBehavior ? 1 : 0
-    textContainer.lineBreakMode = singleLineBehavior ? .byTruncatingTail : .byWordWrapping
+    textContainer.lineBreakMode = singleLineBehavior ? .byClipping : .byWordWrapping
     placeholderLabel.numberOfLines = singleLineBehavior ? 1 : 0
     placeholderLabel.lineBreakMode = singleLineBehavior ? .byTruncatingTail : .byWordWrapping
   }
@@ -240,13 +275,51 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     placeholderLabel.frame = CGRect(x: left - outsets.left, y: placeholderY - outsets.top,
                                     width: maxWidth + outsets.left + outsets.right, height: phHeight + outsets.top + outsets.bottom)
     
-    if singleLineBehavior && contentOffset != .zero {
-      contentOffset = .zero
+    if singleLineBehavior { fitLine() }
+  }
+
+  // Whether the one line is longer than the field.
+  private var overflows = false
+
+  /// Makes room for all of a single line, and shows the caret's part of it or its start.
+  private func fitLine() {
+    let room = max(0, bounds.width - textContainerInset.left - textContainerInset.right)
+    let line = textStorage.length > 0 ? ceil(textStorage.size().width) + 2 : 0
+    let wide = line > room
+    if wide != overflows {
+      overflows = wide
+      textContainer.widthTracksTextView = !wide
+      applyEditorBehavior()
     }
+    let width = max(room, line)
+    if wide || textContainer.size.width != width {
+      let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+      if textContainer.size != size { textContainer.size = size }
+    }
+    var x: CGFloat = 0
+    if wide {
+      let end = width - room
+      x = min(contentOffset.x, end)
+      if isFirstResponder, let caret = selectedTextRange?.end {
+        let at = caretRect(for: caret).offsetBy(dx: -textContainerInset.left, dy: 0)
+        if at.minX.isFinite {
+          x = min(max(x, at.maxX - room), at.minX)
+        }
+      } else {
+        x = writingDirection == .rightToLeft ? end : 0
+      }
+      x = min(max(x, 0), end)
+    }
+    if contentOffset != CGPoint(x: x, y: 0) { contentOffset = CGPoint(x: x, y: 0) }
+  }
+
+  public func textViewDidChangeSelection(_ textView: UITextView) {
+    if singleLineBehavior && overflows { setNeedsLayout() }
   }
   
   @objc private func textDidChangeNotification() {
     updatePlaceholder()
+    if singleLineBehavior { setNeedsLayout() }
   }
   
   private func updatePlaceholder() {
@@ -283,17 +356,20 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   }
   
   public func textViewDidBeginEditing(_ textView: UITextView) {
-    guard let owner = owner else { return }
-    let event = MasonEvent(type: "focus").apply { event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
+    committed.began(text ?? "")
+    MasonFocus.shared.fieldBegan(owner)
   }
   
   public func textViewDidEndEditing(_ textView: UITextView) {
-    guard let owner = owner else { return }
+    raiseChange()
+    MasonFocus.shared.resigned(self)
+    if singleLineBehavior { setNeedsLayout() }
+  }
+
+  private var committed = MasonCommittedText()
+
+  private func raiseChange() {
+    guard let owner = owner, committed.commit(text ?? "") else { return }
     
     let event = MasonEvent(
       type: "change",
@@ -306,15 +382,37 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     }
     event.target = owner
     owner.node.mason.dispatch(event, owner.node)
-    
-    let blur = MasonEvent(type: "blur").apply { event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    blur.target = owner
-    owner.node.mason.dispatch(blur, owner.node)
   }
   
+  /// The most UTF-16 units a user can enter; -1 for no limit.
+  public var maxLength: Int = -1
+
+  /// The text can be selected and copied but not edited.
+  public var readOnly: Bool = false {
+    didSet { applyEditable() }
+  }
+
+  internal var isInert: Bool { false }
+
+  internal func applyEditable() {
+    isEditable = !isInert && !readOnly
+    isSelectable = !isInert
+  }
+
+  // UIKit reports editing only, and a read-only field takes the focus as well.
+  public override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became, !isEditable { MasonFocus.shared.fieldBegan(owner) }
+    return became
+  }
+
+  public override func resignFirstResponder() -> Bool {
+    let held = isFirstResponder && !isEditable
+    let resigned = super.resignFirstResponder()
+    if resigned, held { MasonFocus.shared.resigned(self) }
+    return resigned
+  }
+
   private var didPaste = false
   public override func paste(_ sender: Any?) {
     didPaste = true
@@ -376,13 +474,32 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   
   
   public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    if text == "\t", !didPaste {
+      MasonFocus.shared.typedTab(in: self)
+      return false
+    }
     if singleLineBehavior && text == "\n" {
       if let owner = owner {
         MasonKeyboardEvent.dispatchEnter(owner)
+        raiseChange()
       }
       return false
     }
     
+    let fitting = fittingText(text, replacing: range, of: textView.text ?? "", maxLength: maxLength)
+    if fitting == text || textView.markedTextRange != nil { return allowsEdit(textView, range, text) }
+    if !fitting.isEmpty, allowsEdit(textView, range, fitting),
+       let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+       let end = textView.position(from: start, offset: range.length),
+       let place = textView.textRange(from: start, to: end) {
+      textView.replace(place, withText: fitting)
+    } else {
+      didPaste = false
+    }
+    return false
+  }
+
+  private func allowsEdit(_ textView: UITextView, _ range: NSRange, _ text: String) -> Bool {
     let isRedoingOrUndoing = textView.undoManager?.isRedoing ?? false || textView.undoManager?.isUndoing ?? false
     
     if (didCut) {

@@ -1,3 +1,6 @@
+use crate::css::box_values::{encode_calc, math_value, BoxBasis, LPA_PERCENT};
+use crate::css::filter::LengthBasis;
+use crate::style::utils::{calc_handle, CALC_TYPE};
 use cssparser::{ParseError, Parser, ParserInput, Token};
 use std::collections::HashMap;
 use style_atoms::Atom;
@@ -6,7 +9,7 @@ use taffy::{
     style_helpers::fit_content, style_helpers::fr, style_helpers::length, style_helpers::percent,
     CheapCloneStr, GridPlacement, GridTemplateArea, GridTemplateComponent, GridTemplateRepetition,
     LengthPercentage, MaxTrackSizingFunction, MinMax, MinTrackSizingFunction, RepetitionCount,
-    TrackSizingFunction,
+    SubgridTemplate, TrackSizingFunction,
 };
 
 fn parse_repeat_inner<'i, 't, S: CheapCloneStr>(
@@ -90,12 +93,34 @@ fn parse_repeat_inner<'i, 't, S: CheapCloneStr>(
     })
 }
 
+/// A `calc()`, `min()`, `max()` or `clamp()` track size; relative units arrive resolved to px.
+fn parse_math<'i, 't>(
+    parser: &mut Parser<'i, 't>,
+    device_scale: f32,
+) -> Result<LengthPercentage, ParseError<'i, ()>> {
+    parser.skip_whitespace();
+    let basis = BoxBasis {
+        lengths: LengthBasis { em: 0.0, rem: 0.0, viewport: (0.0, 0.0) },
+        scale: device_scale,
+    };
+    let (kind, value, length) = encode_calc(math_value(parser)?, &basis);
+    Ok(match kind {
+        CALC_TYPE => LengthPercentage::calc(calc_handle(value, length)),
+        LPA_PERCENT => LengthPercentage::percent(value),
+        _ => LengthPercentage::length(value),
+    })
+}
+
 pub fn parse_track_size<'i, 't>(
     parser: &mut Parser<'i, 't>,
     device_scale: f32,
 ) -> Result<TrackSizingFunction, ParseError<'i, ()>> {
     // Skip any leading whitespace
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size.into());
+    }
 
     // Try auto keyword
     if parser
@@ -163,6 +188,10 @@ fn parse_length_percentage<'i, 't>(
     device_scale: f32,
 ) -> Result<LengthPercentage, ParseError<'i, ()>> {
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size);
+    }
     let token = parser.next()?;
     match token {
         Token::Dimension {
@@ -184,6 +213,10 @@ fn parse_min_track_size<'i, 't>(
     device_scale: f32,
 ) -> Result<MinTrackSizingFunction, ParseError<'i, ()>> {
     parser.skip_whitespace();
+
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size.into());
+    }
 
     // Try auto keyword
     if parser
@@ -226,6 +259,10 @@ fn parse_max_track_size<'i, 't>(
 ) -> Result<MaxTrackSizingFunction, ParseError<'i, ()>> {
     parser.skip_whitespace();
 
+    if let Ok(size) = parser.try_parse(|p| parse_math(p, device_scale)) {
+        return Ok(size.into());
+    }
+
     // Try auto keyword
     if parser
         .try_parse(|p| p.expect_ident_matching("auto"))
@@ -259,6 +296,88 @@ fn parse_max_track_size<'i, 't>(
         Token::Percentage { unit_value, .. } => Ok(MaxTrackSizingFunction::percent(*unit_value)),
         _ => Err(parser.new_custom_error(())),
     }
+}
+
+/// Whether a grid template takes its tracks from the parent grid.
+pub fn is_subgrid_template(input: &str) -> bool {
+    let word = input.trim_start().as_bytes();
+    word.len() >= 7
+        && word[..7].eq_ignore_ascii_case(b"subgrid")
+        && !word
+            .get(7)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+}
+
+/// Appends the names of each line in a `subgrid` line name list; `None` when it is invalid.
+fn parse_subgrid_lines<S: CheapCloneStr>(
+    parser: &mut Parser<'_, '_>,
+    template: &mut SubgridTemplate<S>,
+) -> Option<()> {
+    while !parser.is_exhausted() {
+        if parser
+            .try_parse(|p| p.expect_square_bracket_block())
+            .is_ok()
+        {
+            let names = parser
+                .parse_nested_block(|p| -> Result<Vec<S>, ParseError<'_, ()>> {
+                    let mut names = Vec::new();
+                    while !p.is_exhausted() {
+                        names.push(p.expect_ident()?.as_ref().into());
+                    }
+                    Ok(names)
+                })
+                .ok()?;
+            template.line_names.push(names);
+            continue;
+        }
+        parser.expect_function_matching("repeat").ok()?;
+        let (count, names) = parser
+            .parse_nested_block(|p| -> Result<_, ParseError<'_, ()>> {
+                let count = match p.try_parse(|p| p.expect_integer()) {
+                    Ok(count) if count > 0 => Some(count as usize),
+                    Ok(_) => return Err(p.new_custom_error(())),
+                    Err(_) => {
+                        p.expect_ident_matching("auto-fill")?;
+                        None
+                    }
+                };
+                p.expect_comma()?;
+                let mut inner = SubgridTemplate::default();
+                match parse_subgrid_lines(p, &mut inner) {
+                    Some(()) if inner.auto_fill.is_none() && !inner.line_names.is_empty() => {
+                        Ok((count, inner.line_names))
+                    }
+                    _ => Err(p.new_custom_error(())),
+                }
+            })
+            .ok()?;
+        match count {
+            Some(count) => {
+                for _ in 0..count.min(MAX_NAMED_LINES / names.len()) {
+                    template.line_names.extend_from_slice(&names);
+                }
+            }
+            None if template.auto_fill.is_none() => {
+                let start = template.line_names.len();
+                template.line_names.extend(names);
+                template.auto_fill = Some(start..template.line_names.len());
+            }
+            None => return None,
+        }
+    }
+    Some(())
+}
+
+const MAX_NAMED_LINES: usize = 10_000;
+
+/// Parses `subgrid <line-name-list>?`.
+pub fn parse_subgrid<S: CheapCloneStr>(input: &str) -> Option<SubgridTemplate<S>> {
+    let mut input = ParserInput::new(input);
+    let mut parser = Parser::new(&mut input);
+    parser.expect_ident_matching("subgrid").ok()?;
+    let mut template = SubgridTemplate::default();
+    parse_subgrid_lines(&mut parser, &mut template)?;
+    Some(template)
 }
 
 /// Parses a full grid-template string (rows or columns)
@@ -616,4 +735,57 @@ pub fn parse_grid_area(input: &str) -> Result<GridAreaPosition, ParseError<'_, (
         row_end,
         column_end,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::utils::resolve_calc;
+
+    fn min_of(css: &str, basis: f32) -> f32 {
+        let mut input = ParserInput::new(css);
+        let size = parse_track_size(&mut Parser::new(&mut input), 2.0).unwrap();
+        size.min.definite_value(Some(basis), resolve_calc).unwrap()
+    }
+
+    #[test]
+    fn math_functions_size_tracks() {
+        let track = "minmax(min(100%, 300px), 1fr)";
+        assert_eq!([400.0, 1000.0].map(|w| min_of(track, w)), [400.0, 600.0]);
+        assert_eq!(min_of("calc(50% - 10px)", 100.0), 30.0);
+        assert_eq!(min_of("max(10px, 20px)", 100.0), 40.0);
+        let list = parse_grid_template::<Atom>("repeat(auto-fit, minmax(min(100%, 300px), 1fr)) clamp(10px, 5%, 40px)", 2.0);
+        assert_eq!(list.unwrap().0.len(), 2);
+    }
+
+    #[test]
+    fn subgrid_line_names() {
+        let names = |css: &str| {
+            parse_subgrid::<Atom>(css).map(|template| {
+                let lines: Vec<String> = template
+                    .line_names
+                    .iter()
+                    .map(|names| names.iter().map(|n| n.as_ref()).collect::<Vec<_>>().join(" "))
+                    .collect();
+                (lines.join("|"), template.auto_fill)
+            })
+        };
+        assert_eq!(names(" subgrid "), Some((String::new(), None)));
+        assert_eq!(names("SUBGRID [a b] [] [c]"), Some(("a b||c".into(), None)));
+        assert_eq!(
+            names("subgrid [a] repeat(2, [b] [c]) repeat(auto-fill, [d]) [e]"),
+            Some(("a|b|c|b|c|d|e".into(), Some(5..6)))
+        );
+        for invalid in [
+            "subgrid 1fr",
+            "subgrid repeat(0, [a])",
+            "subgrid repeat(auto-fit, [a])",
+            "subgrid repeat(auto-fill, [a]) repeat(auto-fill, [b])",
+            "subgrid repeat(2)",
+            "subgrid [1px]",
+        ] {
+            assert_eq!(names(invalid), None, "{invalid}");
+        }
+        assert!(is_subgrid_template("subgrid[a]") && !is_subgrid_template("subgrid-x"));
+    }
 }

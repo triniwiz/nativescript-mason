@@ -27,19 +27,29 @@ class MasonRangeInput: UISlider {
         setup()
     }
 
-    // As on the web with the default min 0, max 100 and step 1; anything not a number is the midpoint.
+    var scale = RangeScale() {
+        didSet {
+            let kept = cssValue
+            minimumValue = Float(scale.min)
+            maximumValue = Float(max(scale.min, scale.max))
+            cssValue = kept
+        }
+    }
+
+    // The slider itself holds a Float.
+    private(set) var number: Double = 50
+
     var cssValue: String {
-        get { String(Int(value.rounded())) }
+        get { RangeScale.text(number) }
         set {
-            guard let number = Float(newValue.trimmingCharacters(in: .whitespaces)), number.isFinite else {
-                value = (minimumValue + maximumValue) / 2
-                return
-            }
-            value = min(max(number.rounded(), minimumValue), maximumValue)
+            number = scale.value(of: newValue)
+            value = Float(number)
         }
     }
 
     private func setup() {
+        // A Mac-style slider throws when given track or thumb images.
+        preferredBehavioralStyle = .pad
         minimumValue = 0
         maximumValue = 100
         // A range starts at its midpoint, as on the web.
@@ -65,7 +75,8 @@ class MasonRangeInput: UISlider {
 
     @objc private func handleValueChanged() {
         guard let owner = owner, isTrackingUser else { return }
-        value = value.rounded()
+        number = scale.snapped(Double(value))
+        value = Float(number)
 
         let input = MasonInputEvent(
             type: "input",
@@ -81,6 +92,16 @@ class MasonRangeInput: UISlider {
       
         input.target = owner
         owner.node.mason.dispatch(input, owner.node)
+    }
+
+    /// Moves the value as an arrow key does.
+    func step(_ by: Double) {
+        let next = scale.snapped(number + by * scale.keyStep)
+        guard next != number else { return }
+        value = Float(next)
+        isTrackingUser = true
+        handleValueChanged()
+        handleTouchEnd()
     }
 
     @objc private func handleTouchEnd() {

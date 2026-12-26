@@ -1,6 +1,6 @@
 //! Which of a container's children share an anonymous text, for hosts that build those texts themselves.
 
-use crate::style::StyleKeys;
+use crate::style::{StyleKeys, TABLE_PART_ROW, TABLE_PART_TABLE};
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +11,10 @@ pub enum Flow {
     /// `display: none`: stays in an open run, never starts one.
     Hidden = 3,
     Block = 4,
+    /// Absolute and fixed boxes: placed on their own, the text around them stays one text.
+    OutOfFlow = 5,
+    /// Floats: beside the lines, so the text around them stays one text too.
+    Float = 6,
 }
 
 impl Flow {
@@ -20,6 +24,8 @@ impl Flow {
             1 => Flow::Break,
             2 => Flow::Inline,
             3 => Flow::Hidden,
+            5 => Flow::OutOfFlow,
+            6 => Flow::Float,
             _ => Flow::Block,
         }
     }
@@ -91,18 +97,22 @@ pub fn flow_of(style: &[u8]) -> Flow {
     if mode != MODE_INLINE && byte(style, StyleKeys::DISPLAY) == DISPLAY_NONE {
         return Flow::Hidden;
     }
-    let position = byte(style, StyleKeys::POSITION);
-    let in_flow = position != POSITION_ABSOLUTE
-        && position != POSITION_FIXED
-        && byte(style, StyleKeys::FLOAT) == 0;
-    if in_flow && matches!(mode, MODE_INLINE | MODE_BOX) {
+    if matches!(
+        byte(style, StyleKeys::POSITION),
+        POSITION_ABSOLUTE | POSITION_FIXED
+    ) {
+        return Flow::OutOfFlow;
+    }
+    if byte(style, StyleKeys::FLOAT) != 0 {
+        Flow::Float
+    } else if matches!(mode, MODE_INLINE | MODE_BOX) {
         Flow::Inline
     } else {
         Flow::Block
     }
 }
 
-pub fn lays_out_items(style: &[u8]) -> bool {
+fn is_flex_or_grid(style: &[u8]) -> bool {
     !is_inline(style)
         && matches!(
             byte(style, StyleKeys::DISPLAY),
@@ -110,8 +120,17 @@ pub fn lays_out_items(style: &[u8]) -> bool {
         )
 }
 
+/// Whether a text element's child elements are boxes of their own: in flex, grid and table layout.
+pub fn lays_out_items(style: &[u8]) -> bool {
+    is_flex_or_grid(style)
+        || (!is_inline(style)
+            && byte(style, StyleKeys::DISPLAY) == DISPLAY_BLOCK
+            && (TABLE_PART_TABLE..=TABLE_PART_ROW)
+                .contains(&(byte(style, StyleKeys::TABLE_PART) as i8)))
+}
+
 pub fn grouping_of(style: &[u8]) -> Grouping {
-    if is_inline(style) || lays_out_items(style) {
+    if is_inline(style) || is_flex_or_grid(style) {
         Grouping::Items
     } else {
         Grouping::Lines
@@ -121,37 +140,52 @@ pub fn grouping_of(style: &[u8]) -> Grouping {
 /// Whether a text element is drawn as part of the text around it instead of as a box in its line.
 pub fn joins_text(style: &[u8]) -> bool {
     (is_inline(style) || byte(style, StyleKeys::DISPLAY) == DISPLAY_NONE)
+        && flow_of(style) != Flow::OutOfFlow
         && byte(style, StyleKeys::WIDTH_TYPE) == 0
         && byte(style, StyleKeys::HEIGHT_TYPE) == 0
         && !BOX_LENGTHS.iter().any(|&key| float(style, key) > 0.0)
+}
+
+pub fn is_positioned(style: &[u8]) -> bool {
+    byte(style, StyleKeys::POSITION) != 0
 }
 
 /// The anonymous text each child goes in, numbered from 0; -1 for a child laid out as it is.
 pub fn plan(grouping: Grouping, flows: &[Flow], groups: &mut Vec<i32>) {
     groups.clear();
     groups.resize(flows.len(), -1);
+    let lines = grouping == Grouping::Lines;
     let mut next = 0;
-    let mut start = 0;
-    while start < flows.len() {
-        let mut end = start;
-        while end < flows.len() {
-            let joins = match flows[end] {
-                Flow::Run => true,
-                Flow::Break | Flow::Inline => grouping == Grouping::Lines,
-                Flow::Hidden => grouping == Grouping::Lines && end > start,
-                Flow::Block => false,
-            };
-            if !joins {
-                break;
-            }
-            end += 1;
+    let mut open: Option<usize> = None;
+    let mut members = 0;
+    for (index, &flow) in flows.iter().enumerate() {
+        let joins = match flow {
+            Flow::Run => true,
+            Flow::Break | Flow::Inline => lines,
+            Flow::Hidden => lines && open.is_some(),
+            Flow::OutOfFlow | Flow::Float if lines => continue,
+            Flow::Block | Flow::OutOfFlow | Flow::Float => false,
+        };
+        if joins {
+            groups[index] = next;
+            open.get_or_insert(index);
+            members += 1;
+        } else if let Some(first) = open.take() {
+            close(flows, groups, first, members, &mut next);
+            members = 0;
         }
-        let lone_element = end - start == 1 && flows[start] == Flow::Inline;
-        if end > start && !lone_element {
-            groups[start..end].fill(next);
-            next += 1;
-        }
-        start = end.max(start + 1);
+    }
+    if let Some(first) = open {
+        close(flows, groups, first, members, &mut next);
+    }
+}
+
+/// An element with nothing beside it needs no text; beside a float it is a line.
+fn close(flows: &[Flow], groups: &mut [i32], first: usize, members: usize, next: &mut i32) {
+    if members == 1 && flows[first] == Flow::Inline && !flows.contains(&Flow::Float) {
+        groups[first] = -1;
+    } else {
+        *next += 1;
     }
 }
 
@@ -239,6 +273,18 @@ mod tests {
     }
 
     #[test]
+    fn an_out_of_flow_child_does_not_split_a_line() {
+        let lines = |flows| planned(Grouping::Lines, flows);
+        assert_eq!(lines(&[Run, OutOfFlow, Run, Block, Run]), [0, -1, 0, -1, 1]);
+        assert_eq!(lines(&[Inline, OutOfFlow, Inline]), [0, -1, 0]);
+        assert_eq!(lines(&[Inline, OutOfFlow]), [-1, -1]);
+        assert_eq!(lines(&[OutOfFlow, Hidden, Run]), [-1, -1, 0]);
+        assert_eq!(planned(Grouping::Items, &[Run, OutOfFlow, Run]), [0, -1, 1]);
+        assert_eq!(lines(&[Run, Float, Run]), [0, -1, 0]);
+        assert_eq!(lines(&[Inline, Float]), [0, -1]);
+    }
+
+    #[test]
     fn items_group_only_text() {
         let items = |flows| planned(Grouping::Items, flows);
         assert_eq!(items(&[Run, Run, Inline, Run]), [0, 0, -1, 1]);
@@ -255,11 +301,11 @@ mod tests {
         for position in [POSITION_ABSOLUTE, POSITION_FIXED] {
             let mut out = style(DISPLAY_FLEX, MODE_INLINE);
             out[StyleKeys::POSITION as usize] = position;
-            assert_eq!(flow_of(&out), Block);
+            assert_eq!(flow_of(&out), OutOfFlow);
         }
         let mut floated = style(DISPLAY_FLEX, MODE_INLINE);
         floated[StyleKeys::FLOAT as usize] = 1;
-        assert_eq!(flow_of(&floated), Block);
+        assert_eq!(flow_of(&floated), Float);
     }
 
     #[test]
@@ -277,6 +323,11 @@ mod tests {
             assert_eq!(grouping_of(&style(display, MODE_BOX)), Grouping::Items);
         }
         assert!(!lays_out_items(&style(DISPLAY_FLEX, MODE_INLINE)));
+        let mut row = style(DISPLAY_BLOCK, MODE_NONE);
+        assert!(!lays_out_items(&row));
+        row[StyleKeys::TABLE_PART as usize] = TABLE_PART_ROW as u8;
+        assert!(lays_out_items(&row));
+        assert_eq!(grouping_of(&row), Grouping::Lines);
     }
 
     #[test]
@@ -291,6 +342,9 @@ mod tests {
         let mut wide = style(DISPLAY_FLEX, MODE_INLINE);
         wide[StyleKeys::WIDTH_TYPE as usize] = 1;
         assert!(!joins_text(&wide));
+        let mut out = style(DISPLAY_FLEX, MODE_INLINE);
+        out[StyleKeys::POSITION as usize] = POSITION_ABSOLUTE;
+        assert!(!joins_text(&out));
     }
 
     #[test]

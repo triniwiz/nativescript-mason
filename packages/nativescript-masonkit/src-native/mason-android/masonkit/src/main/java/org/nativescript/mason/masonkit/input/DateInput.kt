@@ -27,6 +27,8 @@ import kotlin.math.max
 class DateInput(context: Context) : FrameLayout(context) {
   internal var owner: Input? = null
   private fun clampAndNormalize(): String {
+    // Left as it was: no date, as on the web.
+    if (yearInput.text.isEmpty() && monthInput.text.isEmpty() && dayInput.text.isEmpty()) return ""
     val now = Calendar.getInstance()
     val yInt = yearInput.text.toString().toIntOrNull() ?: now.get(Calendar.YEAR)
     var mInt = monthInput.text.toString().toIntOrNull() ?: 1
@@ -70,7 +72,7 @@ class DateInput(context: Context) : FrameLayout(context) {
   }
 
   private val fields = mutableListOf<EditText>()
-  private var lastChangeValue: String? = null
+  private var lastChangeValue = ""
   private val showButton = ImageButton(context).apply {
     background = null
     // scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -149,13 +151,9 @@ class DateInput(context: Context) : FrameLayout(context) {
           val d = dayInput.text.toString()
           val dateStr = "$y-$m-$d"
 
-          owner?.node?.mason?.dispatch(
-            InputEvent(
-              "input",
-              dateStr,
-              Event.InputType.InsertText.value
-            ).apply { target = owner }
-          )
+          if (dateStr == entered) return
+          entered = dateStr
+          dispatch("input", dateStr)
         }
 
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -167,60 +165,21 @@ class DateInput(context: Context) : FrameLayout(context) {
         if (!hasFocus) {
           val anyFocused = fields.any { it.isFocused }
           if (!anyFocused) {
-            val dateStr = clampAndNormalize()
-            if (lastChangeValue != dateStr) {
-              owner?.node?.mason?.dispatch(
-                InputEvent("input", dateStr, Event.InputType.InsertText.value).apply {
-                  target = owner
-                }
-              )
-              owner?.node?.mason?.dispatch(
-                InputEvent("change", dateStr, Event.InputType.InsertText.value).apply {
-                  target = owner
-                }
-              )
-              lastChangeValue = dateStr
-            }
+            commitChange()
           }
         }
       }
 
       field.setOnEditorActionListener { _, actionId, _ ->
         if (actionId == EditorInfo.IME_ACTION_DONE) {
-          val dateStr = clampAndNormalize()
-          if (lastChangeValue != dateStr) {
-            owner?.node?.mason?.dispatch(
-              InputEvent("input", dateStr, Event.InputType.InsertText.value).apply {
-                target = owner
-              }
-            )
-            owner?.node?.mason?.dispatch(
-              InputEvent("change", dateStr, Event.InputType.InsertText.value).apply {
-                target = owner
-              }
-            )
-            lastChangeValue = dateStr
-          }
+          commitChange()
           true
         } else false
       }
 
       field.setOnKeyListener { _, keyCode, event ->
         if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP) {
-          val dateStr = clampAndNormalize()
-          if (lastChangeValue != dateStr) {
-            owner?.node?.mason?.dispatch(
-              InputEvent("input", dateStr, Event.InputType.InsertText.value).apply {
-                target = owner
-              }
-            )
-            owner?.node?.mason?.dispatch(
-              InputEvent("change", dateStr, Event.InputType.InsertText.value).apply {
-                target = owner
-              }
-            )
-            lastChangeValue = dateStr
-          }
+          commitChange()
           true
         } else false
       }
@@ -228,38 +187,67 @@ class DateInput(context: Context) : FrameLayout(context) {
 
     addView(showButton)
 
-    showButton.setOnClickListener {
-      (this.context as? Activity)?.let {
-        val today = Calendar.getInstance()
-        DatePickerDialog(
-          it,
-          { _, year, month, dayOfMonth ->
-            // month is 0-based
-            val yrStr = String.Companion.format(Locale.getDefault(), "%04d", year)
-            val monthStr = String.Companion.format(Locale.getDefault(), "%02d", month + 1)
-            val dayStr = String.Companion.format(Locale.getDefault(), "%02d", dayOfMonth)
-            dayInput.setText(dayStr)
-            monthInput.setText(monthStr)
-            yearInput.setText(yrStr)
+    showButton.setOnClickListener { showPicker() }
+  }
 
-            val dateStr = "$yrStr-$monthStr-$dayStr"
-            owner?.node?.mason?.dispatch(
-              InputEvent("input", dateStr, Event.InputType.InsertText.value).apply {
-                target = owner
-              }
-            )
-            owner?.node?.mason?.dispatch(
-              InputEvent("change", dateStr, Event.InputType.InsertText.value).apply {
-                target = owner
-              }
-            )
-            lastChangeValue = dateStr
-          },
-          today.get(Calendar.YEAR),
-          today.get(Calendar.MONTH),
-          today.get(Calendar.DAY_OF_MONTH)
-        ).show()
-      }
+  private var minDate: Long? = null
+  private var maxDate: Long? = null
+
+  internal fun setLimits(min: String, max: String) {
+    minDate = parse(min)?.timeInMillis
+    maxDate = parse(max)?.timeInMillis
+  }
+
+  private fun parse(date: String): Calendar? {
+    val parts = date.split("-").map { it.toIntOrNull() ?: return null }
+    if (parts.size != 3) return null
+    return Calendar.getInstance().apply {
+      clear()
+      set(parts[0], parts[1] - 1, parts[2])
+    }
+  }
+
+  /** Runs [write] without its texts counting as typed, which would move the focus on. */
+  internal inline fun setFromCode(write: () -> Unit) {
+    settingValue = true
+    try {
+      write()
+    } finally {
+      settingValue = false
+    }
+  }
+
+  internal fun showPicker() {
+    (this.context as? Activity)?.let {
+      val today = parse(value) ?: Calendar.getInstance()
+      DatePickerDialog(
+        it,
+        { _, year, month, dayOfMonth ->
+          // month is 0-based
+          val yrStr = String.Companion.format(Locale.getDefault(), "%04d", year)
+          val monthStr = String.Companion.format(Locale.getDefault(), "%02d", month + 1)
+          val dayStr = String.Companion.format(Locale.getDefault(), "%02d", dayOfMonth)
+          val dateStr = "$yrStr-$monthStr-$dayStr"
+          value = dateStr
+          owner?.node?.mason?.dispatch(
+            InputEvent("input", dateStr, Event.InputType.InsertText.value).apply {
+              target = owner
+            }
+          )
+          owner?.node?.mason?.dispatch(
+            InputEvent("change", dateStr, Event.InputType.InsertText.value).apply {
+              target = owner
+            }
+          )
+          lastChangeValue = dateStr
+        },
+        today.get(Calendar.YEAR),
+        today.get(Calendar.MONTH),
+        today.get(Calendar.DAY_OF_MONTH)
+      ).apply {
+        minDate?.let { limit -> datePicker.minDate = limit }
+        maxDate?.let { limit -> datePicker.maxDate = limit }
+      }.show()
     }
   }
 
@@ -316,27 +304,43 @@ class DateInput(context: Context) : FrameLayout(context) {
     }
   }
 
+  // What the fields held at the last `input`: restyling them writes the same text again.
+  private var entered = ""
+
+  private fun dispatch(type: String, date: String) {
+    owner?.let { it.node.mason.dispatch(InputEvent(type, date, Event.InputType.InsertText.value).apply { target = it }) }
+  }
+
+  private fun commitChange() {
+    val date = clampAndNormalize()
+    if (lastChangeValue == date) return
+    dispatch("input", date)
+    dispatch("change", date)
+    lastChangeValue = date
+  }
+
   // A value set from code is not user input: no input events and no focus moves.
   private var settingValue = false
 
+  /** `yyyy-mm-dd`, or empty until every part is filled in. */
   var value: String
     get() {
+      if (yearInput.text.isEmpty() || monthInput.text.isEmpty() || dayInput.text.isEmpty()) return ""
       val y = yearInput.text.toString().padStart(4, '0')
       val m = monthInput.text.toString().padStart(2, '0')
       val d = dayInput.text.toString().padStart(2, '0')
       return "$y-$m-$d"
     }
     set(v) {
-      val parts = v.split("-")
+      val parts = if (v.isEmpty()) listOf("", "", "") else v.split("-")
       if (parts.size == 3) {
-        settingValue = true
-        try {
+        setFromCode {
           yearInput.setText(parts[0])
           monthInput.setText(parts[1])
           dayInput.setText(parts[2])
-        } finally {
-          settingValue = false
         }
+        lastChangeValue = value
+        entered = "${yearInput.text}-${monthInput.text}-${dayInput.text}"
       }
     }
 }

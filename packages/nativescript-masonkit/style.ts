@@ -1,7 +1,9 @@
+import type { ElementDefaults } from './element-defaults';
 import { layout as coreLayout } from '@nativescript/core/utils';
 import { cssUnits } from './units';
 import { displayDensity, masonLayout } from './display-density';
 import { isMasonView_, style_ } from './symbols';
+import { toCamelCase } from './css-shorthands';
 import { pickFontFamily } from './fonts';
 import { arrayBufferOf, masonEngine } from './panel-helpers';
 import { reportCssDiagnostic } from './diagnostics';
@@ -11,7 +13,9 @@ import { encodeWindowsMask, WINDOWS_MASK_PROPERTIES } from './mask';
 import { BackgroundProperty } from './background-property';
 import { StyleWriteProperty } from './style-write-property';
 import { appFolder } from './app-folder';
-import type { DimensionLength, GridAutoFlow, GridLanesDirection, Length, LengthAuto, VerticalAlign, View } from '.';
+import { BLEND_MODES } from './blend-mode';
+import type { MixBlendMode } from './blend-mode';
+import type { DimensionLength, Display, GridAutoFlow, GridLanesDirection, Length, LengthAuto, ListStyleType, SizeLimit, VerticalAlign, View } from '.';
 import { Color, CoreTypes, Length as CoreLength, PercentLength as CorePercentLength, Screen, knownFolders } from '@nativescript/core';
 import { AlignContent, AlignSelf, AlignItems, JustifyContent, JustifySelf, JustifyItems, Float, Clear } from './utils';
 
@@ -50,9 +54,39 @@ const MARGIN_EM_TYPE = 3;
 
 enum StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  STYLE_BUFFER_SIZE = 832,
+  STYLE_BUFFER_SIZE = 920,
 
   CALC_TYPE = 10, // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+  DISPLAY_MODE_CONTENTS = 4, // display: contents
+  TABLE_PART_TABLE = 1,
+  TABLE_PART_HEADER_GROUP = 2,
+  TABLE_PART_ROW_GROUP = 3,
+  TABLE_PART_FOOTER_GROUP = 4,
+  TABLE_PART_ROW = 5,
+  TABLE_PART_CELL = 6,
+  TABLE_PART_CAPTION = 7,
+  TABLE_PART_COLUMN = 8,
+  TABLE_PART_COLUMN_GROUP = 9,
+  TABLE_COLLAPSE = 1, // border-collapse: collapse
+  TABLE_CAPTION_BOTTOM = 2, // caption-side: bottom
+  TABLE_FIXED = 4, // table-layout: fixed
+  TABLE_CELLS_MIDDLE = 8, // cells without a vertical-align are centred, as in an HTML table
+  OUTLINE_STYLE_AUTO = 1,
+  OUTLINE_STYLE_NONE = 10, // written by the author; 0 is unset and keeps the focus ring
+  SCROLL_SNAP_X = 1,
+  SCROLL_SNAP_Y = 2,
+  SCROLL_SNAP_BOTH = 3,
+  SCROLL_SNAP_BLOCK = 4,
+  SCROLL_SNAP_INLINE = 5,
+  SCROLL_SNAP_MANDATORY = 16,
+  STACKING_Z_INDEX = 1, // a z-index other than auto
+  STACKING_ISOLATE = 2, // isolation: isolate
+  CONTAIN_INLINE_SIZE = 1, // its content doesn't set its width
+  CONTAIN_BLOCK_SIZE = 2, // nor its height
+  SPACE_PRESERVE = 1, // transform-style: preserve-3d
+  SPACE_HIDDEN_BACK = 2, // backface-visibility: hidden
+  SPACE_ORIGIN = 4, // perspective-origin is set
+  SPACE_TRANSFORMED = 8, // has a transform, set by the platform
 
   DISPLAY = 0,
   POSITION = 1,
@@ -147,7 +181,7 @@ enum StyleKeys {
   ALIGN = 175,
   BOX_SIZING = 176,
   OVERFLOW = 177,
-  ITEM_IS_TABLE = 178,
+  TABLE_PART = 178, // TABLE_PART_*, with a display of block
   ITEM_IS_REPLACED = 179,
   DISPLAY_MODE = 180,
   FORCE_INLINE = 181,
@@ -199,7 +233,8 @@ enum StyleKeys {
   FONT_METRICS_CAP_HEIGHT_OFFSET = 293, // f32 (293-296)
   VERTICAL_ALIGN_OFFSET_OFFSET = 297, // f32 (297-300)
   VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301,
-  VERTICAL_ALIGN_ENUM_OFFSET = 302, // f32 (302-305)
+  VERTICAL_ALIGN_ENUM_OFFSET = 302,
+  VERTICAL_ALIGN_SET = 303, // written by the author
   FIRST_BASELINE_OFFSET = 306, // f32 (306-309)
   Z_INDEX = 310, // i32 (310-313)
   ITEM_IS_LIST = 314,
@@ -262,7 +297,9 @@ enum StyleKeys {
 
   GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
   FIT_TOLERANCE_TYPE = 415, // 0 normal (1em), 1 length, 2 percent, 3 infinite
-  // 416-418 free.
+  STACKING = 416, // STACKING_* bits
+  CONTAIN = 417, // CONTAIN_* bits
+  MIX_BLEND_MODE = 418, // index into the CSS blend mode list
   FONT_VARIANT_NUMERIC = 419, // bitmask
   FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -381,6 +418,35 @@ enum StyleKeys {
   GAP_ROW_CALC_LENGTH = 820, // f32 (820-823)
   GAP_COLUMN_CALC_LENGTH = 824, // f32 (824-827)
   FIT_TOLERANCE_VALUE = 828, // f32 (828-831)
+  ORDER = 832, // i32 (832-835)
+  OUTLINE_WIDTH = 836, // f32 (836-839)
+  OUTLINE_COLOR = 840, // u32 (840-843), the unset color follows the text
+  OUTLINE_OFFSET = 844, // f32 (844-847)
+  OUTLINE_STYLE = 848, // as BORDER_*_STYLE and OUTLINE_STYLE_*
+  SCROLL_SNAP_TYPE = 849, // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+  SCROLL_SNAP_ALIGN = 850, // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+  SCROLL_PADDING_PERCENT = 851, // bit per side (top, right, bottom, left): its value is a fraction
+  SCROLL_PADDING_TOP = 852, // f32 (852-855)
+  SCROLL_PADDING_RIGHT = 856, // f32 (856-859)
+  SCROLL_PADDING_BOTTOM = 860, // f32 (860-863)
+  SCROLL_PADDING_LEFT = 864, // f32 (864-867)
+  SCROLL_MARGIN_TOP = 868, // f32 (868-871)
+  SCROLL_MARGIN_RIGHT = 872, // f32 (872-875)
+  SCROLL_MARGIN_BOTTOM = 876, // f32 (876-879)
+  SCROLL_MARGIN_LEFT = 880, // f32 (880-883)
+  TABLE_FLAGS = 884, // TABLE_* bits
+  COL_SPAN = 885, // 0 is 1
+  ROW_SPAN = 886, // 0 is 1, 255 to the end of the row group
+  BORDER_SPACING_X = 887, // f32 (887-890)
+  BORDER_SPACING_Y = 891, // f32 (891-894)
+
+  SPACE_3D = 895, // SPACE_* bits
+  PERSPECTIVE = 896, // f32 (896-899), 0 none
+  PERSPECTIVE_ORIGIN_X_TYPE = 900, // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+  PERSPECTIVE_ORIGIN_Y_TYPE = 901,
+  PERSPECTIVE_ORIGIN_X_VALUE = 902, // f32 (902-905)
+  PERSPECTIVE_ORIGIN_Y_VALUE = 906, // f32 (906-909)
+  TRANSFORM_ORIGIN_Z = 910, // f32 (910-913)
   // </style-keys:offsets>
 }
 
@@ -460,9 +526,13 @@ function parseLengthPercentageAuto(type: number, value: number, view?: DataView,
   return parseDimension(type, value, view, calcKey) as LengthAuto;
 }
 
+// The CSS text of the expressions mason-core numbered, for reading them back.
+const mathTexts = new Map<number, string>();
+
 /** A calc() slot read back as CSS: `calc(50% - 8px)`. */
 function calcCss(percent: number, view: DataView | undefined, calcKey: number | undefined): string {
   const length = view && calcKey !== undefined ? layout.toDeviceIndependentPixels(getFloat32(view, calcKey)) : 0;
+  if (Number.isNaN(length)) return mathTexts.get(percent) ?? 'auto';
   const round = (n: number) => Math.round(n * 10000) / 10000;
   return `calc(${round(percent * 100)}% ${length < 0 ? '-' : '+'} ${round(Math.abs(length))}px)`;
 }
@@ -569,6 +639,20 @@ function evaluateLengthMath(value: string, emBasis?: number) {
   return evaluateCssMath(value, (n, unit) => unitToCssPx(n, unit, emBasis));
 }
 
+const NUMBER_AND_UNIT = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*)$/i;
+
+/** The length in a container query in CSS px, or undefined when it isn't one. */
+export function resolveContainerLength(value: string, emBasis?: number): number | undefined {
+  const math = evaluateLengthMath(value, emBasis);
+  if (math) return math.kind === 'length' ? math.px : undefined;
+  const [, number, unit] = NUMBER_AND_UNIT.exec(value.trim()) ?? [];
+  if (number === undefined) return undefined;
+  if (!unit) return Number(number) === 0 ? 0 : undefined;
+  return unitToCssPx(Number(number), unit.toLowerCase(), emBasis);
+}
+
+export const isVerticalMode = (writingMode: unknown): boolean => typeof writingMode === 'string' && writingMode.startsWith('vertical');
+
 /** `value` with every resolvable math function replaced by its result, for the native parsers. */
 export function resolveCssMathIn(value: string, emBasis?: number): string {
   return substituteCssMath(value, (n, unit) => unitToCssPx(n, unit, emBasis));
@@ -583,9 +667,6 @@ export function resolveGridTrackUnits(value: string, emBasis?: number): string {
   }
   let out = hasCssMathFunction(value) ? resolveCssMathIn(value, emBasis) : value;
   out = out.replace(GRID_RELATIVE_LENGTH, (_m, lead: string, n: string, unit: string) => `${lead}${finite(unitToCssPx(parseFloat(n), unit.toLowerCase(), emBasis) ?? 0)}px`);
-  if (hasCssMathFunction(out)) {
-    reportCssDiagnostic({ kind: 'not-implemented', name: 'grid track list', value, detail: 'a math function mixing % with a length, dropped by the track parser' });
-  }
   return out;
 }
 
@@ -595,7 +676,8 @@ type EncodedLength = { type: number; value: number; length?: number };
 /**
  * A math function in a `<length-percentage>` as the buffer's type/value pair,
  * or undefined when `t` isn't one or doesn't resolve. With `calcType`, a sum of
- * `%` and a length keeps both, for layout to resolve.
+ * `%` and a length keeps both, for layout to resolve; a NaN length is a
+ * `min()`/`max()` across them, which mason-core stores (see `setCalcLength`).
  */
 function mathLengthPercentage(t: string, emBasis: number | undefined, lengthType: number, percentType: number, calcType?: number): EncodedLength | undefined {
   if (!isCssMathFunction(t)) {
@@ -603,6 +685,8 @@ function mathLengthPercentage(t: string, emBasis: number | undefined, lengthType
   }
   const math = calcType === undefined ? evaluateLengthMath(t, emBasis) : evaluateCssMathMixed(t, (n, unit) => unitToCssPx(n, unit, emBasis));
   switch (math?.kind) {
+    case 'deferred':
+      return { type: calcType!, value: 0, length: NaN };
     case 'mixed':
       return { type: calcType!, value: finite(math.percent) / 100, length: layout.toDevicePixels(finite(math.px)) };
     case 'length':
@@ -655,7 +739,7 @@ function tokenToDevicePx(token: string, raw: number, emBasis?: number): number {
     return layout.toDevicePixels((n / 100) * cssUnits.viewportHeight);
   }
 
-  // A function value Mason can't evaluate (var(), or math mixing % with a length)
+  // A function value Mason can't evaluate (var(), or math mixing % with a length where only a length fits)
   // collapses to 0.
   const fn = /^([a-z-]+)\(/.exec(t);
   if (fn) {
@@ -926,7 +1010,7 @@ class StateKeys {
   static readonly ALIGN = StateKeys.flag(29);
   static readonly BOX_SIZING = StateKeys.flag(30);
   static readonly OVERFLOW = StateKeys.flag(31);
-  static readonly ITEM_IS_TABLE = StateKeys.flag(32);
+  static readonly TABLE_PART = StateKeys.flag(32);
   static readonly ITEM_IS_REPLACED = StateKeys.flag(33);
   static readonly DISPLAY_MODE = StateKeys.flag(34);
   static readonly FORCE_INLINE = StateKeys.flag(35);
@@ -982,6 +1066,10 @@ class StateKeys {
   static readonly VISIBILITY = StateKeys.flag(85);
   static readonly GRID_LANES_DIRECTION = StateKeys.flag(86);
   static readonly FIT_TOLERANCE = StateKeys.flag(87);
+  static readonly ORDER = StateKeys.flag(88);
+  static readonly OUTLINE = StateKeys.flag(89);
+  static readonly SCROLL_SNAP = StateKeys.flag(90);
+  static readonly SPACE_3D = StateKeys.flag(91);
   // </style-keys:state>
 
   static readonly DISPLAY_AND_MODE = StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE);
@@ -1136,6 +1224,56 @@ const STYLE_WRITES: Record<string, StyleWriteProperty> = {
   'font-stretch': StyleWriteProperty.FontStretch,
   'font-variant-numeric': StyleWriteProperty.FontVariantNumeric,
   'fit-tolerance': StyleWriteProperty.FitTolerance,
+  outline: StyleWriteProperty.Outline,
+  'outline-width': StyleWriteProperty.OutlineWidth,
+  'outline-style': StyleWriteProperty.OutlineStyle,
+  'outline-color': StyleWriteProperty.OutlineColor,
+  'outline-offset': StyleWriteProperty.OutlineOffset,
+  'scroll-snap-type': StyleWriteProperty.ScrollSnapType,
+  'scroll-snap-align': StyleWriteProperty.ScrollSnapAlign,
+  'scroll-snap-stop': StyleWriteProperty.ScrollSnapStop,
+  'scroll-padding': StyleWriteProperty.ScrollPadding,
+  'scroll-padding-top': StyleWriteProperty.ScrollPaddingTop,
+  'scroll-padding-right': StyleWriteProperty.ScrollPaddingRight,
+  'scroll-padding-bottom': StyleWriteProperty.ScrollPaddingBottom,
+  'scroll-padding-left': StyleWriteProperty.ScrollPaddingLeft,
+  'scroll-margin': StyleWriteProperty.ScrollMargin,
+  'scroll-margin-top': StyleWriteProperty.ScrollMarginTop,
+  'scroll-margin-right': StyleWriteProperty.ScrollMarginRight,
+  'scroll-margin-bottom': StyleWriteProperty.ScrollMarginBottom,
+  'scroll-margin-left': StyleWriteProperty.ScrollMarginLeft,
+  'border-collapse': StyleWriteProperty.BorderCollapse,
+  'border-spacing': StyleWriteProperty.BorderSpacing,
+  'caption-side': StyleWriteProperty.CaptionSide,
+  'table-layout': StyleWriteProperty.TableLayout,
+  perspective: StyleWriteProperty.Perspective,
+  'perspective-origin': StyleWriteProperty.PerspectiveOrigin,
+  'transform-style': StyleWriteProperty.TransformStyle,
+  'backface-visibility': StyleWriteProperty.BackfaceVisibility,
+};
+
+const MATH_VALUE_KEYS: Partial<Record<StyleWriteProperty, StyleKeys>> = {
+  [StyleWriteProperty.Width]: StyleKeys.WIDTH_VALUE,
+  [StyleWriteProperty.Height]: StyleKeys.HEIGHT_VALUE,
+  [StyleWriteProperty.MinWidth]: StyleKeys.MIN_WIDTH_VALUE,
+  [StyleWriteProperty.MinHeight]: StyleKeys.MIN_HEIGHT_VALUE,
+  [StyleWriteProperty.MaxWidth]: StyleKeys.MAX_WIDTH_VALUE,
+  [StyleWriteProperty.MaxHeight]: StyleKeys.MAX_HEIGHT_VALUE,
+  [StyleWriteProperty.Top]: StyleKeys.INSET_TOP_VALUE,
+  [StyleWriteProperty.Right]: StyleKeys.INSET_RIGHT_VALUE,
+  [StyleWriteProperty.Bottom]: StyleKeys.INSET_BOTTOM_VALUE,
+  [StyleWriteProperty.Left]: StyleKeys.INSET_LEFT_VALUE,
+  [StyleWriteProperty.MarginTop]: StyleKeys.MARGIN_TOP_VALUE,
+  [StyleWriteProperty.MarginRight]: StyleKeys.MARGIN_RIGHT_VALUE,
+  [StyleWriteProperty.MarginBottom]: StyleKeys.MARGIN_BOTTOM_VALUE,
+  [StyleWriteProperty.MarginLeft]: StyleKeys.MARGIN_LEFT_VALUE,
+  [StyleWriteProperty.PaddingTop]: StyleKeys.PADDING_TOP_VALUE,
+  [StyleWriteProperty.PaddingRight]: StyleKeys.PADDING_RIGHT_VALUE,
+  [StyleWriteProperty.PaddingBottom]: StyleKeys.PADDING_BOTTOM_VALUE,
+  [StyleWriteProperty.PaddingLeft]: StyleKeys.PADDING_LEFT_VALUE,
+  [StyleWriteProperty.RowGap]: StyleKeys.GAP_ROW_VALUE,
+  [StyleWriteProperty.ColumnGap]: StyleKeys.GAP_COLUMN_VALUE,
+  [StyleWriteProperty.FlexBasis]: StyleKeys.FLEX_BASIS_VALUE,
 };
 
 const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
@@ -1146,6 +1284,53 @@ const STYLE_WRITE_STATES: Partial<Record<StyleWriteProperty, StateKeys>> = {
   [StyleWriteProperty.FontStretch]: StateKeys.FONT_STRETCH,
   [StyleWriteProperty.FontVariantNumeric]: StateKeys.FONT_VARIANT_NUMERIC,
   [StyleWriteProperty.FitTolerance]: StateKeys.FIT_TOLERANCE,
+  [StyleWriteProperty.Width]: StateKeys.SIZE,
+  [StyleWriteProperty.Height]: StateKeys.SIZE,
+  [StyleWriteProperty.MinWidth]: StateKeys.MIN_SIZE,
+  [StyleWriteProperty.MinHeight]: StateKeys.MIN_SIZE,
+  [StyleWriteProperty.MaxWidth]: StateKeys.MAX_SIZE,
+  [StyleWriteProperty.MaxHeight]: StateKeys.MAX_SIZE,
+  [StyleWriteProperty.Top]: StateKeys.INSET,
+  [StyleWriteProperty.Right]: StateKeys.INSET,
+  [StyleWriteProperty.Bottom]: StateKeys.INSET,
+  [StyleWriteProperty.Left]: StateKeys.INSET,
+  [StyleWriteProperty.MarginTop]: StateKeys.MARGIN,
+  [StyleWriteProperty.MarginRight]: StateKeys.MARGIN,
+  [StyleWriteProperty.MarginBottom]: StateKeys.MARGIN,
+  [StyleWriteProperty.MarginLeft]: StateKeys.MARGIN,
+  [StyleWriteProperty.PaddingTop]: StateKeys.PADDING,
+  [StyleWriteProperty.PaddingRight]: StateKeys.PADDING,
+  [StyleWriteProperty.PaddingBottom]: StateKeys.PADDING,
+  [StyleWriteProperty.PaddingLeft]: StateKeys.PADDING,
+  [StyleWriteProperty.RowGap]: StateKeys.GAP,
+  [StyleWriteProperty.ColumnGap]: StateKeys.GAP,
+  [StyleWriteProperty.FlexBasis]: StateKeys.FLEX_BASIS,
+  [StyleWriteProperty.Outline]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineWidth]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineStyle]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineColor]: StateKeys.OUTLINE,
+  [StyleWriteProperty.OutlineOffset]: StateKeys.OUTLINE,
+  [StyleWriteProperty.ScrollSnapType]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollSnapAlign]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollSnapStop]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPadding]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingTop]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingRight]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingBottom]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollPaddingLeft]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMargin]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginTop]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginRight]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginBottom]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.ScrollMarginLeft]: StateKeys.SCROLL_SNAP,
+  [StyleWriteProperty.BorderCollapse]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.BorderSpacing]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.CaptionSide]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.TableLayout]: StateKeys.TABLE_PART,
+  [StyleWriteProperty.Perspective]: StateKeys.SPACE_3D,
+  [StyleWriteProperty.PerspectiveOrigin]: StateKeys.SPACE_3D,
+  [StyleWriteProperty.TransformStyle]: StateKeys.SPACE_3D,
+  [StyleWriteProperty.BackfaceVisibility]: StateKeys.SPACE_3D,
 };
 
 /** Corners in CSS shorthand order. */
@@ -1207,6 +1392,7 @@ function radiusCorners<T>(t: T[]): T[] | null {
 
 let deviceScaleCache = 0;
 function deviceScale(): number {
+  if (__WINDOWS__ || __LINUX__) return 1;
   if (__ANDROID__) return displayDensity();
   return deviceScaleCache || (deviceScaleCache = Screen.mainScreen.scale);
 }
@@ -1231,6 +1417,12 @@ function splitTopLevelSpaces(value: string): string[] {
   }
   if (cur.length) out.push(cur);
   return out;
+}
+
+function argbToCss(argb: number): string {
+  const a = (argb >>> 24) & 0xff;
+  const rgb = `${(argb >>> 16) & 0xff}, ${(argb >>> 8) & 0xff}, ${argb & 0xff}`;
+  return a === 255 ? `rgb(${rgb})` : `rgba(${rgb}, ${(a / 255).toFixed(2)})`;
 }
 
 /** `currentcolor`, the decoration color's unset value (Constants.UNSET_COLOR on Android). */
@@ -1288,7 +1480,7 @@ const LOGICAL_GROUPS: Record<'margin' | 'padding' | 'inset' | 'size', LogicalGro
     half: 6,
     types: StyleKeys.INLINE_SIZE_TYPE,
     values: StyleKeys.INLINE_SIZE_VALUE,
-    kind: (slot) => (slot < 2 ? 'dimension' : 'auto'),
+    kind: () => 'dimension',
     state: (slot) => (slot < 2 ? StateKeys.SIZE : slot < 4 ? StateKeys.MIN_SIZE : StateKeys.MAX_SIZE),
   },
 };
@@ -1328,6 +1520,9 @@ function logicalTypeValue(value: unknown, kind: LogicalKind, emBasis: number | u
 
 // text-spacing-trim keywords, in their buffer order.
 const TEXT_SPACING_TRIM_VALUES = ['normal', 'space-all', 'space-first', 'trim-start', 'trim-both', 'trim-all', 'auto'];
+// By their code in the style buffer.
+const LIST_STYLE_TYPES: ReadonlyArray<ListStyleType> = ['none', 'custom', 'disc', 'circle', 'square', 'decimal', 'decimal-leading-zero', 'lower-alpha', 'upper-alpha', 'lower-roman', 'upper-roman', 'lower-greek'];
+const LIST_STYLE_ALIASES: Partial<Record<ListStyleType, ListStyleType>> = { 'lower-latin': 'lower-alpha', 'upper-latin': 'upper-alpha' };
 const VISIBILITY_VALUES = ['visible', 'hidden', 'collapse'] as const;
 
 const i8Buffer = new Int8Array(4);
@@ -1530,16 +1725,21 @@ function cssInitialIfReset(value: string, initial: string): string {
   return v === '' || v === 'initial' || v === 'unset' ? initial : value;
 }
 
+/** Relative color syntax, which mason-core does not read yet. */
+const RELATIVE_COLOR = /\(\s*from\s/i;
+
 /**
  * One CSS colour (`oklch(60% 0.2 240)`, `color-mix(...)`, `rgb(0 0 0 / 15%)`)
  * as `rgba(...)`, or null. Core's `Color` resolves `color-mix()` through
  * @csstools' parser; any other function is handed over as an identity mix.
  */
-/** Relative color syntax, which mason-core does not read yet. */
-const RELATIVE_COLOR = /\(\s*from\s/i;
-
 export function cssColorToRgba(color: string): string | null {
-  const color_ = new Color(/^color-mix\(/i.test(color) ? color : `color-mix(in srgb, ${color} 100%, transparent)`);
+  let color_: Color;
+  try {
+    color_ = new Color(/^color-mix\(/i.test(color) ? color : `color-mix(in srgb, ${color} 100%, transparent)`);
+  } catch {
+    return null;
+  }
   if (color_.argb === -1) {
     return null;
   }
@@ -1613,6 +1813,130 @@ const INHERITED_TEXT_STATE = {
 } as const;
 
 export type InheritedTextProperty = keyof typeof INHERITED_TEXT_STATE;
+
+/** Each `display`'s DISPLAY, DISPLAY_MODE and TABLE_PART. */
+const DISPLAYS: Record<Display, readonly [display: number, mode: number, part: number]> = {
+  none: [0, 0, 0],
+  flex: [1, 0, 0],
+  grid: [2, 0, 0],
+  block: [3, 0, 0],
+  inline: [1, 1, 0],
+  'inline-block': [3, 2, 0],
+  'inline-flex': [1, 2, 0],
+  'inline-grid': [2, 2, 0],
+  'grid-lanes': [8, 0, 0],
+  'inline-grid-lanes': [8, 2, 0],
+  contents: [3, StyleKeys.DISPLAY_MODE_CONTENTS, 0],
+  table: [3, 0, StyleKeys.TABLE_PART_TABLE],
+  'inline-table': [3, 2, StyleKeys.TABLE_PART_TABLE],
+  'table-header-group': [3, 0, StyleKeys.TABLE_PART_HEADER_GROUP],
+  'table-row-group': [3, 0, StyleKeys.TABLE_PART_ROW_GROUP],
+  'table-footer-group': [3, 0, StyleKeys.TABLE_PART_FOOTER_GROUP],
+  'table-row': [3, 0, StyleKeys.TABLE_PART_ROW],
+  'table-cell': [3, 0, StyleKeys.TABLE_PART_CELL],
+  'table-caption': [3, 0, StyleKeys.TABLE_PART_CAPTION],
+  'table-column': [3, 0, StyleKeys.TABLE_PART_COLUMN],
+  'table-column-group': [3, 0, StyleKeys.TABLE_PART_COLUMN_GROUP],
+};
+
+const VERTICAL_ALIGNS = ['baseline', 'top', 'text-top', 'middle', 'bottom', 'text-bottom', 'sub', 'super'];
+
+type DefaultSlot = readonly [state: StateKeys, ...ranges: ReadonlyArray<readonly [offset: number, length: number]>];
+const SIDE_TYPES = ['Left', 'Right', 'Top', 'Bottom'];
+const SIDE_ORDER = ['Top', 'Right', 'Bottom', 'Left'];
+const LOGICAL_NAMES = ['BlockStart', 'InlineEnd', 'BlockEnd', 'InlineStart'];
+const SIZE_NAMES = ['width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight'];
+const LOGICAL_SIZE_NAMES = ['inlineSize', 'blockSize', 'minInlineSize', 'minBlockSize', 'maxInlineSize', 'maxBlockSize'];
+
+// Where each property lives in the style buffer, to copy an element's default back.
+const DEFAULT_SLOTS: Record<string, DefaultSlot> = {
+  borderSpacing: [StateKeys.TABLE_PART, [StyleKeys.BORDER_SPACING_X, 8]],
+  display: [StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE), [StyleKeys.DISPLAY, 1], [StyleKeys.DISPLAY_MODE, 2], [StyleKeys.TABLE_PART, 1]],
+  position: [StateKeys.POSITION, [StyleKeys.POSITION, 1]],
+  flexDirection: [StateKeys.FLEX_DIRECTION, [StyleKeys.FLEX_DIRECTION, 1]],
+  flexWrap: [StateKeys.FLEX_WRAP, [StyleKeys.FLEX_WRAP, 1]],
+  overflowX: [StateKeys.OVERFLOW_X, [StyleKeys.OVERFLOW_X, 1]],
+  overflowY: [StateKeys.OVERFLOW_Y, [StyleKeys.OVERFLOW_Y, 1]],
+  alignItems: [StateKeys.ALIGN_ITEMS, [StyleKeys.ALIGN_ITEMS, 1]],
+  alignSelf: [StateKeys.ALIGN_SELF, [StyleKeys.ALIGN_SELF, 1]],
+  alignContent: [StateKeys.ALIGN_CONTENT, [StyleKeys.ALIGN_CONTENT, 1]],
+  justifyItems: [StateKeys.JUSTIFY_ITEMS, [StyleKeys.JUSTIFY_ITEMS, 1]],
+  justifySelf: [StateKeys.JUSTIFY_SELF, [StyleKeys.JUSTIFY_SELF, 1]],
+  justifyContent: [StateKeys.JUSTIFY_CONTENT, [StyleKeys.JUSTIFY_CONTENT, 1]],
+  flexGrow: [StateKeys.FLEX_GROW, [StyleKeys.FLEX_GROW, 4]],
+  flexShrink: [StateKeys.FLEX_SHRINK, [StyleKeys.FLEX_SHRINK, 4]],
+  flexBasis: [StateKeys.FLEX_BASIS, [StyleKeys.FLEX_BASIS_TYPE, 1], [StyleKeys.FLEX_BASIS_VALUE, 4], [StyleKeys.FLEX_BASIS_CALC_LENGTH, 4]],
+  rowGap: [StateKeys.GAP, [StyleKeys.GAP_ROW_TYPE, 1], [StyleKeys.GAP_ROW_VALUE, 4], [StyleKeys.GAP_ROW_CALC_LENGTH, 4]],
+  columnGap: [StateKeys.GAP, [StyleKeys.GAP_COLUMN_TYPE, 1], [StyleKeys.GAP_COLUMN_VALUE, 4], [StyleKeys.GAP_COLUMN_CALC_LENGTH, 4]],
+  aspectRatio: [StateKeys.ASPECT_RATIO, [StyleKeys.ASPECT_RATIO, 4]],
+  boxSizing: [StateKeys.BOX_SIZING, [StyleKeys.BOX_SIZING, 1]],
+  float: [StateKeys.FLOAT, [StyleKeys.FLOAT, 1]],
+  clear: [StateKeys.CLEAR, [StyleKeys.CLEAR, 1]],
+  objectFit: [StateKeys.OBJECT_FIT, [StyleKeys.OBJECT_FIT, 1]],
+  verticalAlignment: [StateKeys.VERTICAL_ALIGN, [StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 4], [StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 1], [StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 4]],
+  listStylePosition: [StateKeys.LIST_STYLE_POSITION, [StyleKeys.LIST_STYLE_POSITION, 1], [StyleKeys.LIST_STYLE_POSITION_STATE, 1]],
+  listStyleType: [StateKeys.LIST_STYLE_TYPE, [StyleKeys.LIST_STYLE_TYPE, 1], [StyleKeys.LIST_STYLE_TYPE_STATE, 1]],
+  backgroundColor: [StateKeys.BACKGROUND_COLOR, [StyleKeys.BACKGROUND_COLOR, 4], [StyleKeys.BACKGROUND_COLOR_STATE, 1], [StyleKeys.BACKGROUND_COLOR_TYPE, 1]],
+  visibility: [StateKeys.VISIBILITY, [StyleKeys.VISIBILITY, 1]],
+  color: [StateKeys.FONT_COLOR, [StyleKeys.FONT_COLOR, 4], [StyleKeys.FONT_COLOR_STATE, 1]],
+  fontSize: [StateKeys.FONT_SIZE, [StyleKeys.FONT_SIZE, 4], [StyleKeys.FONT_SIZE_TYPE, 1], [StyleKeys.FONT_SIZE_STATE, 1]],
+  fontWeight: [StateKeys.FONT_WEIGHT, [StyleKeys.FONT_WEIGHT, 4], [StyleKeys.FONT_WEIGHT_STATE, 1]],
+  fontStyle: [StateKeys.FONT_STYLE.or(StateKeys.FONT_STYLE_SLANT), [StyleKeys.FONT_STYLE_SLANT, 4], [StyleKeys.FONT_STYLE_TYPE, 1], [StyleKeys.FONT_STYLE_STATE, 1]],
+  fontFamily: [StateKeys.FONT_FAMILY, [StyleKeys.FONT_FAMILY_STATE, 1]],
+  fontStretch: [StateKeys.FONT_STRETCH, [StyleKeys.FONT_STRETCH, 4], [StyleKeys.FONT_STRETCH_STATE, 1]],
+  fontVariantNumeric: [StateKeys.FONT_VARIANT_NUMERIC, [StyleKeys.FONT_VARIANT_NUMERIC, 1], [StyleKeys.FONT_VARIANT_NUMERIC_STATE, 1]],
+  textAlignment: [StateKeys.TEXT_ALIGN, [StyleKeys.TEXT_ALIGN, 1], [StyleKeys.TEXT_ALIGN_STATE, 1]],
+  textJustify: [StateKeys.TEXT_JUSTIFY, [StyleKeys.TEXT_JUSTIFY, 1], [StyleKeys.TEXT_JUSTIFY_STATE, 1]],
+  textIndent: [StateKeys.TEXT_INDENT, [StyleKeys.TEXT_INDENT, 4], [StyleKeys.TEXT_INDENT_TYPE, 1], [StyleKeys.TEXT_INDENT_STATE, 1]],
+  textTransform: [StateKeys.TEXT_TRANSFORM, [StyleKeys.TEXT_TRANSFORM, 1], [StyleKeys.TEXT_TRANSFORM_STATE, 1]],
+  textWrap: [StateKeys.TEXT_WRAP, [StyleKeys.TEXT_WRAP, 1], [StyleKeys.TEXT_WRAP_STATE, 1]],
+  textOverflow: [StateKeys.TEXT_OVERFLOW, [StyleKeys.TEXT_OVERFLOW, 1], [StyleKeys.TEXT_OVERFLOW_STATE, 1]],
+  whiteSpace: [StateKeys.WHITE_SPACE, [StyleKeys.WHITE_SPACE, 1], [StyleKeys.WHITE_SPACE_STATE, 1]],
+  lineHeight: [StateKeys.LINE_HEIGHT, [StyleKeys.LINE_HEIGHT, 4], [StyleKeys.LINE_HEIGHT_STATE, 1], [StyleKeys.LINE_HEIGHT_TYPE, 1]],
+  letterSpacing: [StateKeys.LETTER_SPACING, [StyleKeys.LETTER_SPACING, 4], [StyleKeys.LETTER_SPACING_STATE, 1]],
+  wordSpacing: [StateKeys.WORD_SPACING, [StyleKeys.WORD_SPACING, 4], [StyleKeys.WORD_SPACING_TYPE, 1], [StyleKeys.WORD_SPACING_STATE, 1]],
+  lineClamp: [StateKeys.LINE_CLAMP, [StyleKeys.LINE_CLAMP, 4], [StyleKeys.LINE_CLAMP_STATE, 1]],
+  hyphens: [StateKeys.HYPHENS, [StyleKeys.HYPHENS, 1], [StyleKeys.HYPHENS_STATE, 1]],
+  direction: [StateKeys.DIRECTION, [StyleKeys.DIRECTION, 1]],
+  writingMode: [StateKeys.WRITING_MODE, [StyleKeys.WRITING_MODE, 1], [StyleKeys.WRITING_MODE_STATE, 1]],
+  textOrientation: [StateKeys.TEXT_ORIENTATION, [StyleKeys.TEXT_ORIENTATION, 1], [StyleKeys.TEXT_ORIENTATION_STATE, 1]],
+  textDecoration: [StateKeys.DECORATION_LINE.or(StateKeys.DECORATION_COLOR).or(StateKeys.DECORATION_STYLE).or(StateKeys.DECORATION_THICKNESS), [StyleKeys.DECORATION_LINE, 1], [StyleKeys.DECORATION_LINE_STATE, 1], [StyleKeys.DECORATION_COLOR, 4], [StyleKeys.DECORATION_COLOR_STATE, 1], [StyleKeys.DECORATION_STYLE, 1], [StyleKeys.DECORATION_STYLE_STATE, 1], [StyleKeys.DECORATION_THICKNESS, 4], [StyleKeys.DECORATION_THICKNESS_STATE, 1]],
+};
+
+DEFAULT_SLOTS.verticalAlign = DEFAULT_SLOTS.verticalAlignment;
+SIDE_TYPES.forEach((side, i) => {
+  const order = SIDE_ORDER.indexOf(side);
+  DEFAULT_SLOTS[`margin${side}`] = [StateKeys.MARGIN, [StyleKeys.MARGIN_LEFT_TYPE + i, 1], [StyleKeys.MARGIN_LEFT_VALUE + i * 4, 4], [StyleKeys.MARGIN_LEFT_CALC_LENGTH + i * 4, 4], [StyleKeys.MARGIN_ORDER + order, 1]];
+  DEFAULT_SLOTS[`padding${side}`] = [StateKeys.PADDING, [StyleKeys.PADDING_LEFT_TYPE + i, 1], [StyleKeys.PADDING_LEFT_VALUE + i * 4, 4], [StyleKeys.PADDING_LEFT_CALC_LENGTH + i * 4, 4], [StyleKeys.PADDING_ORDER + order, 1]];
+  DEFAULT_SLOTS[side.toLowerCase()] = [StateKeys.INSET, [StyleKeys.INSET_LEFT_TYPE + i, 1], [StyleKeys.INSET_LEFT_VALUE + i * 4, 4], [StyleKeys.INSET_LEFT_CALC_LENGTH + i * 4, 4], [StyleKeys.INSET_ORDER + order, 1]];
+  DEFAULT_SLOTS[`border${side}Width`] = [StateKeys.BORDER, [StyleKeys.BORDER_LEFT_TYPE + i, 1], [StyleKeys.BORDER_LEFT_VALUE + i * 4, 4]];
+  DEFAULT_SLOTS[`border${side}Style`] = [StateKeys.BORDER_STYLE, [StyleKeys.BORDER_LEFT_STYLE + i, 1]];
+  DEFAULT_SLOTS[`border${side}Color`] = [StateKeys.BORDER_COLOR, [StyleKeys.BORDER_LEFT_COLOR + i * 4, 4]];
+});
+DEFAULT_SLOTS.cornerShape = [StateKeys.BORDER_RADIUS, [StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT, 16]];
+['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].forEach((corner, i) => {
+  DEFAULT_SLOTS[`cornerShape${corner}`] = [StateKeys.BORDER_RADIUS, [StyleKeys.BORDER_RADIUS_TOP_LEFT_EXPONENT + i * 4, 4]];
+  DEFAULT_SLOTS[`border${corner}Radius`] = [StateKeys.BORDER_RADIUS, [StyleKeys.BORDER_RADIUS_TOP_LEFT_X_TYPE + i * 2, 2], [StyleKeys.BORDER_RADIUS_TOP_LEFT_X_VALUE + i * 8, 8]];
+});
+LOGICAL_NAMES.forEach((side, i) => {
+  DEFAULT_SLOTS[`margin${side}`] = [StateKeys.MARGIN, [StyleKeys.MARGIN_BLOCK_START_TYPE + i, 1], [StyleKeys.MARGIN_BLOCK_START_VALUE + i * 4, 4], [StyleKeys.MARGIN_ORDER + 4 + i, 1]];
+  DEFAULT_SLOTS[`padding${side}`] = [StateKeys.PADDING, [StyleKeys.PADDING_BLOCK_START_TYPE + i, 1], [StyleKeys.PADDING_BLOCK_START_VALUE + i * 4, 4], [StyleKeys.PADDING_ORDER + 4 + i, 1]];
+  DEFAULT_SLOTS[`inset${side}`] = [StateKeys.INSET, [StyleKeys.INSET_BLOCK_START_TYPE + i, 1], [StyleKeys.INSET_BLOCK_START_VALUE + i * 4, 4], [StyleKeys.INSET_ORDER + 4 + i, 1]];
+});
+[StateKeys.SIZE, StateKeys.MIN_SIZE, StateKeys.MAX_SIZE].forEach((state, group) => {
+  const types = [StyleKeys.WIDTH_TYPE, StyleKeys.MIN_WIDTH_TYPE, StyleKeys.MAX_WIDTH_TYPE][group];
+  const values = [StyleKeys.WIDTH_VALUE, StyleKeys.MIN_WIDTH_VALUE, StyleKeys.MAX_WIDTH_VALUE][group];
+  for (let axis = 0; axis < 2; axis++) {
+    const i = group * 2 + axis;
+    DEFAULT_SLOTS[SIZE_NAMES[i]] = [state, [types + axis, 1], [values + axis * 4, 4], [StyleKeys.WIDTH_CALC_LENGTH + i * 4, 4], [StyleKeys.SIZE_ORDER + i, 1]];
+    DEFAULT_SLOTS[LOGICAL_SIZE_NAMES[i]] = [state, [StyleKeys.INLINE_SIZE_TYPE + i, 1], [StyleKeys.INLINE_SIZE_VALUE + i * 4, 4], [StyleKeys.SIZE_ORDER + 6 + i, 1]];
+  }
+});
+
+/** Whether `Style.restoreDefault` can put `name` back. */
+export function hasStyleDefault(name: string): boolean {
+  return name in DEFAULT_SLOTS;
+}
 
 export class Style {
   private view_: View;
@@ -1917,7 +2241,7 @@ export class Style {
         this.commitState(STYLE_WRITE_STATES[property]);
         break;
       default:
-        this.commitState(StateKeys.BORDER_RADIUS);
+        this.commitState(STYLE_WRITE_STATES[property] ?? StateKeys.BORDER_RADIUS);
     }
   }
 
@@ -1941,6 +2265,19 @@ export class Style {
           return [declaration.slice(0, split), declaration.slice(split + 1)] as [string, string];
         })
       : [];
+  }
+
+  /** The length of a calc() slot whose type and percentage were just written. */
+  private setCalcLength(key: StyleKeys, length: number, property: StyleWriteProperty, css: string) {
+    if (!Number.isNaN(length)) {
+      setFloat32(this.style_view, key, length);
+      return;
+    }
+    setFloat32(this.style_view, key, 0);
+    this.applyStyleWrite('', property, css);
+    if (Number.isNaN(getFloat32(this.style_view, key))) {
+      mathTexts.set(getFloat32(this.style_view, MATH_VALUE_KEYS[property]!), css);
+    }
   }
 
   /** A value mason-core parses into the style buffer on every platform, including pseudo-class buffers. */
@@ -2331,29 +2668,15 @@ export class Style {
     this.commitState(StateKeys.DIRECTION);
   }
 
-  get listStyleType(): 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal' {
-    switch (getUint8(this.style_view, StyleKeys.LIST_STYLE_TYPE)) {
-      case 1:
-        return 'custom';
-      case 2:
-        return 'disc';
-      case 3:
-        return 'circle';
-      case 4:
-        return 'square';
-      case 5:
-        return 'decimal';
-      default:
-        return 'none';
-    }
+  get listStyleType(): ListStyleType {
+    return LIST_STYLE_TYPES[getUint8(this.style_view, StyleKeys.LIST_STYLE_TYPE)] ?? 'none';
   }
 
   // Draw-time only (`View.kt`/`MasonUIView.swift`'s `drawListItemMarkers`),
   // not wired into Taffy layout.
-  set listStyleType(value: 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal') {
-    const map = { none: 0, custom: 1, disc: 2, circle: 3, square: 4, decimal: 5 } as const;
-    const mapped = map[value];
-    if (mapped === undefined) {
+  set listStyleType(value: ListStyleType) {
+    const mapped = LIST_STYLE_TYPES.indexOf(LIST_STYLE_ALIASES[value] ?? value);
+    if (mapped < 0) {
       return;
     }
     this.prepareMut();
@@ -2612,6 +2935,12 @@ export class Style {
     this.commitState(StateKeys.FONT_COLOR);
   }
 
+  /** The color a form control's surroundings pass down; not one its own CSS set. */
+  inheritColor(value: unknown) {
+    this.color = value as never;
+    if (this.style_view && getInt8(this.style_view, StyleKeys.FONT_COLOR_STATE)) setInt8(this.style_view, StyleKeys.FONT_COLOR_STATE, 2);
+  }
+
   set 'background-color'(value: number | string | { argb?: number }) {
     this.backgroundColor = value;
   }
@@ -2696,88 +3025,44 @@ export class Style {
     return this.style_view;
   }
 
-  get display() {
+  get display(): Display {
     const mode = getInt8(this.style_view, StyleKeys.DISPLAY_MODE);
-    if (mode === DisplayMode.Inline) {
-      return 'inline';
+    if (mode === DisplayMode.Inline) return 'inline';
+    if (mode === StyleKeys.DISPLAY_MODE_CONTENTS) return 'contents';
+    const part = getUint8(this.style_view, StyleKeys.TABLE_PART);
+    const display = getInt8(this.style_view, StyleKeys.DISPLAY);
+    for (const name in DISPLAYS) {
+      const codes = DISPLAYS[name as Display];
+      if (codes[0] === display && codes[1] === mode && codes[2] === part) return name as Display;
     }
-
-    switch (getInt8(this.style_view, StyleKeys.DISPLAY)) {
-      case 0:
-        return 'none';
-      case 1:
-        if (mode === DisplayMode.Box) {
-          return 'inline-flex';
-        }
-        return 'flex';
-      case 2:
-        if (mode === DisplayMode.Box) {
-          return 'inline-grid';
-        }
-        return 'grid';
-      case 3:
-        if (mode === DisplayMode.Box) {
-          return 'inline-block';
-        }
-        return 'block';
-      case 8:
-        if (mode === DisplayMode.Box) {
-          return 'inline-grid-lanes';
-        }
-        return 'grid-lanes';
-      default:
-        return 'none';
-    }
+    return 'none';
   }
 
-  set display(value: 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes') {
-    let display = -1;
-    let displayMode = 0;
-    switch (value) {
-      case 'none':
-        display = 0;
-        break;
-      case 'flex':
-        display = 1;
-        break;
-      case 'grid':
-        display = 2;
-        break;
-      case 'block':
-        display = 3;
-        break;
-      case 'inline':
-        // inline
-        display = 1;
-        displayMode = 1;
-        break;
-      case 'inline-block':
-        // inline-block
-        display = 3;
-        displayMode = 2;
-        break;
-      case 'inline-flex':
-        display = 1;
-        displayMode = 2;
-        break;
-      case 'inline-grid':
-        display = 2;
-        displayMode = 2;
-        break;
-      case 'grid-lanes':
-        display = 8;
-        break;
-      case 'inline-grid-lanes':
-        display = 8;
-        displayMode = 2;
-        break;
-    }
-    if (display != -1) {
-      this.prepareMut();
-      setInt8(this.style_view, StyleKeys.DISPLAY, display);
-      setInt8(this.style_view, StyleKeys.DISPLAY_MODE, displayMode);
-      this.commitState(StateKeys.DISPLAY_AND_MODE);
-    }
+  set display(value: Display) {
+    if (!Object.prototype.hasOwnProperty.call(DISPLAYS, value)) return;
+    const [display, mode, part] = DISPLAYS[value];
+    this.prepareMut();
+    setInt8(this.style_view, StyleKeys.DISPLAY, display);
+    setInt8(this.style_view, StyleKeys.DISPLAY_MODE, mode);
+    setUint8(this.style_view, StyleKeys.TABLE_PART, part);
+    this.commitState(StateKeys.DISPLAY_AND_MODE);
+  }
+
+  /** The columns and rows a table cell takes; no rows at all is every one left in its group. */
+  setCellSpan(columns: number, rows: number) {
+    const [cols, down] = [Math.min(columns, 254), rows ? Math.min(rows, 254) : 255];
+    if (getUint8(this.style_view, StyleKeys.COL_SPAN) === cols && getUint8(this.style_view, StyleKeys.ROW_SPAN) === down) return;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.COL_SPAN, cols);
+    setUint8(this.style_view, StyleKeys.ROW_SPAN, down);
+    this.commitState(StateKeys.TABLE_PART);
+  }
+
+  /** Centres the cells without a `vertical-align` of their own, as an HTML table does. */
+  centerCells() {
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.TABLE_FLAGS, getUint8(this.style_view, StyleKeys.TABLE_FLAGS) | StyleKeys.TABLE_CELLS_MIDDLE);
+    this.commitState(StateKeys.TABLE_PART);
   }
 
   get position() {
@@ -2903,103 +3188,36 @@ export class Style {
   // }
   // get flexFlow(): string
 
+  private setSizeLimit(value: SizeLimit, typeKey: number, valueKey: number, calcKey: number, property: StyleWriteProperty, stamp: number, state: StateKeys) {
+    const text = typeof value === 'string' ? value : typeof value === 'object' && value ? sizingKeywordOf(value) : undefined;
+    const limit = text === undefined ? logicalTypeValue(value, 'dimension', undefined) : dimensionFromString(text === 'none' ? 'auto' : text, this.emBasisFor(text), true);
+    if (!limit) return;
+    this.prepareMut();
+    setInt8(this.style_view, typeKey, limit.type);
+    setFloat32(this.style_view, valueKey, limit.value);
+    const length = (limit as EncodedLength).length;
+    if (length !== undefined) this.setCalcLength(calcKey, length, property, text);
+    this.stampPhysical('size', stamp);
+    this.commitState(state);
+  }
+
   get minWidth() {
     const type = getInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE);
-    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH);
+    return parseDimension(type, value, this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH) as SizeLimit;
   }
-  set minWidth(value: LengthAuto) {
-    switch (typeof value) {
-      case 'string': {
-        this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MIN_WIDTH_CALC_LENGTH, dim.length);
-        break;
-      }
-      case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, 1);
-        setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, layout.toDevicePixels(value));
-        break;
-      case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MIN_WIDTH_TYPE, 2);
-            setFloat32(this.style_view, StyleKeys.MIN_WIDTH_VALUE, value.value);
-            break;
-          default:
-            return;
-        }
-        break;
-      default:
-        return;
-    }
-
-    this.stampPhysical('size', 0b100);
-
-    this.commitState(StateKeys.MIN_SIZE);
+  set minWidth(value: SizeLimit) {
+    this.setSizeLimit(value, StyleKeys.MIN_WIDTH_TYPE, StyleKeys.MIN_WIDTH_VALUE, StyleKeys.MIN_WIDTH_CALC_LENGTH, StyleWriteProperty.MinWidth, 0b100, StateKeys.MIN_SIZE);
   }
 
   get minHeight() {
     const type = getInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH);
+    return parseDimension(type, value, this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH) as SizeLimit;
   }
 
-  set minHeight(value: LengthAuto) {
-    switch (typeof value) {
-      case 'string': {
-        this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_CALC_LENGTH, dim.length);
-        break;
-      }
-      case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, 1);
-        setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, layout.toDevicePixels(value));
-        break;
-      case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MIN_HEIGHT_TYPE, 2);
-            setFloat32(this.style_view, StyleKeys.MIN_HEIGHT_VALUE, value.value);
-            break;
-          default:
-            return;
-        }
-        break;
-      default:
-        return;
-    }
-    this.stampPhysical('size', 0b1000);
-    this.commitState(StateKeys.MIN_SIZE);
+  set minHeight(value: SizeLimit) {
+    this.setSizeLimit(value, StyleKeys.MIN_HEIGHT_TYPE, StyleKeys.MIN_HEIGHT_VALUE, StyleKeys.MIN_HEIGHT_CALC_LENGTH, StyleWriteProperty.MinHeight, 0b1000, StateKeys.MIN_SIZE);
   }
 
   get width() {
@@ -3014,7 +3232,7 @@ export class Style {
         const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.WIDTH_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.WIDTH_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.WIDTH_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.WIDTH_CALC_LENGTH, dim.length, StyleWriteProperty.Width, value);
         break;
       }
       case 'number':
@@ -3072,7 +3290,7 @@ export class Style {
         const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.HEIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.HEIGHT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.HEIGHT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.HEIGHT_CALC_LENGTH, dim.length, StyleWriteProperty.Height, value);
         break;
       }
       case 'number':
@@ -3121,97 +3339,19 @@ export class Style {
   get maxWidth() {
     const type = getInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE);
-    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH);
+    return parseDimension(type, value, this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH) as SizeLimit;
   }
-  set maxWidth(value: LengthAuto) {
-    switch (typeof value) {
-      case 'string': {
-        this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MAX_WIDTH_CALC_LENGTH, dim.length);
-        break;
-      }
-      case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, 1);
-        setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, layout.toDevicePixels(value));
-        break;
-      case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MAX_WIDTH_TYPE, 2);
-            setFloat32(this.style_view, StyleKeys.MAX_WIDTH_VALUE, value.value);
-            break;
-          default:
-            return;
-        }
-        break;
-      default:
-        return;
-    }
-    this.stampPhysical('size', 0b10000);
-    this.commitState(StateKeys.MAX_SIZE);
+  set maxWidth(value: SizeLimit) {
+    this.setSizeLimit(value, StyleKeys.MAX_WIDTH_TYPE, StyleKeys.MAX_WIDTH_VALUE, StyleKeys.MAX_WIDTH_CALC_LENGTH, StyleWriteProperty.MaxWidth, 0b10000, StateKeys.MAX_SIZE);
   }
 
   get maxHeight() {
     const type = getInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE);
     const value = getFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE);
-    return parseLengthPercentageAuto(type, value, this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH);
+    return parseDimension(type, value, this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH) as SizeLimit;
   }
-  set maxHeight(value: LengthAuto) {
-    switch (typeof value) {
-      case 'string': {
-        this.prepareMut();
-        const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_CALC_LENGTH, dim.length);
-        break;
-      }
-      case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, 1);
-        setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, layout.toDevicePixels(value));
-        break;
-      case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.MAX_HEIGHT_TYPE, 2);
-            setFloat32(this.style_view, StyleKeys.MAX_HEIGHT_VALUE, value.value);
-            break;
-          default:
-            return;
-        }
-        break;
-      default:
-        return;
-    }
-    this.stampPhysical('size', 0b100000);
-    this.commitState(StateKeys.MAX_SIZE);
+  set maxHeight(value: SizeLimit) {
+    this.setSizeLimit(value, StyleKeys.MAX_HEIGHT_TYPE, StyleKeys.MAX_HEIGHT_VALUE, StyleKeys.MAX_HEIGHT_CALC_LENGTH, StyleWriteProperty.MaxHeight, 0b100000, StateKeys.MAX_SIZE);
   }
 
   get borderLeftWidth(): Length {
@@ -3471,7 +3611,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_LEFT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_LEFT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.INSET_LEFT_CALC_LENGTH, dim.length, StyleWriteProperty.Left, value);
         break;
       }
       case 'number':
@@ -3516,7 +3656,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_RIGHT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_RIGHT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.INSET_RIGHT_CALC_LENGTH, dim.length, StyleWriteProperty.Right, value);
         break;
       }
       case 'number':
@@ -3561,7 +3701,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_TOP_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_TOP_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.INSET_TOP_CALC_LENGTH, dim.length, StyleWriteProperty.Top, value);
         break;
       }
       case 'number':
@@ -3606,7 +3746,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.INSET_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.INSET_BOTTOM_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.INSET_BOTTOM_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.INSET_BOTTOM_CALC_LENGTH, dim.length, StyleWriteProperty.Bottom, value);
         break;
       }
       case 'number':
@@ -3723,7 +3863,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_LEFT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_LEFT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.MARGIN_LEFT_CALC_LENGTH, dim.length, StyleWriteProperty.MarginLeft, value);
         break;
       }
       case 'number':
@@ -3768,7 +3908,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_RIGHT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.MARGIN_RIGHT_CALC_LENGTH, dim.length, StyleWriteProperty.MarginRight, value);
         break;
       }
       case 'number':
@@ -3813,7 +3953,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_TOP_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_TOP_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.MARGIN_TOP_CALC_LENGTH, dim.length, StyleWriteProperty.MarginTop, value);
         break;
       }
       case 'number':
@@ -3857,7 +3997,7 @@ export class Style {
         const dim = lengthPercentageAutoFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.MARGIN_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.MARGIN_BOTTOM_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.MARGIN_BOTTOM_CALC_LENGTH, dim.length, StyleWriteProperty.MarginBottom, value);
         break;
       }
       case 'number':
@@ -3927,7 +4067,7 @@ export class Style {
         const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_LEFT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_LEFT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_LEFT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.PADDING_LEFT_CALC_LENGTH, dim.length, StyleWriteProperty.PaddingLeft, value);
         break;
       }
       case 'number':
@@ -3971,7 +4111,7 @@ export class Style {
         const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_RIGHT_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_RIGHT_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_RIGHT_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.PADDING_RIGHT_CALC_LENGTH, dim.length, StyleWriteProperty.PaddingRight, value);
         break;
       }
       case 'number':
@@ -4016,7 +4156,7 @@ export class Style {
         const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_TOP_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_TOP_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_TOP_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.PADDING_TOP_CALC_LENGTH, dim.length, StyleWriteProperty.PaddingTop, value);
         break;
       }
       case 'number':
@@ -4060,7 +4200,7 @@ export class Style {
         const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.PADDING_BOTTOM_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.PADDING_BOTTOM_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.PADDING_BOTTOM_CALC_LENGTH, dim.length, StyleWriteProperty.PaddingBottom, value);
         break;
       }
       case 'number':
@@ -4176,111 +4316,64 @@ export class Style {
 
   set gap(value: string) {
     if (typeof value === 'string') {
-      const values = value.split(/\s+/).filter((item) => item.trim().length !== 0);
-
-      const length = values.length;
-      if (length === 0) {
+      const [row, column = row] = value.split(/\s+/).filter((item) => item.length !== 0);
+      if (row === undefined) {
         return;
       }
-
-      if (length === 1) {
-        const row = values[0];
-        this.rowGap = CoreLength.parse(row) as never;
-        this.columnGap = CoreLength.parse(row) as never;
-      }
-
-      if (length > 1) {
-        const row = values[0];
-        const column = values[1];
-        this.rowGap = CoreLength.parse(row) as never;
-        this.columnGap = CoreLength.parse(column) as never;
-      }
+      const parse = (text: string) => (text === 'normal' ? text : CoreLength.parse(text)) as Length;
+      this.rowGap = parse(row);
+      this.columnGap = parse(column);
     }
   }
 
   get rowGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_ROW_TYPE);
-    const value = getFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE);
+    const value = getFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE) + 0;
     return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH);
   }
 
-  set rowGap(value: Length) {
-    switch (typeof value) {
-      case 'string': {
-        this.prepareMut();
-        const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.GAP_ROW_CALC_LENGTH, dim.length);
-        break;
-      }
-      case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 0);
-        setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, layout.toDevicePixels(value));
-        break;
-      case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_ROW_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.GAP_ROW_VALUE, value.value);
-            break;
-        }
-        break;
-    }
-
-    this.commitState(StateKeys.GAP);
+  set rowGap(value: Length | 'normal') {
+    this.setGap(StyleKeys.GAP_ROW_TYPE, StyleKeys.GAP_ROW_VALUE, StyleKeys.GAP_ROW_CALC_LENGTH, StyleWriteProperty.RowGap, value);
   }
 
   get columnGap(): Length {
     const type = getInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE);
-    const value = getFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE);
+    const value = getFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE) + 0;
     return parseLengthPercentage(type, value, this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH);
   }
 
-  set columnGap(value: Length) {
+  set columnGap(value: Length | 'normal') {
+    this.setGap(StyleKeys.GAP_COLUMN_TYPE, StyleKeys.GAP_COLUMN_VALUE, StyleKeys.GAP_COLUMN_CALC_LENGTH, StyleWriteProperty.ColumnGap, value);
+  }
+
+  private setGap(typeKey: StyleKeys, valueKey: StyleKeys, calcKey: StyleKeys, property: StyleWriteProperty, value: Length | 'normal') {
+    // 0 is `normal`, which a subgrid takes from its parent; a gap of zero is stored as -0.
+    const write = (type: number, amount: number) => {
+      this.prepareMut();
+      setInt8(this.style_view, typeKey, type);
+      setFloat32(this.style_view, valueKey, amount === 0 ? -0 : amount);
+    };
     switch (typeof value) {
       case 'string': {
-        this.prepareMut();
+        if (value.trim() === 'normal') {
+          this.prepareMut();
+          setInt8(this.style_view, typeKey, 0);
+          setFloat32(this.style_view, valueKey, 0);
+          break;
+        }
         const dim = lengthPercentageFromString(value, this.emBasisFor(value), true);
-        setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, dim.type);
-        setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.GAP_COLUMN_CALC_LENGTH, dim.length);
+        write(dim.type, dim.value);
+        if (dim.length !== undefined) this.setCalcLength(calcKey, dim.length, property, value);
         break;
       }
       case 'number':
-        this.prepareMut();
-        setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 0);
-        setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, layout.toDevicePixels(value));
+        write(0, layout.toDevicePixels(value));
         break;
       case 'object':
-        switch (value.unit) {
-          case 'dip':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case 'px':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 0);
-            setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, layout.toDevicePixels(value.value));
-            break;
-          case '%':
-            this.prepareMut();
-            setInt8(this.style_view, StyleKeys.GAP_COLUMN_TYPE, 1);
-            setFloat32(this.style_view, StyleKeys.GAP_COLUMN_VALUE, value.value);
-            break;
+        if (value.unit === '%') {
+          write(1, value.value);
+        } else if (value.unit === 'dip' || value.unit === 'px') {
+          write(0, layout.toDevicePixels(value.value));
         }
         break;
     }
@@ -4317,7 +4410,7 @@ export class Style {
         const dim = dimensionFromString(value, this.emBasisFor(value), true);
         setInt8(this.style_view, StyleKeys.FLEX_BASIS_TYPE, dim.type);
         setFloat32(this.style_view, StyleKeys.FLEX_BASIS_VALUE, dim.value);
-        if (dim.length !== undefined) setFloat32(this.style_view, StyleKeys.FLEX_BASIS_CALC_LENGTH, dim.length);
+        if (dim.length !== undefined) this.setCalcLength(StyleKeys.FLEX_BASIS_CALC_LENGTH, dim.length, StyleWriteProperty.FlexBasis, value);
         break;
       }
       case 'number':
@@ -5293,6 +5386,17 @@ export class Style {
     }
   }
 
+  get order(): number {
+    return getInt32(this.style_view, StyleKeys.ORDER);
+  }
+
+  set order(value: number) {
+    if (getInt32(this.style_view, StyleKeys.ORDER) === value) return;
+    this.prepareMut();
+    setInt32(this.style_view, StyleKeys.ORDER, value);
+    this.commitState(StateKeys.ORDER);
+  }
+
   get flexGrow(): number {
     return getFloat32(this.style_view, StyleKeys.FLEX_GROW);
   }
@@ -5870,20 +5974,14 @@ export class Style {
       return this._borderRadiusCss ?? this.appleStyle.borderRadius;
     }
 
-    if ((__WINDOWS__ || __LINUX__) && this.style_view) {
-      // Read back so a single corner longhand keeps the other three instead of resetting them to 0.
-      return RADIUS_KEYS.map(([, keys]) => {
-        const v = getFloat32(this.style_view, keys.xValue);
-        return getUint8(this.style_view, keys.xType) === 1 ? `${v * 100}%` : `${v}px`;
-      }).join(' ');
-    }
+    if ((__WINDOWS__ || __LINUX__) && this.style_view) return this._radiusCssFromBuffer();
 
     return '';
   }
 
   set borderRadius(value: string) {
     value = this.coerceCssStringValue(value);
-    if ((__ANDROID__ || __APPLE__) && this.nativeView && !this._pseudo && this._writeBorderRadius(value, deviceScale())) {
+    if (this.nativeView && !this._pseudo && this._writeBorderRadius(value, deviceScale())) {
       return;
     }
     if (!this._pseudo) this._borderRadiusCss = undefined;
@@ -6424,143 +6522,33 @@ export class Style {
     if (value > 0) {
       return `${value}px`;
     }
-    switch (getUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET)) {
-      case 0:
-        return 'baseline';
-      case 1:
-        return 'top';
-      case 2:
-        return 'text-top';
-      case 3:
-        return 'middle';
-      case 4:
-        return 'bottom';
-      case 5:
-        return 'text-bottom';
-      case 6:
-        return 'sub';
-      case 7:
-        return 'super';
-      default:
-        // throw ??
-        return 'baseline';
-    }
+    return (VERTICAL_ALIGNS[getUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET)] ?? 'baseline') as VerticalAlign;
   }
 
   set verticalAlign(value: VerticalAlign) {
-    switch (value) {
-      case 'baseline':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-        break;
-      case 'top':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 1);
-        break;
-      case 'text-top':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 2);
-        break;
-      case 'middle':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 3);
-        break;
-      case 'bottom':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 4);
-        break;
-      case 'text-bottom':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 5);
-        break;
-      case 'sub':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 6);
-        break;
-      case 'super':
-        this.prepareMut();
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-        setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, 0);
-        setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 7);
-        break;
-      default: {
-        switch (typeof value) {
-          case 'number':
-            this.prepareMut();
-            setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-            setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, value * layout.getDisplayDensity());
-            setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-            break;
-          case 'string':
-            {
-              try {
-                const parsed = CorePercentLength.parse(value);
-                if (typeof parsed === 'object' && parsed !== null && 'unit' in parsed) {
-                  switch (parsed.unit) {
-                    case '%':
-                      this.prepareMut();
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 1);
-                      setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, parsed.value);
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                      break;
-                    case 'px':
-                      this.prepareMut();
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                      setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, layout.toDevicePixels(parsed.value));
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                      break;
-                    case 'dip':
-                      this.prepareMut();
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                      setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, parsed.value * layout.getDisplayDensity());
-                      setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                      break;
-                  }
-                }
-              } catch (error) {}
-            }
-            break;
-          case 'object':
-            if (value !== null && 'unit' in value) {
-              switch (value.unit) {
-                case '%':
-                  this.prepareMut();
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 1);
-                  setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, value.value);
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                  break;
-                case 'px':
-                  this.prepareMut();
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                  setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, layout.toDevicePixels(value.value));
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                  break;
-                case 'dip':
-                  this.prepareMut();
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, 0);
-                  setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, value.value * layout.getDisplayDensity());
-                  setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, 0);
-                  break;
-              }
-            }
-            break;
-        }
+    let align = VERTICAL_ALIGNS.indexOf(value as string);
+    let offset = 0;
+    let percent = false;
+    if (align < 0) {
+      align = 0;
+      let length: any = typeof value === 'number' ? { value, unit: 'dip' } : value;
+      if (typeof value === 'string') {
+        try {
+          length = CorePercentLength.parse(value);
+        } catch (_) {}
       }
+      if (typeof length === 'number') length = { value: length, unit: 'dip' };
+      percent = length?.unit === '%';
+      if (percent) offset = length.value;
+      else if (length?.unit === 'px') offset = layout.toDevicePixels(length.value);
+      else if (length?.unit === 'dip') offset = length.value * layout.getDisplayDensity();
+      else return;
     }
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_IS_PERCENT_OFFSET, percent ? 1 : 0);
+    setFloat32(this.style_view, StyleKeys.VERTICAL_ALIGN_OFFSET_OFFSET, offset);
+    setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_ENUM_OFFSET, align);
+    setUint8(this.style_view, StyleKeys.VERTICAL_ALIGN_SET, 1);
     this.commitState(StateKeys.VERTICAL_ALIGN);
   }
 
@@ -6593,11 +6581,55 @@ export class Style {
     return getInt32(this.style_view, StyleKeys.Z_INDEX);
   }
 
-  set zIndex(value: number) {
-    if (getInt32(this.style_view, StyleKeys.Z_INDEX) === value) return;
+  set zIndex(value: number | undefined) {
+    const auto = value === undefined || Number.isNaN(value);
+    const z = auto ? 0 : value;
+    if (!this.setStacking(StyleKeys.STACKING_Z_INDEX, !auto) && getInt32(this.style_view, StyleKeys.Z_INDEX) === z) return;
     this.prepareMut();
-    setInt32(this.style_view, StyleKeys.Z_INDEX, value);
+    setInt32(this.style_view, StyleKeys.Z_INDEX, z);
     this.commitState(StateKeys.Z_INDEX);
+  }
+
+  get hasZIndex(): boolean {
+    return (getUint8(this.style_view, StyleKeys.STACKING) & StyleKeys.STACKING_Z_INDEX) !== 0;
+  }
+
+  get isolation(): 'auto' | 'isolate' {
+    return getUint8(this.style_view, StyleKeys.STACKING) & StyleKeys.STACKING_ISOLATE ? 'isolate' : 'auto';
+  }
+
+  set isolation(value: 'auto' | 'isolate') {
+    if (this.setStacking(StyleKeys.STACKING_ISOLATE, value === 'isolate')) this.commitState(StateKeys.Z_INDEX);
+  }
+
+  get mixBlendMode(): MixBlendMode {
+    return BLEND_MODES[getUint8(this.style_view, StyleKeys.MIX_BLEND_MODE)] ?? 'normal';
+  }
+
+  set mixBlendMode(value: MixBlendMode) {
+    const mode = Math.max(0, BLEND_MODES.indexOf(value));
+    if (getUint8(this.style_view, StyleKeys.MIX_BLEND_MODE) === mode) return;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.MIX_BLEND_MODE, mode);
+    this.commitState(StateKeys.Z_INDEX);
+  }
+
+  /** The axes its content has no say in, for `container-type`. */
+  set sizeContainment(axes: 'none' | 'inline' | 'both') {
+    const bits = axes === 'both' ? StyleKeys.CONTAIN_INLINE_SIZE | StyleKeys.CONTAIN_BLOCK_SIZE : axes === 'inline' ? StyleKeys.CONTAIN_INLINE_SIZE : 0;
+    if (getUint8(this.style_view, StyleKeys.CONTAIN) === bits) return;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.CONTAIN, bits);
+    this.commitState(StateKeys.SIZE);
+  }
+
+  private setStacking(bit: number, on: boolean): boolean {
+    const bits = getUint8(this.style_view, StyleKeys.STACKING);
+    const next = on ? bits | bit : bits & ~bit;
+    if (next === bits) return false;
+    this.prepareMut();
+    setUint8(this.style_view, StyleKeys.STACKING, next);
+    return true;
   }
 
   get float() {
@@ -7098,7 +7130,8 @@ export class Style {
 
   get transformOrigin(): string {
     if (!this.style_view || !getUint8(this.style_view, StyleKeys.TRANSFORM_ORIGIN_STATE)) return '50% 50%';
-    return `${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}`;
+    const z = getFloat32(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Z);
+    return `${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} ${this.positionSide(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)}${z ? ` ${cssLengthAt(this.style_view, StyleKeys.TRANSFORM_ORIGIN_Z)}` : ''}`;
   }
 
   set transformOrigin(value: string) {
@@ -7747,6 +7780,31 @@ export class Style {
     return this.textSpacingTrim;
   }
 
+  /** This style's values, for elements of the same type to go back to. */
+  elementDefaults(): ElementDefaults {
+    const bytes = Uint8Array.from(this.u8View);
+    return { bytes, fontFamily: bytes[StyleKeys.FONT_FAMILY_STATE] ? this.fontFamily : undefined };
+  }
+
+  /** Copies `name` from `defaults`; over an inherited value, only one the element's defaults set. */
+  restoreDefault(name: string, defaults: ElementDefaults, inherited: boolean) {
+    const [state, ...ranges] = DEFAULT_SLOTS[name];
+    const own = this.u8View;
+    const { bytes } = defaults;
+    if (inherited && !bytes[ranges[ranges.length - 1][0]]) return;
+    let changed = false;
+    for (const [offset, length] of ranges) {
+      for (let i = offset; i < offset + length; i++) {
+        if (own[i] === bytes[i]) continue;
+        if (!changed) this.prepareMut();
+        changed = true;
+        this.u8View[i] = bytes[i];
+      }
+    }
+    if (name === 'fontFamily' && defaults.fontFamily) this.fontFamily = defaults.fontFamily;
+    if (changed) this.commitState(state);
+  }
+
   /** Lets an inherited text property inherit again, as when its declaration is removed. */
   unsetInheritedText(name: InheritedTextProperty) {
     const [state, key] = INHERITED_TEXT_STATE[name];
@@ -7815,17 +7873,56 @@ export class Style {
     return this.unicodeBidi;
   }
 
+  get outline(): string {
+    return `${this.outlineWidth} ${this.outlineStyle} ${this.outlineColor}`;
+  }
+
+  set outline(value: string) {
+    this.applyStyleWrite('outline', StyleWriteProperty.Outline, value);
+  }
+
+  get outlineWidth(): string {
+    const width = this.style_view ? getFloat32(this.style_view, StyleKeys.OUTLINE_WIDTH) : -1;
+    return width < 0 ? 'medium' : `${layout.toDeviceIndependentPixels(width)}px`;
+  }
+
+  set outlineWidth(value: string | number) {
+    this.applyStyleWrite('outline-width', StyleWriteProperty.OutlineWidth, value);
+  }
+
+  get outlineStyle(): string {
+    const code = this.style_view ? getUint8(this.style_view, StyleKeys.OUTLINE_STYLE) : 0;
+    return code === 1 ? 'auto' : (BORDER_STYLE_VALUES[code] ?? 'none');
+  }
+
+  set outlineStyle(value: string) {
+    this.applyStyleWrite('outline-style', StyleWriteProperty.OutlineStyle, value);
+  }
+
+  get outlineColor(): string {
+    const argb = this.style_view ? getUint32(this.style_view, StyleKeys.OUTLINE_COLOR) : DECORATION_COLOR_UNSET;
+    return argb === DECORATION_COLOR_UNSET ? 'currentcolor' : argbToCss(argb);
+  }
+
+  set outlineColor(value: string | Color) {
+    this.applyStyleWrite('outline-color', StyleWriteProperty.OutlineColor, value instanceof Color ? value.hex : value);
+  }
+
+  get outlineOffset(): string {
+    return `${this.style_view ? layout.toDeviceIndependentPixels(getFloat32(this.style_view, StyleKeys.OUTLINE_OFFSET)) : 0}px`;
+  }
+
+  set outlineOffset(value: string | number) {
+    this.applyStyleWrite('outline-offset', StyleWriteProperty.OutlineOffset, value);
+  }
+
   get caretColor(): string {
     if (!this.style_view) return 'auto';
     const state = getUint8(this.style_view, StyleKeys.CARET_COLOR_STATE);
     if (!state) return 'auto';
     const argb = getUint32(this.style_view, StyleKeys.CARET_COLOR);
     if (argb === 0) return 'auto';
-    const a = (argb >>> 24) & 0xff;
-    const r = (argb >>> 16) & 0xff;
-    const g = (argb >>> 8) & 0xff;
-    const b = argb & 0xff;
-    return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(2)})`;
+    return argbToCss(argb);
   }
 
   set caretColor(value: string | number) {
@@ -7905,6 +8002,8 @@ export class Style {
       gridTemplateColumns: this.gridTemplateColumns,
       filter: this.filter,
       zIndex: this.zIndex,
+      isolation: this.isolation,
+      mixBlendMode: this.mixBlendMode,
       backgroundColor: this.backgroundColor,
       objectPosition: this.objectPosition,
       borderStyle: this.borderStyle,
@@ -7915,6 +8014,8 @@ export class Style {
       unicodeBidi: this.unicodeBidi,
       hyphens: this.hyphens,
       caretColor: this.caretColor,
+      outline: this.outline,
+      outlineOffset: this.outlineOffset,
       wordSpacing: this.wordSpacing,
       fontStretch: this.fontStretch,
       textIndent: this.textIndent,
@@ -7922,6 +8023,59 @@ export class Style {
       transformOrigin: this.transformOrigin,
     };
   }
+}
+
+const SNAP_AXES = ['none', 'x', 'y', 'both', 'block', 'inline'];
+const SNAP_ALIGNS = ['none', 'start', 'center', 'end'];
+
+const cssLengthAt = (view: DataView, key: number) => `${+layout.toDeviceIndependentPixels(getFloat32(view, key)).toFixed(3)}px`;
+const tableFlag = (view: DataView, flag: number) => (getUint8(view, StyleKeys.TABLE_FLAGS) & flag) !== 0;
+
+const spaceFlag = (view: DataView, flag: number) => (getUint8(view, StyleKeys.SPACE_3D) & flag) !== 0;
+
+const WRITTEN_TEXT: Record<string, (view: DataView) => string> = {
+  'scroll-snap-type': (view) => {
+    const code = getUint8(view, StyleKeys.SCROLL_SNAP_TYPE);
+    return SNAP_AXES[code & 7] + (code & StyleKeys.SCROLL_SNAP_MANDATORY ? ' mandatory' : '');
+  },
+  'scroll-snap-align': (view) => {
+    const code = getUint8(view, StyleKeys.SCROLL_SNAP_ALIGN);
+    const [block, inline] = [SNAP_ALIGNS[code & 3], SNAP_ALIGNS[(code >> 2) & 3]];
+    return block === inline ? block : `${block} ${inline}`;
+  },
+  'scroll-snap-stop': (view) => (getUint8(view, StyleKeys.SCROLL_SNAP_ALIGN) & 0x10 ? 'always' : 'normal'),
+  'border-collapse': (view) => (tableFlag(view, StyleKeys.TABLE_COLLAPSE) ? 'collapse' : 'separate'),
+  'caption-side': (view) => (tableFlag(view, StyleKeys.TABLE_CAPTION_BOTTOM) ? 'bottom' : 'top'),
+  'table-layout': (view) => (tableFlag(view, StyleKeys.TABLE_FIXED) ? 'fixed' : 'auto'),
+  'border-spacing': (view) => {
+    const [x, y] = [cssLengthAt(view, StyleKeys.BORDER_SPACING_X), cssLengthAt(view, StyleKeys.BORDER_SPACING_Y)];
+    return x === y ? x : `${x} ${y}`;
+  },
+  perspective: (view) => (getFloat32(view, StyleKeys.PERSPECTIVE) > 0 ? cssLengthAt(view, StyleKeys.PERSPECTIVE) : 'none'),
+  'perspective-origin': (view) => {
+    if (!spaceFlag(view, StyleKeys.SPACE_ORIGIN)) return '50% 50%';
+    const side = (type: number, value: number) => (getUint8(view, type) === 1 ? `${+getFloat32(view, value).toFixed(3)}%` : cssLengthAt(view, value));
+    return `${side(StyleKeys.PERSPECTIVE_ORIGIN_X_TYPE, StyleKeys.PERSPECTIVE_ORIGIN_X_VALUE)} ${side(StyleKeys.PERSPECTIVE_ORIGIN_Y_TYPE, StyleKeys.PERSPECTIVE_ORIGIN_Y_VALUE)}`;
+  },
+  'transform-style': (view) => (spaceFlag(view, StyleKeys.SPACE_PRESERVE) ? 'preserve-3d' : 'flat'),
+  'backface-visibility': (view) => (spaceFlag(view, StyleKeys.SPACE_HIDDEN_BACK) ? 'hidden' : 'visible'),
+};
+(['top', 'right', 'bottom', 'left'] as const).forEach((side, i) => {
+  WRITTEN_TEXT[`scroll-padding-${side}`] = (view) => (getUint8(view, StyleKeys.SCROLL_PADDING_PERCENT) & (1 << i) ? `${+(getFloat32(view, StyleKeys.SCROLL_PADDING_TOP + i * 4) * 100).toFixed(3)}%` : cssLengthAt(view, StyleKeys.SCROLL_PADDING_TOP + i * 4));
+  WRITTEN_TEXT[`scroll-margin-${side}`] = (view) => cssLengthAt(view, StyleKeys.SCROLL_MARGIN_TOP + i * 4);
+});
+
+for (const cssName of Object.keys(WRITTEN_TEXT)) {
+  Object.defineProperty(Style.prototype, toCamelCase(cssName), {
+    configurable: true,
+    get(this: Style) {
+      const view = this['style_view'];
+      return view ? WRITTEN_TEXT[cssName](view) : '';
+    },
+    set(this: Style, value: string | number) {
+      this['applyStyleWrite'](cssName, STYLE_WRITES[cssName], value);
+    },
+  });
 }
 
 {

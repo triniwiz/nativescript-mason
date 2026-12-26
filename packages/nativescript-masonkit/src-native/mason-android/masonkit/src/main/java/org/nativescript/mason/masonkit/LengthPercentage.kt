@@ -56,8 +56,10 @@ sealed class LengthPercentage {
     }
 
   val jsonValue: String
-    get() {
-      return Mason.gson.toJson(this)
+    get() = when (this) {
+      is Points -> Json.length(points, Constants.PX_UNIT)
+      is Percent -> Json.length(percentage, Constants.PERCENT_UNIT)
+      is Zero -> Json.length(0f, Constants.PX_UNIT)
     }
 
   val cssValue: String
@@ -79,9 +81,7 @@ sealed class LengthPercentage {
 }
 
 val Rect<LengthPercentage>.jsonValue: String
-  get() {
-    return Mason.gson.toJson(this)
-  }
+  get() = Json.rect(this) { it.jsonValue }
 
 val Rect<LengthPercentage>.cssValue: String
   get() {
@@ -90,9 +90,7 @@ val Rect<LengthPercentage>.cssValue: String
 
 
 val Size<LengthPercentage>.jsonValue: String
-  get() {
-    return Mason.gson.toJson(this)
-  }
+  get() = Json.size(this) { it.jsonValue }
 
 val Size<LengthPercentage>.cssValue: String
   get() {

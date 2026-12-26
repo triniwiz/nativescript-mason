@@ -112,3 +112,13 @@ fn a_stretched_row_offered_max_content_shrinks_to_fit() {
     mason.compute_wh(root, -2.0, -2.0);
     assert_eq!(mason.layout_raw(root).size.width, 70.0);
 }
+
+#[test]
+fn an_inline_level_root_keeps_its_content_width() {
+    let mut mason = Mason::new();
+    let (root, _, _refs) = row(&mut mason, Display::Flex);
+    mason.with_style_mut(root, |s| s.set_display_mode(style::DisplayMode::Box));
+    mason.set_stretch_root(root, true);
+    mason.compute_wh(root, 400.0, -2.0);
+    assert_eq!(mason.layout_raw(root).size.width, 70.0);
+}

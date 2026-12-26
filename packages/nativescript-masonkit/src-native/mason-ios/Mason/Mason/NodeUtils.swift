@@ -43,7 +43,7 @@ class NodeUtils {
     guard let parent = node.view else { return }
     if node.isTextHost {return}
     node.suppressChildOperations {
-      parent.insertSubview(view, at: index)
+      parent.insertSubview(view, at: MasonStacking.subviewIndex(index, in: parent))
     }
   }
   
@@ -56,7 +56,7 @@ class NodeUtils {
       // only remove if child belongs to parent
       if(parent == view.superview){
         view.removeFromSuperview()
-      } else if let element = MasonViewKind.element(view), element.node.style.position == .Fixed {
+      } else if let element = MasonViewKind.element(view), element.node.style.position == .Fixed || element.node.isLifted {
         // Fixed views live under their containing block, not their tree parent.
         view.removeFromSuperview()
       }

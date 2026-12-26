@@ -3,7 +3,7 @@ package org.nativescript.mason.masonkit
 import org.nativescript.fontmanager.FontFace
 import org.nativescript.fontmanager.FontStyle
 import org.nativescript.fontmanager.FontWeight
-import org.nativescript.mason.masonkit.enums.TextAlign
+import org.nativescript.mason.masonkit.enums.Direction
 import org.nativescript.mason.masonkit.enums.VerticalAlign
 
 class TextDefaultAttributes {
@@ -220,7 +220,7 @@ class TextDefaultAttributes {
     val v = style.values
     fun inherits(stateKey: Int) = parent != null && v.get(stateKey) == StyleState.INHERIT
 
-    color = (if (inherits(StyleKeys.FONT_COLOR_STATE)) parent?.color else null) ?: style.resolvedColor
+    color = (if (inherits(StyleKeys.FONT_COLOR_STATE) && !style.node.isDisabledControl && !style.node.isButton) parent?.color else null) ?: style.resolvedColor
     fontSize = (if (inherits(StyleKeys.FONT_SIZE_STATE) && v.get(StyleKeys.FONT_SIZE_TYPE) != StyleState.SET) parent?.fontSize else null)
       ?: style.resolvedFontSize
     fontWeight = (if (inherits(StyleKeys.FONT_WEIGHT_STATE)) parent?.fontWeight else null) ?: style.resolvedFontWeight
@@ -245,13 +245,7 @@ class TextDefaultAttributes {
       lineHeight = style.resolvedLineHeight
       lineHeightType = style.resolvedLineHeightType
     }
-    textAlign = (if (inherits(StyleKeys.TEXT_ALIGN_STATE)) parent?.textAlign else null) ?: when (style.resolvedTextAlign) {
-      TextAlign.Left, TextAlign.Start -> android.text.Layout.Alignment.ALIGN_NORMAL
-      TextAlign.Right, TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
-      // Justify is handled by justificationMode.
-      else -> android.text.Layout.Alignment.ALIGN_NORMAL
-    }
+    textAlign = (if (inherits(StyleKeys.TEXT_ALIGN_STATE) && style.direction == Direction.Inherit) parent?.textAlign else null) ?: style.layoutAlignment
     verticalAlign = if (!style.isValueInitialized) {
       VerticalAlign.Baseline
     } else {

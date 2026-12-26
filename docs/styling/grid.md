@@ -22,15 +22,15 @@
 
 | Property | Values |
 | --- | --- |
-| `grid-template-columns`, `grid-template-rows` | a track list, see below |
+| `grid-template-columns`, `grid-template-rows` | a track list, see below, or [`subgrid`](#subgrid) |
 | `grid-template-areas` | quoted rows of area names, or `none` |
 | `grid-auto-columns`, `grid-auto-rows` | sizes of implicitly created tracks; a list such as `100px 1fr` repeats |
 | `grid-auto-flow` | `row` (default), `column`, `row dense`, `column dense` |
-| `gap`, `row-gap`, `column-gap` (also `grid-gap`, `grid-row-gap`, `grid-column-gap`) | lengths or percentages |
+| `gap`, `row-gap`, `column-gap` (also `grid-gap`, `grid-row-gap`, `grid-column-gap`) | `normal`, lengths or percentages |
 | `justify-items`, `align-items`, `place-items` | `normal`, `start`, `end`, `flex-start`, `flex-end`, `center`, `baseline`, `stretch` |
 | `justify-content`, `align-content`, `place-content` | `normal`, `start`, `end`, `flex-start`, `flex-end`, `center`, `stretch`, `space-between`, `space-around`, `space-evenly` |
 
-The `grid-template` and `grid` shorthands aren't supported. Set the longhands.
+The `grid-template` and `grid` shorthands set these too, as in CSS.
 
 ## Track lists
 
@@ -62,9 +62,7 @@ A track list is a space-separated list of track sizes. Each size can be:
 
 `auto-fill` keeps empty tracks when there are fewer items than columns; `auto-fit` collapses them so the items stretch, as in CSS.
 
-Track sizes take every length unit (`px`, `rem`, `em`, `pt`, `vw`, `vh`, ...), percentages, `fr` and `calc()`/`min()`/`max()`/`clamp()`. A math function that mixes `%` with a length can't be resolved before layout, so it is dropped with a [diagnostic](/guide/diagnostics).
-
-`subgrid` and `masonry` aren't supported.
+Track sizes take every length unit (`px`, `rem`, `em`, `pt`, `vw`, `vh`, ...), percentages, `fr` and `calc()`/`min()`/`max()`/`clamp()`. Mixing `%` with a length works too, as in `repeat(auto-fit, minmax(min(100%, 300px), 1fr))`.
 
 ## Placing items
 
@@ -130,6 +128,52 @@ Line names in brackets are accepted in track lists. When you place an item by a 
 ```
 
 As in CSS, a lone name fills in the missing end, so `grid-column: content` is the same as `content / content` and spans `content-start` to `content-end`. Full line names (`grid-column-start: content-start`) and single named lines (`[sidebar]`) resolve too.
+
+## Subgrid
+
+A grid inside a grid can take the tracks of its parent with `subgrid`, in either axis or in both. Its items then line up with everything else in the parent, and their content takes part in sizing the parent's tracks.
+
+Cards whose titles, bodies and buttons line up across the row:
+
+```css
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.card {
+  display: grid;
+  grid-row: span 3;             /* title, body, button */
+  grid-template-rows: subgrid;
+  gap: 4px;
+}
+```
+
+A form whose labels share one column:
+
+```css
+.form {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+}
+
+.form .row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+```
+
+- A subgrid covers as many tracks as it spans in its parent, and has no tracks of its own in that axis: items that don't fit go in the last one.
+- It uses the parent's gap unless it sets its own. `gap: 0` is a gap of its own; `gap: normal`, the default, isn't.
+- Its margin, border and padding are kept clear of its items, and the parent's first and last tracks make room for them.
+- The parent's line and area names work inside it. It can add names of its own: `subgrid [label] [field]`, also with `repeat(2, [a])` and `repeat(auto-fill, [a])`.
+- Without a span in the parent it covers as many tracks as it names.
+- `width`, `height` and alignment don't apply to it in a subgridded axis: it always fills its area.
+
+`subgrid` has no effect, and works as `none`, when the parent isn't `display: grid`, and on an element that is positioned out of the flow, is a size container or has another `writing-mode` than its parent. Items of different subgrids in the same row aren't aligned to each other's baselines.
 
 ## Auto placement
 

@@ -138,6 +138,7 @@ export class Text extends TextBase {
     const nativeView = this._view;
     if (nativeView) {
       nativeView.textContent = value;
+      this._restoreGenerated();
     }
   }
 

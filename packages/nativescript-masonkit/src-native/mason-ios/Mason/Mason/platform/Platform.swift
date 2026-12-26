@@ -156,7 +156,7 @@ open class MasonViewBase: NSView {
       if let hit = child.hitTest(local) { return hit }
     }
     // pointer-events: none: not hit itself, its children still are.
-    if let element = self as? MasonElement, element.node.pointerEvents == MasonPointerEventsValue.none { return nil }
+    if let element = self as? MasonElement, !element.node.takesPointer { return nil }
     return self
   }
 

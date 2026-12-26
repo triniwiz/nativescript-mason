@@ -41,6 +41,7 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::Windows::Foundation::IInspectable ElementFromPoint(winrt::xaml::UIElement const& element, float x, float y);
         void SetPointerEvents(winrt::xaml::UIElement const& element, int32_t value);
         void SetTabIndex(winrt::xaml::UIElement const& element, int32_t value);
+        void SetDisabled(winrt::xaml::UIElement const& element, bool disabled);
         bool Focus(winrt::xaml::UIElement const& element);
         void Blur(winrt::xaml::UIElement const& element);
         bool IsFocusVisible(winrt::xaml::UIElement const& element);
@@ -60,6 +61,11 @@ namespace winrt::NativeScript::Mason::implementation
         double ClientWidth(winrt::xaml::UIElement const& element);
         double ClientHeight(winrt::xaml::UIElement const& element);
         void ScrollTo(winrt::xaml::UIElement const& element, double left, double top, bool smooth);
+        winrt::xaml::UIElement HostRoot(winrt::xaml::UIElement const& element);
+        void ReleaseRoot(winrt::xaml::UIElement const& element);
+        void ScrollRelative(winrt::xaml::UIElement const& element, double left, double top, bool smooth);
+        hstring ClientRects(winrt::xaml::UIElement const& element);
+        hstring OffsetBox(winrt::xaml::UIElement const& element, winrt::xaml::UIElement const& ancestor);
         void ScrollIntoView(winrt::xaml::UIElement const& element, int32_t block, int32_t inlineMode, bool smooth);
 
         // Not projected; used internally by the factory.

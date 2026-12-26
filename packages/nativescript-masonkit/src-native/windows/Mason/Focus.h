@@ -10,6 +10,9 @@ namespace mason_focus
     bool IsFocusable(winrt::xaml::UIElement const& element);
     bool HasFocus(winrt::xaml::UIElement const& element);
     void SetTabIndex(winrt::xaml::UIElement const& element, int32_t value);
+    // `disabled` on a control: no focus, keys or clicks.
+    void SetDisabled(winrt::xaml::UIElement const& element, bool disabled);
+    bool IsDisabled(winrt::Windows::Foundation::IInspectable const& element);
     bool Focus(winrt::xaml::UIElement const& element);
     void Blur(winrt::xaml::UIElement const& element);
     // Clicks an element as a key does, a summary's toggle included.

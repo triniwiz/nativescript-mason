@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -12,6 +13,7 @@
 #include "Node.h"
 #include "Positioning.h"
 #include "Events.h"
+#include "StyleKeys.h"
 
 namespace mason_scroll
 {
@@ -78,6 +80,8 @@ namespace mason_scroll
     }
 
     inline void HookEvents(muxc::ScrollViewer const& sv);
+    inline void WebScrollTo(muxc::ScrollViewer const& sv, double left, double top, bool smooth, bool relative);
+    inline void ResnapLater(muxc::ScrollViewer const& sv, nsm::Node const& node);
     inline void ApplyPendingSeek(mux::UIElement const& element);
 
     inline void* IdentityOf(winrt::Windows::Foundation::IInspectable const& object)
@@ -156,6 +160,70 @@ namespace mason_scroll
         });
     }
 
+    inline constexpr wchar_t kRootTag[] = L"mason-root";
+
+    // The Mason view a scrolling root was put in, if any.
+    inline nsm::View RootWrapOf(mux::UIElement const& element)
+    {
+        auto host = HostOf(element);
+        auto fe = host ? host.as<mux::FrameworkElement>() : element.try_as<mux::FrameworkElement>();
+        auto parent = fe ? fe.Parent().try_as<nsm::View>() : nullptr;
+        auto tag = parent ? parent.Tag() : nullptr;
+        return tag && winrt::unbox_value_or<winrt::hstring>(tag, L"") == kRootTag ? parent : nullptr;
+    }
+
+    inline nsm::View MakeRootWrap()
+    {
+        nsm::View wrap;
+        wrap.Tag(winrt::box_value(winrt::hstring{ kRootTag }));
+        winrt::get_self<nsm::implementation::Node>(wrap.as<nsm::IMasonElement>().Node())->Fill();
+        return wrap;
+    }
+
+    // Only a Mason parent gives a child its scroller, so a root that scrolls gets one of its own.
+    inline void WrapRoot(nsm::View const& root)
+    {
+        auto owner = root.Parent().try_as<muxc::Panel>();
+        const Axes axes = ReadAxes(root.as<nsm::IMasonElement>().Node());
+        if (!owner || owner.try_as<nsm::IMasonElement>() || (!Scrolls(axes.x) && !Scrolls(axes.y))) return;
+        uint32_t index = 0;
+        if (!owner.Children().IndexOf(root, index)) return;
+        nsm::View wrap = MakeRootWrap();
+        wrap.HorizontalAlignment(root.HorizontalAlignment());
+        wrap.VerticalAlignment(root.VerticalAlignment());
+        muxc::Grid::SetRow(wrap, muxc::Grid::GetRow(root));
+        muxc::Grid::SetColumn(wrap, muxc::Grid::GetColumn(root));
+        muxc::Grid::SetRowSpan(wrap, muxc::Grid::GetRowSpan(root));
+        muxc::Grid::SetColumnSpan(wrap, muxc::Grid::GetColumnSpan(root));
+        muxc::Canvas::SetZIndex(wrap, muxc::Canvas::GetZIndex(root));
+        owner.Children().SetAt(index, wrap);
+        wrap.Children().Append(root);
+    }
+
+    inline void SyncRoot(mux::UIElement const& element, nsm::Node const& node)
+    {
+        const Axes axes = ReadAxes(node);
+        if (!Scrolls(axes.x) && !Scrolls(axes.y)) return;
+        auto root = element.try_as<nsm::View>();
+        if (!root || !root.Parent().try_as<muxc::Panel>()) return;
+        mason_position::Defer(element, [weak = winrt::make_weak(root)]
+        {
+            if (auto view = weak.get()) WrapRoot(view);
+        });
+    }
+
+    // Puts a wrapped root back where its owner added it, so the owner can find and remove it.
+    inline void UnwrapRoot(mux::UIElement const& element)
+    {
+        auto wrap = RootWrapOf(element);
+        if (!wrap) return;
+        Release(element);
+        wrap.Children().Clear();
+        auto owner = wrap.Parent().try_as<muxc::Panel>();
+        uint32_t index = 0;
+        if (owner && owner.Children().IndexOf(wrap, index)) owner.Children().SetAt(index, element);
+    }
+
     // vertical-rl content starts at the right (mason-core moves its left overflow into the content
     // box): a right-to-left ScrollViewer starts at its right end and stays anchored there, and its
     // content is set back to left-to-right so it isn't mirrored.
@@ -166,7 +234,7 @@ namespace mason_scroll
         if (node)
         {
             auto* impl = winrt::get_self<nsm::implementation::Node>(node);
-            rl = mason_node_get_writing_mode(impl->MasonPtr(), impl->NodePtr()) == 1;
+            rl = mason_node_scrolls_from_right(impl->MasonPtr(), impl->NodePtr()) != 0;
         }
         const auto flow = rl ? mux::FlowDirection::RightToLeft : mux::FlowDirection::LeftToRight;
         if (sv.FlowDirection() != flow) sv.FlowDirection(flow);
@@ -179,7 +247,11 @@ namespace mason_scroll
     inline void SyncScroller(muxc::ScrollViewer const& sv, nsm::IMasonElement const& content)
     {
         const Axes axes = ReadAxes(content ? content.Node() : nullptr);
-        if (content) SyncScrollOrigin(sv, content);
+        if (content)
+        {
+            SyncScrollOrigin(sv, content);
+            ResnapLater(sv, content.Node());
+        }
         if (!IsHost(sv))
         {
             Configure(sv, axes, true);
@@ -225,7 +297,112 @@ namespace mason_scroll
         return queued;
     }
 
-    // Raises "scroll"/"scrollend" on the content; hooked once it has such a listener or is scrolled from code.
+    // Physical offsets, from the left whichever side the scroller starts at.
+    struct Range
+    {
+        double x{ 0 }, y{ 0 }, maxX{ 0 }, maxY{ 0 };
+        float port[2]{};
+        bool fromRight{ false };
+
+        double Left(double offset) const { return fromRight ? maxX - offset : offset; }
+    };
+
+    inline Range RangeOf(muxc::ScrollViewer const& sv)
+    {
+        Range range;
+        range.maxX = sv.ScrollableWidth();
+        range.maxY = sv.ScrollableHeight();
+        range.port[0] = static_cast<float>(sv.ViewportWidth());
+        range.port[1] = static_cast<float>(sv.ViewportHeight());
+        range.fromRight = sv.FlowDirection() == mux::FlowDirection::RightToLeft;
+        double h = sv.HorizontalOffset(), v = sv.VerticalOffset();
+        if (auto it = RequestedOffsets().find(IdentityOf(sv)); it != RequestedOffsets().end()) std::tie(h, v) = it->second;
+        range.x = range.Left(h);
+        range.y = v;
+        return range;
+    }
+
+    inline nsm::implementation::Node* NodeOf(muxc::ScrollViewer const& sv)
+    {
+        auto mason = sv.Content().try_as<nsm::IMasonElement>();
+        auto node = mason ? mason.Node() : nullptr;
+        return node ? winrt::get_self<nsm::implementation::Node>(node) : nullptr;
+    }
+
+    inline bool Snaps(nsm::implementation::Node const* node)
+    {
+        uint32_t size = 0;
+        const uint8_t* style = node ? node->StyleData(size) : nullptr;
+        return style && size > mason_style_keys::kScrollSnapType && style[mason_style_keys::kScrollSnapType] != 0;
+    }
+
+    // Where a scroll from `range` to (x, y) comes to rest; false when the element doesn't snap.
+    inline bool Rest(muxc::ScrollViewer const& sv, Range const& range, double& x, double& y, bool directional)
+    {
+        auto* node = NodeOf(sv);
+        if (!Snaps(node)) return false;
+        float out[2]{};
+        if (!mason_node_snap_scroll(node->MasonPtr(), node->NodePtr(), static_cast<float>(range.x), static_cast<float>(range.y), static_cast<float>(x),
+                static_cast<float>(y), static_cast<float>(range.maxX), static_cast<float>(range.maxY), directional, range.port, out)) return false;
+        x = out[0];
+        y = out[1];
+        return true;
+    }
+
+    inline void ChangeTo(muxc::ScrollViewer const& sv, double left, double top, bool smooth);
+
+    inline constexpr std::chrono::milliseconds kSettleDelay{ 150 };
+
+    // Goes to the snap position the user's scroll ended near, once nothing has moved it for a moment.
+    inline void SettleLater(muxc::ScrollViewer const& sv)
+    {
+        thread_local std::unordered_map<void*, winrt::xaml_dispatching::DispatcherQueueTimer> timers;
+        void* key = IdentityOf(sv);
+        auto it = timers.find(key);
+        if (it == timers.end())
+        {
+            auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
+            if (!queue) return;
+            auto timer = queue.CreateTimer();
+            timer.Interval(kSettleDelay);
+            timer.IsRepeating(false);
+            timer.Tick([key, weak = winrt::make_weak(sv)](auto const&, auto const&)
+            {
+                timers.erase(key);
+                auto sv = weak.get();
+                if (!sv || QueuedOffsets().contains(key)) return;
+                const Range range = RangeOf(sv);
+                double x = range.x, y = range.y;
+                if (!Rest(sv, range, x, y, false)) return;
+                if (std::abs(x - range.x) < 0.5 && std::abs(y - range.y) < 0.5) return;
+                ChangeTo(sv, range.Left(x), y, true);
+            });
+            it = timers.emplace(key, timer).first;
+        }
+        it->second.Start();
+    }
+
+    // Keeps what the element was snapped to snapped after a layout.
+    inline void ResnapLater(muxc::ScrollViewer const& sv, nsm::Node const& mason)
+    {
+        if (!mason || !Snaps(winrt::get_self<nsm::implementation::Node>(mason))) return;
+        HookEvents(sv);
+        mason_position::Defer(sv, [weak = winrt::make_weak(sv)]
+        {
+            auto sv = weak.get();
+            if (!sv || !sv.IsLoaded()) return;
+            auto* node = NodeOf(sv);
+            if (!Snaps(node)) return;
+            const Range range = RangeOf(sv);
+            float out[2]{};
+            if (!mason_node_resnap_scroll(node->MasonPtr(), node->NodePtr(), static_cast<float>(range.x), static_cast<float>(range.y),
+                    static_cast<float>(range.maxX), static_cast<float>(range.maxY), range.port, out)) return;
+            if (std::abs(out[0] - range.x) < 0.5 && std::abs(out[1] - range.y) < 0.5) return;
+            ChangeTo(sv, range.Left(out[0]), out[1], false);
+        });
+    }
+
+    // Raises "scroll"/"scrollend" on the content; hooked once it has such a listener, snaps or is scrolled from code.
     inline void HookEvents(muxc::ScrollViewer const& sv)
     {
         thread_local std::unordered_map<void*, winrt::weak_ref<muxc::ScrollViewer>> hooked;
@@ -245,6 +422,7 @@ namespace mason_scroll
             {
                 if (!QueuedOffsets().contains(IdentityOf(sender))) RequestedOffsets().erase(IdentityOf(sender));
                 state->ended = true;
+                if (auto sv = sender.as<muxc::ScrollViewer>(); Snaps(NodeOf(sv))) SettleLater(sv);
             }
             if (state->queued) return;
             auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
@@ -299,7 +477,7 @@ namespace mason_scroll
         });
     }
 
-    // A right-to-left ScrollViewer (vertical-rl) measures its horizontal offset from the right,
+    // A right-to-left ScrollViewer (vertical-rl or `direction: rtl`) measures its horizontal offset from the right,
     // growing to the left; the web's scrollLeft is 0 there and negative to the left.
     inline double WebLeft(muxc::ScrollViewer const& sv, double left)
     {
@@ -417,12 +595,27 @@ namespace mason_scroll
         const Seek seek = it->second;
         pending.erase(it);
         sv.UpdateLayout();
-        ChangeTo(sv, WebLeft(sv, seek.left), seek.top, seek.smooth);
+        WebScrollTo(sv, seek.left, seek.top, seek.smooth, false);
+    }
+
+    // To web offsets, or by them when `relative`. NaN keeps an axis.
+    inline void WebScrollTo(muxc::ScrollViewer const& sv, double left, double top, bool smooth, bool relative)
+    {
+        const Range range = RangeOf(sv);
+        auto clamp = [](double value, double max) { return (std::min)((std::max)(value, 0.0), (std::max)(max, 0.0)); };
+        double x = std::isnan(left) ? range.x : relative ? range.x + left : range.fromRight ? range.maxX + left : left;
+        double y = std::isnan(top) ? range.y : relative ? range.y + top : top;
+        if (!Rest(sv, range, x, y, relative))
+        {
+            x = clamp(x, range.maxX);
+            y = clamp(y, range.maxY);
+        }
+        ChangeTo(sv, range.Left(x), y, smooth);
     }
 
     // NaN keeps an axis. Before the element has a loaded ScrollViewer, the request waits for one;
     // a later request replaces it per axis.
-    inline void ScrollTo(mux::UIElement const& element, double left, double top, bool smooth)
+    inline void ScrollTo(mux::UIElement const& element, double left, double top, bool smooth, bool relative = false)
     {
         if (!element) return;
         element.UpdateLayout();
@@ -431,7 +624,7 @@ namespace mason_scroll
         auto sv = ScrollerOf(element);
         if (sv && sv.IsLoaded() && !waiting)
         {
-            ChangeTo(sv, WebLeft(sv, left), top, smooth);
+            WebScrollTo(sv, left, top, smooth, relative);
             return;
         }
         std::erase_if(pending, [](auto const& entry) { return !entry.second.element.get(); });
@@ -479,7 +672,14 @@ namespace mason_scroll
         if (auto own = ScrollerOf(element)) target = own;
         auto fe = target.try_as<mux::FrameworkElement>();
         if (!fe) return;
-        const winrt::Windows::Foundation::Rect bounds{ 0.0f, 0.0f, static_cast<float>(fe.ActualWidth()), static_cast<float>(fe.ActualHeight()) };
+        winrt::Windows::Foundation::Rect bounds{ 0.0f, 0.0f, static_cast<float>(fe.ActualWidth()), static_cast<float>(fe.ActualHeight()) };
+        if (auto mason = element.try_as<nsm::IMasonElement>())
+        {
+            auto* node = winrt::get_self<nsm::implementation::Node>(mason.Node());
+            float margin[4]{};
+            mason_node_scroll_edges(node->MasonPtr(), node->NodePtr(), true, nullptr, margin);
+            bounds = { bounds.X - margin[3], bounds.Y - margin[0], bounds.Width + margin[1] + margin[3], bounds.Height + margin[0] + margin[2] };
+        }
         // ChangeTo lands later, so outer scrollers see the target where it will be.
         double shiftX = 0, shiftY = 0;
         for (auto parent = mux::Media::VisualTreeHelper::GetParent(target); parent; parent = mux::Media::VisualTreeHelper::GetParent(parent))
@@ -510,19 +710,21 @@ namespace mason_scroll
             auto* impl = winrt::get_self<nsm::implementation::Node>(node);
             const auto [modeX, modeY] = PhysicalModes(block, inlineMode, mason_node_get_writing_mode(impl->MasonPtr(), impl->NodePtr()),
                 mason_node_get_direction(impl->MasonPtr(), impl->NodePtr()) != 0);
-            double h = sv.HorizontalOffset(), v = sv.VerticalOffset();
-            if (auto it = RequestedOffsets().find(IdentityOf(sv)); it != RequestedOffsets().end()) std::tie(h, v) = it->second;
-            const double maxX = sv.ScrollableWidth(), maxY = sv.ScrollableHeight();
-            // A right-to-left ScrollViewer counts its offset from the right.
-            const bool rl = sv.FlowDirection() == mux::FlowDirection::RightToLeft;
-            const double left = rl ? maxX - h : h;
+            const Range range = RangeOf(sv);
+            float padding[4]{};
+            mason_node_scroll_edges(impl->MasonPtr(), impl->NodePtr(), false, range.port, padding);
             auto clamp = [](double value, double max) { return (std::min)((std::max)(value, 0.0), (std::max)(max, 0.0)); };
-            const double x = clamp(Align(rect.X, rect.Width, left, sv.ViewportWidth(), modeX), maxX);
-            const double y = clamp(Align(rect.Y, rect.Height, v, sv.ViewportHeight(), modeY), maxY);
-            if (x == left && y == v) continue;
-            ChangeTo(sv, rl ? maxX - x : x, y, smooth);
-            shiftX += x - left;
-            shiftY += y - v;
+            double x = Align(rect.X - padding[3], rect.Width, range.x, range.port[0] - padding[1] - padding[3], modeX);
+            double y = Align(rect.Y - padding[0], rect.Height, range.y, range.port[1] - padding[0] - padding[2], modeY);
+            if (!Rest(sv, range, x, y, false))
+            {
+                x = clamp(x, range.maxX);
+                y = clamp(y, range.maxY);
+            }
+            if (x == range.x && y == range.y) continue;
+            ChangeTo(sv, range.Left(x), y, smooth);
+            shiftX += x - range.x;
+            shiftY += y - range.y;
         }
     }
 }

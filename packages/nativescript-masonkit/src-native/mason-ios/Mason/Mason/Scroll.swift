@@ -28,7 +28,7 @@ public class Scroll: UIScrollView, UIScrollViewDelegate,MasonEventTarget, MasonE
   // ancestor, so CSS inheritance resolved to nothing.
   public override func didMoveToSuperview() {
     super.didMoveToSuperview()
-    guard let sv = superview as? MasonElement else { return }
+    guard !MasonStacking.isMoving, let sv = superview as? MasonElement else { return }
     // A fixed box moved into its containing block keeps its tree parent.
     if node.layoutParent !== sv.node && node.fixedOriginalSuperview == nil {
       node.parent = sv.node
@@ -51,6 +51,8 @@ public class Scroll: UIScrollView, UIScrollViewDelegate,MasonEventTarget, MasonE
     guard let context = UIGraphicsGetCurrentContext() else {
       return
     }
+
+    if style.drawTableBackdrop(on: self, in: context) { return }
 
     style.mBorderRender.resolve(for: bounds)
     let hasRadii = style.mBorderRender.hasRadii()

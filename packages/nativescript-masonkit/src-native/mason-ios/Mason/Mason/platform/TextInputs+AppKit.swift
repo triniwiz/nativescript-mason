@@ -29,16 +29,29 @@ final class TextInputEvents {
     })
   }
 
-  func began() {
+  private var committed = MasonCommittedText()
+
+  func began(_ text: String) {
+    committed.began(text)
     _ = dispatch(simple("focus"))
   }
 
-  func ended() {
+  func ended(_ text: String) {
+    commit(text)
+    _ = dispatch(simple("blur"))
+  }
+
+  private func commit(_ text: String) {
+    guard committed.commit(text) else { return }
     _ = dispatch(MasonEvent(type: "change", options: MasonEventOptions(isComposing: true)).apply {
       $0.bubbles = true
       $0.cancelable = false
     })
-    _ = dispatch(simple("blur"))
+  }
+
+  func enter(_ text: String) {
+    if let owner { MasonKeyboardEvent.dispatchEnter(owner) }
+    commit(text)
   }
 
   func changed(_ text: String) {
@@ -83,8 +96,8 @@ final class MasonEditorTextView: NSTextView {
   }
 
   override func insertNewline(_ sender: Any?) {
-    if input?.singleLineBehavior == true {
-      window?.makeFirstResponder(nil)
+    if let input, input.singleLineBehavior {
+      input.events.enter(string)
     } else {
       super.insertNewline(sender)
     }
@@ -100,7 +113,7 @@ final class MasonEditorTextView: NSTextView {
 
   override func becomeFirstResponder() -> Bool {
     let ok = super.becomeFirstResponder()
-    if ok, let input { input.events.began() }
+    if ok, let input { input.events.began(string) }
     return ok
   }
 
@@ -221,6 +234,30 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
     }
   }
 
+  /// The CSS direction of the value and the placeholder.
+  internal var writingDirection: NSWritingDirection = .natural {
+    didSet {
+      if writingDirection == oldValue { return }
+      editor.baseWritingDirection = writingDirection
+      placeholderLabel.baseWritingDirection = writingDirection
+    }
+  }
+
+  /// The most UTF-16 units a user can enter; -1 for no limit.
+  public var maxLength: Int = -1
+
+  /// The text can be selected and copied but not edited.
+  public var readOnly: Bool = false {
+    didSet { applyEditable() }
+  }
+
+  internal var isInert: Bool { false }
+
+  internal func applyEditable() {
+    isEditable = !isInert && !readOnly
+    isSelectable = !isInert
+  }
+
   public var isEditable: Bool {
     get { editor.isEditable }
     set { editor.isEditable = newValue }
@@ -322,6 +359,8 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
     if isEditable || isSelectable { window?.makeFirstResponder(editor) }
   }
 
+  private var isFitting = false
+
   private func updatePlaceholder() {
     placeholderLabel.isHidden = !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
@@ -331,7 +370,19 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
   }
 
   public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-    events.shouldChange(textView.text ?? "", range, text, undoManager: editor.undoManager)
+    if isFitting { return true }
+    let current = textView.text ?? ""
+    let fitting = fittingText(text, replacing: range, of: current, maxLength: maxLength)
+    if fitting != text, !editor.hasMarkedText() {
+      if fitting.isEmpty { return false }
+      if events.shouldChange(current, range, fitting, undoManager: editor.undoManager) {
+        isFitting = true
+        editor.insertText(fitting, replacementRange: range)
+        isFitting = false
+      }
+      return false
+    }
+    return events.shouldChange(current, range, text, undoManager: editor.undoManager)
   }
 
   public func textDidChange(_ notification: Notification) {
@@ -340,7 +391,7 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
   }
 
   public func textDidEndEditing(_ notification: Notification) {
-    events.ended()
+    events.ended(editor.string)
   }
 
   public func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
@@ -368,6 +419,9 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
       guard let self else { return true }
       return self.events.shouldChange(current, range, replacement, undoManager: self.currentEditor()?.undoManager)
     }
+    formatter.fitting = { [weak self] current, range, replacement in
+      fittingText(replacement, replacing: range, of: current, maxLength: self?.maxLength ?? -1)
+    }
     self.formatter = formatter
   }
 
@@ -392,6 +446,21 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
 
   var tintColor: UIColor?
 
+  var maxLength = -1
+
+  var readOnly = false {
+    didSet {
+      isEditable = !readOnly
+      isSelectable = true
+    }
+  }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+    guard command == #selector(NSResponder.insertNewline(_:)) else { return false }
+    events.enter(stringValue)
+    return true
+  }
+
   var attributedPlaceholder: NSAttributedString? {
     get { placeholderAttributedString }
     set { placeholderAttributedString = newValue }
@@ -415,7 +484,7 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
     let ok = super.becomeFirstResponder()
     if ok {
       if let tint = tintColor, let editor = currentEditor() as? NSTextView { editor.insertionPointColor = tint }
-      events.began()
+      events.began(stringValue)
     }
     return ok
   }
@@ -425,13 +494,14 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
   }
 
   func controlTextDidEndEditing(_ obj: Notification) {
-    events.ended()
+    events.ended(stringValue)
   }
 
 }
 
 private final class EditFormatter: Formatter {
   var shouldChange: ((String, NSRange, String) -> Bool)?
+  var fitting: ((String, NSRange, String) -> String)?
 
   override func string(for obj: Any?) -> String? { obj as? String }
 
@@ -450,6 +520,14 @@ private final class EditFormatter: Formatter {
           old.character(at: old.length - 1 - suffix) == new.character(at: new.length - 1 - suffix) { suffix += 1 }
     let range = NSRange(location: prefix, length: old.length - prefix - suffix)
     let replacement = new.substring(with: NSRange(location: prefix, length: new.length - prefix - suffix))
+    let fitted = fitting?(origString, range, replacement) ?? replacement
+    if fitted != replacement {
+      if !fitted.isEmpty, shouldChange?(origString, range, fitted) ?? true {
+        partialStringPtr.pointee = old.replacingCharacters(in: range, with: fitted) as NSString
+        proposedSelRangePtr?.pointee = NSRange(location: range.location + (fitted as NSString).length, length: 0)
+      }
+      return false
+    }
     return shouldChange?(origString, range, replacement) ?? true
   }
 }

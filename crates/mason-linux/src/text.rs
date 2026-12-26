@@ -13,7 +13,36 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 const OBJECT: char = '\u{FFFC}';
-const BASELINE_QUERY: f32 = -4.0;
+/// Stands for the room a nested element's margin takes: INVISIBLE PLUS has no ink and breaks lines
+/// like a letter, so `margin-left` stays with the word after it.
+const MARGIN: char = '\u{2064}';
+
+/// `text` without the characters that stand for boxes and margins.
+pub fn plain(text: &str) -> String {
+    text.replace([OBJECT, MARGIN], "")
+}
+
+/// A nested element's margins along the line it is part of.
+fn line_margins(el: &Element, avail: f32, vertical: bool) -> (f32, f32) {
+    let Some(node) = el.try_node() else { return (0.0, 0.0) };
+    let [top, right, bottom, left] = mason().inline_margins(node.id(), avail.max(0.0));
+    if vertical { (top, bottom) } else { (left, right) }
+}
+
+/// As tall as the text around it: a line height is spread around the run's own height.
+fn push_margin(b: &mut Built, host: &Element, width: f32) {
+    if width == 0.0 {
+        return;
+    }
+    let start = b.text.len() as u32;
+    b.text.push(MARGIN);
+    let metrics = host.pango_context().metrics(Some(&font_desc(&resolve_style(host))), None);
+    let (ascent, descent) = (metrics.ascent(), metrics.descent());
+    let room = pango::Rectangle::new(0, -ascent, (width * pango::SCALE as f32) as i32, ascent + descent);
+    insert(&b.attrs, pango::AttrShape::new(&room, &room), start, b.text.len() as u32);
+}
+pub(crate) const BASELINE_QUERY: f32 = -4.0;
+const FIRST_BASELINE: f32 = -5.0;
 /// font-variant-numeric bits and the OpenType features they turn on.
 const NUMERIC_FEATURES: [(u8, &str); 8] = [
     (1, "lnum"),
@@ -109,7 +138,7 @@ pub struct TextState {
     layout_width: Cell<i32>,
     pub dirty: Cell<bool>,
     /// (byte index of the replacement char, widget, size)
-    boxes: RefCell<Vec<(i32, gtk::Widget, (f32, f32))>>,
+    boxes: RefCell<Vec<BoxAt>>,
     /// Byte ranges of nested texts, outermost first, for hit testing.
     pub ranges: RefCell<Vec<(u32, u32, Element)>>,
 }
@@ -126,6 +155,7 @@ pub fn init(el: &Element, button: bool) {
     mason().set_measure(node.id(), Some(measure), el.as_ptr() as *mut _);
     if button {
         crate::events::attach_button(el);
+        el.connect_sensitive_notify(request_rebuild);
     }
 }
 
@@ -228,7 +258,9 @@ fn attach(el: &Element, entry: &Entry) {
         }
         Entry::Box(widget) => {
             Element::release_widget(widget);
-            widget.set_parent(&top_host(el));
+            let host = top_host(el);
+            widget.set_parent(&host);
+            host.mark_children_dirty();
         }
     }
 }
@@ -335,6 +367,7 @@ fn adopt_boxes(host: &Element, text: &Element) {
                         b.unparent();
                     }
                     b.set_parent(host);
+                    host.mark_children_dirty();
                 }
             }
             Entry::Text(t) => adopt_boxes(host, &t),
@@ -426,6 +459,8 @@ pub struct TextStyle {
     pub white_space: u8,
     pub transform: u8,
     pub align: i8,
+    /// 0 when no element sets one, 1 ltr, 2 rtl.
+    pub direction: u8,
     pub text_overflow: u8,
     pub line_clamp: i32,
     pub indent: f32,
@@ -450,6 +485,47 @@ fn ancestors(el: &Element) -> Vec<Element> {
             None => return out,
         }
     }
+}
+
+/// The `color` of `el`'s text, which is also its `currentColor`.
+pub fn text_color(el: &Element) -> u32 {
+    chain_color(&ancestors(el))
+}
+
+fn chain_color(chain: &[Element]) -> u32 {
+    const BLACK: u32 = 0xff00_0000;
+    let mut faded = false;
+    let mut color = BLACK;
+    for el in chain {
+        let style = el.style();
+        let state = style.u8(StyleKeys::FONT_COLOR_STATE);
+        // A disabled control fades its text unless its own CSS colors it.
+        faded |= state != 1 && !el.is_sensitive() && el.is_control();
+        if el.is_button() && (state == 0 || state != 1 && el.input_state().is_some()) {
+            break;
+        }
+        if state != 0 {
+            color = style.u32(StyleKeys::FONT_COLOR);
+            break;
+        }
+    }
+    if faded {
+        color = ((color >> 24) * 2 / 5) << 24 | (color & 0x00ff_ffff);
+    }
+    color
+}
+
+/// text-overflow where it applies: a box that clips its lines. Loose text takes its block's.
+fn text_overflow(el: &Element, own: &StyleView) -> u8 {
+    use StyleKeys::*;
+    let of = |s: &StyleView| if s.u8(OVERFLOW_X) != 0 { s.u8(TEXT_OVERFLOW) } else { 0 };
+    if !el.is_anonymous() {
+        return of(own);
+    }
+    Element::mason_parent(el.upcast_ref())
+        .map(|p| p.style())
+        .filter(|s| !matches!(s.i8(DISPLAY), 1 | 2))
+        .map_or(0, |s| of(&s))
 }
 
 pub fn resolve_style(el: &Element) -> TextStyle {
@@ -492,7 +568,7 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         None => 16.0,
     };
     TextStyle {
-        color: first(FONT_COLOR_STATE).map_or(0xff00_0000, |s| s.u32(FONT_COLOR)),
+        color: chain_color(&chain),
         size: if size > 0.0 { size } else { 16.0 },
         weight: first(FONT_WEIGHT_STATE).map_or(400, |s| s.i32(FONT_WEIGHT)),
         italic: first(FONT_STYLE_STATE).is_some_and(|s| s.i8(FONT_STYLE_TYPE) != 0),
@@ -510,7 +586,8 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         white_space: first(WHITE_SPACE_STATE).map_or(0, |s| s.u8(WHITE_SPACE)),
         transform: first(TEXT_TRANSFORM_STATE).map_or(0, |s| s.u8(TEXT_TRANSFORM)),
         align: first(TEXT_ALIGN_STATE).map_or(0, |s| s.i8(TEXT_ALIGN)),
-        text_overflow: own.u8(TEXT_OVERFLOW),
+        direction: first(DIRECTION).map_or(0, |s| s.u8(DIRECTION)),
+        text_overflow: text_overflow(el, own),
         line_clamp: if own.u8(LINE_CLAMP_STATE) != 0 {
             own.i32(LINE_CLAMP)
         } else {
@@ -567,7 +644,7 @@ pub(crate) fn pango_weight(weight: i32) -> pango::Weight {
     }
 }
 
-fn font_desc(style: &TextStyle) -> pango::FontDescription {
+pub(crate) fn font_desc(style: &TextStyle) -> pango::FontDescription {
     let mut desc = pango::FontDescription::new();
     desc.set_family(&crate::fonts::resolve(
         &style.family,
@@ -770,14 +847,23 @@ fn push_text(out: &mut String, text: &str, white_space: u8, prev_space: &mut boo
     }
 }
 
+/// A box in the text: its byte, its margin box, and how far its baseline is above the bottom.
+#[derive(Clone)]
+pub struct BoxAt {
+    index: i32,
+    widget: gtk::Widget,
+    size: (f32, f32),
+    descent: f32,
+}
+
 struct Built {
     text: String,
     attrs: pango::AttrList,
-    boxes: Vec<(i32, gtk::Widget, (f32, f32))>,
+    boxes: Vec<BoxAt>,
     ranges: Vec<(u32, u32, Element)>,
 }
 
-fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
+fn box_size(widget: &gtk::Widget, avail: f32) -> ((f32, f32), f32) {
     let node = Element::child_node(widget);
     let width = if avail > 0.0 {
         AvailableSpace::Definite(avail)
@@ -800,8 +886,11 @@ fn box_size(widget: &gtk::Widget, avail: f32) -> (f32, f32) {
     let l = engine::layout(node.id());
     let m = &l.margin;
     (
-        l.size.width + m.left + m.right,
-        l.size.height + m.top + m.bottom,
+        (
+            l.size.width + m.left + m.right,
+            l.size.height + m.top + m.bottom,
+        ),
+        mason().inline_baseline(node.id()) + m.bottom,
     )
 }
 
@@ -821,6 +910,7 @@ fn build(host: &Element, avail: f32) -> Built {
         b: &mut Built,
         prev_space: &mut bool,
         avail: f32,
+        sideways: bool,
         nested: bool,
     ) {
         let start = b.text.len() as u32;
@@ -853,19 +943,22 @@ fn build(host: &Element, avail: f32) -> Built {
                 }
                 Entry::Text(t) => {
                     let child_style = resolve_style(&t);
-                    walk(&t, &child_style, host_ws, b, prev_space, avail, true);
+                    let margins = line_margins(&t, avail, sideways);
+                    push_margin(b, el, margins.0);
+                    walk(&t, &child_style, host_ws, b, prev_space, avail, sideways, true);
+                    push_margin(b, el, margins.1);
                 }
                 Entry::Box(w) => {
-                    if !w.is_visible() {
+                    if !w.is_visible() || crate::content::is_out_of_flow(&w) {
                         continue;
                     }
                     let index = b.text.len() as i32;
                     b.text.push(OBJECT);
                     *prev_space = false;
-                    let (bw, bh) = box_size(&w, avail);
+                    let ((bw, bh), descent) = box_size(&w, avail);
                     let logical = pango::Rectangle::new(
                         0,
-                        -(bh * pango::SCALE as f32) as i32,
+                        -((bh - descent) * pango::SCALE as f32) as i32,
                         (bw * pango::SCALE as f32) as i32,
                         (bh * pango::SCALE as f32) as i32,
                     );
@@ -875,7 +968,12 @@ fn build(host: &Element, avail: f32) -> Built {
                         index as u32,
                         index as u32 + OBJECT.len_utf8() as u32,
                     );
-                    b.boxes.push((index, w, (bw, bh)));
+                    b.boxes.push(BoxAt {
+                        index,
+                        widget: w,
+                        size: (bw, bh),
+                        descent,
+                    });
                 }
             }
         }
@@ -892,6 +990,7 @@ fn build(host: &Element, avail: f32) -> Built {
         &mut b,
         &mut prev_space,
         avail,
+        vertical(host).is_some(),
         false,
     );
     // trailing collapsible space
@@ -905,20 +1004,52 @@ fn build(host: &Element, avail: f32) -> Built {
     b
 }
 
+/// An empty layout whose lines run in `direction` (see [`TextStyle::direction`]).
+fn plain_layout(el: &Element, direction: u8) -> pango::Layout {
+    if direction == 0 {
+        return el.create_pango_layout(None);
+    }
+    let context = el.create_pango_context();
+    context.set_base_dir(if direction == 2 { pango::Direction::Rtl } else { pango::Direction::Ltr });
+    let layout = pango::Layout::new(&context);
+    layout.set_auto_dir(false);
+    layout
+}
+
+/// Draws `text` in the element's own font across the box `rect`.
+pub fn snapshot_hint(el: &Element, s: &gtk::Snapshot, rect: &graphene::Rect, text: &str, argb: Option<u32>) {
+    let style = resolve_style(el);
+    let layout = plain_layout(el, style.direction);
+    configure(&layout, &style, (rect.width() * pango::SCALE as f32) as i32);
+    layout.set_text(text);
+    // GTK shows an entry's placeholder at this opacity.
+    let argb = argb.unwrap_or((style.color & 0x00ff_ffff) | ((style.color >> 24) * 55 / 100) << 24);
+    s.push_clip(rect);
+    s.save();
+    s.translate(&rect.top_left());
+    s.append_layout(&layout, &rgba(argb));
+    s.restore();
+    s.pop();
+}
+
 fn configure(layout: &pango::Layout, style: &TextStyle, width: i32) {
     layout.set_font_description(Some(&font_desc(style)));
     let wraps = !matches!(style.white_space, 1 | 4);
-    layout.set_width(if wraps && width >= 0 { width } else { -1 });
+    let ellipsis = style.text_overflow == 1;
+    layout.set_width(if (wraps || ellipsis) && width >= 0 { width } else { -1 });
     // overflow-wrap: normal breaks only between words
     layout.set_wrap(pango::WrapMode::Word);
     layout.set_alignment(match style.align {
+        1 => pango::Alignment::Left,
         2 => pango::Alignment::Right,
         3 => pango::Alignment::Center,
+        6 if style.direction != 2 => pango::Alignment::Right,
+        6 => pango::Alignment::Left,
+        _ if style.direction == 2 => pango::Alignment::Right,
         _ => pango::Alignment::Left,
     });
     layout.set_justify(style.align == 4);
     layout.set_indent((style.indent * pango::SCALE as f32) as i32);
-    let ellipsis = style.text_overflow == 1;
     if style.line_clamp > 0 {
         layout.set_ellipsize(pango::EllipsizeMode::End);
         layout.set_height(-style.line_clamp);
@@ -965,7 +1096,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
             });
             pango::Layout::new(&context)
         }
-        None => el.create_pango_layout(None),
+        None => plain_layout(el, style.direction),
     };
     let list = pango::AttrList::new();
     // host-level line height (font size etc. come from the description)
@@ -1033,45 +1164,15 @@ pub struct Band {
     lines: i32,
 }
 
-/// Floats of the containing block as (left, top, right, bottom, side) in this text's content box.
+/// The floats beside this text as (left, top, right, bottom, side) in its content box.
 fn exclusions(el: &Element) -> Vec<(f32, f32, f32, f32, u8)> {
-    if el.style().u8(StyleKeys::FLOAT) != 0 {
-        return Vec::new();
-    }
-    let Some(parent) = Element::mason_parent(el.upcast_ref()) else {
+    let Some(node) = el.try_node() else {
         return Vec::new();
     };
-    let (Some(own), Some(container)) = (el.try_node(), parent.try_node()) else {
-        return Vec::new();
-    };
-    let raw = mason().get_float_exclusions(container.id());
-    if raw.len() < 5 {
-        return Vec::new();
-    }
-    let o = engine::layout(own.id());
-    let c = engine::layout(container.id());
-    let dx = o.location.x + o.border.left + o.padding.left - c.border.left - c.padding.left;
-    let dy = o.location.y + o.border.top + o.padding.top - c.border.top - c.padding.top;
-    raw.chunks_exact(5)
-        .filter_map(|r| {
-            let side = if r[4] == 1.0 {
-                1
-            } else if r[4] == 2.0 {
-                2
-            } else {
-                0
-            };
-            // floats wholly above the text don't touch its lines
-            (side != 0 && r[2] > 0.0 && r[3] > 0.0 && r[1] + r[3] - dy > 0.0).then(|| {
-                (
-                    r[0] - dx,
-                    r[1] - dy,
-                    r[0] + r[2] - dx,
-                    r[1] + r[3] - dy,
-                    side,
-                )
-            })
-        })
+    mason()
+        .get_floats_beside(node.id())
+        .chunks_exact(5)
+        .map(|r| (r[0], r[1], r[0] + r[2], r[1] + r[3], r[4] as u8))
         .collect()
 }
 
@@ -1205,7 +1306,7 @@ fn last_baseline(layout: &pango::Layout) -> f32 {
     baseline as f32 / pango::SCALE as f32
 }
 
-extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, _ah: f32) -> i64 {
+extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, ah: f32) -> i64 {
     let widget: gtk::Widget = unsafe { from_glib_none(data as *mut gtk::ffi::GtkWidget) };
     let Ok(el) = widget.downcast::<Element>() else {
         return engine::pack(0.0, 0.0);
@@ -1218,7 +1319,12 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, 
             (kw * pango::SCALE as f32) as i32
         };
         let layout = layout_for(&el, width, kw);
-        return engine::pack(last_baseline(&layout), BASELINE_QUERY);
+        let baseline = if ah == FIRST_BASELINE {
+            layout.baseline() as f32 / pango::SCALE as f32
+        } else {
+            last_baseline(&layout)
+        };
+        return engine::pack(baseline, BASELINE_QUERY);
     }
     let (w, h) = measure_inline(&el, kw, aw, kh);
     engine::pack(w, h)
@@ -1338,7 +1444,9 @@ fn paragraph_offset(
     height: f32,
 ) -> (f32, f32) {
     let (fx, fy) = container_alignment(el);
-    if (fx == 0.0 && fy == 0.0) || layout.text().is_empty() {
+    // Pango aligns only lines it wraps.
+    let unwrapped = layout.width() < 0 && flowed.is_none() && vertical(el).is_none();
+    if (fx == 0.0 && fy == 0.0 && !unwrapped) || layout.text().is_empty() {
         return (0.0, 0.0);
     }
     let unit = pango::SCALE as f32;
@@ -1346,6 +1454,15 @@ fn paragraph_offset(
     let free = width - logical.width() as f32 / unit;
     let dx = if flowed.is_none() && fx > 0.0 && free > 0.0 {
         fx * free - logical.x() as f32 / unit
+    } else if unwrapped && fx == 0.0 {
+        // A line too long for its box runs out of its end side.
+        let rtl = el.node_id().is_some_and(|id| mason().is_rtl(id));
+        match layout.alignment() {
+            _ if free < 0.0 => if rtl { free } else { 0.0 },
+            pango::Alignment::Right => free,
+            pango::Alignment::Center => free / 2.0,
+            _ => 0.0,
+        }
     } else {
         0.0
     };
@@ -1385,12 +1502,20 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
         .as_ref()
         .map(|s| s.boxes.borrow().clone())
         .unwrap_or_default();
-    for (index, widget, (bw, bh)) in boxes {
+    for BoxAt {
+        index,
+        widget,
+        size: (bw, bh),
+        descent,
+    } in boxes
+    {
         if widget.parent().as_ref() != Some(el.upcast_ref()) {
             continue;
         }
         let (pos, ox, oy) = index_pos(&layout, bands.as_deref(), index);
         let unit = pango::SCALE as f32;
+        // A box in right-to-left text runs from its position to the left.
+        let left = pos.x() + pos.width().min(0);
         let (x, y) = match vertical {
             // the box's inline extent runs down the line; its right edge is the line's start
             Some(lr) => {
@@ -1404,12 +1529,12 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
                 (px - bw, py)
             }
             None => (
-                content.x() + dx + ox + pos.x() as f32 / unit,
+                content.x() + dx + ox + left as f32 / unit,
                 content.y()
                     + dy
                     + oy
-                    + pos.y() as f32 / unit
-                    + (pos.height() as f32 / unit - bh).max(0.0),
+                    + baseline_at(&layout, bands.as_deref(), index)
+                    - (bh - descent),
             ),
         };
         let node = Element::child_node(&widget);
@@ -1454,6 +1579,7 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         .text_state()
         .as_ref()
         .is_some_and(|t| t.pressed && t.dims_when_pressed);
+    crate::selection::snapshot(el, s);
     s.save();
     match vertical {
         Some(_) => {
@@ -1469,7 +1595,7 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     if pressed {
         s.push_opacity(0.6);
     }
-    let shadows = el.css_ref().text_shadows.clone();
+    let shadows = text_shadows(el);
     for shadow in shadows.iter().rev() {
         s.save();
         s.translate(&graphene::Point::new(shadow.dx, shadow.dy));
@@ -1701,6 +1827,22 @@ fn index_pos(
     }
 }
 
+/// The baseline of the line a byte is on, in the band holding it.
+fn baseline_at(layout: &pango::Layout, bands: Option<&[Band]>, index: i32) -> f32 {
+    let band = bands.and_then(|b| b.iter().rev().find(|band| band.start as i32 <= index));
+    let (layout, index) = match band {
+        Some(band) => (&band.layout, index - band.start as i32),
+        None => (layout, index),
+    };
+    let mut iter = layout.iter();
+    while iter
+        .line_readonly()
+        .is_some_and(|line| line.start_index() + line.length() <= index)
+        && iter.next_line()
+    {}
+    iter.baseline() as f32 / pango::SCALE as f32
+}
+
 /// The paragraph as it was last laid out.
 pub fn laid_out(el: &Element) -> Option<String> {
     let layout = el.text_state().as_ref()?.layout.borrow().clone();
@@ -1718,17 +1860,19 @@ pub fn holder(text: &Element, child: &gtk::Widget) -> Option<Element> {
 
 /// Where `host` draws a text nested in it, in its own coordinates: a rectangle per line.
 pub fn rects_of(host: &Element, nested: &Element) -> Vec<graphene::Rect> {
-    let content = host.content_box();
-    let vertical = vertical(host);
-    let inline = if vertical.is_some() { content.height() } else { content.width() };
-    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
     let range = host.text_state().as_ref().and_then(|s| {
         let ranges = s.ranges.borrow();
         ranges.iter().find(|(_, _, t)| t == nested).map(|(a, b, _)| (*a as i32, *b as i32))
     });
-    let Some((start, end)) = range else {
-        return Vec::new();
-    };
+    range.map_or_else(Vec::new, |(start, end)| range_rects(host, start, end))
+}
+
+/// Where `host` draws bytes `start..end` of its paragraph, a rectangle per line.
+pub fn range_rects(host: &Element, start: i32, end: i32) -> Vec<graphene::Rect> {
+    let content = host.content_box();
+    let vertical = vertical(host);
+    let inline = if vertical.is_some() { content.height() } else { content.width() };
+    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
     if let Some(lr) = vertical {
         let lines = line_bands(&layout);
         return line_rects(&layout, start, end, 0)
@@ -1792,6 +1936,93 @@ pub fn inline_elements(host: &Element) -> Vec<Element> {
     guard.as_ref().map_or_else(Vec::new, |s| s.ranges.borrow().iter().map(|(_, _, t)| t.clone()).collect())
 }
 
+/// A point of `host` in its layout's coordinates; `flowed` is the height of text around floats.
+fn layout_point(host: &Element, layout: &pango::Layout, x: f64, y: f64, flowed: Option<f32>) -> (f64, f64) {
+    let content = host.content_box();
+    match vertical(host) {
+        Some(lr) => {
+            let unit = pango::SCALE as f64;
+            let ly = if lr {
+                let px = x - content.x() as f64;
+                line_bands(layout)
+                    .into_iter()
+                    .find(|(a, b)| px * unit >= *a as f64 && px * unit < *b as f64)
+                    .map_or(px, |(a, b)| (a + b) as f64 / unit - px)
+            } else {
+                (content.x() + content.width()) as f64 - x
+            };
+            (y - content.y() as f64, ly)
+        }
+        None => {
+            let (dx, dy) = paragraph_offset(host, layout, flowed, content.width(), content.height());
+            (x - (content.x() + dx) as f64, y - (content.y() + dy) as f64)
+        }
+    }
+}
+
+/// The byte nearest a point, for a caret between characters.
+pub fn index_at(host: &Element, x: f64, y: f64) -> usize {
+    let content = host.content_box();
+    let vertical = vertical(host);
+    let inline = if vertical.is_some() { content.height() } else { content.width() };
+    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
+    let flowed = if vertical.is_some() { None } else { flow(host, &layout, inline) };
+    let (mut lx, mut ly) = layout_point(host, &layout, x, y, flowed.as_ref().map(|(_, h)| *h));
+    let mut at = &layout;
+    let mut start = 0;
+    if let Some((bands, _)) = &flowed {
+        if let Some(band) = bands.iter().rev().find(|b| b.y as f64 <= ly).or(bands.first()) {
+            (at, start) = (&band.layout, band.start);
+            lx -= band.x as f64;
+            ly = (ly - band.y as f64).min(if band.lines > 0 { band.height as f64 - 1.0 } else { f64::MAX });
+        }
+    }
+    let unit = pango::SCALE as f64;
+    let (_, index, trailing) = at.xy_to_index((lx * unit) as i32, (ly * unit).min(i32::MAX as f64) as i32);
+    let text = at.text();
+    let index = clamp(index, text.len());
+    let after: usize = text[index..].chars().take(trailing.max(0) as usize).map(char::len_utf8).sum();
+    start + index + after
+}
+
+/// For each character, whether a word starts or ends before it.
+fn word_boundaries(layout: &pango::Layout) -> Vec<bool> {
+    use glib::translate::ToGlibPtr;
+    const IS_WORD_BOUNDARY: u32 = 1 << 12;
+    let mut count = 0;
+    let layout: *mut pango::ffi::PangoLayout = layout.to_glib_none().0;
+    unsafe {
+        let attrs = pango::ffi::pango_layout_get_log_attrs_readonly(layout, &mut count);
+        (0..count.max(0) as usize).map(|i| *attrs.cast::<u32>().add(i) & IS_WORD_BOUNDARY != 0).collect()
+    }
+}
+
+/// The word (or the space, or the mark) at a byte, or the word that ends there.
+pub fn word_at(host: &Element, index: usize) -> (usize, usize) {
+    let Some(layout) = host.text_state().as_ref().and_then(|s| s.layout.borrow().clone()) else {
+        return (index, index);
+    };
+    let text = layout.text();
+    let boundaries = word_boundaries(&layout);
+    let bytes: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+    if bytes.len() < 2 {
+        return (0, text.len());
+    }
+    let edge = |i: usize| i == 0 || i >= bytes.len() - 1 || boundaries.get(i).is_none_or(|b| *b);
+    let around = |at: usize| {
+        let start = (0..=at).rev().find(|i| edge(*i)).unwrap_or(0);
+        let end = (at + 1..bytes.len()).find(|i| edge(*i)).unwrap_or(bytes.len() - 1);
+        (bytes[start], bytes[end])
+    };
+    let is_word = |(a, b): (usize, usize)| text[a..b].contains(char::is_alphanumeric);
+    let at = bytes.partition_point(|b| *b <= index).clamp(1, bytes.len() - 1) - 1;
+    let here = around(at);
+    match at.checked_sub(1).map(around) {
+        Some(before) if here.0 == index && !is_word(here) && is_word(before) => before,
+        _ => here,
+    }
+}
+
 /// The text element (host or a nested one) under a point in the host's coordinates.
 pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
     let content = host.content_box();
@@ -1802,25 +2033,7 @@ pub fn hit_text(host: &Element, x: f64, y: f64) -> Element {
     let Some(layout) = state.layout.borrow().clone() else {
         return host.clone();
     };
-    let (lx, ly) = match vertical(host) {
-        Some(lr) => {
-            let unit = pango::SCALE as f64;
-            let ly = if lr {
-                let px = x - content.x() as f64;
-                line_bands(&layout)
-                    .into_iter()
-                    .find(|(a, b)| px * unit >= *a as f64 && px * unit < *b as f64)
-                    .map_or(px, |(a, b)| (a + b) as f64 / unit - px)
-            } else {
-                (content.x() + content.width()) as f64 - x
-            };
-            (y - content.y() as f64, ly)
-        }
-        None => {
-            let (dx, dy) = paragraph_offset(host, &layout, None, content.width(), content.height());
-            (x - (content.x() + dx) as f64, y - (content.y() + dy) as f64)
-        }
-    };
+    let (lx, ly) = layout_point(host, &layout, x, y, None);
     let (inside, index, _) = layout.xy_to_index(
         (lx * pango::SCALE as f64) as i32,
         (ly * pango::SCALE as f64) as i32,
@@ -1849,8 +2062,9 @@ pub fn list_index(el: &Element) -> i32 {
             e.kind() == Kind::Li || e.text_state().as_ref().is_some_and(|t| t.is_list_item)
         })
     };
-    let before = std::iter::successors(el.prev_sibling(), |w| w.prev_sibling());
-    1 + before.filter(is_item).count() as i32
+    let me = el.upcast_ref::<gtk::Widget>();
+    let siblings = crate::positioning::parent_of(me).map_or_else(Vec::new, |p| crate::order::children(&p));
+    1 + siblings.iter().take_while(|w| *w != me).filter(|w| is_item(w)).count() as i32
 }
 
 pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
@@ -1868,15 +2082,21 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let marker = match kind {
         3 => "◦".to_string(),
         4 => "▪".to_string(),
-        5 => format!("{}.", list_index(el)),
-        _ => "•".to_string(),
+        _ => mason_core::css::list_marker::text(kind, list_index(el))
+            .unwrap_or_else(|| "•".to_string()),
     };
-    let layout = el.create_pango_layout(Some(&marker));
+    let layout = plain_layout(el, text_style.direction);
+    layout.set_text(&marker);
     layout.set_font_description(Some(&font_desc(&text_style)));
     let (_, logical) = layout.pixel_extents();
     let content = g.content_box();
     let rect = content.bounds();
-    let x = rect.x() - logical.width() as f32 - text_style.size * 0.5;
+    let gap = text_style.size * 0.5;
+    let x = if text_style.direction == 2 {
+        rect.x() + rect.width() + gap
+    } else {
+        rect.x() - logical.width() as f32 - gap
+    };
     s.save();
     s.translate(&graphene::Point::new(x, rect.y()));
     s.append_layout(&layout, &rgba(text_style.color));
@@ -1936,4 +2156,31 @@ mod tests {
             assert_eq!(width(10.0) - width(0.0), 20, "two separators, 10px each");
         });
     }
+}
+
+/// The element's text shadows, or those it inherits.
+pub fn text_shadows(el: &Element) -> Vec<crate::css::Shadow> {
+    let mut at = Some(el.clone());
+    while let Some(e) = at {
+        if let Some(shadows) = &e.css_ref().text_shadows {
+            return shadows.clone();
+        }
+        at = Element::mason_parent(e.upcast_ref());
+    }
+    Vec::new()
+}
+
+pub fn text_shadow_changed(el: &Element) {
+    crate::input::text_shadow_changed(el);
+    el.queue_draw();
+    fn inheriting(widget: &gtk::Widget) {
+        for c in crate::order::children(widget) {
+            match c.downcast_ref::<Element>() {
+                Some(el) if el.css_ref().text_shadows.is_some() => {}
+                Some(el) => text_shadow_changed(el),
+                None => inheriting(&c),
+            }
+        }
+    }
+    inheriting(el.upcast_ref());
 }

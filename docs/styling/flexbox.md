@@ -59,10 +59,15 @@
 | `flex-shrink` | number, default `1` |
 | `flex-basis` | `auto` (default), a length or a percentage |
 | `flex` | shorthand, see below |
+| `order` | an integer, `0` by default |
 | `align-self` | `normal`, `flex-start`, `flex-end`, `start`, `end`, `center`, `baseline`, `stretch` |
 | `place-self` | shorthand: `<align-self> <justify-self>` |
 
-`order` isn't supported: items lay out in document order. Reorder the children instead.
+`order` moves an item among its siblings: lower values come first, equal ones keep document order. It works on grid items too. Only the layout changes: the children themselves, and the order focus and screen readers follow, stay as they were.
+
+```css
+.sidebar { order: -1; }
+```
 
 ### The `flex` shorthand
 

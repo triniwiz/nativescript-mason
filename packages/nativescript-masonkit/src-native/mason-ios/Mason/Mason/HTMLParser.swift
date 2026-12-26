@@ -260,6 +260,31 @@ public class HTMLParser: NSObject {
 
   // MARK: - Tree Builder
 
+  private static let tableGroups: Set<String> = ["thead", "tbody", "tfoot"]
+  private static let tableParents: Set<String> = tableGroups.union(["table", "tr", "colgroup"])
+
+  /// What each part of a table ends when it starts, up to the table it is in.
+  private static let closesInTable: [String: Set<String>] = {
+    let cell: Set<String> = ["td", "th", "caption", "colgroup"]
+    let group = tableGroups.union(["tr", "caption", "colgroup"])
+    return ["td": cell, "th": cell, "tr": ["tr", "caption", "colgroup"],
+            "thead": group, "tbody": group, "tfoot": group,
+            "colgroup": tableGroups.union(["caption", "colgroup"])]
+  }()
+
+  private static let tableStyles: [String: String] = [
+    "table": "display:table;border-spacing:2px",
+    "caption": "display:table-caption;text-align:center",
+    "thead": "display:table-header-group",
+    "tbody": "display:table-row-group",
+    "tfoot": "display:table-footer-group",
+    "tr": "display:table-row",
+    "td": "display:table-cell;padding:1px",
+    "th": "display:table-cell;padding:1px;text-align:center;font-weight:bold",
+    "col": "display:table-column",
+    "colgroup": "display:table-column-group",
+  ]
+
   private func buildTree(_ tokens: [Token]) -> [MasonNode] {
     var roots: [MasonNode] = []
     var stack: [(name: String, node: MasonNode)] = []
@@ -275,6 +300,10 @@ public class HTMLParser: NSObject {
           if !selfClosing && !Self.voidElements.contains(name) { i = Self.indexAfterClose(of: name, in: tokens, from: i) }
           continue
         }
+        if let ended = Self.closesInTable[name], let table = stack.lastIndex(where: { $0.name == "table" }),
+           let open = stack[table...].firstIndex(where: { ended.contains($0.name) }) {
+          stack.removeSubrange(open...)
+        }
         let node = createElement(name: name, attributes: attributes)
 
         if let parent = stack.last {
@@ -283,7 +312,11 @@ public class HTMLParser: NSObject {
           roots.append(node)
         }
 
-        if !selfClosing {
+        if name == "select" || name == "textarea", !selfClosing {
+          let end = Self.indexAfterClose(of: name, in: tokens, from: i)
+          fillControl(node.view, with: tokens[i..<end])
+          i = end
+        } else if !selfClosing {
           stack.append((name: name, node: node))
         }
 
@@ -309,7 +342,7 @@ public class HTMLParser: NSObject {
         if inPre, stack.last?.name == "pre", i >= 2, case .openTag("pre", _, _) = tokens[i - 2] {
           if trimmed.hasPrefix("\r\n") { trimmed.removeFirst(2) } else if trimmed.hasPrefix("\n") { trimmed.removeFirst() }
         }
-        if trimmed.isEmpty && !text.isEmpty, let parent = stack.last,
+        if trimmed.isEmpty && !text.isEmpty, let parent = stack.last, !Self.tableParents.contains(parent.name),
            [Display.Block, Display.Inline, Display.InlineBlock].contains(parent.node.style.display) {
           trimmed = " "
         }
@@ -330,6 +363,57 @@ public class HTMLParser: NSObject {
     }
 
     return roots
+  }
+
+  /// Gives a `<textarea>` its text or a `<select>` its options.
+  private func fillControl(_ view: UIView?, with tokens: ArraySlice<Token>) {
+    if let area = view as? MasonTextArea {
+      var text = ""
+      for case .text(let part) in tokens { text += part }
+      text = decodeEntities(text)
+      area.value = text.hasPrefix("\n") ? String(text.dropFirst()) : text
+      return
+    }
+    guard let select = view as? MasonInput else { return }
+    var lines: [(flags: String, label: String)] = []
+    var inOption = false
+    var grouped = false
+    var groupDisabled = false
+    var index = -1
+    var chosen: Int?
+    var first: Int?
+    for token in tokens {
+      switch token {
+      case .openTag("optgroup", let attributes, _):
+        inOption = false
+        grouped = true
+        groupDisabled = attributes["disabled"] != nil
+        lines.append(("g", attributes["label"] ?? ""))
+      case .closeTag("optgroup"):
+        inOption = false
+        grouped = false
+        groupDisabled = false
+      case .openTag("option", let attributes, _):
+        inOption = true
+        index += 1
+        let disabled = groupDisabled || attributes["disabled"] != nil
+        lines.append(((grouped ? "i" : "") + (disabled ? "d" : ""), attributes["label"] ?? ""))
+        if attributes["selected"] != nil { chosen = index }
+        if first == nil, !disabled { first = index }
+        // A label is shown instead of the text.
+        if attributes["label"]?.isEmpty == false { inOption = false }
+      case .closeTag("option"):
+        inOption = false
+      case .text(let text):
+        if inOption { lines[lines.count - 1].label += text }
+      default:
+        break
+      }
+    }
+    select.options = lines.map { line in
+      line.flags + "\u{1F}" + Self.collapseWhitespace(line.label).trimmingCharacters(in: .whitespacesAndNewlines)
+    }.joined(separator: "\u{1E}")
+    select.selectedIndex = chosen ?? first ?? -1
   }
 
   /// The token index after the close tag matching an open `name` whose content starts at `start`.
@@ -417,6 +501,11 @@ public class HTMLParser: NSObject {
     case "li":
       element = mason.createTextView(type: .Li)
 
+    case "table", "caption", "thead", "tbody", "tfoot", "tr", "td", "th", "col", "colgroup":
+      let part = mason.createView()
+      applyTableUaDefaults(part, name: name, attributes: attributes)
+      element = part
+
     // Self-closing / special elements
     case "br":
       element = mason.createBr()
@@ -437,6 +526,9 @@ public class HTMLParser: NSObject {
     case "input":
       let inputType = mapInputType(attributes["type"])
       element = mason.createInput(inputType)
+
+    case "select":
+      element = mason.createInput(.Select)
 
     // Multi-line text input
     case "textarea":
@@ -482,6 +574,29 @@ public class HTMLParser: NSObject {
     style.listStyleType = ordered ? .Decimal : .Disc
   }
 
+  /// The browser UA styles of the parts of a table, as in web.ts, and the columns and rows they span.
+  private func applyTableUaDefaults(_ view: MasonUIView, name: String, attributes: [String: String]) {
+    let style = view.node.style
+    applyDeclarations(Self.tableStyles[name] ?? "", to: style)
+    let isCell = name == "td" || name == "th"
+    let columns = Self.span(attributes[isCell ? "colspan" : name.hasPrefix("col") ? "span" : ""])
+    let toEnd = isCell && Int(attributes["rowspan"] ?? "") == 0
+    let rows = isCell ? (toEnd ? 255 : Self.span(attributes["rowspan"])) : 1
+    guard name == "table" || columns > 1 || rows > 1 else { return }
+    style.prepareMut()
+    if name == "table" {
+      style.setUInt8(StyleKeys.TABLE_FLAGS, style.getUInt8(StyleKeys.TABLE_FLAGS) | UInt8(StyleKeys.TABLE_CELLS_MIDDLE))
+    } else {
+      style.setUInt8(StyleKeys.COL_SPAN, UInt8(columns))
+      style.setUInt8(StyleKeys.ROW_SPAN, UInt8(rows))
+    }
+    style.setOrAppendState(StateKeys.tablePart)
+  }
+
+  private static func span(_ value: String?) -> Int {
+    return min(max(Int(value ?? "") ?? 1, 1), 254)
+  }
+
   private func applyAttributes(_ attributes: [String: String], to element: MasonElement) {
     for (key, value) in attributes {
       switch key {
@@ -501,12 +616,15 @@ public class HTMLParser: NSObject {
         if let d = parseDimensionAuto(value) { element.node.style.width = d }
       case "height":
         if let d = parseDimensionAuto(value) { element.node.style.height = d }
-      case "value":
-        if let input = element as? MasonInput {
-          input.value = value
-        } else if let area = element as? MasonTextArea {
-          area.value = value
-        }
+      case "checked":
+        (element as? MasonInput)?.checked = true
+      case "readonly":
+        (element as? MasonInput)?.readOnly = true
+        (element as? MasonTextArea)?.readOnly = true
+      case "maxlength":
+        guard let length = Int(value), length >= 0 else { continue }
+        (element as? MasonInput)?.maxLength = length
+        (element as? MasonTextArea)?.maxLength = length
       case "placeholder":
         if let input = element as? MasonInput {
           input.placeholder = value
@@ -525,6 +643,13 @@ public class HTMLParser: NSObject {
       default:
         break
       }
+    }
+    if let input = element as? MasonInput {
+      if attributes["min"] != nil || attributes["max"] != nil || attributes["step"] != nil {
+        input.setBounds(attributes["min"] ?? "", max: attributes["max"] ?? "", step: attributes["step"] ?? "")
+      }
+      // The limits decide which values a range takes.
+      if let value = attributes["value"] { input.value = value }
     }
   }
 

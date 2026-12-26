@@ -48,9 +48,11 @@ import org.nativescript.mason.masonkit.enums.Position
 import org.nativescript.mason.masonkit.enums.TextAlign
 import org.nativescript.mason.masonkit.enums.TextType
 import org.nativescript.mason.masonkit.enums.VerticalAlign
+import java.lang.Float.intBitsToFloat
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 private class LineBreakIterator {
@@ -113,6 +115,11 @@ private fun advanceSum(advances: FloatArray, start: Int, end: Int): Float {
 
 // Every strong right-to-left character and bidi control is at or above U+0590.
 private const val FIRST_RTL_CHAR = '\u0590'
+
+/** An inline element's margins in px: along the line, then above and below its box. */
+private class InlineMargins(val start: Float, val end: Float, val above: Float, val below: Float)
+
+private val NO_MARGINS = InlineMargins(0f, 0f, 0f, 0f)
 
 // StaticLayout expands tabs, hyphenates at soft hyphens and breaks at ICU's mandatory breaks.
 private fun Char.keepsStaticLayout(): Boolean = when (this) {
@@ -192,8 +199,9 @@ private fun isLineEndSpace(ch: Char): Boolean =
 // Text widths round up to 1/64 px, not a whole pixel, so fractional densities don't drift.
 private fun ceilFine(v: Float): Float = ceil(v * 64f - 0.01f) / 64f
 
-// A wrap width that a fractional box width fits in; flooring it re-wraps the last word.
-internal fun ceilConstraint(v: Float): Int = ceil(v - 1f / 64f).toInt()
+// The wrap width for a fractional box width. The tolerance is half of ceilFine's step: a box one
+// step over a whole pixel wraps at the next one, where its text was measured.
+internal fun ceilConstraint(v: Float): Int = ceil(v - 1f / 128f).toInt()
 
 private fun widestPiece(
   text: CharSequence,
@@ -509,6 +517,7 @@ class TextEngine(val container: TextContainer) {
     h = h * 1000003 xor style.resolvedTextAlign.ordinal.toLong()
     h = h * 1000003 xor style.resolvedWordSpacing.toRawBits().toLong()
     h = h * 1000003 xor style.resolvedWordSpacingType.toLong()
+    h = h * 1000003 xor style.resolvedDirection.ordinal.toLong()
     h = h * 1000003 xor style.resolvedWritingMode.toLong()
     h = h * 1000003 xor style.resolvedTextOrientation.toLong()
     h = h * 1000003 xor style.resolvedTextCombineUpright.toLong()
@@ -639,7 +648,7 @@ class TextEngine(val container: TextContainer) {
     if (!s.isValueInitialized || s.display != Display.Inline) return false
     if (s.position == Position.Absolute || s.position == Position.Fixed) return false
     if (s.float != org.nativescript.mason.masonkit.enums.Float.None) return false
-    val parent = node.layoutParent ?: node.parent ?: return true
+    val parent = node.boxParent ?: return true
     val ps = parent.style
     if (!ps.isValueInitialized) return true
     return when (ps.display) {
@@ -690,6 +699,11 @@ class TextEngine(val container: TextContainer) {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       builder = builder.setUseLineSpacingFromFallbacks(true)
+    }
+
+    // The pool hands out builders with a platform TextView's settings still on them.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+      builder = builder.setUseBoundsForWidth(false).setShiftDrawingOffsetForStartOverhang(false)
     }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1029,22 +1043,7 @@ class TextEngine(val container: TextContainer) {
     return layout
   }
 
-  internal fun getLayoutAlignment(): android.text.Layout.Alignment {
-    return when (style.resolvedTextAlign) {
-      TextAlign.Left, TextAlign.Start -> android.text.Layout.Alignment.ALIGN_NORMAL
-      TextAlign.Right, TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
-      TextAlign.Justify -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          android.text.Layout.Alignment.ALIGN_NORMAL // Justify handled by justificationMode
-        } else {
-          android.text.Layout.Alignment.ALIGN_NORMAL
-        }
-      }
-
-      else -> android.text.Layout.Alignment.ALIGN_NORMAL
-    }
-  }
+  internal fun getLayoutAlignment(): android.text.Layout.Alignment = style.layoutAlignment
 
   /**
    * Resolve CSS `direction` / `unicode-bidi` / `writing-mode` into a
@@ -1073,7 +1072,7 @@ class TextEngine(val container: TextContainer) {
   internal fun getTextDirectionHeuristic(): TextDirectionHeuristic {
     val writingMode = style.resolvedWritingMode.toInt()
     val bidi = style.resolvedUnicodeBidi.toInt()
-    val direction = style.direction
+    val direction = style.resolvedDirection
 
     // Determine the base direction from CSS `direction` property.
     // writing-mode vertical-rl / sideways-rl are inherently RTL in the
@@ -1086,10 +1085,12 @@ class TextEngine(val container: TextContainer) {
         if (isRTL) TextDirectionHeuristics.RTL
         else TextDirectionHeuristics.LTR
       }
-      // normal, isolate, plaintext → first-strong heuristic
-      else -> {
-        if (isRTL) TextDirectionHeuristics.FIRSTSTRONG_RTL
-        else TextDirectionHeuristics.FIRSTSTRONG_LTR
+      5 -> if (isRTL) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR
+      // The paragraph follows `direction`; with none set, its first strong character.
+      else -> when (direction) {
+        Direction.RTL -> TextDirectionHeuristics.RTL
+        Direction.LTR -> TextDirectionHeuristics.LTR
+        else -> TextDirectionHeuristics.FIRSTSTRONG_LTR
       }
     }
   }
@@ -1234,41 +1235,31 @@ class TextEngine(val container: TextContainer) {
   internal var measuredExclusions: FloatArray? = null
     private set
 
-  private fun hasFloatedSibling(): Boolean = node.parent?.hasFloatedChildBesides(node) ?: false
+  // A float beside this text or beside a block it is in.
+  private fun hasFloatBeside(): Boolean {
+    var child = node
+    var parent = child.parent
+    while (parent != null) {
+      if (parent.hasFloatedChildBesides(child)) return true
+      if (parent.style.isValueInitialized && parent.style.display != Display.Block) return false
+      child = parent
+      parent = child.parent
+    }
+    return false
+  }
 
   /**
    * The margin boxes of floats beside this text, as `[left, top, right, bottom, side]` runs in
-   * its content box (side 1 left, 2 right), or null when there are none. Positions come from
-   * the last layout pass, so text that hasn't been placed yet starts at the container's origin.
+   * its content box (side 1 left, 2 right), or null when there are none. Vertical text gets
+   * them in its sideways frame.
    */
   internal fun floatExclusions(): FloatArray? {
-    if (!hasFloatedSibling()) return null
-    val parent = node.parent ?: return null
-    val raw = NativeHelpers.nativeNodeGetFloatExclusions(node.mason.nativePtr, parent.nativePtr)
-    if (raw.isEmpty()) return null
-    var offX = node.computedX - parent.computedPaddingLeft - parent.computedBorderLeft +
-      node.computedPaddingLeft + node.computedBorderLeft
-    var offY = node.computedY - parent.computedPaddingTop - parent.computedBorderTop +
-      node.computedPaddingTop + node.computedBorderTop
-    // Vertical text gets them in its sideways frame, which is the one a vertical container's
-    // exclusions are in: x along the lines, y across them from the block-start side.
-    if (isVerticalWritingMode) {
-      offX = offY
-      offY = if (style.resolvedWritingMode.toInt() == 1) {
-        (parent.computedWidth - parent.computedPaddingRight - parent.computedBorderRight) -
-          (node.computedX + node.computedWidth) + node.computedPaddingRight + node.computedBorderRight
-      } else {
-        node.computedX - parent.computedPaddingLeft - parent.computedBorderLeft +
-          node.computedPaddingLeft + node.computedBorderLeft
-      }
-    }
-    val out = FloatArray(raw.size / 5 * 5)
+    if (!hasFloatBeside()) return null
+    val out = NativeHelpers.nativeNodeGetFloatExclusions(node.mason.nativePtr, node.nativePtr)
+    if (out.isEmpty()) return null
     for (b in out.indices step 5) {
-      out[b] = raw[b] - offX
-      out[b + 1] = raw[b + 1] - offY
-      out[b + 2] = raw[b] + raw[b + 2] - offX
-      out[b + 3] = raw[b + 1] + raw[b + 3] - offY
-      out[b + 4] = raw[b + 4]
+      out[b + 2] += out[b]
+      out[b + 3] += out[b + 1]
     }
     return out
   }
@@ -1375,6 +1366,16 @@ class TextEngine(val container: TextContainer) {
     return layout
   }
 
+  // The whole pixel the box's text was measured to wrap at.
+  private fun measuredWrapWidth(): Int = ceilConstraint(
+    node.computedWidth - node.computedPaddingLeft - node.computedPaddingRight -
+      node.computedBorderLeft - node.computedBorderRight
+  )
+
+  // The last measure can be for a narrower width than the box's, with more lines than it has room for.
+  internal fun wrapsNarrowerThanBox(layout: Layout, viewWidth: Int): Boolean =
+    layout.lineCount > 1 && layout.width < minOf(measuredWrapWidth(), viewWidth)
+
   /**
    * Rebuild and cache a plain StaticLayout at the given content width. Used by
    * onDraw after rotation, when Taffy reuses cached measure results so measure()
@@ -1410,11 +1411,11 @@ class TextEngine(val container: TextContainer) {
     val maxLines = lineClamp
     val cached = findCachedStaticLayout(
       text.length, if (allowWrap) contentWidth else Int.MAX_VALUE, alignment, heuristic, justified,
-      indent, maxLines, DRAW_WIDTH_SLACK
+      indent, maxLines, (contentWidth - measuredWrapWidth()).coerceIn(0, DRAW_WIDTH_SLACK)
     )
     // text-overflow: ellipsis cuts an unwrapped line that overflows the box.
     val ellipsize = !allowWrap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-      style.textOverflowEllipsis && (cached == null || cached.maxLineWidth > contentWidth)
+      endsInEllipsis && (cached == null || cached.maxLineWidth > contentWidth)
     if (cached != null && !ellipsize) {
       if (container is TextView) {
         container.setCachedStaticLayout(cached.layout, contentWidth)
@@ -1626,7 +1627,7 @@ class TextEngine(val container: TextContainer) {
           segments.add(
             InlineSegment.Text(
               style.resolvedWhiteSpace.value,
-              ceil(width),
+              width,
               -fontMetrics.ascent,
               fontMetrics.descent
             )
@@ -1799,10 +1800,10 @@ class TextEngine(val container: TextContainer) {
     override var descent = 0
 
     /**
-     * The box's extent along the line, then across it. Vertical text runs its lines down
+     * The margin box's extent along the line, then across it. Vertical text runs its lines down
      * the page, so the box's height runs along the line.
      */
-    private fun lineExtents(): Pair<Int, Int> {
+    private fun lineExtents(margins: InlineMargins): Pair<Int, Int> {
       var width = if (childNode.cachedWidth > 0) childNode.cachedWidth.toInt() else childNode.computedWidth.toInt()
       var height = if (childNode.cachedHeight > 0) childNode.cachedHeight.toInt() else childNode.computedHeight.toInt()
       if ((width <= 0 || height <= 0) && childNode.view is View) {
@@ -1814,21 +1815,28 @@ class TextEngine(val container: TextContainer) {
         if (childView.measuredWidth > 0) width = childView.measuredWidth
         if (childView.measuredHeight > 0) height = childView.measuredHeight
       }
-      if (isVerticalWritingMode) return height to width
+      val across = (margins.above + margins.below).roundToInt()
+      val along = (margins.start + margins.end).roundToInt()
+      if (isVerticalWritingMode) return max(0, height + along) to width + across
       // A block-level box spans the line, as the web's block in inline content does.
       if (childNode.style.display == Display.Block) {
         var parentWidth = childNode.parent?.computedWidth?.toInt() ?: 0
         if (parentWidth <= 0) parentWidth = findAncestorElement(childNode)?.node?.computedWidth?.toInt() ?: 0
         if (parentWidth <= 0) parentWidth = container.node.computedWidth.toInt()
-        if (parentWidth > 0) width = parentWidth
+        if (parentWidth > 0) return parentWidth to height + across
       }
-      return width to height
+      return max(0, width + along) to height + across
     }
+
+    // How far the box's baseline is above its margin box's bottom.
+    private fun boxBaseline(height: Int, margins: InlineMargins): Int =
+      inlineBoxBaseline(childNode, height - (margins.above + margins.below).roundToInt()) + margins.below.roundToInt()
 
     override fun getSize(
       paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?
     ): Int {
-      val (width, height) = lineExtents()
+      val margins = inlineMargins(childNode)
+      val (width, height) = lineExtents(margins)
 
       // Get vertical-align from child's style
       val verticalAlign = if (childNode.style.isValueInitialized) {
@@ -1843,7 +1851,7 @@ class TextEngine(val container: TextContainer) {
       fm?.let { metrics ->
         when (verticalAlign) {
           VerticalAlign.Baseline -> {
-            val baseline = inlineBoxBaseline(childNode, height)
+            val baseline = boxBaseline(height, margins)
             metrics.ascent = -(height - baseline)
             metrics.descent = baseline
           }
@@ -1929,7 +1937,8 @@ class TextEngine(val container: TextContainer) {
     ) {
       // The box is a real child view, drawn by the text view's dispatchDraw; this only
       // records where it goes.
-      val (cachedWidth, cachedHeight) = lineExtents()
+      val margins = inlineMargins(childNode)
+      val (cachedWidth, cachedHeight) = lineExtents(margins)
 
       // Get vertical-align from child's style
       val verticalAlign = if (childNode.style.isValueInitialized) {
@@ -1945,7 +1954,7 @@ class TextEngine(val container: TextContainer) {
       // The 'y' parameter is the baseline position
       val drawY = when (verticalAlign) {
         VerticalAlign.Baseline -> {
-          (y - cachedHeight + inlineBoxBaseline(childNode, cachedHeight)).toFloat()
+          (y - cachedHeight + boxBaseline(cachedHeight, margins)).toFloat()
         }
 
         VerticalAlign.TextTop -> {
@@ -1994,9 +2003,33 @@ class TextEngine(val container: TextContainer) {
         }
       }
 
-      drawnRect.set(x, drawY, x + cachedWidth, drawY + cachedHeight)
+      drawnRect.set(x + margins.start, drawY + margins.above, x + cachedWidth - margins.end, drawY + cachedHeight - margins.below)
       drawn = true
     }
+  }
+
+  // An inline text element's margins above and below don't take part in the line, as on the web.
+  private fun inlineMargins(child: Node): InlineMargins {
+    if (!child.style.isValueInitialized) return NO_MARGINS
+    val basis = child.layoutParent?.computedWidth ?: 0f
+    val across = NativeHelpers.nativeNodeInlineMargins(node.mason.nativePtr, child.nativePtr, basis, false)
+    val down = NativeHelpers.nativeNodeInlineMargins(node.mason.nativePtr, child.nativePtr, basis, true)
+    if (across == 0L && down == 0L) return NO_MARGINS
+    val left = intBitsToFloat((across ushr 32).toInt())
+    val right = intBitsToFloat(across.toInt())
+    val top = intBitsToFloat((down ushr 32).toInt())
+    val bottom = intBitsToFloat(down.toInt())
+    val isText = child.style.display == Display.Inline && child.view is TextContainer && child.view !is Button
+    return if (isVerticalWritingMode) InlineMargins(top, bottom, if (isText) 0f else right, if (isText) 0f else left)
+    else InlineMargins(left, right, if (isText) 0f else top, if (isText) 0f else bottom)
+  }
+
+  private fun appendMargin(text: SpannableStringBuilder, width: Float) {
+    val px = width.roundToInt()
+    if (px == 0) return
+    val start = text.length
+    text.append(Constants.MARGIN_SPACER)
+    text.setSpan(Spans.MarginSpan(px), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
   }
 
   internal fun inlineBoxBaseline(child: Node, height: Int): Int {
@@ -2124,7 +2157,7 @@ class TextEngine(val container: TextContainer) {
     if (ListMarkers.insideMarker(view).isNotEmpty()) return null
     val child = node.children.singleOrNull() as? TextNode ?: return null
     if (child.verbatim != null || isVerticalWritingMode) return null
-    if (style.resolvedUnicodeBidi.toInt() != 0 || style.direction == Direction.RTL) return null
+    if (style.resolvedUnicodeBidi.toInt() != 0 || style.isRightToLeft) return null
     val a = child.attributes
     if ((a.letterSpacing ?: 0f) != 0f || style.resolvedWordSpacing != 0f) return null
     if (a.decorationLine.let { it != null && it != Styles.DecorationLine.None } || !a.textShadow.isNullOrEmpty()) {
@@ -2132,7 +2165,7 @@ class TextEngine(val container: TextContainer) {
     }
     val paragraph = PreparedParagraph.preparableOrNull(this, a) ?: return null
     if (style.resolvedHyphens.toInt() == 2) return null
-    if (includePadding || lineClamp > 0 || style.textOverflowEllipsis) return null
+    if (includePadding || lineClamp > 0 || endsInEllipsis) return null
     // The JVM measure wraps at a max-width in points even for a max-content size.
     if (style.maxWidth.let { it is Dimension.Points && it.points > 0f }) return null
     if (spacingTrimModes(1, style.resolvedTextSpacingTrim.toInt(), emptyList()) != null) return null
@@ -2141,12 +2174,12 @@ class TextEngine(val container: TextContainer) {
     } catch (_: Throwable) {
       true
     }
-    if (parentFloats || hasFloatedSibling() || inBlockLineBoxes()) return null
+    if (parentFloats || hasFloatBeside() || inBlockLineBoxes()) return null
     return PreparableChild(child, paragraph)
   }
 
   // Its block lays an inline text out from the segments its JVM measure sends.
-  private fun inBlockLineBoxes(): Boolean = NodeUtils.isInlineLike(node) && when (node.layoutParent?.style?.display) {
+  private fun inBlockLineBoxes(): Boolean = NodeUtils.isInlineLike(node) && when (node.boxParent?.style?.display) {
     Display.Flex, Display.Grid, Display.InlineFlex, Display.InlineGrid,
     Display.GridLanes, Display.InlineGridLanes -> false
     else -> true
@@ -2379,6 +2412,15 @@ class TextEngine(val container: TextContainer) {
     return run
   }
 
+  // text-overflow: ellipsis of the element, or for loose text of its block.
+  private val endsInEllipsis: Boolean
+    get() {
+      if (!node.isAnonymous) return style.textOverflowEllipsis
+      val block = node.layoutParent?.style ?: return false
+      return block.isValueInitialized && block.textOverflowEllipsis &&
+        block.values.get(StyleKeys.OVERFLOW_X) != Overflow.Visible.value && !PreparedParagraph.isFlexOrGridContainer(block)
+    }
+
   private fun singleLineLayout(
     text: CharSequence,
     paint: TextPaint,
@@ -2386,7 +2428,8 @@ class TextEngine(val container: TextContainer) {
     alignment: android.text.Layout.Alignment,
     justified: Boolean
   ): android.text.Layout? {
-    if (justified || text !is Spanned || keepsTrailingSpaces()) return null
+    // A BoringLayout always runs left to right.
+    if (justified || text !is Spanned || keepsTrailingSpaces() || style.isRightToLeft) return null
     val len = text.length
     val paragraphSpans = text.getSpans(0, len, ParagraphStyle::class.java)
     for (span in paragraphSpans) {
@@ -2485,8 +2528,9 @@ class TextEngine(val container: TextContainer) {
   internal fun shouldFlattenTextContainer(container: TextContainer): Boolean {
     if (node.itemizesChildren || container.node.itemizesChildren) return false
     if (!container.node.style.isValueInitialized) return true
-    // A filter needs the element's own painted box to work on.
-    if (container.node.style.resolvedFilterString.isNotEmpty()) return false
+    // A filter or a blend mode needs the element's own painted box to work on.
+    if (container.node.style.resolvedFilterString.isNotEmpty() || container.node.blendMode != 0) return false
+    if (container.node.isOutOfFlowBox || container.node.holdsOutOfFlow) return false
     // Blockquotes: prefer flattening to render a CSS-like left bar, but only
     // when it's safe to represent as an inline decoration. If the blockquote
     // has other view-level properties (padding, background drawable, radii,
@@ -2689,22 +2733,7 @@ class TextEngine(val container: TextContainer) {
       spannable.setSpan(TextNode.NormalLineHeightSpan(fontSizeDip, fontFace.resolvedTypeface), start, end, flags)
     }
 
-    val align = when (style.resolvedTextAlign) {
-      TextAlign.Left, TextAlign.Start -> android.text.Layout.Alignment.ALIGN_NORMAL
-      TextAlign.Right, TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
-      TextAlign.Justify -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          android.text.Layout.Alignment.ALIGN_NORMAL // Justify handled by justificationMode
-        } else {
-          android.text.Layout.Alignment.ALIGN_NORMAL
-        }
-      }
-
-      else -> android.text.Layout.Alignment.ALIGN_NORMAL
-    }
-
-    spannable.setSpan(AlignmentSpan.Standard(align), start, end, flags)
+    spannable.setSpan(AlignmentSpan.Standard(getLayoutAlignment()), start, end, flags)
 
     val shadows = style.resolvedTextShadow
     if (shadows.isNotEmpty()) {
@@ -2731,6 +2760,23 @@ class TextEngine(val container: TextContainer) {
     }
   }
 
+  /** Out-of-flow boxes met in the built text, flattened elements' included: child views over it. */
+  internal var outOfFlow: List<Node> = emptyList()
+    private set
+
+  /** A container added under a styled ancestor is told of no change: its paint still has the default font. */
+  private fun syncInheritedFont() {
+    val paint = (container as? TextView)?.paint ?: return
+    val size = TypedValue.applyDimension(
+      TypedValue.COMPLEX_UNIT_SP, style.resolvedFontSize, node.mason.displayMetrics(container as TextView)
+    )
+    val face = style.resolvedFontFace.resolvedTypeface ?: paint.typeface
+    if (paint.textSize == size && paint.typeface === face) return
+    paint.textSize = size
+    paint.typeface = face
+    style.invalidateInheritedTextCaches()
+  }
+
   // When building attributed string, walk tree and apply current styles
   // [nested] builds a flattened child's piece, which the outer flow collapses as a whole.
   private fun buildAttributedString(nested: Boolean = false): SpannableStringBuilder {
@@ -2748,8 +2794,10 @@ class TextEngine(val container: TextContainer) {
     }
 
     isBuilding = true
+    syncInheritedFont()
 
     val composed = SpannableStringBuilder()
+    var lifted: ArrayList<Node>? = null
 
     // Use try/finally so isBuilding is always cleared even when a child
     // span operation throws (e.g. a bad ViewSpan measurement).  Without
@@ -2768,10 +2816,16 @@ class TextEngine(val container: TextContainer) {
 
           child.style.isValueInitialized && child.style.display == Display.None -> {}
 
+          child.isOutOfFlowBox -> lifted = (lifted ?: ArrayList()).also { it.add(child) }
+
           child.view is TextContainer -> {
             val childTextContainer = child.view as TextContainer
             if (shouldFlattenTextContainer(childTextContainer)) {
               val nested = childTextContainer.engine.buildAttributedString(nested = true)
+              val inner = childTextContainer.engine.outOfFlow
+              if (inner.isNotEmpty()) lifted = (lifted ?: ArrayList()).also { it.addAll(inner) }
+              val margins = inlineMargins(child)
+              if (nested.isNotEmpty()) appendMargin(composed, margins.start)
               val start = composed.length
               composed.append(nested.toString())
               val end = composed.length
@@ -2780,6 +2834,7 @@ class TextEngine(val container: TextContainer) {
               TextUtils.copySpansFrom(nested, 0, nested.length, null, composed, start)
               if (end > start) {
                 composed.setSpan(NodeSpan(child), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                appendMargin(composed, margins.end)
               }
             } else {
               val placeholder = createPlaceholder(child)
@@ -2817,6 +2872,7 @@ class TextEngine(val container: TextContainer) {
       }
     } finally {
       isBuilding = false
+      outOfFlow = lifted ?: emptyList()
     }
 
     // Text set as given (TextView.text) keeps its spaces.
@@ -2833,7 +2889,7 @@ class TextEngine(val container: TextContainer) {
     // character-level overrides beyond what StaticLayout's text direction
     // heuristic provides.
     val bidi = style.resolvedUnicodeBidi.toInt()
-    val isRTL = style.direction == Direction.RTL
+    val isRTL = style.isRightToLeft
 
     val wrapped = when (bidi) {
       1 -> {
@@ -2914,7 +2970,9 @@ class TextEngine(val container: TextContainer) {
     if (!collapsesFlowSpaces()) return
     var i = 0
     while (i < text.length) {
-      if (text[i] == ' ' && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n')) {
+      var before = i - 1
+      while (before >= 0 && text[before] == Constants.MARGIN_SPACER) before--
+      if (text[i] == ' ' && (before < 0 || text[before] == ' ' || text[before] == '\n')) {
         text.delete(i, i + 1)
       } else {
         i++
@@ -2985,6 +3043,31 @@ class TextEngine(val container: TextContainer) {
       }
     }
     return best?.node
+  }
+
+  /** The boxes of [target]'s part of [layout], with the line each is on. */
+  internal fun inlineRects(layout: Layout, target: Node): List<Pair<Int, RectF>> {
+    val text = layout.text as? Spanned ?: return emptyList()
+    val span = text.getSpans(0, text.length, NodeSpan::class.java).firstOrNull { it.node === target } ?: return emptyList()
+    return rangeRects(layout, text.getSpanStart(span), text.getSpanEnd(span))
+  }
+
+  internal fun rangeRects(layout: Layout, start: Int, end: Int): List<Pair<Int, RectF>> {
+    if (end <= start) return emptyList()
+    val path = android.graphics.Path()
+    val rects = ArrayList<Pair<Int, RectF>>()
+    for (line in layout.getLineForOffset(start)..layout.getLineForOffset(end - 1)) {
+      val from = maxOf(start, layout.getLineStart(line))
+      val to = minOf(end, layout.getLineVisibleEnd(line))
+      if (from >= to) continue
+      path.rewind()
+      layout.getSelectionPath(from, to, path)
+      val box = RectF()
+      @Suppress("DEPRECATION")
+      path.computeBounds(box, true)
+      if (box.width() > 0f) rects.add(line to box)
+    }
+    return rects
   }
 
   /** An inline element exposed to accessibility, with its bounds in layout coordinates. */
@@ -3135,7 +3218,7 @@ class TextEngine(val container: TextContainer) {
     if (textStyleFlushPending || style.fontDirty) return false
     for (child in node.children) if (child !is TextNode) return false
     // Floats are placed when the layout pass starts, after warming.
-    if (hasFloatedSibling()) return false
+    if (hasFloatBeside()) return false
     val parentFloat = try {
       node.parent?.style?.float
     } catch (_: Throwable) {
@@ -3352,6 +3435,7 @@ class TextEngine(val container: TextContainer) {
           StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN) ||
           StateKeys.hasFlag(low, high, StateKeys.TEXT_OVERFLOW) ||
           StateKeys.hasFlag(low, high, StateKeys.WORD_SPACING) ||
+          StateKeys.hasFlag(low, high, StateKeys.DIRECTION) ||
           StateKeys.hasFlag(low, high, StateKeys.WRITING_MODE) ||
           StateKeys.hasFlag(low, high, StateKeys.TEXT_ORIENTATION) ||
           StateKeys.hasFlag(low, high, StateKeys.TEXT_COMBINE_UPRIGHT) ||

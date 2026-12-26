@@ -114,6 +114,8 @@ namespace mason_form
     struct Events : std::enable_shared_from_this<Events>
     {
         std::function<winrt::hstring()> value;
+        // Puts an edit to a read-only control back; false when it takes edits.
+        std::function<bool()> refuse;
         winrt::weak_ref<mux::FrameworkElement> control;
         bool applying{ false };
         winrt::hstring reported;
@@ -149,7 +151,7 @@ namespace mason_form
         {
             if (applying) return;
             const winrt::hstring current = Current();
-            if (current == reported) return;
+            if (current == reported || (refuse && refuse())) return;
             reported = current;
             auto e = winrt::make_self<winrt::NativeScript::Mason::implementation::Event>(L"input", false);
             e->data = pendingData;
@@ -325,6 +327,10 @@ namespace mason_form
             {
                 slider.ValueChanged([edited](auto&&, auto&&) { edited(L"insertReplacementText"); });
                 slider.PointerCaptureLost([weak](auto&&, auto&&) { if (auto self = weak.lock()) self->Commit(); });
+            }
+            else if (auto menu = hosted.try_as<muxc::ComboBox>())
+            {
+                menu.SelectionChanged([editedAndCommitted](auto&&, auto&&) { editedAndCommitted(L"insertReplacementText"); });
             }
             else if (auto date = hosted.try_as<muxc::CalendarDatePicker>())
             {

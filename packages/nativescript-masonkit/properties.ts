@@ -1,7 +1,7 @@
 import {
-  CssProperty,
+  CssProperty as CoreCssProperty,
   CssAnimationProperty,
-  InheritedCssProperty,
+  InheritedCssProperty as CoreInheritedCssProperty,
   backgroundColorProperty,
   colorProperty,
   Color,
@@ -42,26 +42,50 @@ import {
   heightProperty,
   lineHeightProperty,
   letterSpacingProperty,
+  zIndexProperty,
 } from '@nativescript/core';
 import { Display, Overflow, Length, Gap, LengthAuto, Position, BoxSizing, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, AlignContent, VerticalAlign, Float, Clear } from '.';
 import type { TextBase, ViewBase } from './common';
-import { cursor_, elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_ } from './symbols';
+import { cursor_, elementDisplay_, isMasonView_, pointerEvents_, remapLogicalBoxes_, touchAction_, userSelect_ } from './symbols';
 
 /** Marks a Style whose size accessors already resolve Mason's units. */
 const MASON_SIZE_UNITS = Symbol('mason:size-units');
 import type { LogicalGroupName, Style as MasonStyle } from './style';
 import { beginStyleWrite, cssLengthToDip, endStyleWrite, isSizingKeyword, parseAspectRatio } from './style';
 import { isCssMathFunction } from './css-math';
+import { restoringDefault } from './element-defaults';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 import { parseCSSShadow } from '@nativescript/core/ui/styling/css-shadow';
 import { FontWeight } from '@nativescript/core/ui/styling/font-common';
 import { installKeyframes, interpolatePositionList, interpolateSizeList, registerKeyframeProperty } from './css-keyframes';
-import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
+import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, perspectiveProperty as corePerspectiveProperty, fontFamilyProperty as coreFontFamilyProperty } from '@nativescript/core/ui/styling/style-properties';
 import { transformConverter } from '@nativescript/core/ui/styling/css-transform';
-import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitMargin, splitOverflow, splitPadding } from './css-shorthands';
+import { BORDER_WIDTH_KEYWORDS, splitBorder, splitBorderSide, splitBorderStyle, splitBorderStyleStartEnd, splitBorderWidthStartEnd, splitBorderColorStartEnd, splitInsetStartEnd, splitMarginStartEnd, splitPaddingStartEnd, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGrid, splitGridTemplate, splitGap, splitMargin, splitOutline, splitOverflow, splitPadding } from './css-shorthands';
 import { cssLength, isCssLength, toCamelCase } from './css-shorthands';
 import type { CssLength, LonghandValue } from './css-shorthands';
 import { splitListStyle, splitPlace } from './css-shorthands';
+import { BLEND_MODES } from './blend-mode';
+import type { MixBlendMode } from './blend-mode';
+
+type CssPropertyOptions<T extends Style, U> = ConstructorParameters<typeof CoreCssProperty<T, U>>[0];
+
+// A property applied in valueChanged goes back to the element's own default when it is unset.
+class CssProperty<T extends Style, U> extends CoreCssProperty<T, U> {
+  constructor(options: CssPropertyOptions<T, U>) {
+    let property: CssProperty<T, U>;
+    super(restoringDefault(options, () => property));
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    property = this;
+  }
+}
+class InheritedCssProperty<T extends Style, U> extends CoreInheritedCssProperty<T, U> {
+  constructor(options: CssPropertyOptions<T, U>) {
+    let property: InheritedCssProperty<T, U>;
+    super(restoringDefault(options, () => property));
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    property = this;
+  }
+}
 
 function getViewStyle(view: WeakRef<NSViewBase> | WeakRef<TextBase>): MasonStyle | undefined {
   const ret: (NSViewBase & { _styleHelper: MasonStyle }) | undefined = (__ANDROID__ ? view?.get() : view?.deref()) as never;
@@ -188,6 +212,8 @@ export const displayProperty = new CssProperty<Style, Display>({
           return 'grid-lanes';
         case 9:
           return 'inline-grid-lanes';
+        case 11:
+          return 'contents';
       }
     }
 
@@ -202,6 +228,17 @@ export const displayProperty = new CssProperty<Style, Display>({
       case 'inline-grid':
       case 'grid-lanes':
       case 'inline-grid-lanes':
+      case 'contents':
+      case 'table':
+      case 'inline-table':
+      case 'table-header-group':
+      case 'table-row-group':
+      case 'table-footer-group':
+      case 'table-row':
+      case 'table-cell':
+      case 'table-caption':
+      case 'table-column':
+      case 'table-column-group':
         return value;
       // The legacy boxes `line-clamp` utilities ask for.
       case '-webkit-box':
@@ -433,6 +470,29 @@ export const pointerEventsProperty = new InheritedCssProperty<Style, string>({
   },
 });
 
+const USER_SELECT = ['auto', 'none', 'text', 'all'];
+
+/** CSS `user-select` as the native value; `contain` acts like `text`. */
+export function parseUserSelect(value: string): number {
+  const keyword = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return keyword === 'contain' ? 2 : Math.max(USER_SELECT.indexOf(keyword), 0);
+}
+
+function userSelectChanged(target: Style, oldValue: string, newValue: string) {
+  const ref = target?.viewRef;
+  const view = ref ? (__ANDROID__ ? ref.get() : ref.deref()) : undefined;
+  if (view && view[isMasonView_]) {
+    view[userSelect_] = parseUserSelect(newValue);
+    (view as ViewBase)._applyUserSelect?.();
+  }
+}
+
+// `auto` takes the parent's value, which the native side looks up.
+export const userSelectProperty = new CssProperty<Style, string>({ name: 'userSelect', cssName: 'user-select', defaultValue: 'auto', valueChanged: userSelectChanged });
+export const webkitUserSelectProperty = new CssProperty<Style, string>({ name: 'webkitUserSelect', cssName: '-webkit-user-select', defaultValue: 'auto', valueChanged: userSelectChanged });
+
 const CURSORS = new Set(('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing ' + 'all-scroll col-resize row-resize n-resize e-resize s-resize w-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize nesw-resize ' + 'nwse-resize zoom-in zoom-out').split(' '));
 
 /** The keyword of a CSS `cursor`, which ends the list when there are images; empty when it's not one. */
@@ -646,6 +706,92 @@ function registerAlongsideCore(property: { name: string; cssName?: string; cssLo
 
 registerAlongsideCore(paddingProperty);
 
+// Core's own `order` starts at 1, CSS's at 0.
+export const orderProperty = new CssProperty<Style, number>({
+  name: 'order',
+  cssName: 'order',
+  defaultValue: 0,
+  valueConverter: (value) => (/^\s*[+-]?\d+\s*$/.test(value) ? parseInt(value, 10) : undefined),
+  valueChanged(target, oldValue, newValue) {
+    if (appliedInSetNative(target, orderProperty)) return;
+    const view = getViewStyle(target.viewRef);
+    if (view) view.order = newValue ?? 0;
+  },
+});
+registerAlongsideCore(orderProperty);
+
+zIndexProperty.overrideHandlers({
+  name: 'zIndex',
+  cssName: 'z-index',
+  // Undefined is `auto`, which core's own views have no value for.
+  valueConverter(this: Style, value: string) {
+    if (!isMasonView(this)) return parseFloat(value) || 0;
+    return /^\s*[+-]?\d+\s*$/.test(value) ? parseInt(value, 10) : undefined;
+  },
+} as any);
+
+export const isolationProperty = new CssProperty<Style, 'auto' | 'isolate'>({
+  name: 'isolation',
+  cssName: 'isolation',
+  defaultValue: 'auto',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) view.isolation = newValue;
+  },
+});
+
+export const mixBlendModeProperty = new CssProperty<Style, MixBlendMode>({
+  name: 'mixBlendMode',
+  cssName: 'mix-blend-mode',
+  defaultValue: 'normal',
+  valueConverter: (value) => (BLEND_MODES.includes(value.trim().toLowerCase() as MixBlendMode) ? value.trim().toLowerCase() : 'normal') as MixBlendMode,
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) view.mixBlendMode = newValue;
+  },
+});
+
+let containersChanged: () => void = () => {};
+
+/** `changed` runs when an element starts or stops being a query container, or is renamed. */
+export function onContainersChanged(changed: () => void) {
+  containersChanged = changed;
+}
+
+export const containerTypeProperty = new CssProperty<Style, 'normal' | 'inline-size' | 'size'>({
+  name: 'containerType',
+  cssName: 'container-type',
+  defaultValue: 'normal',
+  valueConverter: (value) => (/^(inline-)?size$/i.test(value.trim()) ? (value.trim().toLowerCase() as 'inline-size' | 'size') : 'normal'),
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) view.sizeContainment = newValue === 'size' ? 'both' : newValue === 'inline-size' ? 'inline' : 'none';
+    containersChanged();
+  },
+});
+
+export const containerNameProperty = new CssProperty<Style, string>({
+  name: 'containerName',
+  cssName: 'container-name',
+  defaultValue: 'none',
+  valueChanged: () => containersChanged(),
+});
+
+const containerShorthand: MasonShorthand = {
+  cssName: 'container',
+  longhands: [containerNameProperty, containerTypeProperty],
+  split(value) {
+    const [name, type, ...rest] = value.split('/');
+    if (rest.length) throw new Error(`Invalid container "${value}"`);
+    return [name.trim() || 'none', type?.trim() || 'normal'];
+  },
+};
+
+export const containerProperty = masonShorthandProperty(containerShorthand, function (this: Style) {
+  const { containerName, containerType } = this as unknown as { containerName: string; containerType: string };
+  return containerType === 'normal' ? containerName : `${containerName} / ${containerType}`;
+});
+
 export const marginProperty = new CssProperty<Style, string>({
   name: 'margin',
   cssName: 'margin',
@@ -673,7 +819,7 @@ const TextTransformParse = makeParser<string>(makeValidator('none', 'capitalize'
  * has to be named explicitly.
  */
 function overrideForMasonViews<TValue>(
-  property: { overrideHandlers(options: any): void },
+  property: { name: string; overrideHandlers(options: any): void },
   options: {
     /** Core's own converter, used for non-mason views. Omit to leave it alone. */
     coreConverter?: (value: string) => TValue;
@@ -701,7 +847,7 @@ function overrideForMasonViews<TValue>(
     };
   }
 
-  property.overrideHandlers(handlers);
+  property.overrideHandlers(restoringDefault({ ...handlers, name: property.name } as never, () => property as never));
 }
 
 const rawDeclarations = new WeakMap<object, Map<string, { converted: unknown; raw: string }>>();
@@ -840,7 +986,7 @@ fontSizeProperty.overrideHandlers({
         } else {
           view.fontSize = newValue as never;
         }
-      } else {
+      } else if (target[fontSizeProperty.sourceKey]) {
         // Revert to old value if newValue is invalid
         // @ts-ignore
         target.fontSize = oldValue as never;
@@ -860,7 +1006,7 @@ fontSizeProperty.overrideHandlers({
 export const rowGapProperty = new CssProperty<Style, Length>({
   name: 'rowGap',
   cssName: 'row-gap',
-  defaultValue: 0,
+  defaultValue: 'normal' as never,
   // @ts-ignore
   valueConverter: masonGapConverter,
   // @ts-ignore
@@ -877,7 +1023,7 @@ export const rowGapProperty = new CssProperty<Style, Length>({
 export const columnGapProperty = new CssProperty<Style, Length>({
   name: 'columnGap',
   cssName: 'column-gap',
-  defaultValue: 0,
+  defaultValue: 'normal' as never,
   // @ts-ignore
   valueConverter: masonGapConverter,
   // @ts-ignore
@@ -990,7 +1136,7 @@ function masonInsetConverter(value: unknown) {
   return (masonLengthText(value) ?? masonLengthPercentParse(value)) as never;
 }
 
-/** `row-gap`/`column-gap`: as the insets, but anything unparsable is 0. */
+/** `row-gap`/`column-gap`: as the insets, but anything unparsable is `normal`. */
 function masonGapConverter(value: unknown) {
   const text = masonLengthText(value);
   if (text !== undefined) {
@@ -998,7 +1144,7 @@ function masonGapConverter(value: unknown) {
   }
   const parsed = masonLengthPercentParse(value);
   if (parsed === undefined || typeof parsed === 'string') {
-    return 0 as never;
+    return 'normal' as never;
   }
   return parsed as never;
 }
@@ -1013,7 +1159,7 @@ function masonLengthEquals(a: unknown, b: unknown): boolean {
 
 /** As `masonSizeConverter`, for Mason's own max-* properties (core has none). */
 function masonMaxSizeConverter(value: string) {
-  const resolved = masonSizeValue(value);
+  const resolved = masonSizeValue(value) ?? sizingKeywordLength(value);
   return (resolved ?? masonLengthPercentParse(value)) as never;
 }
 
@@ -1077,7 +1223,7 @@ function masonSizeValue(value: string): { value: number; unit: 'dip' } | undefin
 
 function masonMinSizeConverter(this: Style, value: string) {
   if (isMasonView(this)) {
-    const resolved = masonSizeValue(value);
+    const resolved = masonSizeValue(value) ?? sizingKeywordLength(value);
     if (resolved) {
       return resolved as never;
     }
@@ -1168,9 +1314,41 @@ function masonStyleProto(proto: object): object {
       },
     });
   }
+  defineBackgroundShorthand(masonProto, proto);
   Object.defineProperty(masonProto, MASON_SIZE_UNITS, { value: true, enumerable: false });
   masonStyleProtos.set(proto, masonProto);
   return masonProto;
+}
+
+// What a longhand the shorthand leaves out goes back to, over a value from a rule.
+const BACKGROUND_INITIAL: Record<string, string> = { backgroundImage: 'none', backgroundRepeat: 'repeat', backgroundPosition: '0% 0%', backgroundSize: 'auto', backgroundClip: 'border-box', backgroundOrigin: 'padding-box', backgroundAttachment: 'scroll' };
+
+/** `style.background` sets the longhands, as a rule's `background` does, so the later of the two wins whole. */
+function defineBackgroundShorthand(masonProto: object, proto: object): void {
+  const { get, set } = Object.getOwnPropertyDescriptor(proto, 'background') ?? {};
+  if (!set) return;
+  const written = new WeakMap<object, string>();
+  Object.defineProperty(masonProto, 'background', {
+    enumerable: false,
+    configurable: true,
+    get(this: Style) {
+      return written.get(this) ?? get.call(this);
+    },
+    set(this: Style, value: unknown) {
+      const longhands = splitLocalShorthand('background', value);
+      written.delete(this);
+      if (!longhands) return set.call(this, value);
+      const resets = !longhands.some(([, part]) => part !== unsetValue && part !== '');
+      if (!resets) written.set(this, String(value));
+      this.viewRef.get()?._batchUpdate(() => {
+        if (backgroundProperty.isSet(this)) set.call(this, unsetValue);
+        for (const [property, part] of longhands) {
+          const covers = !resets && part === unsetValue && (property.name === 'backgroundImage' || property.isSet(this));
+          this[property.name] = covers ? (BACKGROUND_INITIAL[property.name] ?? part) : part;
+        }
+      });
+    },
+  });
 }
 
 export function installMasonSizeUnits(style: Style): void {
@@ -1795,6 +1973,18 @@ const flexFlowProperty = masonShorthandProperty(flexFlowShorthand, function (thi
   return `${this.flexDirection} ${this.flexWrap}`;
 });
 
+const gridTemplateShorthand: MasonShorthand = { cssName: 'grid-template', longhands: [gridTemplateRowsProperty, gridTemplateColumnsProperty, gridTemplateAreasProperty], split: splitGridTemplate };
+
+export const gridTemplateProperty = masonShorthandProperty(gridTemplateShorthand, function (this: Style) {
+  return `${this.gridTemplateRows ?? 'none'} / ${this.gridTemplateColumns ?? 'none'}`;
+});
+
+const gridShorthand: MasonShorthand = { cssName: 'grid', longhands: [...gridTemplateShorthand.longhands, gridAutoFlowProperty, gridAutoRowsProperty, gridAutoColumnsProperty], split: splitGrid };
+
+export const gridProperty = masonShorthandProperty(gridShorthand, function (this: Style) {
+  return `${this.gridTemplateRows ?? 'none'} / ${this.gridTemplateColumns ?? 'none'}`;
+});
+
 const flexShorthand: MasonShorthand = { cssName: 'flex', longhands: [flexGrowProperty, flexShrinkProperty, flexBasisProperty], split: splitFlex };
 
 const flexProperty = masonShorthandProperty(flexShorthand, function (this: Style) {
@@ -1814,17 +2004,17 @@ export const textOverFlowProperty = new CssProperty<Style, 'clip' | 'ellipsis' |
   },
 });
 
+// No defaultValue: `baseline` must still reach a cell in a table that centres them.
 export const verticalAlignProperty = new CssProperty<Style, VerticalAlign>({
   name: 'verticalAlign',
   cssName: 'vertical-align',
-  defaultValue: 'baseline',
   valueChanged: (target, oldValue, newValue) => {
     if (newValue && appliedInSetNative(target, verticalAlignProperty)) return;
     const view = getViewStyle(target.viewRef);
     if (view) {
       if (newValue) {
         view.verticalAlign = newValue;
-      } else {
+      } else if (target[verticalAlignProperty.sourceKey]) {
         // Revert to old value if newValue is invalid
         target.verticalAlign = oldValue;
       }
@@ -1847,7 +2037,7 @@ verticalAlignmentProperty.overrideHandlers({
       if (newValue) {
         // @ts-ignore
         view.verticalAlign = newValue;
-      } else {
+      } else if (target[verticalAlignmentProperty.sourceKey]) {
         // Revert to old value if newValue is invalid
         // @ts-ignore
         target.verticalAlign = oldValue;
@@ -1989,6 +2179,10 @@ registerAlongsideCore(flexFlowProperty);
 textWrapProperty.register(Style);
 
 gridTemplateColumnsProperty.register(Style);
+
+gridTemplateProperty.register(Style);
+
+gridProperty.register(Style);
 
 gridTemplateRowsProperty.register(Style);
 
@@ -2646,6 +2840,56 @@ export const caretColorProperty = new CssProperty<Style, string>({
   },
 });
 
+export const outlineWidthProperty = new CssProperty<Style, string>({
+  name: 'outlineWidth',
+  cssName: 'outline-width',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineWidth = newValue;
+    }
+  },
+});
+
+export const outlineStyleProperty = new CssProperty<Style, string>({
+  name: 'outlineStyle',
+  cssName: 'outline-style',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineStyle = newValue;
+    }
+  },
+});
+
+export const outlineColorProperty = new CssProperty<Style, string>({
+  name: 'outlineColor',
+  cssName: 'outline-color',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineColor = newValue;
+    }
+  },
+});
+
+export const outlineOffsetProperty = new CssProperty<Style, string>({
+  name: 'outlineOffset',
+  cssName: 'outline-offset',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.outlineOffset = newValue;
+    }
+  },
+});
+
+const outlineShorthand: MasonShorthand = { cssName: 'outline', longhands: [outlineWidthProperty, outlineStyleProperty, outlineColorProperty], split: splitOutline };
+
+export const outlineProperty = masonShorthandProperty(outlineShorthand, function (this: Style) {
+  return `${this.outlineWidth ?? 'medium'} ${this.outlineStyle ?? 'none'} ${this.outlineColor ?? 'currentcolor'}`;
+});
+
 objectPositionProperty.register(Style);
 borderTopStyleProperty.register(Style);
 borderRightStyleProperty.register(Style);
@@ -2700,6 +2944,11 @@ textCombineUprightProperty.register(Style);
 textSpacingTrimProperty.register(Style);
 unicodeBidiProperty.register(Style);
 caretColorProperty.register(Style);
+outlineWidthProperty.register(Style);
+outlineStyleProperty.register(Style);
+outlineColorProperty.register(Style);
+outlineOffsetProperty.register(Style);
+outlineProperty.register(Style);
 
 registerAlongsideCore(backgroundImageProperty);
 
@@ -2732,6 +2981,13 @@ objectFitProperty.register(Style);
 touchActionProperty.register(Style);
 pointerEventsProperty.register(Style);
 cursorProperty.register(Style);
+userSelectProperty.register(Style);
+isolationProperty.register(Style);
+mixBlendModeProperty.register(Style);
+containerTypeProperty.register(Style);
+containerNameProperty.register(Style);
+containerProperty.register(Style);
+webkitUserSelectProperty.register(Style);
 textJustifyProperty.register(Style);
 textDecorationThicknessProperty.register(Style);
 textDecorationLineProperty.register(Style);
@@ -2752,10 +3008,10 @@ const TextDecorationParse = makeParser<string>(makeValidator('none', 'underline'
 // style helper, which performs the real native font lookup on mobile.
 // Windows and Linux keep core's handling alone: their fontInternal setNative resolves app fonts.
 if (!(__WINDOWS__ || __LINUX__)) {
-  coreFontFamilyProperty.overrideHandlers({
+  const options = {
     name: 'fontFamily',
     cssName: 'font-family',
-    valueChanged(target, oldValue, newValue) {
+    valueChanged(target: Style, oldValue: string, newValue: string) {
       // Core's own update, restated — overrideHandlers replaces the handler
       // wholesale, so the fontInternal bookkeeping cannot just be delegated to.
       const currentFont = target.fontInternal || Font.default;
@@ -2768,7 +3024,8 @@ if (!(__WINDOWS__ || __LINUX__)) {
         view.fontFamily = newValue as never;
       }
     },
-  });
+  };
+  coreFontFamilyProperty.overrideHandlers(restoringDefault(options, () => coreFontFamilyProperty));
 }
 
 displayProperty.register(Style);
@@ -2850,8 +3107,20 @@ const coreShorthands: MasonShorthand[] = [
   },
 ];
 
+const coreShorthandConverters = new Map<string, ReturnType<typeof shorthandConverter>>();
 for (const entry of coreShorthands) {
   masonShorthandProperty(entry);
+  coreShorthandConverters.set(toCamelCase(entry.cssName), shorthandConverter(entry));
+}
+
+/** The longhands a shorthand set on a style writes; undefined when it can't be read. */
+export function splitLocalShorthand(name: string, value: unknown): [ShorthandLonghand, unknown][] | undefined {
+  if (value != null && value !== unsetValue && typeof value !== 'string' && typeof value !== 'number') return undefined;
+  try {
+    return coreShorthandConverters.get(name)(value ?? unsetValue);
+  } catch (_) {
+    return undefined;
+  }
 }
 
 // `border`, `border-<side>` and `border-style` expand into the width, style and
@@ -3049,12 +3318,53 @@ const borderColorLogicalLonghands = logicalBoxGroup('sides', borderColorLonghand
 export const radiusLogicalLonghands = logicalBoxGroup('corners', radiusLonghands, ['border-start-start-radius', 'border-start-end-radius', 'border-end-end-radius', 'border-end-start-radius'], 0);
 export const overflowLogicalLonghands = logicalBoxGroup('axes', [overflowXProperty, overflowYProperty], ['overflow-inline', 'overflow-block'], 'visible');
 
+function writtenLonghand(cssName: string) {
+  const property = new CssProperty<Style, string>({ name: toCamelCase(cssName), cssName });
+  property.register(Style);
+  return property;
+}
+const physicalSides = (prefix: string) => ['top', 'right', 'bottom', 'left'].map((side) => writtenLonghand(`${prefix}-${side}`));
+const scrollPaddingLonghands = physicalSides('scroll-padding');
+const scrollMarginLonghands = physicalSides('scroll-margin');
+// Core's own `perspective` is a number of the element itself, and `css:perspective` can't be redefined.
+export const perspectiveProperty = new CssProperty<Style, string>({ name: 'perspective', cssName: '-mason-perspective' });
+registerAlongsideCore(perspectiveProperty);
+new ShorthandProperty<Style, string>({
+  name: 'perspective',
+  cssName: 'perspective',
+  getter(this: Style) {
+    return (this as any).perspective;
+  },
+  converter: (value) => [
+    [corePerspectiveProperty, value],
+    [perspectiveProperty, value],
+  ],
+});
+export const perspectiveOriginProperty = writtenLonghand('perspective-origin');
+
+/** Written to the element's style as they are, in setNative (common.ts). */
+export const writtenLonghands = [perspectiveProperty, perspectiveOriginProperty, ...['transform-style', 'backface-visibility', 'scroll-snap-type', 'scroll-snap-align', 'scroll-snap-stop', 'border-collapse', 'border-spacing', 'caption-side', 'table-layout'].map(writtenLonghand), ...scrollPaddingLonghands, ...scrollMarginLonghands];
+const scrollPaddingLogicalLonghands = logicalBoxGroup('sides', scrollPaddingLonghands, sideNames('scroll-padding', ''), 'auto') as unknown as Sides;
+const scrollMarginLogicalLonghands = logicalBoxGroup('sides', scrollMarginLonghands, sideNames('scroll-margin', ''), 0) as unknown as Sides;
+
+const scrollSideShorthands: MasonShorthand[] = [
+  { cssName: 'scroll-padding', longhands: scrollPaddingLonghands, split: splitMargin },
+  { cssName: 'scroll-margin', longhands: scrollMarginLonghands, split: splitPadding },
+];
+for (const entry of scrollSideShorthands) {
+  masonShorthandProperty(entry, function (this: Style) {
+    return entry.longhands.map((longhand) => cssText((this as never)[longhand.name])).join(' ');
+  }).register(Style);
+}
+
 const borderSideLonghands = (i: number) => [borderWidthLogicalLonghands[i], borderStyleLogicalLonghands[i], borderColorLogicalLonghands[i]];
 
 const logicalShorthands: MasonShorthand[] = [
   ...logicalSides('margin', '', marginLogicalLonghands, splitMarginStartEnd),
   ...logicalSides('padding', '', paddingLogicalLonghands, splitPaddingStartEnd),
   ...logicalSides('inset', '', insetLogicalLonghands, splitInsetStartEnd),
+  ...logicalSides('scroll-padding', '', scrollPaddingLogicalLonghands, splitMarginStartEnd),
+  ...logicalSides('scroll-margin', '', scrollMarginLogicalLonghands, splitPaddingStartEnd),
   ...logicalSides('border', '-width', borderWidthLogicalLonghands, splitBorderWidthStartEnd),
   ...logicalSides('border', '-style', borderStyleLogicalLonghands, splitBorderStyleStartEnd),
   ...logicalSides('border', '-color', borderColorLogicalLonghands, splitBorderColorStartEnd),
@@ -3072,4 +3382,4 @@ for (const entry of logicalShorthands) {
   }).register(Style);
 }
 
-export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, flexFlowShorthand, flexShorthand];
+export const masonShorthands: MasonShorthand[] = [...coreShorthands, ...gridPlacementShorthands, borderStyleShorthand, borderShorthand, ...borderSideShorthands, ...logicalShorthands, overflowShorthand, maskShorthand, webkitMaskShorthand, maskBorderShorthand, webkitMaskBoxImageShorthand, gapShorthand, gridGapShorthand, gridTemplateShorthand, gridShorthand, flexFlowShorthand, flexShorthand, outlineShorthand, ...scrollSideShorthands];

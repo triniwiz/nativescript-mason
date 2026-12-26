@@ -1,11 +1,22 @@
 use crate::style::utils::{
     calc_length, dimension_from_slot, dimension_from_type_value, dimension_to_type_value,
     length_percentage_auto_from_slot, length_percentage_from_slot, get_style_data_bool, get_style_data_f32,
-    get_style_data_i8, get_style_data_u8, length_percentage_auto_from_type_value,
+    get_style_data_i32, get_style_data_i8, get_style_data_u8, length_percentage_auto_from_type_value,
     length_percentage_auto_to_type_value, length_percentage_from_type_value,
     length_percentage_to_type_value, set_style_data_bool, set_style_data_f32, set_style_data_i32,
     set_style_data_i8, set_style_data_u32, set_style_data_u8,
 };
+pub use crate::style::utils::{DISPLAY_MODE_CONTENTS, OUTLINE_STYLE_AUTO, OUTLINE_STYLE_NONE};
+pub use crate::style::utils::{
+    TABLE_CAPTION_BOTTOM, TABLE_CELLS_MIDDLE, TABLE_COLLAPSE, TABLE_FIXED, TABLE_PART_CAPTION, TABLE_PART_CELL,
+    TABLE_PART_COLUMN, TABLE_PART_COLUMN_GROUP, TABLE_PART_FOOTER_GROUP, TABLE_PART_HEADER_GROUP,
+    TABLE_PART_ROW, TABLE_PART_ROW_GROUP, TABLE_PART_TABLE,
+};
+pub use crate::style::utils::{
+    SCROLL_SNAP_BLOCK, SCROLL_SNAP_BOTH, SCROLL_SNAP_INLINE, SCROLL_SNAP_MANDATORY, SCROLL_SNAP_X,
+    SCROLL_SNAP_Y,
+};
+pub use crate::style::utils::{SPACE_HIDDEN_BACK, SPACE_ORIGIN, SPACE_PRESERVE, SPACE_TRANSFORMED};
 use crate::utils::{
     align_content_from_enum, align_content_to_enum, align_items_from_enum, align_items_to_enum,
     align_self_from_enum, align_self_to_enum, boxing_size_from_enum, boxing_size_to_enum,
@@ -30,11 +41,12 @@ use style_atoms::Atom;
 use taffy::{
     AbsoluteAxis, AlignContent, AlignItems, AlignSelf, BlockContainerStyle, BlockItemStyle,
     BoxGenerationMode, BoxSizing, Clear, CompactLength, CoreStyle, Dimension, Direction, Display,
-    FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
-    FitTolerance, GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridLanesDirection, GridItemStyle, GridPlacement,
-    GridTemplateArea, GridTemplateComponent, GridTemplateRepetition, JustifyContent, JustifyItems,
-    JustifySelf, LengthPercentage, LengthPercentageAuto, Line, Point, Position, Rect, Size,
-    TextAlign, TrackSizingFunction,
+    FitTolerance, FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
+    GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridItemStyle,
+    GridLanesDirection, GridPlacement, GridTemplateArea, GridTemplateComponent,
+    GridTemplateRepetition, JustifyContent, JustifyItems, JustifySelf, LengthPercentage,
+    LengthPercentageAuto, Line, Point, Position, Rect, Size, SubgridTemplate, TextAlign,
+    TrackSizingFunction,
 };
 
 pub mod arena;
@@ -53,6 +65,14 @@ pub(crate) fn dimension_to_length_percentage_auto(value: Dimension) -> LengthPer
         CompactLength::AUTO_TAG => LengthPercentageAuto::auto(),
         _ => LengthPercentageAuto::auto(),
     }
+}
+
+fn is_sizing_keyword(value: Dimension) -> bool {
+    !value.into_raw().is_plain_calc()
+        && !matches!(
+            value.tag(),
+            CompactLength::LENGTH_TAG | CompactLength::PERCENT_TAG | CompactLength::AUTO_TAG
+        )
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
@@ -550,7 +570,7 @@ pub enum StyleKeys {
     ALIGN = 175,
     BOX_SIZING = 176,
     OVERFLOW = 177,
-    ITEM_IS_TABLE = 178,
+    TABLE_PART = 178, // TABLE_PART_*, with a display of block
     ITEM_IS_REPLACED = 179,
     DISPLAY_MODE = 180,
     FORCE_INLINE = 181,
@@ -602,9 +622,10 @@ pub enum StyleKeys {
     FONT_METRICS_CAP_HEIGHT_OFFSET = 293, // f32 (293-296)
     VERTICAL_ALIGN_OFFSET_OFFSET = 297,   // f32 (297-300)
     VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301,
-    VERTICAL_ALIGN_ENUM_OFFSET = 302, // f32 (302-305)
-    FIRST_BASELINE_OFFSET = 306,      // f32 (306-309)
-    Z_INDEX = 310,                    // i32 (310-313)
+    VERTICAL_ALIGN_ENUM_OFFSET = 302,
+    VERTICAL_ALIGN_SET = 303,    // written by the author
+    FIRST_BASELINE_OFFSET = 306, // f32 (306-309)
+    Z_INDEX = 310,               // i32 (310-313)
     ITEM_IS_LIST = 314,
     ITEM_IS_LIST_ITEM = 315,
     LIST_STYLE_POSITION = 316,
@@ -665,7 +686,9 @@ pub enum StyleKeys {
 
     GRID_LANES_DIRECTION = 414, // 0 normal, 1 row, 2 column
     FIT_TOLERANCE_TYPE = 415,   // 0 normal (1em), 1 length, 2 percent, 3 infinite
-    // 416-418 free.
+    STACKING = 416,             // STACKING_* bits
+    CONTAIN = 417,              // CONTAIN_* bits
+    MIX_BLEND_MODE = 418,       // index into the CSS blend mode list
     FONT_VARIANT_NUMERIC = 419, // bitmask
     FONT_VARIANT_NUMERIC_STATE = 420,
 
@@ -784,6 +807,35 @@ pub enum StyleKeys {
     GAP_ROW_CALC_LENGTH = 820,        // f32 (820-823)
     GAP_COLUMN_CALC_LENGTH = 824,     // f32 (824-827)
     FIT_TOLERANCE_VALUE = 828,        // f32 (828-831)
+    ORDER = 832,                      // i32 (832-835)
+    OUTLINE_WIDTH = 836,              // f32 (836-839)
+    OUTLINE_COLOR = 840,              // u32 (840-843), the unset color follows the text
+    OUTLINE_OFFSET = 844,             // f32 (844-847)
+    OUTLINE_STYLE = 848,              // as BORDER_*_STYLE and OUTLINE_STYLE_*
+    SCROLL_SNAP_TYPE = 849,           // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+    SCROLL_SNAP_ALIGN = 850,          // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+    SCROLL_PADDING_PERCENT = 851,     // bit per side (top, right, bottom, left): its value is a fraction
+    SCROLL_PADDING_TOP = 852,         // f32 (852-855)
+    SCROLL_PADDING_RIGHT = 856,       // f32 (856-859)
+    SCROLL_PADDING_BOTTOM = 860,      // f32 (860-863)
+    SCROLL_PADDING_LEFT = 864,        // f32 (864-867)
+    SCROLL_MARGIN_TOP = 868,          // f32 (868-871)
+    SCROLL_MARGIN_RIGHT = 872,        // f32 (872-875)
+    SCROLL_MARGIN_BOTTOM = 876,       // f32 (876-879)
+    SCROLL_MARGIN_LEFT = 880,         // f32 (880-883)
+    TABLE_FLAGS = 884,                // TABLE_* bits
+    COL_SPAN = 885,                   // 0 is 1
+    ROW_SPAN = 886,                   // 0 is 1, 255 to the end of the row group
+    BORDER_SPACING_X = 887,           // f32 (887-890)
+    BORDER_SPACING_Y = 891,           // f32 (891-894)
+
+    SPACE_3D = 895,                  // SPACE_* bits
+    PERSPECTIVE = 896,               // f32 (896-899), 0 none
+    PERSPECTIVE_ORIGIN_X_TYPE = 900, // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+    PERSPECTIVE_ORIGIN_Y_TYPE = 901,
+    PERSPECTIVE_ORIGIN_X_VALUE = 902, // f32 (902-905)
+    PERSPECTIVE_ORIGIN_Y_VALUE = 906, // f32 (906-909)
+    TRANSFORM_ORIGIN_Z = 910,         // f32 (910-913)
     // </style-keys:offsets>
 }
 
@@ -867,7 +919,7 @@ bitflags! {
         const ALIGN = 1u128 << 29;
         const BOX_SIZING = 1u128 << 30;
         const OVERFLOW = 1u128 << 31;
-        const ITEM_IS_TABLE = 1u128 << 32;
+        const TABLE_PART = 1u128 << 32;
         const ITEM_IS_REPLACED = 1u128 << 33;
         const DISPLAY_MODE = 1u128 << 34;
         const FORCE_INLINE = 1u128 << 35;
@@ -923,6 +975,10 @@ bitflags! {
         const VISIBILITY = 1u128 << 85;
         const GRID_LANES_DIRECTION = 1u128 << 86;
         const FIT_TOLERANCE = 1u128 << 87;
+        const ORDER = 1u128 << 88;
+        const OUTLINE = 1u128 << 89;
+        const SCROLL_SNAP = 1u128 << 90;
+        const SPACE_3D = 1u128 << 91;
         // </style-keys:state>
     }
 }
@@ -948,6 +1004,9 @@ pub(crate) struct GridStyle {
     pub(crate) grid_template_areas_raw: Atom,
     pub(crate) grid_template_column_names: Vec<Vec<Atom>>,
     pub(crate) grid_template_row_names: Vec<Vec<Atom>>,
+    /// Set instead of the tracks and names when the axis is a `subgrid`.
+    pub(crate) subgrid_columns: Option<Box<SubgridTemplate<Atom>>>,
+    pub(crate) subgrid_rows: Option<Box<SubgridTemplate<Atom>>>,
 }
 
 struct DefaultGrid(GridStyle);
@@ -971,8 +1030,13 @@ pub struct Style {
     // Generates no box, like `display: none`, while leaving the author's `display` alone
     // (a closed <details>' content).
     pub(crate) hidden: bool,
+    // Lengths the sizing keywords in min-width, min-height, max-width and max-height resolve to,
+    // set by the container before it lays this box out.
+    pub(crate) keyword_limits: [Option<f32>; 4],
     // The box's resolved (inherited) writing mode, which maps its logical sides.
     pub(crate) writing_mode: WritingMode,
+    // The direction it takes from its parent when it sets none.
+    pub(crate) inherited_direction: Direction,
 }
 
 impl Clone for Style {
@@ -987,7 +1051,9 @@ impl Clone for Style {
             device_scale: self.device_scale.clone(),
             handle: self.handle,
             hidden: self.hidden,
+            keyword_limits: self.keyword_limits,
             writing_mode: self.writing_mode,
+            inherited_direction: self.inherited_direction,
         }
     }
 }
@@ -1015,6 +1081,13 @@ impl PartialEq for NonBufferStyleSnapshot {
 impl Style {
     pub(crate) fn non_buffer_snapshot(&self) -> NonBufferStyleSnapshot {
         NonBufferStyleSnapshot(self.grid.clone())
+    }
+
+    #[inline]
+    pub(crate) fn has_grid_tracks(&self) -> bool {
+        let grid = self.grid();
+        (!grid.grid_template_rows.is_empty() || !grid.grid_template_columns.is_empty())
+            && matches!(self.get_display(), Display::Grid | Display::GridLanes)
     }
 
     #[inline]
@@ -1090,6 +1163,8 @@ impl Style {
         set_style_data_u32(buffer, StyleKeys::BACKGROUND_COLOR, 0);
 
         set_style_data_u32(buffer, StyleKeys::DECORATION_COLOR, UNSET_COLOR);
+        set_style_data_u32(buffer, StyleKeys::OUTLINE_COLOR, UNSET_COLOR);
+        set_style_data_f32(buffer, StyleKeys::OUTLINE_WIDTH, -1.); // medium
 
         // default ratio to NAN
         set_style_data_f32(buffer, StyleKeys::ASPECT_RATIO, f32::NAN);
@@ -1293,7 +1368,9 @@ impl Style {
             device_scale: None,
             handle,
             hidden: false,
+            keyword_limits: [None; 4],
             writing_mode: WritingMode::HorizontalTb,
+            inherited_direction: Direction::Ltr,
         }
     }
 
@@ -1452,6 +1529,13 @@ impl Style {
         );
     }
 
+    /// The `vertical-align` written on the element, if there is one.
+    pub(crate) fn own_vertical_align(&self) -> Option<VerticalAlign> {
+        let align = self.get_vertical_align_enum();
+        let is_set = get_style_data_u8(self.data(), StyleKeys::VERTICAL_ALIGN_SET) != 0;
+        (is_set || align != VerticalAlign::Baseline).then_some(align)
+    }
+
     fn get_vertical_align_enum(&self) -> VerticalAlign {
         match get_style_data_u8(self.data(), StyleKeys::VERTICAL_ALIGN_ENUM_OFFSET) {
             0 => VerticalAlign::Baseline,
@@ -1494,7 +1578,7 @@ impl Style {
 
     pub fn set_grid_template_areas_css(&mut self, value: &str) {
         self.prepare_mut();
-        if value.is_empty() {
+        if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_areas_raw = Default::default();
             self.grid_mut().grid_template_areas = vec![];
             if self.grid().grid_template_rows_raw.is_none() {
@@ -1639,6 +1723,33 @@ impl Style {
         display_mode_from_enum(get_style_data_i8(self.data(), StyleKeys::DISPLAY_MODE)).unwrap()
     }
 
+    /// `display: contents`: no box of its own, its children lay out as its parent's.
+    #[inline(always)]
+    pub fn is_contents(&self) -> bool {
+        get_style_data_i8(self.data(), StyleKeys::DISPLAY_MODE) == DISPLAY_MODE_CONTENTS
+            && self.get_display() != Display::None
+    }
+
+    /// Whether this box can be laid out in another place than its tree position.
+    pub(crate) fn reorders_boxes(&self) -> bool {
+        self.is_contents() || self.get_order() != 0 || self.get_float() != Float::None
+    }
+
+    pub fn set_contents(&mut self) {
+        self.set_display(Display::Block);
+        set_style_data_i8(self.data_mut(), StyleKeys::DISPLAY_MODE, DISPLAY_MODE_CONTENTS);
+    }
+
+    #[inline(always)]
+    pub fn get_order(&self) -> i32 {
+        get_style_data_i32(self.data(), StyleKeys::ORDER)
+    }
+
+    pub fn set_order(&mut self, value: i32) {
+        self.prepare_mut();
+        set_style_data_i32(self.data_mut(), StyleKeys::ORDER, value);
+    }
+
     pub fn set_display_mode(&mut self, value: DisplayMode) {
         self.prepare_mut();
         set_style_data_i8(
@@ -1660,16 +1771,33 @@ impl Style {
         set_style_data_i8(self.data_mut(), StyleKeys::DISPLAY, display_to_enum(value));
     }
 
-    pub fn get_item_is_table(&self) -> bool {
-        get_style_data_i8(self.data(), StyleKeys::ITEM_IS_TABLE) != 0
+    /// What the box is in a table, one of `TABLE_PART_*`; 0 for none.
+    #[inline(always)]
+    pub fn table_part(&self) -> i8 {
+        get_style_data_i8(self.data(), StyleKeys::TABLE_PART)
     }
-    pub fn set_item_is_table(&mut self, value: bool) {
+
+    pub fn set_table_part(&mut self, part: i8) {
         self.prepare_mut();
-        set_style_data_i8(
-            self.data_mut(),
-            StyleKeys::ITEM_IS_TABLE,
-            if value { 1 } else { 0 },
-        );
+        set_style_data_i8(self.data_mut(), StyleKeys::TABLE_PART, part);
+    }
+
+    pub(crate) fn has_table_flag(&self, flag: i8) -> bool {
+        get_style_data_i8(self.data(), StyleKeys::TABLE_FLAGS) & flag != 0
+    }
+
+    /// The columns and rows a cell takes; `None` is every row that is left.
+    pub(crate) fn cell_span(&self) -> (usize, Option<usize>) {
+        let [cols, rows] = [StyleKeys::COL_SPAN, StyleKeys::ROW_SPAN].map(|k| get_style_data_u8(self.data(), k));
+        (cols.max(1) as usize, (rows != 255).then_some(rows.max(1) as usize))
+    }
+
+    pub(crate) fn border_spacing(&self) -> Size<f32> {
+        let data = self.data();
+        Size {
+            width: get_style_data_f32(data, StyleKeys::BORDER_SPACING_X),
+            height: get_style_data_f32(data, StyleKeys::BORDER_SPACING_Y),
+        }
     }
 
     pub fn get_item_is_replaced(&self) -> bool {
@@ -1682,6 +1810,11 @@ impl Style {
             StyleKeys::ITEM_IS_REPLACED,
             if value { 1 } else { 0 },
         );
+    }
+
+    /// `CONTAIN_*` bits.
+    pub fn size_containment(&self) -> u8 {
+        self.data()[StyleKeys::CONTAIN as usize]
     }
 
     pub fn get_box_sizing(&self) -> BoxSizing {
@@ -1750,6 +1883,15 @@ impl Style {
     pub fn set_scrollbar_width(&mut self, value: f32) {
         self.prepare_mut();
         set_style_data_f32(self.data_mut(), StyleKeys::SCROLLBAR_WIDTH, value)
+    }
+
+    /// Whether absolutely positioned descendants are placed in this box.
+    pub fn holds_absolute(&self) -> bool {
+        let data = self.data();
+        let perspective = StyleKeys::PERSPECTIVE as usize;
+        self.get_position() != Position::Static
+            || data[StyleKeys::SPACE_3D as usize] & (SPACE_PRESERVE | SPACE_TRANSFORMED) as u8 != 0
+            || data[perspective..perspective + 4] != [0; 4]
     }
 
     pub fn get_position(&self) -> Position {
@@ -2410,6 +2552,26 @@ impl Style {
         }
     }
 
+    /// Whether a `subgrid` template applies: not to a grid that is laid out independently of its parent.
+    pub(crate) fn can_be_subgrid(&self) -> bool {
+        self.get_display() == Display::Grid
+            && self.size_containment() == 0
+            && !self.get_position().is_out_of_flow()
+    }
+
+    /// Whether each gap is `normal`, which a subgrid takes from its parent. A gap of zero set by the
+    /// author is written as -0.
+    pub fn gap_is_normal(&self) -> Size<bool> {
+        let data = self.data();
+        let is_normal = |type_, value| {
+            get_style_data_i8(data, type_) == 0 && get_style_data_f32(data, value).to_bits() == 0
+        };
+        Size {
+            width: is_normal(StyleKeys::GAP_COLUMN_TYPE, StyleKeys::GAP_COLUMN_VALUE),
+            height: is_normal(StyleKeys::GAP_ROW_TYPE, StyleKeys::GAP_ROW_VALUE),
+        }
+    }
+
     pub fn set_gap(&mut self, value: Size<LengthPercentage>) {
         self.prepare_mut();
         self.set_calc_lengths(&[(StyleKeys::GAP_ROW_CALC_LENGTH, value.height.into_raw()), (StyleKeys::GAP_COLUMN_CALC_LENGTH, value.width.into_raw())]);
@@ -2528,9 +2690,14 @@ impl Style {
         set_style_data_i8(self.data_mut(), StyleKeys::ALIGN, text_align_to_enum(value))
     }
 
+    /// The box's direction: its own, else the one inherited from its parent.
     pub fn get_direction(&self) -> Direction {
+        self.own_direction().unwrap_or(self.inherited_direction)
+    }
+
+    /// The direction set on this node, or None when it inherits from its parent.
+    pub fn own_direction(&self) -> Option<Direction> {
         direction_from_enum(get_style_data_i8(self.data(), StyleKeys::DIRECTION))
-            .unwrap_or(Direction::Ltr)
     }
 
     pub fn set_direction(&mut self, value: Direction) {
@@ -2875,13 +3042,26 @@ impl Style {
     }
 
     pub fn set_grid_template_rows_css(&mut self, value: &str) {
-        if value.is_empty() {
+        if crate::utils::is_subgrid_template(value) {
+            if let Some(template) = crate::utils::parse_subgrid(value) {
+                let grid = self.grid_mut();
+                grid.grid_template_rows = vec![];
+                grid.grid_template_row_names = vec![];
+                grid.grid_template_rows_raw = Some(Atom::from(value));
+                grid.subgrid_rows = Some(Box::new(template));
+            }
+            return;
+        }
+        if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_rows = vec![];
+            self.grid_mut().grid_template_row_names = vec![];
             self.grid_mut().grid_template_rows_raw = None;
+            self.grid_mut().subgrid_rows = None;
         } else if let Ok(template) =
             crate::utils::parse_grid_template(value, self.get_device_scale())
         {
             self.grid_mut().grid_template_rows = template.0;
+            self.grid_mut().subgrid_rows = None;
             self.grid_mut().grid_template_row_names = template.1;
             self.grid_mut().grid_template_rows_raw = Some(Atom::from(value));
         }
@@ -2891,13 +3071,26 @@ impl Style {
     }
 
     pub fn set_grid_template_columns_css(&mut self, value: &str) {
-        if value.is_empty() {
+        if crate::utils::is_subgrid_template(value) {
+            if let Some(template) = crate::utils::parse_subgrid(value) {
+                let grid = self.grid_mut();
+                grid.grid_template_columns = vec![];
+                grid.grid_template_column_names = vec![];
+                grid.grid_template_columns_raw = Some(Atom::from(value));
+                grid.subgrid_columns = Some(Box::new(template));
+            }
+            return;
+        }
+        if value.is_empty() || value.trim().eq_ignore_ascii_case("none") {
             self.grid_mut().grid_template_columns = vec![];
+            self.grid_mut().grid_template_column_names = vec![];
             self.grid_mut().grid_template_columns_raw = None;
+            self.grid_mut().subgrid_columns = None;
         } else if let Ok(template) =
             crate::utils::parse_grid_template(value, self.get_device_scale())
         {
             self.grid_mut().grid_template_columns = template.0;
+            self.grid_mut().subgrid_columns = None;
             self.grid_mut().grid_template_column_names = template.1;
             self.grid_mut().grid_template_columns_raw = Some(Atom::from(value));
         }
@@ -3251,7 +3444,7 @@ impl BlockContainerStyle for Style {
 impl BlockItemStyle for Style {
     #[inline(always)]
     fn is_table(&self) -> bool {
-        self.get_item_is_table()
+        self.table_part() == TABLE_PART_TABLE
     }
 
     #[inline(always)]
@@ -3772,11 +3965,42 @@ impl Style {
     }
 
     pub fn get_min_size(&self) -> Size<Dimension> {
-        self.with_logical_size(self.physical_min_size(), 1)
+        self.limit_keywords(self.declared_min_size(), 0)
     }
 
     pub fn get_max_size(&self) -> Size<Dimension> {
+        self.limit_keywords(self.declared_max_size(), 2)
+    }
+
+    fn declared_min_size(&self) -> Size<Dimension> {
+        self.with_logical_size(self.physical_min_size(), 1)
+    }
+
+    fn declared_max_size(&self) -> Size<Dimension> {
         self.with_logical_size(self.physical_max_size(), 2)
+    }
+
+    /// The min-width, min-height, max-width and max-height that are sizing keywords.
+    pub(crate) fn keyword_limit_values(&self) -> [Option<Dimension>; 4] {
+        let (min, max) = (self.declared_min_size(), self.declared_max_size());
+        [min.width, min.height, max.width, max.height].map(|v| is_sizing_keyword(v).then_some(v))
+    }
+
+    pub(crate) fn has_keyword_limits(&self) -> bool {
+        let limits = self.keyword_limit_values();
+        limits.iter().any(Option::is_some)
+    }
+
+    #[inline(always)]
+    fn limit_keywords(&self, size: Size<Dimension>, slot: usize) -> Size<Dimension> {
+        let resolve = |value: Dimension, slot: usize| match self.keyword_limits[slot] {
+            Some(length) if is_sizing_keyword(value) => Dimension::length(length),
+            _ => value,
+        };
+        Size {
+            width: resolve(size.width, slot),
+            height: resolve(size.height, slot + 1),
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 //! Visual CSS resolved in TS (Windows' Css class), painted by paint.rs.
 
+use mason_core::css::filter::LengthBasis;
+use mason_core::css::transform::{affine, TransformFn};
 use gtk::{graphene, gsk};
 use serde_json::Value;
 
@@ -71,6 +73,8 @@ pub struct Layer {
     pub origin: u8,
     /// as origin, 4 text.
     pub clip: u8,
+    /// Index into the core's `BLEND_MODES`.
+    pub blend: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -113,11 +117,15 @@ pub struct CssState {
     pub brush_align: (i32, i32),
     pub layers: Vec<Layer>,
     pub shadows: Vec<Shadow>,
-    pub text_shadows: Vec<Shadow>,
+    /// None takes the nearest ancestor's.
+    pub text_shadows: Option<Vec<Shadow>>,
     pub filters: Vec<Filter>,
     pub backdrop: Vec<Filter>,
     /// 2D affine matrix [a, b, c, d, tx, ty].
     pub matrix: Option<[f64; 6]>,
+    /// What `matrix` is made of: its percentages are of the box.
+    pub functions: Vec<TransformFn>,
+    pub basis: Option<LengthBasis>,
     pub matrix_origin: (f64, f64),
     pub transforms: Option<Transforms>,
     pub mask: Option<crate::mask::MaskSpec>,
@@ -127,15 +135,17 @@ pub struct CssState {
 impl CssState {
     /// The transform a parent applies when it allocates this element, around its origin.
     pub fn transform(&self, width: f32, height: f32) -> Option<gsk::Transform> {
-        if let Some(m) = self.matrix {
+        if let Some(mut m) = self.matrix {
+            if let Some(basis) = &self.basis {
+                m = affine(&self.functions, basis, (width, height)).map(f64::from);
+            }
             let (ox, oy) = (
                 self.matrix_origin.0 as f32 * width,
                 self.matrix_origin.1 as f32 * height,
             );
-            let matrix = graphene::Matrix::from_2d(m[0], m[1], m[2], m[3], m[4], m[5]);
             let t = gsk::Transform::new()
                 .translate(&graphene::Point::new(ox, oy))
-                .matrix(&matrix)
+                .transform(transform_2d(&m).as_ref())
                 .translate(&graphene::Point::new(-ox, -oy));
             return Some(t);
         }
@@ -156,6 +166,13 @@ impl CssState {
         }
         Some(out.translate(&graphene::Point::new(-ox, -oy)))
     }
+}
+
+/// A transform made from a matrix counts as 3D, which GTK's software renderer doesn't draw. One
+/// that is parsed doesn't.
+pub fn transform_2d(m: &[f64; 6]) -> Option<gsk::Transform> {
+    let [a, b, c, d, x, y] = m;
+    gsk::Transform::parse(&format!("matrix({a:.9}, {b:.9}, {c:.9}, {d:.9}, {x:.9}, {y:.9})")).ok()
 }
 
 /// `offset:argb,offset:argb` (offsets 0-1).

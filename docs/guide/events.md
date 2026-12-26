@@ -57,15 +57,16 @@ In the Solid renderer, use the `on:` namespace (`on:click`, `on:input`, `on:scro
 | `click` (alias `tap`) | Any element with a listener, plus buttons and inputs | Yes |
 | `beforeinput`, `input` | `input`, `textarea` | Yes |
 | `change` | `input` (text, checkbox, radio, range, date and others) | Yes |
-| `focus`, `blur` | Text inputs; on Windows and Linux any [focusable element](#keyboard-and-focus) | No |
-| `focusin`, `focusout` | Focusable elements on Windows and Linux | Yes |
+| `focus`, `blur` | Text inputs; on Windows, Linux, Mac Catalyst and iOS any [focusable element](#keyboard-and-focus) | No |
+| `focusin`, `focusout` | Focusable elements on Windows, Linux, Mac Catalyst and iOS | Yes |
 | `cancel` | Pickers dismissed without a choice (Android color input, Windows) | Yes |
 | `scroll`, `scrollend` | Scroll containers | No |
-| `keydown`, `keyup` | The focused element on Windows and Linux | Yes |
+| `keydown`, `keyup` | The focused element on Windows, Linux, Mac Catalyst, and iOS with a hardware keyboard | Yes |
 | `compositionstart`, `compositionupdate`, `compositionend` | Text inputs on Windows | Yes |
 | `toggle` | `details`, see [details and summary](/elements/details) | No |
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerover`, `pointerout`, `gotpointercapture`, `lostpointercapture` | Any element, see [Pointer events](#pointer-events) | Yes |
 | `pointerenter`, `pointerleave` | Any element | No |
+| `selectstart`, `selectionchange` | The element a [text selection](#selecting-text) starts in | Yes |
 
 Adding a `click` listener is what makes an element tappable, so you do not need a button to make a card clickable:
 
@@ -114,7 +115,7 @@ On Windows, the composition events receive a `CompositionEvent` (`data`).
 
 ## Keyboard and focus
 
-On Windows and Linux, keyboard focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
+On Windows, Linux, Mac Catalyst, and iPhone and iPad with a hardware keyboard, focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
 
 | `tabindex` | Focus |
 |---|---|
@@ -145,6 +146,8 @@ On Windows and Linux, keyboard focus works as it does on the web. Buttons, input
 A focused element shows a ring when the focus came from the keyboard. Styling it with `:focus` or `:focus-visible` replaces the ring, see [Pseudo-classes](/styling/#pseudo-classes).
 
 Links and `tabindex` elements inside a paragraph are focused like any other, in reading order. On Xbox, only buttons, inputs and those inline elements can take focus.
+
+On Mac Catalyst and iOS, the arrow keys, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> and <kbd>Space</kbd> scroll the nearest scroll container around the focused element, or the one that fills the page. Tapping a button on a touch screen doesn't take the focus from a text input, so the on-screen keyboard stays up.
 
 ## Tooltips
 
@@ -207,6 +210,61 @@ Mouse hover (with no button down) is reported on Android, macOS, iPad and Mac Ca
 ```
 
 On Windows, a `none` element that paints a background and has an `auto` descendant still covers native controls beneath its background; MasonKit's own events (`click`, pointer events) go to the element beneath. Without a background (the usual overlay or toolbar wrapper), input reaches native controls too.
+
+## Selecting text
+
+Text can't be selected until you say so, so labels in an app don't react to a long press. Set `user-select` on the content people should be able to copy; it applies to everything inside:
+
+```css
+.article {
+  user-select: text;
+}
+.article .toolbar {
+  user-select: none;
+}
+.article code {
+  user-select: all;
+}
+```
+
+`text` allows any part of the text, across paragraphs and columns. `all` selects the whole element at once. `none` leaves its text out, even in the middle of a selection. `auto`, the default, takes the parent's value. Buttons and form controls are never part of a selection.
+
+| | Select | Copy |
+|---|---|---|
+| iOS, Android | Long press a word and drag on, or move the handles | The menu above the selection |
+| Windows, Linux, macOS | Drag, double-click a word, triple-click a paragraph, Shift+click to extend | Ctrl+C (Cmd+C on a Mac) or the right-click menu; Ctrl+A selects everything |
+
+Dragging to the edge of a scroll container scrolls it.
+
+`getSelection()` reads the selection and changes it:
+
+```ts
+import { getSelection } from '@triniwiz/nativescript-masonkit';
+
+article.addEventListener('selectionchange', () => {
+  const selection = getSelection();
+  if (selection.isCollapsed) {
+    toolbar.hide();
+  } else {
+    const box = selection.getRangeAt(0).getBoundingClientRect();
+    toolbar.showAt(box.x, box.y);
+  }
+});
+
+getSelection().selectAllChildren(codeBlock); // selects it
+getSelection().toString(); // its text
+getSelection().removeAllRanges(); // selects nothing
+```
+
+`selectstart` is raised before a selection begins; `preventDefault()` stops it.
+
+What differs from a browser:
+
+- There is one selection for the app. It has no `anchorNode` or `focusNode`, and ranges can't be built by hand.
+- `::selection` is not supported. The highlight takes the system's color.
+- Shift with the arrow keys doesn't extend a selection.
+- A row that a list recycles while it is selected drops the selection.
+- Not on Windows yet.
 
 ## Bubbling
 

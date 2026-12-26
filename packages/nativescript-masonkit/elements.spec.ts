@@ -61,6 +61,17 @@ describe('the element registry', () => {
     'ul',
     'ol',
     'li',
+    // tables
+    'table',
+    'caption',
+    'thead',
+    'tbody',
+    'tfoot',
+    'tr',
+    'td',
+    'th',
+    'col',
+    'colgroup',
     // phrasing
     'span',
     'a',
@@ -94,6 +105,9 @@ describe('the element registry', () => {
     'button',
     'input',
     'textarea',
+    'select',
+    'option',
+    'optgroup',
     'br',
     'scroll',
   ];
@@ -103,7 +117,7 @@ describe('the element registry', () => {
   });
 
   it('marks block containers as containers', () => {
-    for (const tag of ['div', 'section', 'ul', 'ol', 'figure', 'form', 'scroll']) {
+    for (const tag of ['div', 'section', 'ul', 'ol', 'figure', 'form', 'scroll', 'select', 'optgroup', 'option']) {
       expect(byTag.get(tag)?.isContainer, tag).toBe(true);
     }
   });

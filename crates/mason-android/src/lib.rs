@@ -14,6 +14,7 @@ use std::ffi::c_void;
 mod background;
 mod svg;
 mod icu_breaks;
+mod list_marker;
 mod node;
 mod prepared_text;
 pub mod style;
@@ -210,6 +211,14 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeNodeComputeWithSizeAndLayoutInto",
                 "nativeNodeSetStretchRoot",
                 "nativeNodeSetDetails",
+                "nativeNodeSnapScroll",
+                "nativeNodeResnapScroll",
+                "nativeNodeScrollEdge",
+                "nativeNodeStickyShift",
+                "nativeNodeInlineMargins",
+                "nativeNodeTableBackdrop",
+                "nativeNodeSetTransform",
+                "nativeNodePlacedIn3d",
             ];
 
             let native_helper_signatures = if ret >= ANDROID_O {
@@ -260,6 +269,14 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJFF[F)I",
                     "(JJZ)V",
                     "(JJIZ)V",
+                    "(JJFFFFFFZ)J",
+                    "(JJFFFF)J",
+                    "(JJI)F",
+                    "(JJJFFFF)J",
+                    "(JJFZ)J",
+                    "(JJ)[F",
+                    "(JJLjava/lang/String;FFFFF)Z",
+                    "(JJ[F)Z",
                 ]
             } else {
                 [
@@ -309,6 +326,14 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "!(JJFF[F)I",
                     "!(JJZ)V",
                     "!(JJIZ)V",
+                    "!(JJFFFFFFZ)J",
+                    "!(JJFFFF)J",
+                    "!(JJI)F",
+                    "!(JJJFFFF)J",
+                    "!(JJFZ)J",
+                    "!(JJ)[F",
+                    "(JJLjava/lang/String;FFFFF)Z",
+                    "(JJ[F)Z",
                 ]
             };
 
@@ -363,6 +388,14 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
                     node::NodeNativeSetStretchRoot as *mut c_void,
                     node::NodeNativeSetDetails as *mut c_void,
+                    node::NodeNativeSnapScroll as *mut c_void,
+                    node::NodeNativeResnapScroll as *mut c_void,
+                    node::NodeNativeScrollEdge as *mut c_void,
+                    node::NodeNativeStickyShift as *mut c_void,
+                    node::NodeNativeInlineMargins as *mut c_void,
+                    node::nativeTableBackdrop as *mut c_void,
+                    node::nativeSetTransform as *mut c_void,
+                    node::nativePlacedIn3d as *mut c_void,
                 ]
             } else {
                 [
@@ -412,6 +445,14 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     node::nativeComputeWithSizeAndLayoutInto as *mut c_void,
                     node::NodeNativeSetStretchRootNormal as *mut c_void,
                     node::NodeNativeSetDetailsNormal as *mut c_void,
+                    node::NodeNativeSnapScrollNormal as *mut c_void,
+                    node::NodeNativeResnapScrollNormal as *mut c_void,
+                    node::NodeNativeScrollEdgeNormal as *mut c_void,
+                    node::NodeNativeStickyShiftNormal as *mut c_void,
+                    node::NodeNativeInlineMarginsNormal as *mut c_void,
+                    node::nativeTableBackdrop as *mut c_void,
+                    node::nativeSetTransform as *mut c_void,
+                    node::nativePlacedIn3d as *mut c_void,
                 ]
             };
 
@@ -450,6 +491,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                 "nativeStyleSlot",
                 "nativePseudoStyleSlot",
                 "nativePreparePseudoSlot",
+                "nativeResolveCalc",
             ];
 
             let style_signatures = if ret >= ANDROID_O {
@@ -471,6 +513,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJ)I",
                     "(JJI)I",
                     "(JJI)I",
+                    "(FFF)F",
                 ]
             } else {
                 [
@@ -491,6 +534,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     "(JJ)I",
                     "(JJI)I",
                     "(JJI)I",
+                    "(FFF)F",
                 ]
             };
 
@@ -513,6 +557,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     style::nativeStyleSlot as *mut c_void,
                     style::nativePseudoStyleSlot as *mut c_void,
                     style::nativePreparePseudoSlot as *mut c_void,
+                    style::nativeResolveCalc as *mut c_void,
                 ]
             } else {
                 [
@@ -533,6 +578,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *const c_void) -
                     style::nativeStyleSlotNormal as *mut c_void,
                     style::nativePseudoStyleSlotNormal as *mut c_void,
                     style::nativePreparePseudoSlotNormal as *mut c_void,
+                    style::nativeResolveCalcNormal as *mut c_void,
                 ]
             };
 

@@ -4,9 +4,9 @@ use crate::style::utils::resolve_calc;
 use crate::{Id, InlineSegment, Tree};
 
 use taffy::{
-    compute_leaf_layout, AvailableSpace, BlockContext, BoxSizing, CoreStyle, Dimension, Display,
-    LayoutInput, LayoutOutput, LayoutPartialTree, MaybeMath, MaybeResolve, NodeId, Point, Position,
-    ResolveOrZero, RunMode, Size, SizingMode,
+    compute_leaf_layout, AvailableSpace, AxisStaticEdge, AxisStaticPosition, BlockContext,
+    BoxSizing, CoreStyle, Dimension, Display, LayoutInput, LayoutOutput, LayoutPartialTree,
+    MaybeMath, MaybeResolve, NodeId, Point, Position, ResolveOrZero, RunMode, Size, SizingMode,
 };
 
 /// Reusable per-thread buffers for inline layout, which otherwise allocates and frees
@@ -90,6 +90,9 @@ mod scratch {
 }
 
 use scratch::ScratchVec;
+
+// Runs are measured one by one; their sum can end up a hair wider than the whole line.
+const WRAP_SLACK: f32 = 0.05;
 scratch::pooled!(LineItem, Line, PreparedItem, Id, (Id, f32, f32));
 
 /// Represents an item in a line during inline layout
@@ -597,7 +600,7 @@ impl InlineFormattingContext {
     fn would_overflow(&self, width: f32) -> bool {
         !self.current_line.is_empty()
             && self.available_width.is_finite()
-            && self.current_line.total_width() + width > self.available_width
+            && self.current_line.total_width() + width > self.available_width + WRAP_SLACK
     }
 
     fn wrap_line(&mut self) {
@@ -629,7 +632,7 @@ impl InlineFormattingContext {
         // have a finite available width, split it across multiple lines so
         // that a single measured run cannot create a single giant line.
         if self.available_width.is_finite()
-            && width > self.available_width
+            && width > self.available_width + WRAP_SLACK
             && self.available_width > 0.0
         {
             let mut remaining = width;
@@ -1026,13 +1029,11 @@ impl InlineFormattingContext {
 }
 
 impl Tree {
-    /// Returns true if the child has `position: absolute`.
     fn is_absolutely_positioned(&self, child_id: Id) -> bool {
-        if let Some(node) = self.inner().nodes.get(child_id) {
-            node.style().get_position() == Position::Absolute
-        } else {
-            false
-        }
+        self.inner()
+            .nodes
+            .get(child_id)
+            .is_some_and(|node| node.style().get_position().is_out_of_flow())
     }
 
     fn is_inline_level(&self, child_id: Id) -> bool {
@@ -1101,8 +1102,7 @@ impl Tree {
         // Check if it has inline children
         let has_inline_children = self
             .inner()
-            .children
-            .get(child_id)
+            .boxes(child_id)
             .map(|children| children.iter().any(|&c| self.is_inline_level(c)))
             .unwrap_or(false);
 
@@ -1143,20 +1143,58 @@ impl Tree {
         self.box_baseline(child_id).unwrap_or(0.0)
     }
 
+    /// Distance from the top of a box `size` big to its first baseline, which flex and grid items
+    /// and table cells line up on. `basis` is the width its percentages resolve against.
+    pub(crate) fn first_baseline(
+        &self,
+        id: Id,
+        size: Size<f32>,
+        basis: Option<f32>,
+    ) -> Option<f32> {
+        let node = &self.nodes()[id];
+        let style = node.style();
+        if style.table_part() == crate::style::TABLE_PART_TABLE {
+            return Some(size.height - node.baseline());
+        }
+        let inner = self.inner();
+        let children = inner.boxes(id);
+        let is_leaf = children.map_or(true, Vec::is_empty);
+        if node.has_measure && (node.is_text_container() || is_leaf) {
+            let padding = style.get_padding().resolve_or_zero(basis, resolve_calc);
+            let border = style.get_border().resolve_or_zero(None, resolve_calc);
+            let top = padding.top + border.top;
+            let content = Size {
+                width: size.width - padding.left - padding.right - border.left - border.right,
+                height: size.height - top - padding.bottom - border.bottom,
+            };
+            let measure = self.node_data().get(id)?.copy_measure();
+            if let Some(baseline) = measure.first_baseline(content) {
+                return Some(top + baseline);
+            }
+        }
+        children?.iter().find_map(|&child| {
+            let node = &self.nodes()[child];
+            let style = node.style();
+            let layout = &node.unrounded_layout;
+            if style.get_display() == Display::None
+                || style.get_position().is_out_of_flow()
+                || layout.size.height <= 0.0
+            {
+                return None;
+            }
+            let baseline = self.first_baseline(child, layout.size, Some(size.width))?;
+            Some(layout.location.y + baseline)
+        })
+    }
+
     fn box_baseline(&self, id: Id) -> Option<f32> {
         let node = &self.nodes()[id];
         let style = node.style();
-        // Replaced elements and boxes that clip their overflow sit on their bottom edge.
-        if style.get_item_is_replaced() {
-            return None;
-        }
-        let overflow = style.overflow();
-        if overflow.x != taffy::Overflow::Visible || overflow.y != taffy::Overflow::Visible {
-            return None;
-        }
         let layout = &node.unrounded_layout;
-
-        if node.has_measure && node.is_text_container() {
+        if style.table_part() == crate::style::TABLE_PART_TABLE {
+            return Some(node.baseline());
+        }
+        let leaf_baseline = || {
             let top = layout.padding.top + layout.border.top;
             let content = taffy::Size {
                 width: layout.size.width
@@ -1166,12 +1204,24 @@ impl Tree {
                     - layout.border.right,
                 height: layout.size.height - top - layout.padding.bottom - layout.border.bottom,
             };
-            let from_content_top = self
-                .node_data()
-                .get(id)
-                .and_then(|data| data.copy_measure().baseline(content));
-            if let Some(from_content_top) = from_content_top {
-                return Some(layout.size.height - top - from_content_top);
+            let from_content_top = self.node_data().get(id)?.copy_measure().baseline(content)?;
+            Some(layout.size.height - top - from_content_top)
+        };
+        // Replaced elements sit on their bottom edge, apart from controls that show text, and so
+        // do boxes that clip their overflow.
+        if style.get_item_is_replaced() {
+            return if node.has_measure { leaf_baseline() } else { None };
+        }
+        let overflow = style.overflow();
+        if overflow.x != taffy::Overflow::Visible || overflow.y != taffy::Overflow::Visible {
+            return None;
+        }
+
+        // Text, or a control that knows its text's baseline.
+        let leaf = || self.inner().boxes(id).map_or(true, Vec::is_empty);
+        if node.has_measure && (node.is_text_container() || leaf()) {
+            if let Some(baseline) = leaf_baseline() {
+                return Some(baseline);
             }
         }
 
@@ -1204,13 +1254,13 @@ impl Tree {
 
         // A flex or grid container takes its first item's baseline, a block its last line's.
         let inner = self.inner();
-        let children = inner.children.get(id)?;
+        let children = inner.boxes(id)?;
         let first = matches!(style.get_display(), Display::Flex | Display::Grid | Display::GridLanes);
         let in_flow = |&&child: &&Id| {
             let child_node = &self.nodes()[child];
             let child_style = child_node.style();
             child_style.get_display() != Display::None
-                && child_style.get_position() != Position::Absolute
+                && !child_style.get_position().is_out_of_flow()
                 && child_node.unrounded_layout.size.height > 0.0
         };
         let baseline_of = |&child: &Id| {
@@ -1240,6 +1290,16 @@ impl Tree {
 
         // Must be DisplayMode::Inline (not Box/inline-block)
         if style.display_mode() != DisplayMode::Inline {
+            return false;
+        }
+
+        // An inline element its out-of-flow children are placed in is laid out as a box.
+        if style.get_position() != Position::Static
+            && self
+                .inner()
+                .boxes(child_id)
+                .is_some_and(|b| b.iter().any(|&c| self.is_absolutely_positioned(c)))
+        {
             return false;
         }
 
@@ -1518,11 +1578,9 @@ impl Tree {
     /// Lays out an inline-level child for its line and records the baseline the natives place a
     /// baseline-aligned box on (see `NodeStateKeys::BASELINE`).
     fn measure_inline_child(&mut self, child_id: Id, inputs: LayoutInput) -> LayoutOutput {
-        let output = self.lay_out_inline_child(child_id, inputs);
-        let sits_on_baseline = self.nodes()[child_id].style().vertical_align().align
-            == VerticalAlign::Baseline
-            && !self.is_pure_inline(child_id);
-        if sits_on_baseline {
+        let mut output = self.lay_out_inline_child(child_id, inputs);
+        self.keep_out_of_flow(child_id, inputs, &mut output);
+        if self.nodes()[child_id].style().vertical_align().align == VerticalAlign::Baseline {
             let baseline = self.get_child_baseline(child_id);
             self.nodes_mut()[child_id].set_baseline(baseline);
         }
@@ -1727,27 +1785,28 @@ impl Tree {
 
         // For text containers with measure functions, use the measure function
         // This allows native platforms to measure text. An inline-flex or inline-grid
-        // box with children still needs flex/grid layout in the DisplayMode::Box path below.
-        let is_flex_or_grid_box = matches!(
-            self.nodes()[child_id].style().display_mode(),
-            DisplayMode::Box
-        ) && matches!(
-            self.nodes()[child_id].style().get_display(),
-            Display::Flex | Display::Grid | Display::GridLanes
-        ) && self
-            .inner()
-            .children
-            .get(child_id)
-            .is_some_and(|c| !c.is_empty());
+        // or inline-table box with children is laid out in the DisplayMode::Box path below.
+        let lays_out_items = {
+            let inner = self.inner();
+            let style = inner.nodes[child_id].style();
+            style.display_mode() == DisplayMode::Box
+                && (style.table_part() == crate::style::TABLE_PART_TABLE
+                    || matches!(
+                        style.get_display(),
+                        Display::Flex | Display::Grid | Display::GridLanes
+                    ))
+                && inner.boxes(child_id).is_some_and(|c| !c.is_empty())
+        };
 
-        if is_text_container && has_measure && !is_flex_or_grid_box {
+        if is_text_container && has_measure && !lays_out_items {
             // First, measure all children of this text container
-            let grandchild_ids: Vec<Id> = self
+            let (abs_grandchild_ids, grandchild_ids): (Vec<Id>, Vec<Id>) = self
                 .inner()
-                .children
-                .get(child_id)
+                .boxes(child_id)
                 .cloned()
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .into_iter()
+                .partition(|&id| self.is_absolutely_positioned(id));
 
             let content_available_width = inputs.available_space.width;
 
@@ -1901,7 +1960,7 @@ impl Tree {
             let a = self.compute_child_layout(child_node_id, child_inputs);
             */
 
-            let layout = compute_leaf_layout(
+            let mut layout = compute_leaf_layout(
                 inputs,
                 &adjusted_style,
                 resolve_calc,
@@ -1917,21 +1976,36 @@ impl Tree {
                 },
             );
 
+            let (padding, border) = {
+                let nodes = self.nodes();
+                let style = nodes[child_id].style();
+                (
+                    style
+                        .get_padding()
+                        .resolve_or_zero(inputs.parent_size, resolve_calc),
+                    style
+                        .border()
+                        .resolve_or_zero(inputs.parent_size, resolve_calc),
+                )
+            };
             if let Some(child) = self.nodes_mut().get_mut(child_id) {
-                let padding = child
-                    .style()
-                    .get_padding()
-                    .resolve_or_zero(inputs.parent_size, resolve_calc);
-                let border = child
-                    .style()
-                    .border()
-                    .resolve_or_zero(inputs.parent_size, resolve_calc);
-
                 child.unrounded_layout.location = Point::zero();
                 child.unrounded_layout.size = layout.size;
                 child.unrounded_layout.scrollable_overflow_rect = layout.scrollable_overflow_rect;
                 child.unrounded_layout.padding = padding;
                 child.unrounded_layout.border = border;
+            }
+            self.collect_out_of_flow(
+                child_id,
+                &abs_grandchild_ids,
+                &grandchild_ids,
+                border,
+                padding + border,
+                inputs,
+                &mut layout,
+            );
+            if layout.oof_positioning_area.is_some() {
+                taffy::compute_oof_layout(self, child_node_id, &mut layout);
             }
 
             #[cfg(target_vendor = "apple")]
@@ -2150,7 +2224,9 @@ impl Tree {
         // margins).  Without this, block children in mixed-content containers
         // would shrink-to-fit like inline-blocks.
         let child_style = self.nodes()[child_id].style().clone();
-        let child_width_auto = child_style.width().is_auto();
+        // A table is as wide as its content needs.
+        let is_table = child_style.table_part() == crate::style::TABLE_PART_TABLE;
+        let child_width_auto = child_style.width().is_auto() && !is_table;
         let stretched_width = if child_width_auto {
             if let AvailableSpace::Definite(avail) = available_width {
                 let child_margin = child_style
@@ -2184,6 +2260,7 @@ impl Tree {
         };
 
         let mut layout = self.compute_child_layout(child_node_id, block_inputs);
+        self.keep_out_of_flow(child_id, inputs, &mut layout);
 
         // Debug: measured layout for block children (tests may inspect sizes)
         #[cfg(test)]
@@ -2192,7 +2269,7 @@ impl Tree {
         }
 
         if let AvailableSpace::Definite(value) = available_width {
-            if layout.size.width > value {
+            if layout.size.width > value && !is_table {
                 layout.size.width = value;
             }
             // Don't clamp content_size for scroll/auto/hidden overflow containers —
@@ -2286,170 +2363,92 @@ impl Tree {
     /// containing block. If both left and right (or top and bottom) are auto
     /// the element stays at its static position, the container's content-box
     /// origin.
-    fn layout_absolute_children(
+    /// Holds what a child laid out for its line leaves to an outer containing block.
+    fn keep_out_of_flow(&mut self, child_id: Id, inputs: LayoutInput, output: &mut LayoutOutput) {
+        if inputs.run_mode != RunMode::PerformLayout {
+            return;
+        }
+        let candidates = output.oof_candidates.take();
+        let mut inner = self.inner_mut();
+        if !candidates.is_empty() {
+            inner.inline_out_of_flow.insert(child_id, candidates);
+        } else if !inner.inline_out_of_flow.is_empty() {
+            inner.inline_out_of_flow.remove(child_id);
+        }
+    }
+
+    /// Hands the out-of-flow boxes met in `id`'s lines to taffy's positioning pass.
+    fn collect_out_of_flow(
         &mut self,
-        abs_children: &[Id],
-        container_size: Size<f32>,
+        id: Id,
+        absolute: &[Id],
+        in_flow: &[Id],
         border: taffy::Rect<f32>,
         pb: taffy::Rect<f32>,
-        parent_size: Size<Option<f32>>,
         inputs: LayoutInput,
+        output: &mut LayoutOutput,
     ) {
-        let cb_width = (container_size.width - border.left - border.right).max(0.0);
-        let cb_height = (container_size.height - border.top - border.bottom).max(0.0);
-
-        for &child_id in abs_children {
-            let child_style = self.nodes()[child_id].style().clone();
-            let child_node_id = NodeId::from(child_id);
-
-            // Resolve child's own size constraints
-            let child_min_size = child_style.min_size().maybe_resolve(
-                Size {
-                    width: Some(cb_width),
-                    height: Some(cb_height),
-                },
-                resolve_calc,
-            );
-            let child_max_size = child_style.max_size().maybe_resolve(
-                Size {
-                    width: Some(cb_width),
-                    height: Some(cb_height),
-                },
-                resolve_calc,
-            );
-            // clamp specified size to min/max before use
-            let child_size = child_style
-                .size()
-                .maybe_resolve(
-                    Size {
-                        width: Some(cb_width),
-                        height: Some(cb_height),
-                    },
-                    resolve_calc,
-                )
-                .maybe_clamp(child_min_size, child_max_size);
-            let child_margin = child_style
-                .get_margin_em(self.inner().margin_em_basis(child_id))
-                .resolve_or_zero(
-                Size {
-                    width: Some(cb_width),
-                    height: Some(cb_height),
-                },
-                resolve_calc,
-            );
-
-            let inset = child_style.get_inset();
-            let inset_left = inset.left.maybe_resolve(Some(cb_width), resolve_calc);
-            let inset_right = inset.right.maybe_resolve(Some(cb_width), resolve_calc);
-            let inset_top = inset.top.maybe_resolve(Some(cb_height), resolve_calc);
-            let inset_bottom = inset.bottom.maybe_resolve(Some(cb_height), resolve_calc);
-
-            // Determine known width: if left+right are both specified
-            // and width is auto, shrink to fit. Otherwise use explicit width.
-            let known_width = child_size
-                .width
-                .or_else(|| match (inset_left, inset_right) {
-                    (Some(l), Some(r)) => {
-                        Some((cb_width - l - r - child_margin.left - child_margin.right).max(0.0))
-                    }
-                    _ => None,
-                });
-
-            let known_height = child_size
-                .height
-                .or_else(|| match (inset_top, inset_bottom) {
-                    (Some(t), Some(b)) => {
-                        Some((cb_height - t - b - child_margin.top - child_margin.bottom).max(0.0))
-                    }
-                    _ => None,
-                });
-
-            // re-clamp: the inset-derived shrink-to-fit fallback too
-            let Size {
-                width: known_width,
-                height: known_height,
-            } = Size {
-                width: known_width,
-                height: known_height,
-            }
-            .maybe_clamp(child_min_size, child_max_size);
-
-            // available_space should be MaxContent when the axis isn't
-            // resolved, so percentage tracks re-resolve against real content
-            // size instead of this placeholder container size.
-            let child_inputs = LayoutInput {
-                known_dimensions: Size {
-                    width: known_width,
-                    height: known_height,
-                },
-                parent_size: Size {
-                    width: Some(cb_width),
-                    height: Some(cb_height),
-                },
-                available_space: Size {
-                    width: known_width.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
-                    height: known_height
-                        .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
-                },
-                ..inputs
-            };
-
-            let child_layout = self.compute_child_layout(child_node_id, child_inputs);
-            let child_w = child_layout.size.width;
-            let child_h = child_layout.size.height;
-
-            // Resolve x position
-            let x = if let Some(l) = inset_left {
-                border.left + l + child_margin.left
-            } else if let Some(r) = inset_right {
-                container_size.width - border.right - r - child_margin.right - child_w
-            } else {
-                // Static position: place at content-box origin
-                pb.left + child_margin.left
-            };
-
-            // Resolve y position
-            let y = if let Some(t) = inset_top {
-                border.top + t + child_margin.top
-            } else if let Some(b) = inset_bottom {
-                container_size.height - border.bottom - b - child_margin.bottom - child_h
-            } else {
-                pb.top + child_margin.top
-            };
-
-            if let Some(node) = self.nodes_mut().get_mut(child_id) {
-                node.unrounded_layout.location = Point { x, y };
-                node.unrounded_layout.size = child_layout.size;
-                node.unrounded_layout.scrollable_overflow_rect =
-                    child_layout.scrollable_overflow_rect;
-                let child_padding = child_style
-                    .get_padding()
-                    .resolve_or_zero(parent_size, resolve_calc);
-                let child_border = child_style
-                    .border()
-                    .resolve_or_zero(parent_size, resolve_calc);
-                node.unrounded_layout.padding = child_padding;
-                node.unrounded_layout.border = child_border;
-            }
-
-            // Notify platform of computed size
-            #[cfg(target_vendor = "apple")]
-            if let Some(data) = self.node_data_mut().get_mut(child_id) {
-                if let Some(node) = data.apple_data.as_mut() {
-                    node.set_computed_size(child_w as f64, child_h as f64);
+        if inputs.run_mode != RunMode::PerformLayout {
+            return;
+        }
+        let size = output.size;
+        let mut candidates = taffy::OofCandidates::new();
+        for (order, &child_id) in absolute.iter().enumerate() {
+            let position = {
+                let nodes = self.nodes();
+                let style = nodes[child_id].style();
+                if style.get_display() == Display::None {
+                    continue;
                 }
-            }
-
-            #[cfg(test)]
-            crate::test_helpers::call_computed_size(child_id, child_w, child_h);
-
-            #[cfg(target_os = "android")]
-            if let Some(data) = self.node_data_mut().get_mut(child_id) {
-                if let Some(node) = data.android_data.as_mut() {
-                    node.set_computed_size(child_w, child_h);
-                }
+                style.get_position()
+            };
+            candidates.push(taffy::OofCandidate {
+                node: child_id.into(),
+                order: order as u32,
+                position,
+                static_position: Point {
+                    x: AxisStaticPosition::from_edge(pb.left, AxisStaticEdge::Start),
+                    y: AxisStaticPosition::from_edge(pb.top, AxisStaticEdge::Start),
+                },
+            });
+        }
+        if !self.inner().inline_out_of_flow.is_empty() {
+            for &child_id in in_flow {
+                let Some(mut kept) = self.inner_mut().inline_out_of_flow.remove(child_id) else {
+                    continue;
+                };
+                // Text drawn as part of this one has no place of its own.
+                let offset = if self.is_pure_inline(child_id) {
+                    Point {
+                        x: pb.left,
+                        y: pb.top,
+                    }
+                } else {
+                    self.nodes()[child_id].unrounded_layout.location
+                };
+                kept.translate(offset);
+                candidates.append(&mut kept);
             }
         }
+        let laid_out_before = self
+            .inner()
+            .hoisted_children
+            .get(id)
+            .is_some_and(|hoisted| !hoisted.is_empty());
+        if candidates.is_empty() && !laid_out_before {
+            return;
+        }
+        output.oof_candidates = candidates;
+        output.oof_positioning_area = Some(taffy::OofPositioningArea {
+            size: Size {
+                width: (size.width - border.left - border.right).max(0.0),
+                height: (size.height - border.top - border.bottom).max(0.0),
+            },
+            offset: Point {
+                x: border.left,
+                y: border.top,
+            },
+        });
     }
 
     pub fn compute_inline_or_mixed_layout(
@@ -2466,7 +2465,7 @@ impl Tree {
             inputs
         };
         let mut child_ids: ScratchVec<Id> = ScratchVec::take();
-        if let Some(children) = self.inner().children.get(id) {
+        if let Some(children) = self.inner().boxes(id) {
             child_ids.extend_from_slice(children);
         }
 
@@ -2754,7 +2753,7 @@ impl Tree {
                                 self.measure_inline_child(cur, child_inputs);
                             }
                         }
-                        if let Some(children) = self.inner().children.get(cur) {
+                        if let Some(children) = self.inner().boxes(cur) {
                             for &gc in children.iter() {
                                 stack.push(gc);
                             }
@@ -2905,6 +2904,7 @@ impl Tree {
                         }
                     }
                 }
+                self.leave_captions_out(placements.iter().map(|p| p.0));
             } else {
                 drop(segments);
                 drop(nd);
@@ -2965,17 +2965,15 @@ impl Tree {
                 }
             }
 
-            // Lay out absolutely-positioned children after the IFC pass
-            if !abs_child_ids.is_empty() {
-                self.layout_absolute_children(
-                    &abs_child_ids,
-                    ret.size,
-                    border,
-                    pb,
-                    parent_size,
-                    inputs,
-                );
-            }
+            self.collect_out_of_flow(
+                id,
+                &abs_child_ids,
+                &flow_child_ids,
+                border,
+                pb,
+                inputs,
+                &mut ret,
+            );
 
             return ret;
         }
@@ -2988,7 +2986,7 @@ impl Tree {
         };
 
         if flow_child_ids.is_empty() && !has_segments {
-            let leaf_output = if has_measure {
+            let mut leaf_output = if has_measure {
                 let measure = self.node_data().get(id).unwrap().copy_measure();
                 // A replaced box (an image) is measured knowing its own definite width or height,
                 // so it can keep its ratio; taffy only passes the parent's.
@@ -3010,16 +3008,15 @@ impl Tree {
             } else {
                 compute_leaf_layout(inputs, &style, resolve_calc, |_, _| Size::ZERO)
             };
-            if !abs_child_ids.is_empty() {
-                self.layout_absolute_children(
-                    &abs_child_ids,
-                    leaf_output.size,
-                    border,
-                    pb,
-                    parent_size,
-                    inputs,
-                );
-            }
+            self.collect_out_of_flow(
+                id,
+                &abs_child_ids,
+                &flow_child_ids,
+                border,
+                pb,
+                inputs,
+                &mut leaf_output,
+            );
             return leaf_output;
         }
 
@@ -3224,6 +3221,7 @@ impl Tree {
                 }
             }
         }
+        self.leave_captions_out(placements.iter().map(|p| p.0));
 
         // For scroll/overflow containers, ensure content_size reflects the true
         // content extent from IFC, not the clamped layout size. This is critical
@@ -3288,17 +3286,15 @@ impl Tree {
             }
         }
 
-        // Lay out absolutely-positioned children after the IFC pass
-        if !abs_child_ids.is_empty() {
-            self.layout_absolute_children(
-                &abs_child_ids,
-                output.size,
-                border,
-                pb,
-                parent_size,
-                inputs,
-            );
-        }
+        self.collect_out_of_flow(
+            id,
+            &abs_child_ids,
+            &flow_child_ids,
+            border,
+            pb,
+            inputs,
+            &mut output,
+        );
 
         output
     }

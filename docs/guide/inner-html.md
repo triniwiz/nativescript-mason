@@ -31,6 +31,7 @@ On iOS and Android the markup is parsed by the native view. Assign `innerHTML` o
 | Text | `p`, `h1` to `h6`, `blockquote`, `pre`, `code` |
 | Inline text | `span`, `b`, `strong`, `em`, `i`, `a`, `small`, `mark`, `sub`, `sup`, `u`, `s`, `strike`, `del`, `ins`, `abbr`, `cite`, `q`, `dfn`, `kbd`, `samp`, `var`, `time`, `label`, `output`, `bdi`, `bdo`, `data`, `big`, `tt`, `ruby`, `wbr` |
 | Lists | `ul`, `ol`, `li` (with bullets and numbers) |
+| Tables | `table`, `caption`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, `col`, `colgroup` (with `colspan`, `rowspan` and `span`) |
 | Disclosure | `details` (including the `open` attribute), `summary` |
 | Media and controls | `img`, `br`, `input`, `textarea`, `button`, `scroll` |
 

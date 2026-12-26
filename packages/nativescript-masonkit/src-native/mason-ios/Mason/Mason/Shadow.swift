@@ -18,6 +18,15 @@ struct TextShadow {
   let blurRadius: CGFloat
   let color: UIColor
 
+  /// The offset Core Graphics takes: its y axis is the screen's, up in AppKit and down in UIKit.
+  var cgOffset: CGSize {
+#if canImport(UIKit)
+    return CGSize(width: offsetX, height: offsetY)
+#else
+    return CGSize(width: offsetX, height: -offsetY)
+#endif
+  }
+
   /// How far `shadows` reach past the glyphs on each side, blur included.
   static func outsets(_ shadows: [TextShadow]) -> UIEdgeInsets {
     var out = UIEdgeInsets.zero
@@ -36,7 +45,7 @@ struct TextShadow {
   static func paint(_ shadows: [TextShadow], in context: CGContext, _ draw: () -> Void) {
     for s in shadows.reversed() {
       context.saveGState()
-      context.setShadow(offset: CGSize(width: s.offsetX, height: -s.offsetY), blur: s.blurRadius, color: s.color.cgColor)
+      context.setShadow(offset: s.cgOffset, blur: s.blurRadius, color: s.color.cgColor)
       draw()
       context.restoreGState()
     }
@@ -125,7 +134,7 @@ enum ShadowParser {
     decode(style: style, value: value, text: true) { length, _, color in
       typealias S = ShadowBuffer.Shadow
       return TextShadow(offsetX: length(S.X_UNIT, S.X), offsetY: length(S.Y_UNIT, S.Y),
-                        blurRadius: length(S.BLUR_UNIT, S.BLUR) * 0.1, color: color.adjustedAlpha(1.15))
+                        blurRadius: length(S.BLUR_UNIT, S.BLUR), color: color)
     }
   }
 

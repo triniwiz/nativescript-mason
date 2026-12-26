@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.text.Editable
-import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.AttributeSet
@@ -19,6 +18,7 @@ import org.nativescript.mason.masonkit.events.EventOptions
 import org.nativescript.mason.masonkit.input.TextInput
 import org.nativescript.mason.masonkit.input.TextInputOwner
 import kotlin.math.max
+import org.nativescript.mason.masonkit.enums.Direction
 
 @SuppressLint("AppCompatCustomView")
 class TextArea @JvmOverloads constructor(
@@ -33,6 +33,11 @@ class TextArea @JvmOverloads constructor(
 
   override lateinit var node: Node
     private set
+
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
 
   /**
    * Guards requestLayout() propagation: EditText calls it internally for cursor
@@ -85,24 +90,15 @@ class TextArea @JvmOverloads constructor(
 
   var name: String = ""
 
-  var maxLength: Int = -1
-    set(value) {
-      field = value
-      filters = if (value > -1) {
-        arrayOf(InputFilter.LengthFilter(value), beforeFilter)
-      } else {
-        arrayOf(beforeFilter)
-      }
-    }
-
   var value: String
     get() = text?.toString().orEmpty()
     set(value) {
       if (text?.toString() == value) {
         return
       }
-      setText(value, BufferType.EDITABLE)
+      setTextFromCode(value, BufferType.EDITABLE)
       setSelection(text?.length ?: 0)
+      markCommitted()
       // The TextWatcher.afterTextChanged will handle node.dirty() + requestLayout()
     }
 
@@ -202,7 +198,7 @@ class TextArea @JvmOverloads constructor(
       style.background = "#FFFFFF"
       style.border = "1 solid #767676"
       style.borderRadius = "4"
-      style.textAlign = TextAlign.Left
+      style.textAlign = TextAlign.Start
       style.syncFontMetrics()
     }
 
@@ -312,6 +308,21 @@ class TextArea @JvmOverloads constructor(
     return MeasureOutput.make(width, height)
   }
 
+  override fun setEnabled(enabled: Boolean) {
+    super.setEnabled(enabled)
+    if (!::node.isInitialized || node.isDisabledControl == !enabled) return
+    node.isDisabledControl = !enabled
+    onChange(StateKeys.FONT_COLOR.low, StateKeys.FONT_COLOR.high)
+  }
+
+  private var syncedDirection = Direction.Inherit
+
+  override fun syncDirection() {
+    if (syncedDirection == style.resolvedDirection) return
+    syncedDirection = style.resolvedDirection
+    onChange(StateKeys.DIRECTION.low, StateKeys.DIRECTION.high)
+  }
+
   override fun onChange(low: Long, high: Long) {
     val fontColor = StateKeys.hasFlag(low, high, StateKeys.FONT_COLOR)
     val fontSize = StateKeys.hasFlag(low, high, StateKeys.FONT_SIZE)
@@ -319,7 +330,8 @@ class TextArea @JvmOverloads constructor(
       StateKeys.hasFlag(low, high, StateKeys.FONT_WEIGHT) ||
         StateKeys.hasFlag(low, high, StateKeys.FONT_STYLE) ||
         StateKeys.hasFlag(low, high, StateKeys.FONT_FAMILY)
-    val textAlign = StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN)
+    val textAlign = StateKeys.hasFlag(low, high, StateKeys.TEXT_ALIGN) ||
+      StateKeys.hasFlag(low, high, StateKeys.DIRECTION)
 
     if (fontColor) {
       cursorPaint.color = style.resolvedColor
@@ -337,7 +349,8 @@ class TextArea @JvmOverloads constructor(
     }
 
     if (textAlign) {
-      gravity = resolveGravity(style.resolvedTextAlign)
+      baseDirection = style.controlTextDirection
+      gravity = Gravity.TOP or style.controlGravity
     }
 
     if (fontSize || font || textAlign) {
@@ -364,14 +377,5 @@ class TextArea @JvmOverloads constructor(
     node.mason.dispatch(event)
 
     return !event.defaultPrevented
-  }
-
-  private fun resolveGravity(value: TextAlign): Int {
-    val horizontal = when (value) {
-      TextAlign.Right, TextAlign.End -> Gravity.END
-      TextAlign.Center -> Gravity.CENTER_HORIZONTAL
-      else -> Gravity.START
-    }
-    return Gravity.TOP or horizontal
   }
 }

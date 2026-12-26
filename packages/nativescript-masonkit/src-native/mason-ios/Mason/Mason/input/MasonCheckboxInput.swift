@@ -109,6 +109,10 @@ class MasonCheckboxInput: MasonControlBase {
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    toggleFromUser()
+  }
+
+  func toggleFromUser() {
     guard let owner = owner else {
             isChecked.toggle()
             return

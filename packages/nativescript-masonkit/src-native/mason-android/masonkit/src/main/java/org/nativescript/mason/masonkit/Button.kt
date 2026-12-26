@@ -6,6 +6,8 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import org.nativescript.fontmanager.FontFace
+import org.nativescript.fontmanager.FontStyle
+import org.nativescript.fontmanager.FontWeight
 import org.nativescript.mason.masonkit.enums.BoxSizing
 import org.nativescript.mason.masonkit.enums.Display
 import org.nativescript.mason.masonkit.enums.TextAlign
@@ -58,7 +60,6 @@ class Button @JvmOverloads constructor(
 
   private fun setupButton(mason: Mason) {
     setup(mason)
-    val x = 6f
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       defaultFocusHighlightEnabled = false
     }
@@ -66,18 +67,16 @@ class Button @JvmOverloads constructor(
     isFocusable = true
     // Preflight (Tailwind-style) drops the UA border, background, padding and font size.
     val preflight = mason.preflight
+    node.isButton = !preflight
     configure { style ->
       style.display = Display.InlineBlock
       style.boxSizing = BoxSizing.BorderBox
       if (!preflight) {
-        style.padding = Rect(
-          LengthPercentage.Points(1f),
-          LengthPercentage.Points(x),
-          LengthPercentage.Points(1f),
-          LengthPercentage.Points(x),
-        )
+        style.paddingCss = "1 6"
         style.fontSize = Constants.DEFAULT_FONT_SIZE
-        style.background = "#F0F0F0"
+        style.fontWeight = FontWeight.Normal
+        style.fontStyle = FontStyle.Normal
+        style.background = "#efefef"
         style.border = "1 solid #767676"
         style.borderRadius = "4"
       }
@@ -92,7 +91,7 @@ class Button @JvmOverloads constructor(
         Event(
           type = "click",
         ).apply {
-          target = this@Button
+          target = HitTesting.clickTarget(this@Button)
         }
       )
     }
@@ -172,6 +171,14 @@ class Button @JvmOverloads constructor(
 
       invalidate()
     }
+  }
+
+  override fun setEnabled(enabled: Boolean) {
+    super.setEnabled(enabled)
+    if (node.isDisabledControl == !enabled) return
+    node.isDisabledControl = !enabled
+    onChange(StateKeys.FONT_COLOR.low, StateKeys.FONT_COLOR.high)
+    invalidate()
   }
 
   override fun onHoverEvent(event: MotionEvent): Boolean {

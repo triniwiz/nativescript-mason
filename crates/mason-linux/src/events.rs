@@ -120,6 +120,7 @@ impl Event {
 pub struct Listeners {
     pub list: Vec<(String, i32)>,
     controllers: Vec<(String, gtk::EventController)>,
+    carried: Vec<gtk::EventController>,
 }
 
 impl Listeners {
@@ -141,7 +142,8 @@ pub(crate) fn parent(el: &Element) -> Option<Element> {
         .and_then(|s| s.host.upgrade())
         .or_else(|| {
             let host = Element::mason_parent(el.upcast_ref())?;
-            crate::text::holder(&host, el.upcast_ref()).or(Some(host))
+            let placed = crate::positioning::placed(el.upcast_ref());
+            crate::text::holder(&host, &placed).or(Some(host))
         })
 }
 
@@ -222,7 +224,7 @@ pub(crate) fn element_at(widget: &gtk::Widget, x: f64, y: f64) -> Option<Element
             target = crate::text::hit_text(&target, p.x() as f64, p.y() as f64);
         }
     }
-    while target.pointer_events() == 1 || target.is_anonymous() {
+    while target.pointer_events() == 1 || target.is_contents() || target.is_anonymous() {
         target = parent(&target)?;
     }
     Some(target)
@@ -307,8 +309,7 @@ fn controller_group(kind: &str) -> Option<&'static str> {
     }
 }
 
-fn install(listener: &Element, group: &str) -> gtk::EventController {
-    let host = anchor(listener);
+fn install(listener: &Element, group: &str, host: &Element) -> gtk::EventController {
     let weak_host = host.downgrade();
     let weak = listener.downgrade();
     let controller: gtk::EventController = match group {
@@ -562,17 +563,36 @@ pub fn add_listener(el: &Element, kind: &str) -> i32 {
         group.is_some_and(|g| !el.listeners().controllers.iter().any(|(k, _)| k == g));
     el.listeners().list.push((kind.to_string(), id));
     if let (true, Some(group)) = (needs_controller, group) {
-        let controllers = if group == "pointer" {
-            crate::pointer::install(&anchor(el))
-        } else {
-            vec![install(el, group)]
-        };
-        let mut listeners = el.listeners();
-        for controller in controllers {
-            listeners.controllers.push((group.to_string(), controller));
-        }
+        let controllers = install_group(el, group, &anchor(el));
+        el.listeners().controllers.extend(controllers);
+        crate::positioning::listeners_changed(el);
     }
     id
+}
+
+fn install_group(listener: &Element, group: &str, host: &Element) -> Vec<(String, gtk::EventController)> {
+    let controllers = if group == "pointer" {
+        crate::pointer::install(host)
+    } else {
+        vec![install(listener, group, host)]
+    };
+    controllers.into_iter().map(|c| (group.to_string(), c)).collect()
+}
+
+/// Puts the listeners of the elements a fixed box is written in on it: GTK passes its events on to
+/// the element it is drawn in instead.
+pub fn carry(el: &Element, around: &[Element]) {
+    let old = std::mem::take(&mut el.listeners().carried);
+    old.iter().for_each(|c| el.remove_controller(c));
+    let mut carried = Vec::new();
+    for listener in around {
+        let mut groups: Vec<String> = listener.listeners().controllers.iter().map(|(g, _)| g.clone()).collect();
+        groups.dedup();
+        for group in groups {
+            carried.extend(install_group(listener, &group, el).into_iter().map(|(_, c)| c));
+        }
+    }
+    el.listeners().carried = carried;
 }
 
 pub fn remove_listener(el: &Element, kind: &str, id: i32) -> bool {

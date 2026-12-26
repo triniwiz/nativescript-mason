@@ -45,6 +45,10 @@ interface Target {
  * the ones that don't.
  */
 export abstract class DesktopList extends ListBase {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   [style_];
   private _cells = new Map<CoreView, Row>();
   private _rows = new Map<number, Row>();

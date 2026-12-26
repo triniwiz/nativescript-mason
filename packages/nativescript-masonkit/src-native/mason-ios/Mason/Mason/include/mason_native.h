@@ -261,6 +261,11 @@ bool mason_css_apply_style(uint8_t property,
                            uintptr_t len);
 
 /**
+ * A calc slot's value and `*_CALC_LENGTH` against `basis`.
+ */
+float mason_css_resolve_calc(float value, float length, float basis);
+
+/**
  * A CSS color: 1 with its ARGB in `out_argb`, 2 for `currentColor`, 0 when invalid.
  */
 uint8_t mason_css_parse_color(const char *value, uint32_t *out_argb);
@@ -283,6 +288,17 @@ char *mason_css_apply_declarations(const char *block,
                                    uint64_t *out_state);
 
 void mason_background_buffer_release(struct CMasonBuffer *buffer);
+
+/**
+ * DOM `KeyboardEvent.code` of a PC scan code, a static string.
+ */
+const char *mason_key_code_name(uint32_t scan, bool extended);
+
+/**
+ * The text of a numbered list marker, null for the types drawn as a shape. Freed with
+ * `mason_util_destroy_string`.
+ */
+char *mason_list_marker_text(uint8_t kind, int32_t index);
 
 void mason_node_set_segments(CMason *mason,
                              CMasonNode *node,
@@ -387,6 +403,11 @@ uint8_t mason_node_get_text_spacing_trim(CMason *mason, CMasonNode *node);
 
 uint8_t mason_node_get_white_space(CMason *mason, CMasonNode *node);
 
+/**
+ * 1 when the box's content starts at its right and scrolls to the left.
+ */
+uint8_t mason_node_scrolls_from_right(CMason *mason, CMasonNode *node);
+
 uint8_t mason_node_get_direction(CMason *mason, CMasonNode *node);
 
 void mason_node_get_unrounded_size(CMason *mason, CMasonNode *node, float *width, float *height);
@@ -399,9 +420,14 @@ void *mason_node_get_float_rects(CMason *mason, CMasonNode *node, void *(*callba
 struct CMasonBuffer *mason_node_get_float_rects_buffer(CMason *mason, CMasonNode *node);
 
 /**
- * Writes up to `capacity` floats of the container's float exclusions
- * (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
- * into `out` and returns how many there are in total.
+ * Marks a node as a line of its parent's inline content, for one not created anonymous.
+ */
+void mason_node_set_anonymous(CMason *mason, CMasonNode *node, bool value);
+
+/**
+ * Writes up to `capacity` values of the floats beside the text `node` into `out` and returns
+ * how many there are in total: `[left, top, width, height, side]` margin boxes in its content
+ * box, side 1 for left and 2 for right.
  */
 uintptr_t mason_node_get_float_exclusions(CMason *mason,
                                           CMasonNode *node,
@@ -565,6 +591,122 @@ void mason_node_remove_context(CMason *mason, CMasonNode *node);
 #endif
 
 void mason_node_set_apple_node(CMason *mason, CMasonNode *node, void *apple_node);
+
+/**
+ * Where the scroll container `node` comes to rest for a scroll from `from` to `to`, written to
+ * `out` (x, y). False when it doesn't snap. `directional` is a fling or a relative scroll; `port`
+ * is the scrollport's width and height when another view scrolls the container, else null.
+ */
+bool mason_node_snap_scroll(CMason *mason,
+                            CMasonNode *node,
+                            float from_x,
+                            float from_y,
+                            float to_x,
+                            float to_y,
+                            float max_x,
+                            float max_y,
+                            bool directional,
+                            const float *port,
+                            float *out);
+
+/**
+ * The offset of the scroll container `node` after a layout: what it snapped to stays snapped.
+ */
+bool mason_node_resnap_scroll(CMason *mason,
+                              CMasonNode *node,
+                              float x,
+                              float y,
+                              float max_x,
+                              float max_y,
+                              const float *port,
+                              float *out);
+
+/**
+ * An inline element's margins (top, right, bottom, left) in px, percentages against `basis`.
+ */
+void mason_node_inline_margins(CMason *mason, CMasonNode *node, float basis, float *out);
+
+/**
+ * Where a row, row group or column of a table with space between its cells paints its background:
+ * `x, y, width, height` in its box for each of up to `capacity` cells. Returns how many there are,
+ * -1 when it paints all of its box.
+ */
+int32_t mason_node_table_backdrop(CMason *mason, CMasonNode *node, float *out, uintptr_t capacity);
+
+/**
+ * How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
+ * without the scrolling, once that is scrolled to the offset. `port` as for snapping.
+ */
+bool mason_node_sticky_shift(CMason *mason,
+                             CMasonNode *node,
+                             CMasonNode *scroller,
+                             float x,
+                             float y,
+                             float offset_x,
+                             float offset_y,
+                             const float *port,
+                             float *out);
+
+/**
+ * Keeps the node's `transform` for `mason_node_placed_in_3d`. Lengths are in units of `scale` layout
+ * pixels. Returns whether it is a 3D one.
+ */
+bool mason_node_set_transform(CMason *mason,
+                              CMasonNode *node,
+                              const char *value,
+                              float em,
+                              float rem,
+                              float viewport_width,
+                              float viewport_height,
+                              float scale);
+
+/**
+ * How the node is drawn when it or what is around it is in 3D, else false. `out` takes 11 values:
+ * flags (1 replaces its 2D transform, 2 hidden, 4 has a depth), the depth, and a row-major 3x3
+ * matrix about its top left corner.
+ */
+bool mason_node_placed_in_3d(CMason *mason, CMasonNode *node, float *out);
+
+/**
+ * Whether the node's children can move while its own layout stays the same and nothing in it is dirty.
+ */
+bool mason_node_moves_children(CMason *mason,
+                               CMasonNode *node);
+
+/**
+ * `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
+ */
+void mason_node_scroll_edges(CMason *mason,
+                             CMasonNode *node,
+                             bool margin,
+                             const float *port,
+                             float *out);
+
+uint8_t mason_runs_flow(const uint8_t *style, uintptr_t len);
+
+bool mason_runs_joins_text(const uint8_t *style, uintptr_t len);
+
+/**
+ * Bit 0: only consecutive text shares a line box. Bit 1: child elements are boxes (flex, grid, table).
+ */
+uint8_t mason_runs_layout(const uint8_t *style,
+                          uintptr_t len);
+
+/**
+ * Writes the anonymous text each of `count` children goes in to `groups`, -1 for one laid out as it is.
+ */
+void mason_runs_plan(bool items,
+                     const uint8_t *flows,
+                     uintptr_t count,
+                     int32_t *groups);
+
+bool mason_runs_blockify(uint8_t *style, uintptr_t len);
+
+bool mason_runs_unblockify(uint8_t *style, uintptr_t len);
+
+bool mason_runs_is_blockified(const uint8_t *style, uintptr_t len);
+
+bool mason_runs_copy_text_style(const uint8_t *from, uint8_t *to, uintptr_t len);
 
 void mason_style_update_non_buffer_data(CMason *mason,
                                         CMasonNode *node,

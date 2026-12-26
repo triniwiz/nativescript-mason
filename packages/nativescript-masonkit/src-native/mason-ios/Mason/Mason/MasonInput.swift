@@ -15,14 +15,71 @@ import CoreText
 // MARK: - Helpers
 #if canImport(UIKit)
 typealias MasonInputButton = UIButton
-typealias MasonColorWell = UIColorWell
+
+/// A colour well that opens Mason's own picker, which says when it closes.
+final class MasonColorWell: UIColorWell, UIColorPickerViewControllerDelegate {
+  internal weak var owner: MasonElement?
+  private var committed = MasonCommittedText()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    supportsAlpha = false
+    addTarget(self, action: #selector(open), for: .touchUpInside)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) not implemented") }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    super.hitTest(point, with: event) == nil ? nil : self
+  }
+
+  private var value: String { selectedColor?.toCSS().lowercased() ?? "#000000" }
+
+  @objc func open() {
+    guard isEnabled, let controller = parentViewController else { return }
+    committed.began(value)
+    let picker = UIColorPickerViewController()
+    picker.supportsAlpha = false
+    picker.selectedColor = selectedColor ?? .black
+    picker.delegate = self
+    picker.modalPresentationStyle = .popover
+    picker.popoverPresentationController?.sourceView = self
+    picker.popoverPresentationController?.sourceRect = bounds
+    controller.present(picker, animated: true)
+  }
+
+  func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+    let before = value
+    selectedColor = color
+    if value != before { raise("input") }
+  }
+
+  func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+    if committed.commit(value) { raise("change") }
+  }
+
+  private func raise(_ type: String) {
+    guard let owner else { return }
+    let event = MasonInputEvent(
+      type: type,
+      data: value,
+      inputType: "insertReplacementText",
+      options: MasonEventOptions(isComposing: true)
+    ).apply {
+      $0.bubbles = true
+      $0.cancelable = false
+    }
+    event.target = owner
+    owner.node.mason.dispatch(event, owner.node)
+  }
+}
 
 internal extension UITextField {
-  private struct AssociatedKeys { static var maxDigits = "maxDigits" }
+  private struct AssociatedKeys { static var maxDigits: UInt8 = 0 }
   
   var maxDigits: Int {
-    get { objc_getAssociatedObject(self, AssociatedKeys.maxDigits) as? Int ?? 1 }
-    set { objc_setAssociatedObject(self, AssociatedKeys.maxDigits, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    get { objc_getAssociatedObject(self, &AssociatedKeys.maxDigits) as? Int ?? 1 }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.maxDigits, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
   }
   
   func configure(maxDigits: Int, hint: String, width: CGFloat) {
@@ -73,27 +130,13 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     let font = state.contains(.fontWeight) || state.contains(.fontStyle) || state.contains(.fontFamily)
     switch self.type {
     case .Text, .Email, .Password, .Tel, .Url, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week:
-      if color || caretColorChanged || size || font || state.contains(.textAlign) || state.contains(.textShadow) {
+      if color || caretColorChanged || size || font || state.contains(.textAlign) || state.contains(.direction) || state.contains(.textShadow) {
         syncTextStyle()
       }
-    case .Button, .Reset:
+    case .Checkbox, .Date, .Radio, .Range, .Color, .File, .Hidden:
       break
-    case .Checkbox:
-      break
-    case .Date:
-      break
-    case .Radio:
-      break
-    case .Range:
-      break
-    case .Color:
-      break
-    case .File:
-      break
-    case .Submit:
-      break
-    case .Hidden:
-      break
+    case .Button, .Submit, .Reset, .Select:
+      if color || size || font || state.contains(.textAlign) || state.contains(.direction) { syncTextStyle() }
     }
   }
   
@@ -208,8 +251,83 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
   internal lazy var colorInput: MasonColorWell = {
     let well = MasonColorWell()
     well.selectedColor = .black
+    well.owner = self
     return well
   }()
+
+  internal lazy var selectInput: MasonSelectInput = {
+    let select = MasonSelectInput()
+    select.owner = self
+    return select
+  }()
+
+  /// The lines of a `<select>`; see `SelectLine.parse`.
+  public var options: String {
+    get { selectInput.options }
+    set {
+      guard newValue != selectInput.options else { return }
+      selectInput.options = newValue
+      invalidateLayout()
+    }
+  }
+
+  /// The chosen option of a `<select>`, counted without group titles; -1 for none.
+  public var selectedIndex: Int {
+    get { selectInput.selectedIndex }
+    set { selectInput.selectedIndex = newValue }
+  }
+
+  /// The most UTF-16 units a user can enter; -1 for no limit.
+  public var maxLength: Int = -1 {
+    didSet { applyLimits() }
+  }
+
+  /// The text can be selected and copied but not edited.
+  public var readOnly: Bool = false {
+    didSet { applyLimits() }
+  }
+
+  private var dateLimits = ("", "")
+  private var rangeScale = RangeScale()
+
+  /// `min`, `max` and `step` as written.
+  public func setBounds(_ min: String, max: String, step: String) {
+    rangeScale = RangeScale(min: min, max: max, step: step)
+    dateLimits = (min, max)
+    applyLimits()
+  }
+
+  private func applyLimits() {
+    switch type {
+    case .Text, .Email, .Url, .Tel, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week:
+      textInput.maxLength = maxLength
+      if textInput.readOnly != readOnly { textInput.readOnly = readOnly }
+    case .Password:
+      passwordInput.maxLength = maxLength
+      if passwordInput.readOnly != readOnly { passwordInput.readOnly = readOnly }
+    case .Range:
+      rangeInput.scale = rangeScale
+    case .Date:
+      dateInput.readOnly = readOnly
+      dateInput.setLimits(min: dateLimits.0, max: dateLimits.1)
+    default:
+      break
+    }
+  }
+
+  /// Does what a tap on the control does: toggles it, or opens its picker or menu.
+  public func activateControl() {
+    guard !disabled else { return }
+    switch type {
+    case .Checkbox: checkboxInput.toggleFromUser()
+    case .Radio: radioInput.selectFromUser()
+    case .Color: colorInput.open()
+    case .File: fileInput.open()
+    case .Date: dateInput.showDatePicker()
+    case .Select: selectInput.open()
+    default: break
+    }
+  }
   
   public var multiple: Bool = false {
     didSet {
@@ -243,9 +361,13 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
 
   private func applyDisabled() {
     isUserInteractionEnabled = !disabled && type != .Hidden
+    node.isDisabledControl = disabled
+    let showsText = Self.uaKind(type) != .bare
     for subview in subviews {
       (subview as? UIControl)?.isEnabled = !disabled
+      subview.alpha = disabled && !showsText ? 0.4 : 1
     }
+    syncTextStyle()
 #if canImport(UIKit)
     if disabled {
       endEditing(true)
@@ -302,6 +424,9 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       checkboxInput.drawsControl = drawsNativeControl
     case .Radio:
       radioInput.drawsControl = drawsNativeControl
+    case .Select:
+      selectInput.drawsChevron = cssAppearance == .Auto
+      invalidateLayout()
     default:
       break
     }
@@ -415,6 +540,8 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         fileInput.labelText = newValue
       case .Hidden:
         hiddenValue = newValue
+      case .Select:
+        break
       }
     }
     get {
@@ -442,6 +569,8 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         return fileInput.labelText
       case .Hidden:
         return hiddenValue
+      case .Select:
+        return selectInput.selectedLabel
       }
     }
   }
@@ -452,7 +581,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     get {
       switch type {
       case .Range:
-        return Double(rangeInput.value)
+        return rangeInput.number
       case .Text, .Email, .Url, .Tel, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week:
         if let txt = textInput.text, let d = Double(txt) { return d }
         return Double.nan
@@ -474,7 +603,6 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       
       switch type {
       case .Range:
-        rangeInput.value = Float(newValue)
         value = String(newValue)
       case .Text, .Email, .Url, .Tel, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week, .Password:
         value = String(newValue)
@@ -562,7 +690,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         break
       case .Submit:
         break
-      case .Hidden:
+      case .Hidden, .Select:
         break
       }
     }
@@ -635,6 +763,21 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     return CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRange(location: 0,length: attString.length), nil, .init(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude), nil)
   }
   
+  /// Where the text sits in a content box `height` device pixels tall, which centers it. Controls
+  /// without text have no baseline and sit on their bottom edge.
+  private func baseline(inHeight height: CGFloat) -> CGFloat? {
+    switch type {
+    case .Checkbox, .Radio:
+      // The drawn box ends above the view's edge.
+      return drawsNativeControl ? height - 3 * CGFloat(NSCMason.scale) : nil
+    case .Range, .Color, .Hidden: return nil
+    default:
+      let font = style.textFont
+      let scale = CGFloat(NSCMason.scale)
+      return (height - font.lineHeight * scale) / 2 + font.ascender * scale
+    }
+  }
+
   init(mason doc: NSCMason, type: MasonInputType = .Text) {
     node = doc.createNode()
     mason = doc
@@ -644,6 +787,9 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     node.measureFunc = { [weak self] known, available in
       guard let self = self else { return .zero }
       if self.type == .Hidden { return .zero }
+      if available.width == TextEngine.baselineQuery, let known, let baseline = self.baseline(inHeight: known.height) {
+        return CGSize(width: baseline, height: TextEngine.baselineQuery)
+      }
       var size = CGSize(width: 300, height: 150)
       let ch = self.measureText("0")
       let scale = CGFloat(NSCMason.scale)
@@ -653,8 +799,8 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         size.height = ch.height * scale
       case .Button, .Submit, .Reset:
         let value = self.measureText(self.value)
-        size.width = min(value.width * scale, 64 * scale)
-        size.height = min(value.height * scale, 32 * scale)
+        size.width = ceil(value.width * scale)
+        size.height = (value.height > 0 ? value : ch).height * scale
         break
       case .Color:
         size.width = 32 * scale
@@ -677,6 +823,11 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
         let intrinsic = self.fileInput.intrinsicContentSize
         size.width = intrinsic.width * scale
         size.height = intrinsic.height * scale
+        break
+      case .Select:
+        let content = self.selectInput.contentSize
+        size.width = ceil(content.width * scale)
+        size.height = ceil(content.height * scale)
         break
       case .Hidden:
         return .zero
@@ -711,7 +862,8 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     if let value = attrs[.font], CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() {
       font = unsafeBitCast(value as CFTypeRef, to: UIFont.self)
     }
-    let alignment = (attrs[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural
+    let alignment = style.controlTextAlignment
+    let direction = style.writingDirection
     let color = UIColor.colorFromARGB(style.resolvedColor)
     let caret = UIColor.colorFromARGB(style.resolvedCaretColor)
     let placeholderColor = self.placeholderColor ?? .placeholderText
@@ -721,11 +873,14 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       passwordInput.textColor = color
       passwordInput.tintColor = caret
       passwordInput.textAlignment = alignment
-      var placeholderAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: placeholderColor]
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = alignment
+      paragraph.baseWritingDirection = direction
+      var placeholderAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: placeholderColor, .paragraphStyle: paragraph]
       if let font = font { placeholderAttrs[.font] = font }
 #if canImport(UIKit)
       // A UITextField takes a single shadow per character: the first, top-most CSS layer.
-      let shadow = style.textShadows.first?.nsShadow
+      let shadow = style.resolvedTextShadows.first?.nsShadow
       var textAttrs = passwordInput.defaultTextAttributes
       textAttrs[.shadow] = shadow
       passwordInput.defaultTextAttributes = textAttrs
@@ -737,14 +892,31 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
       textInput.textColor = color
       textInput.tintColor = caret
       textInput.textAlignment = alignment
+      textInput.writingDirection = direction
       textInput.placeholderLabel.textColor = placeholderColor
 #if canImport(UIKit)
-      textInput.textShadows = style.textShadows
+      textInput.textShadows = style.resolvedTextShadows
 #endif
+    case .Button, .Submit, .Reset:
+      value = value
+    case .Select:
+      selectInput.textAttributes = attrs
+      selectInput.textColor = color
     default:
       break
     }
   }
+
+  // The padding and the border belong to the control.
+  internal func controlTakes(_ hit: UIView?) -> UIView? {
+    hit === self ? subviews.last { !$0.isHidden } ?? hit : hit
+  }
+
+#if !canImport(UIKit)
+  public override func hitTest(_ point: NSPoint) -> NSView? {
+    controlTakes(super.hitTest(point))
+  }
+#endif
 
   public override func layoutSubviews() {
     super.layoutSubviews()
@@ -754,12 +926,13 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     let layout = node.computedLayout
     let scale = CGFloat(NSCMason.scale)
     func side(_ value: Float) -> CGFloat { value.isFinite ? max(0, CGFloat(value) / scale) : 0 }
-    let inputSize = bounds.inset(by: UIEdgeInsets(
+    let insets = UIEdgeInsets(
       top: side(layout.paddingTop) + side(layout.borderTop),
       left: side(layout.paddingLeft) + side(layout.borderLeft),
       bottom: side(layout.paddingBottom) + side(layout.borderBottom),
       right: side(layout.paddingRight) + side(layout.borderRight)
-    ))
+    )
+    let inputSize = bounds.inset(by: insets)
     switch type {
     case .Text, .Email, .Url, .Tel, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week:
       textInput.frame = inputSize
@@ -791,6 +964,10 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     case .Submit:
       submitInput.frame = inputSize
       break
+    case .Select:
+      selectInput.frame = bounds
+      selectInput.insets = insets
+      break
     case .Hidden:
       break
     default:
@@ -802,7 +979,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
 
   private static func uaKind(_ type: MasonInputType) -> UaKind {
     switch type {
-    case .Text, .Email, .Password, .Tel, .Url, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week: return .field
+    case .Text, .Email, .Password, .Tel, .Url, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week, .Select: return .field
     case .Button, .Submit, .Reset: return .button
     default: return .bare
     }
@@ -812,21 +989,25 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
   // control, so switching text to password keeps the author's padding and border.
   private func applyUaStyle(_ kind: UaKind) {
     let scale = NSCMason.scale
+    node.isButton = kind == .button
     configure { style in
       switch kind {
       case .field:
-        style.border = "1"
+        style.border = "1 solid #767676"
         style.borderRadius = "4"
+        style.background = ""
         style.padding = MasonRect(.Points(scale), .Points(scale * 2), .Points(scale), .Points(scale * 2))
-        style.textAlign = TextAlign.Left
+        style.textAlign = TextAlign.Start
       case .button:
-        style.border = "1"
+        style.border = "1 solid #767676"
         style.borderRadius = "4"
-        style.padding = MasonRect(.Points(1), .Points(6), .Points(1), .Points(6))
+        style.background = "#efefef"
+        style.padding = MasonRect(.Points(scale), .Points(scale * 6), .Points(scale), .Points(scale * 6))
         style.textAlign = TextAlign.Center
       case .bare:
         style.border = ""
         style.borderRadius = ""
+        style.background = ""
         style.padding = MasonRect(uniform: .Zero)
         style.textAlign = TextAlign.Auto
       }
@@ -922,6 +1103,10 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     case .File:
       addSubview(fileInput)
       break
+    case .Select:
+      addSubview(selectInput)
+      syncTextStyle()
+      break
     case .Hidden:
       if previous != .Hidden {
         displayBeforeHidden = previous == nil ? .InlineBlock : node.style.display
@@ -940,12 +1125,13 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     default:
       break
     }
+    applyLimits()
     if disabled { applyDisabled() }
   }
   
   private func setup(_ mason: NSCMason, _ type: MasonInputType){
     node.style.prepareMut()
-    node.style.setUInt32(StyleKeys.ITEM_IS_REPLACED, 1)
+    node.style.setUInt8(StyleKeys.ITEM_IS_REPLACED, 1)
     node.style.display = Display.InlineBlock
     self.type = type
     configureInput(type, previous: nil)

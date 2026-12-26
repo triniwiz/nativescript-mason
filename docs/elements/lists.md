@@ -28,9 +28,15 @@ Markers are drawn on iOS, Android, Windows and Linux, in the item's text colour 
 | `circle` | hollow circle |
 | `square` | filled square |
 | `decimal` | `1.` `2.` `3.` (default for `<ol>`) |
+| `decimal-leading-zero` | `01.` `02.` `03.` |
+| `lower-alpha`, `lower-latin` | `a.` `b.` `c.` |
+| `upper-alpha`, `upper-latin` | `A.` `B.` `C.` |
+| `lower-roman` | `i.` `ii.` `iii.` |
+| `upper-roman` | `I.` `II.` `III.` |
+| `lower-greek` | `α.` `β.` `γ.` |
 | `none` | no marker |
 
-Other CSS values (`upper-roman`, `lower-alpha`, a custom string, ...) are ignored and the previous type stays.
+Other CSS values (`georgian`, a custom string, ...) are ignored and the previous type stays.
 
 `list-style-type` is inherited, as in CSS. Set it on the list to style every item, or on one item to override it:
 

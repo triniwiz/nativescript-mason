@@ -54,6 +54,9 @@ import kotlin.math.abs
 
 val white_space = "\\s+".toRegex()
 
+// How wide text that doesn't wrap is laid out (TextEngine.buildStaticLayoutCached).
+private const val UNWRAPPED_WIDTH = 1_000_000
+
 // Paint and metrics for drawing upright glyphs in vertical text; draws run on the UI thread.
 private val uprightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 private val uprightGlyphMetrics = Paint.FontMetrics()
@@ -101,7 +104,7 @@ private val GLYPH_MASK_FILTER = PorterDuffColorFilter(Color.BLACK, PorterDuff.Mo
 open class TextView @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null, override: Boolean = false
 ) : ViewGroup(if (attrs == null) ThemelessContext.wrap(context) else context, attrs), Element, MeasureFunc,
-  TextContainer {
+  TextContainer, OrdersChildren {
 
   private val textPaint: TextPaint = ThemelessContext.textPaint(context)
 
@@ -128,7 +131,7 @@ open class TextView @JvmOverloads constructor(
     val lines = drawn.lines
     val contentWidth = width - paddingLeft - paddingRight
     val dx = paddingLeft + (containerAlignmentShift(lines, contentWidth)
-      ?: prepared.paragraph.unconstrainedAlignmentShift(lines.layoutWidth, contentWidth))
+      ?: prepared.paragraph.unconstrainedAlignmentShift(lines, drawn.lefts, contentWidth))
     val dy = paddingTop + verticalOffset(lines, height - paddingTop - paddingBottom)
     val text = prepared.text
     // Translate rather than add dx to lefts: an aligned nowrap line sits up to a million px right,
@@ -163,6 +166,11 @@ open class TextView @JvmOverloads constructor(
 
   override lateinit var node: Node
     internal set
+
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
 
 
   constructor(context: Context, mason: Mason) : this(context, null, true) {
@@ -271,6 +279,7 @@ open class TextView @JvmOverloads constructor(
     val ignoreBorder =
       (this.type == TextType.Blockquote && this.engine.shouldFlattenTextContainer(this))
     ViewUtils.onDraw(this, canvas, style, ignoreBorder) { c ->
+      if (selectionTo > selectionFrom) drawSelection(c)
       if (prepared != null) {
         if (drawPreparedLines(c, prepared)) {
           forgetDrawnLayout()
@@ -308,32 +317,39 @@ open class TextView @JvmOverloads constructor(
     c.drawText("", 0f, 0f, paint)
   }
 
-  private var itemOrder: IntArray? = null
+  private val paintOrder = PaintOrder(this)
 
-  private fun zIndexOf(child: View): Int = (child as? Element)?.node?.style?.let {
-    if (it.isValueInitialized) it.zIndex else 0
-  } ?: 0
-
-  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int =
-    itemOrder?.getOrNull(drawingPosition) ?: drawingPosition
-
-  private fun updateItemOrder() {
-    var ordered = false
-    for (i in 0 until childCount) if (zIndexOf(getChildAt(i)) != 0) ordered = true
-    itemOrder = if (ordered) (0 until childCount).sortedBy { zIndexOf(getChildAt(it)) }.toIntArray() else null
-    isChildrenDrawingOrderEnabled = ordered
+  override fun childOrderChanged() {
+    isChildrenDrawingOrderEnabled = paintOrder.update()
+    invalidate()
   }
+
+  override fun onViewAdded(child: android.view.View) {
+    super.onViewAdded(child)
+    if (paintOrder.affectedBy(child)) childOrderChanged()
+  }
+
+  override fun onViewRemoved(child: android.view.View) {
+    super.onViewRemoved(child)
+    if (paintOrder.isActive) childOrderChanged()
+  }
+
+  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int = paintOrder.childAt(drawingPosition)
+
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
 
   override fun dispatchDraw(canvas: Canvas) {
     if (!node.itemizesChildren) {
       super.dispatchDraw(canvas)
+      Outline.flush(style, canvas)
       return
     }
-    updateItemOrder()
     ViewUtils.drawChildrenOutsetShadows(this, canvas)
     canvas.withSave {
       Style.applyOverflowClip(style, this, node, width.toFloat(), height.toFloat(), includeBorderRadius = true)
       super.dispatchDraw(this)
+      Outline.flush(style, this)
     }
   }
 
@@ -376,7 +392,8 @@ open class TextView @JvmOverloads constructor(
     // runs instead of falling back to the platform's top-aligned TextView.
     val contentWidth = width - paddingLeft - paddingRight
     if (floatAwareStaticLayout == null &&
-      (cachedStaticLayout == null || (contentWidth > 0 && !cachedStaticLayoutFits(contentWidth)))
+      (cachedStaticLayout == null || (contentWidth > 0 &&
+        (!cachedStaticLayoutFits(contentWidth) || engine.wrapsNarrowerThanBox(cachedStaticLayout!!, contentWidth))))
     ) {
       engine.rebuildCachedStaticLayout(textPaint, contentWidth)
     }
@@ -400,16 +417,16 @@ open class TextView @JvmOverloads constructor(
     lines.lineCount, lines.height, contentH
   ) { lines.lineBaseline(0) + (lines.lineAscent(0) + lines.lineDescent(0)) / 2f }
 
-  // One line is centred in the content box; more start at its top unless the view centres them.
-  private inline fun verticalOffset(lineCount: Int, textHeight: Int, contentH: Int, glyphCenter: () -> Float): Float =
-    if (lineCount == 1 && contentH > 0) {
-      contentH / 2f - glyphCenter()
-    } else if (centersVertically && contentH > textHeight) {
-      (contentH - textHeight) / 2f
-    } else 0f
+  // Text starts at the top of its box, as on the web, unless its own flex or grid alignment
+  // moves it. A button centres its label. One line's glyphs are centred in its line box.
+  private inline fun verticalOffset(lineCount: Int, textHeight: Int, contentH: Int, glyphCenter: () -> Float): Float {
+    val free = (contentH - textHeight).coerceAtLeast(0)
+    val shift = if (free == 0) 0f else free * (if (centersVertically) 0.5f else verticalAlignmentFactor())
+    return if (lineCount == 1 && contentH > 0) minOf(contentH, textHeight) / 2f - glyphCenter() + shift else shift
+  }
 
-  /** The last line's baseline from the top of a [width] by [height] content box, where it is drawn. */
-  private fun baselineFromTop(width: Float, height: Float): Float {
+  /** The first or last line's baseline from the top of a [width] by [height] content box, where it is drawn. */
+  private fun baselineFromTop(width: Float, height: Float, first: Boolean): Float {
     if (engine.isVerticalWritingMode) return Float.NaN
     // Same rounding as the measure, so a width a float error under it reuses that layout.
     val contentWidth = ceilConstraint(width)
@@ -420,7 +437,7 @@ open class TextView @JvmOverloads constructor(
     }
     val layout = floatAwareStaticLayout ?: cachedStaticLayout
     if (layout == null || layout.lineCount == 0) return height - style.paint.fontMetricsInt.descent
-    return verticalOffset(layout, height.toInt()) + layout.getLineBaseline(layout.lineCount - 1)
+    return verticalOffset(layout, height.toInt()) + layout.getLineBaseline(if (first) 0 else layout.lineCount - 1)
   }
 
   private fun drawResolvedLayout(c: Canvas, layout: android.text.Layout, decorations: Boolean) {
@@ -443,6 +460,26 @@ open class TextView @JvmOverloads constructor(
   private fun unconstrainedAlignmentShift(layout: android.text.Layout, contentWidth: Int): Float {
     if (contentWidth <= 0 || layout.width <= contentWidth || layout.lineCount == 0) return 0f
     val slack = (layout.width - contentWidth).toFloat()
+    val indent = engine.textIndentPx(contentWidth.toFloat())
+    if (layout.width >= UNWRAPPED_WIDTH && layout.getLineMax(0) + indent > contentWidth) {
+      // A line that doesn't fit sticks out at its end side. Layout.drawText's line start, at whole pixels:
+      val rtl = layout.getParagraphDirection(0) < 0
+      val left = layout.getParagraphLeft(0)
+      val right = layout.getParagraphRight(0)
+      val margin = left + layout.width - right
+      val direction = if (rtl) -1 else 1
+      // A BoringLayout rounds its line's width up, but draws from the exact one.
+      val widest = if (layout !is android.text.BoringLayout) layout.getLineMax(0)
+      else android.text.Layout.getDesiredWidth(layout.text, 0, layout.getLineVisibleEnd(0), layout.paint)
+      val extent = (widest - margin).toInt() * direction
+      val start = when (layout.getParagraphAlignment(0)) {
+        android.text.Layout.Alignment.ALIGN_CENTER ->
+          ((right + left - (extent and 1.inv())) shr 1) + ((indent * direction) shr 1)
+        android.text.Layout.Alignment.ALIGN_OPPOSITE -> (if (rtl) left else right) - extent
+        else -> if (rtl) right - indent else left + indent
+      }
+      return ((if (rtl) contentWidth - margin - indent else margin + indent) - start).toFloat()
+    }
     return when {
       layout.getLineLeft(0) <= 0.5f -> 0f
       layout.getLineRight(0) >= layout.width - 0.5f -> -slack
@@ -483,11 +520,7 @@ open class TextView @JvmOverloads constructor(
       Display.Flex, Display.InlineFlex -> when (style.flexDirection) {
         FlexDirection.Row -> justifyFactor(style.justifyContent, reversed = false)
         FlexDirection.RowReverse -> justifyFactor(style.justifyContent, reversed = true)
-        else -> when (style.alignItems) {
-          AlignItems.Center -> 0.5f
-          AlignItems.End, AlignItems.FlexEnd -> 1f
-          else -> 0f
-        }
+        else -> alignFactor(style.alignItems)
       }
       Display.Grid, Display.InlineGrid, Display.GridLanes, Display.InlineGridLanes -> when (style.justifyItems) {
         JustifyItems.Center -> 0.5f
@@ -496,6 +529,26 @@ open class TextView @JvmOverloads constructor(
       }
       else -> 0f
     }
+  }
+
+  // The same, down the free height.
+  private fun verticalAlignmentFactor(): Float {
+    if (!style.isValueInitialized) return 0f
+    return when (style.display) {
+      Display.Flex, Display.InlineFlex -> when (style.flexDirection) {
+        FlexDirection.Column -> justifyFactor(style.justifyContent, reversed = false)
+        FlexDirection.ColumnReverse -> justifyFactor(style.justifyContent, reversed = true)
+        else -> alignFactor(style.alignItems)
+      }
+      Display.Grid, Display.InlineGrid, Display.GridLanes, Display.InlineGridLanes -> alignFactor(style.alignItems)
+      else -> 0f
+    }
+  }
+
+  private fun alignFactor(value: AlignItems): Float = when (value) {
+    AlignItems.Center -> 0.5f
+    AlignItems.End, AlignItems.FlexEnd -> 1f
+    else -> 0f
   }
 
   private fun justifyFactor(value: JustifyContent, reversed: Boolean): Float = when (value) {
@@ -604,6 +657,88 @@ open class TextView @JvmOverloads constructor(
       if (ly >= lineTop && ly < lineBottom) return PointF(lx, ly)
     }
     return null
+  }
+
+  /** Undoes [toLayoutPoint] for a box on one line of [layout]. */
+  private fun fromLayoutRect(layout: android.text.Layout, line: Int, box: RectF): RectF {
+    if (!engine.isVerticalWritingMode) return box.apply { offset(drawnDx, drawnDy) }
+    val top = box.left + paddingTop
+    val bottom = box.right + paddingTop
+    if (style.resolvedWritingMode.toInt() == 1) {
+      val right = width - paddingRight
+      return RectF(right - box.bottom, top, right - box.top, bottom)
+    }
+    val across = paddingLeft + layout.getLineTop(line) + layout.getLineBottom(line)
+    return RectF(across - box.bottom, top, across - box.top, bottom)
+  }
+
+  /** Where this view draws the text and boxes of [target], one box a line, in view coordinates. */
+  internal fun inlineRects(target: Node): List<RectF> {
+    val layout = resolveDrawnLayout() ?: return emptyList()
+    return engine.inlineRects(layout, target).map { (line, box) -> fromLayoutRect(layout, line, box) }
+  }
+
+  internal var selectionFrom = 0
+    private set
+  internal var selectionTo = 0
+    private set
+
+  internal fun setSelected(from: Int, to: Int): Boolean {
+    if (from == selectionFrom && to == selectionTo) return false
+    selectionFrom = from
+    selectionTo = to
+    invalidate()
+    return true
+  }
+
+  private fun selectionLayout(): android.text.Layout? {
+    if (node.itemizesChildren) return null
+    engine.applyTextIfNeeded()
+    return resolveDrawnLayout()
+  }
+
+  internal fun selectableText(): String = selectionLayout()?.text?.toString() ?: ""
+
+  /** Start, end and node of each element flattened into this text, outermost first. */
+  internal fun inlineRanges(): List<Triple<Int, Int, Node>> {
+    val text = selectionLayout()?.text as? android.text.Spanned ?: return emptyList()
+    return text.getSpans(0, text.length, TextEngine.NodeSpan::class.java)
+      .map { Triple(text.getSpanStart(it), text.getSpanEnd(it), it.node) }.sortedByDescending { it.second - it.first }
+  }
+
+  internal fun rangeRects(start: Int, end: Int): List<RectF> {
+    val layout = selectionLayout() ?: return emptyList()
+    return engine.rangeRects(layout, start, minOf(end, layout.text.length)).map { (line, box) -> fromLayoutRect(layout, line, box) }
+  }
+
+  /** The caret position nearest (x, y). */
+  internal fun offsetAt(x: Float, y: Float): Int {
+    val layout = selectionLayout() ?: return 0
+    val point = toLayoutPoint(x, y) ?: return 0
+    if (point.y < 0) return 0
+    if (point.y >= layout.height) return layout.text.length
+    return layout.getOffsetForHorizontal(layout.getLineForVertical(point.y.toInt()), point.x)
+  }
+
+  /** The caret at [offset]; a selection's [end] stays on the line it ends. */
+  internal fun caretBox(offset: Int, end: Boolean): RectF? {
+    val layout = selectionLayout() ?: return null
+    val at = offset.coerceIn(0, layout.text.length)
+    val line = layout.getLineForOffset(if (end && at > 0) at - 1 else at)
+    val x = if (end && at >= layout.getLineEnd(line)) {
+      if (layout.getParagraphDirection(line) == android.text.Layout.DIR_RIGHT_TO_LEFT) layout.getLineLeft(line) else layout.getLineRight(line)
+    } else layout.getPrimaryHorizontal(at)
+    return fromLayoutRect(layout, line, RectF(x, layout.getLineTop(line).toFloat(), x, layout.getLineBottom(line).toFloat()))
+  }
+
+  private fun drawSelection(c: Canvas) {
+    val paint = Paint().apply { color = TextSelection.highlightColor(context) }
+    for (part in TextSelection.parts(this)) for (box in rangeRects(part.first, part.last + 1)) c.drawRect(box, paint)
+  }
+
+  override fun onDetachedFromWindow() {
+    super.onDetachedFromWindow()
+    if (TextSelection.used) TextSelection.removed(this)
   }
 
   /** The inline element this view draws at (x, y), in view coordinates. */
@@ -833,8 +968,12 @@ open class TextView @JvmOverloads constructor(
   // The inline boxes in this text are its child views; the text only leaves room for them.
   private fun syncInlineBoxViews() {
     if (node.itemizesChildren) return
+    // The text that draws this one holds its boxes.
+    if (node.layoutParent?.textHost?.engine?.shouldFlattenTextContainer(this) == true) return
     val wanted = ArrayList<View>()
     engine.forEachInlineBox(currentText) { box, _ -> (box.view as? View)?.let { wanted.add(it) } }
+    // A fixed box already in its host stays there.
+    for (box in engine.outOfFlow) if (box.fixedOriginalParent == null) (box.view as? View)?.let { wanted.add(it) }
     if (wanted.isEmpty() && childCount == 0) return
     var changed = false
     for (i in childCount - 1 downTo 0) {
@@ -956,7 +1095,7 @@ open class TextView @JvmOverloads constructor(
     // A marker (list bullet, summary triangle) isn't part of the accessible name.
     val marker = engine.insideMarker
     if (marker.isNotEmpty() && text.startsWith(marker)) text = text.subSequence(marker.length, text.length)
-    return if (text.indexOf('\uFFFC') >= 0) text.toString().replace("\uFFFC", "") else text
+    return if (text.indexOf('\uFFFC') >= 0 || text.indexOf(Constants.MARGIN_SPACER) >= 0) Constants.plainText(text.toString()) else text
   }
 
   override fun getAccessibilityClassName(): CharSequence = "android.widget.TextView"
@@ -1212,7 +1351,7 @@ open class TextView @JvmOverloads constructor(
               Event(
                 type = "click",
               ).apply {
-                target = this@TextView
+                target = HitTesting.clickTarget(this@TextView)
               }
             )
           }
@@ -1480,7 +1619,7 @@ open class TextView @JvmOverloads constructor(
     availableWidth: Float, availableHeight: Float
   ): Long {
     if (availableWidth == MeasureOutput.BASELINE_QUERY) {
-      return MeasureOutput.make(baselineFromTop(knownWidth, knownHeight), MeasureOutput.BASELINE_QUERY)
+      return MeasureOutput.make(baselineFromTop(knownWidth, knownHeight, availableHeight == MeasureOutput.FIRST_BASELINE), MeasureOutput.BASELINE_QUERY)
     }
     return engine.measure(textPaint, knownWidth, knownHeight, availableWidth, availableHeight)
   }

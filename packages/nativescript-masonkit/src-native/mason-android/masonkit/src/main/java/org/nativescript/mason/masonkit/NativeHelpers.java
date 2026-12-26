@@ -109,6 +109,39 @@ public class NativeHelpers {
   @CriticalNative
   static native void nativeNodeSetDetails(long mason, long node, int role, boolean open);
 
+  // Scroll offsets come back as the x and y float bits, NaN without scroll snap.
+  @CriticalNative
+  static native long nativeNodeSnapScroll(
+    long mason, long node, float fromX, float fromY, float toX, float toY, float maxX, float maxY, boolean directional);
+
+  @CriticalNative
+  static native long nativeNodeResnapScroll(long mason, long node, float x, float y, float maxX, float maxY);
+
+  // scroll-padding for edges 0 to 3 (top, right, bottom, left), scroll-margin for 4 to 7.
+  @CriticalNative
+  static native float nativeNodeScrollEdge(long mason, long node, int edge);
+
+  // An inline element's left and right margins, or its top and bottom ones, packed the same way.
+  @CriticalNative
+  static native long nativeNodeInlineMargins(long mason, long node, float basis, boolean vertical);
+
+  // A table track's cells as x, y, width and height; null when its background fills its box.
+  @FastNative
+  static native float[] nativeNodeTableBackdrop(long mason, long node);
+
+  // Keeps the node's transform for nativeNodePlacedIn3d; whether it is a 3D one.
+  static native boolean nativeNodeSetTransform(
+    long mason, long node, String value, float em, float rem, float viewportWidth, float viewportHeight, float scale);
+
+  // How the node is drawn in 3D: flags, depth and a row-major 3x3 matrix (see mason_core::Placed). False when nothing is.
+  @FastNative
+  static native boolean nativeNodePlacedIn3d(long mason, long node, float[] out);
+
+  // How far a sticky box laid out at (x, y) in the scroller is held, packed as the scroll offsets are.
+  @CriticalNative
+  static native long nativeNodeStickyShift(
+    long mason, long node, long scroller, float x, float y, float offsetX, float offsetY);
+
   @CriticalNative
   static native void nativeNodeSetStretchRoot(long mason, long node, boolean value);
 

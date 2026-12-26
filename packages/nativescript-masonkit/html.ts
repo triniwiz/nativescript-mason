@@ -9,7 +9,18 @@ export type HtmlNode = HtmlElement | string;
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const RAW_TEXT = new Set(['style', 'script', 'textarea', 'title']);
 const DROPPED = new Set(['style', 'script', 'title', 'head', 'meta', 'link', 'base']);
-const CLOSES_P = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'ul']);
+const CLOSES_P = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul']);
+const TABLE_GROUPS = ['thead', 'tbody', 'tfoot'];
+/** What each part of a table ends when it starts, up to the table it is in. */
+const CLOSES_IN_TABLE: Record<string, readonly string[]> = {
+  td: ['td', 'th', 'caption', 'colgroup'],
+  th: ['td', 'th', 'caption', 'colgroup'],
+  tr: ['tr', 'caption', 'colgroup'],
+  thead: [...TABLE_GROUPS, 'tr', 'caption', 'colgroup'],
+  tbody: [...TABLE_GROUPS, 'tr', 'caption', 'colgroup'],
+  tfoot: [...TABLE_GROUPS, 'tr', 'caption', 'colgroup'],
+  colgroup: [...TABLE_GROUPS, 'caption', 'colgroup'],
+};
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', hellip: '…', mdash: '—', ndash: '–', bull: '•', middot: '·', laquo: '«', raquo: '»', times: '×', trade: '™' };
 
 export function decodeEntities(text: string): string {
@@ -112,6 +123,11 @@ export function parseHtml(html: string): HtmlNode[] {
       const list = stack.findLastIndex((e) => e.tag === 'ul' || e.tag === 'ol');
       const li = stack.findLastIndex((e) => e.tag === 'li');
       if (li > list) stack.length = li;
+    }
+    if (CLOSES_IN_TABLE[tag]) {
+      const table = stack.findLastIndex((e) => e.tag === 'table');
+      const open = stack.findIndex((e, at) => at > table && CLOSES_IN_TABLE[tag].includes(e.tag));
+      if (table > 0 && open > 0) stack.length = open;
     }
     if ((tag === 'dt' || tag === 'dd') && (top().tag === 'dt' || top().tag === 'dd')) stack.pop();
 

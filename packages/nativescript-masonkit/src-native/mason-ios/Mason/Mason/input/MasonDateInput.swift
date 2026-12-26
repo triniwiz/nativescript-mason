@@ -18,40 +18,64 @@ class MasonDateInput: MasonViewBase {
   private let locale = Locale.current
   private let order: [String]
   
-  internal let yearInput = UITextField()
-  internal let monthInput = UITextField()
-  internal let dayInput = UITextField()
+  internal let yearInput = MasonDateField()
+  internal let monthInput = MasonDateField()
+  internal let dayInput = MasonDateField()
   
-  private var fields: [UITextField] = []
+  private(set) var fields: [UITextField] = []
   private let showButton = UIButton(type: .system)
   private let stack = UIStackView()
   
   // Public API to get/set value like web input
+  /// `yyyy-mm-dd`, or empty until every part is filled in.
   var value: String {
     get {
-      let y = yearInput.text?.paddingLeft(toLength: 4, withPad: "0") ?? "0000"
-      let m = monthInput.text?.paddingLeft(toLength: 2, withPad: "0") ?? "00"
-      let d = dayInput.text?.paddingLeft(toLength: 2, withPad: "0") ?? "00"
-      return "\(y)-\(m)-\(d)"
+      guard currentDate() != nil, let y = yearInput.text, let m = monthInput.text, let d = dayInput.text else { return "" }
+      return "\(y.paddingLeft(toLength: 4, withPad: "0"))-\(m.paddingLeft(toLength: 2, withPad: "0"))-\(d.paddingLeft(toLength: 2, withPad: "0"))"
     }
     set {
       let parts = newValue.split(separator: "-")
       if parts.count == 3 {
         setFields(year: String(parts[0]), month: String(parts[1]), day: String(parts[2]))
+      } else if newValue.isEmpty {
+        for field in fields { showHint(field) }
       }
     }
+  }
+
+  var readOnly = false {
+    didSet {
+      for field in fields { field.isUserInteractionEnabled = !readOnly }
+      showButton.isUserInteractionEnabled = !readOnly
+    }
+  }
+
+  private var firstDate: Date?
+  private var lastDate: Date?
+
+  func setLimits(min: String, max: String) {
+    firstDate = Self.date(min)
+    lastDate = Self.date(max)
+  }
+
+  private static func date(_ value: String) -> Date? {
+    let parts = value.split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3 else { return nil }
+    return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+  }
+
+  private func showHint(_ field: UITextField) {
+    field.text = field === yearInput ? "yyyy" : field === monthInput ? "mm" : "dd"
+    field.textColor = .placeholderText
   }
   
   init() {
     // Determine order from locale (M/D/Y)
     let pattern = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) ?? "MdY"
-    self.order = pattern.compactMap { char -> String? in
-      switch char {
-      case "y": return "Y"
-      case "M": return "M"
-      case "d": return "D"
-      default: return nil
-      }
+    // The pattern repeats a letter per digit in some locales: "dd/MM/y".
+    self.order = pattern.uppercased().reduce(into: []) { parts, char in
+      let part = String(char)
+      if "YMD".contains(char), !parts.contains(part) { parts.append(part) }
     }
     
     super.init(frame: .zero)
@@ -116,9 +140,12 @@ class MasonDateInput: MasonViewBase {
   }
   
   private var isUserEditing = false
+  private var committed = MasonCommittedText()
   
   @objc private func editingBegan(_ sender: UITextField) {
+    if !isUserEditing { committed.began(value) }
     isUserEditing = true
+    MasonFocus.shared.fieldBegan(owner)
     // Clear placeholder text when editing begins
     if sender.textColor == .placeholderText {
       sender.text = ""
@@ -128,11 +155,14 @@ class MasonDateInput: MasonViewBase {
   
   @objc private func editingEnded(_ sender: UITextField) {
     validateAndCorrect(sender)
+    if sender.text?.isEmpty != false { showHint(sender) }
+    defer { MasonFocus.shared.resigned(sender) }
 
        guard let owner = owner else { return }
        guard isUserEditing else { return }
 
        isUserEditing = false
+       guard committed.commit(value) else { return }
 
        let change = MasonInputEvent(
            type: "change",
@@ -290,11 +320,13 @@ class MasonDateInput: MasonViewBase {
     showButton.addTarget(self, action: #selector(showDatePicker), for: .touchUpInside)
   }
   
-  @objc private func showDatePicker() {
-    guard let parentVC = self.parentViewController else { return }
+  @objc func showDatePicker() {
+    guard !readOnly, let parentVC = self.parentViewController else { return }
 
     let pickerController = MasonDatePickerController()
     pickerController.initialDate = currentDate() ?? Date()
+    pickerController.picker.minimumDate = firstDate
+    pickerController.picker.maximumDate = lastDate
     pickerController.preferredContentSize = CGSize(
       width: min(max(parentVC.view.bounds.width - 32, 320), 380),
       height: 430
@@ -366,6 +398,23 @@ class MasonDateInput: MasonViewBase {
     owner.node.mason.dispatch(change, owner.node)
 
     return true
+  }
+}
+
+final class MasonDateField: UITextField {
+  override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    let rest = MasonFocus.shared.began(presses, in: self)
+    if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+  }
+
+  override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    let rest = MasonFocus.shared.ended(presses, in: self)
+    if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+  }
+
+  override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    let rest = MasonFocus.shared.ended(presses, in: self)
+    if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
   }
 }
 

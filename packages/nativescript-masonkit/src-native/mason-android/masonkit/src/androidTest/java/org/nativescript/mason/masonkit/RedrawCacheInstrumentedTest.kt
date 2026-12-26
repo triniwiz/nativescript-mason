@@ -130,7 +130,10 @@ class RedrawCacheInstrumentedTest {
     instrumentation.runOnMainSync {
       view.style.configure {
         it.background = "white"
-        it.border = "10% solid red"
+        it.border = "1px solid red"
+        // CSS has no percentage border widths; the typed setter does.
+        val tenth = LengthPercentage.Percent(0.1f)
+        it.borderWidth = Rect(tenth, tenth, tenth, tenth)
       }
     }
     layout(view, 100, 100)

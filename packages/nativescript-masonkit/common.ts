@@ -45,21 +45,27 @@ import {
   directionProperty,
   PseudoClassHandler,
 } from '@nativescript/core';
-import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear } from '.';
+import { Display, Gap, GridAutoFlow, GridLanesDirection, JustifyItems, JustifySelf, Length, LengthAuto, Overflow, Position, BoxSizing, VerticalAlign, FlexDirection, Float, Clear, ListStyleType } from '.';
 import { alignItemsProperty, alignSelfProperty, flexDirectionProperty, flexGrowProperty, flexShrinkProperty, flexWrapProperty, justifyContentProperty } from '@nativescript/core/ui/layouts/flexbox-layout';
 // The per-corner radius and per-side colour longhands core's `border-radius`
 // / `border-color` shorthands expand into. They live in the styling module
 // rather than core's root export, unlike the border *width* longhands above.
-import { fontInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty } from '@nativescript/core/ui/styling/style-properties';
+import { fontInternalProperty, fontScaleInternalProperty, backgroundInternalProperty, borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottomRightRadiusProperty, borderBottomLeftRadiusProperty, borderTopColorProperty, borderRightColorProperty, borderBottomColorProperty, borderLeftColorProperty, visibilityProperty, translateXProperty, translateYProperty, scaleXProperty, scaleYProperty, rotateProperty, rotateXProperty, rotateYProperty, perspectiveProperty as corePerspectiveProperty } from '@nativescript/core/ui/styling/style-properties';
+import { iosAccessibilityAdjustsFontSizeProperty, iosAccessibilityMaxFontScaleProperty, iosAccessibilityMinFontScaleProperty } from '@nativescript/core/accessibility/accessibility-properties';
 import { _forceStyleUpdate } from './utils';
+import { _getStyleProperties } from '@nativescript/core/ui/core/properties';
+import { restoreDefaultsIn } from './element-defaults';
 import { borderRadiusCorners, composeBorderRadius, isCssLength, parseCornerRadius, toCamelCase } from './css-shorthands';
 import type { CornerIndex, CornerRadius } from './css-shorthands';
 import { installLogicalBoxes } from './logical-boxes';
 import type { EventData, TouchGestureEventData } from '@nativescript/core';
 import { originXProperty, originYProperty } from '@nativescript/core/ui/core/view';
 import { animateTransforms } from './css-keyframes';
+import { declaresTransition, flushTransitions, transitionsLoaded, transitionsUnloaded } from './css-transitions';
+import { controlLoaded, controlUnloaded, defineAttribute, defineControl, fireEvent, flag, formPart_, isControl, wireControl } from './forms';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
-import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, queueContentFlush, resolveCssMathIn } from './style';
+import { cssDiagnosticsEnabled, reportUnknownProperties } from './diagnostics';
+import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, flushStyleSyncs, queueContentFlush, resolveCssMathIn } from './style';
 import {
   alignContentProperty,
   aspectRatioProperty,
@@ -80,6 +86,8 @@ import {
   gridAutoFlowProperty,
   gridLanesDirectionProperty,
   fitToleranceProperty,
+  orderProperty,
+  writtenLonghands,
   gridAutoRowsProperty,
   gridColumnEndProperty,
   gridColumnProperty,
@@ -123,14 +131,18 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
-import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, borderSideColors_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
+import type { DOMRect } from './dom-rect';
+import { boundingRect, clientRects, offsetBox, offsetParentOf } from './geometry';
+import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, generated_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, userSelect_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
 import { TextNode } from './text-node';
 import { compile } from './pseudo';
-import { applyAllAria, applyAria, defineAria } from './aria';
+import { applyAllAria, applyAria, defineAria, type AriaAttributes } from './aria';
 import { frameworkRegistry } from './framework-registry';
 import { reconcileTextRuns } from './text-runs';
+import './generated-content';
+import './container-queries';
 import type { TextRunReconcileOptions } from './text-runs';
 
 const TRIM_BOTH: TextRunReconcileOptions = Object.freeze({ trimLeading: true, trimTrailing: true });
@@ -184,15 +196,29 @@ interface NativeListener {
   tapped?: any;
 }
 
+/** The engine node of a native element. Android text, image and input views have it as a getter only. */
+function nativeNodeOf(view: any, native: any): any {
+  if (__ANDROID__) return native.getNode?.() ?? native.node;
+  return native.node ?? (__IOS__ ? view.ios?.node : undefined);
+}
+
 // The native value for an element without a `tabindex`.
 const NO_TAB_INDEX = -0x80000000;
 
 const POINTER_EVENTS = new Set(['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'gotpointercapture', 'lostpointercapture']);
 
-function masonNativeEventName(eventName: string): string | null {
-  // Pointer names in any case, for renderers that pass `onPointerDown` on as `pointerDown`.
+// Events whose names have more than one word.
+const COMPOUND_EVENTS = new Set([...POINTER_EVENTS, 'keydown', 'keyup', 'focusin', 'focusout', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend', 'scrollend', 'selectstart', 'selectionchange', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel']);
+
+/** The DOM's name for an event, for renderers that pass `onKeyDown` on as `keyDown`. */
+function domEventName(eventName: any): any {
+  if (typeof eventName !== 'string') return eventName;
   const lower = eventName.toLowerCase();
-  if (POINTER_EVENTS.has(lower)) return lower;
+  return COMPOUND_EVENTS.has(lower) ? lower : eventName;
+}
+
+function masonNativeEventName(eventName: string): string | null {
+  if (POINTER_EVENTS.has(eventName)) return eventName;
   switch (eventName) {
     case 'tap':
     case 'click':
@@ -212,6 +238,8 @@ function masonNativeEventName(eventName: string): string | null {
     case 'keyup':
     case 'scroll':
     case 'scrollend':
+    case 'selectstart':
+    case 'selectionchange':
       return eventName;
     default:
       return null;
@@ -237,10 +265,11 @@ type ScrollMetric = 'scrollWidth' | 'scrollHeight' | 'clientWidth' | 'clientHeig
 
 const SCROLL_POSITIONS: Record<ScrollLogicalPosition, number> = { start: 0, center: 1, end: 2, nearest: 3 };
 
-// Scroll offsets and sizes are read from the native view on demand, in CSS pixels.
+// Scroll offsets and sizes are read from the native view on demand, after a pending layout, in CSS pixels.
 function nativeScrollOffset(view: any, vertical: boolean): number {
   const native = view[native_];
   if (!native) return 0;
+  flushStyleSyncs();
   if (__ANDROID__) {
     const scroll = org.nativescript.mason.masonkit.WebScroll;
     return masonLayout.toDeviceIndependentPixels(vertical ? scroll.scrollTop(native) : scroll.scrollLeft(native));
@@ -257,6 +286,7 @@ function nativeScrollOffset(view: any, vertical: boolean): number {
 function nativeScrollMetric(view: any, metric: ScrollMetric): number {
   const native = view[native_];
   if (!native) return 0;
+  flushStyleSyncs();
   let value = 0;
   if (__ANDROID__) {
     value = masonLayout.toDeviceIndependentPixels(org.nativescript.mason.masonkit.WebScroll[metric](native));
@@ -269,8 +299,8 @@ function nativeScrollMetric(view: any, metric: ScrollMetric): number {
   return Math.round(value || 0);
 }
 
-/** NaN keeps an axis. Before the native view exists, the request is kept for `initNativeView`. */
-function nativeScrollTo(view: any, left: number, top: number, smooth: boolean) {
+/** NaN keeps an axis; `relative` is a scrollBy, which snaps in its own direction. Before the native view exists, the request is kept for `initNativeView`. */
+function nativeScrollTo(view: any, left: number, top: number, smooth: boolean, relative = false) {
   const native = view[native_];
   if (!native) {
     const pending = (view._masonPendingScroll ??= { left: NaN, top: NaN, smooth });
@@ -280,11 +310,15 @@ function nativeScrollTo(view: any, left: number, top: number, smooth: boolean) {
     return;
   }
   if (__ANDROID__) {
-    org.nativescript.mason.masonkit.WebScroll.scrollTo(native, isNaN(left) ? NaN : masonLayout.toDevicePixels(left), isNaN(top) ? NaN : masonLayout.toDevicePixels(top), smooth);
+    const { WebScroll } = org.nativescript.mason.masonkit;
+    const [x, y] = [left, top].map((v) => (isNaN(v) ? NaN : masonLayout.toDevicePixels(v)));
+    if (relative) WebScroll.scrollRelative(native, x, y, smooth);
+    else WebScroll.scrollTo(native, x, y, smooth);
   } else if (__APPLE__) {
-    native.mason_scrollTo(left, top, smooth);
+    if (relative) native.mason_scrollRelative(left, top, smooth);
+    else native.mason_scrollTo(left, top, smooth);
   } else if (__WINDOWS__ || __LINUX__) {
-    masonEngine().ScrollTo(native, left, top, smooth);
+    masonEngine()[relative ? 'ScrollRelative' : 'ScrollTo'](native, left, top, smooth);
   }
 }
 
@@ -299,6 +333,8 @@ function findOwnerForNativeView(owner: any, nativeView: any): ViewBase | NSViewB
 
   const ownNativeView = nativeViewFor(owner);
   if (ownNativeView === nativeView || owner?.[native_] === nativeView) return owner;
+  // Generated elements aren't in the document: a hit on one is on its element.
+  if ((owner._before && nativeViewFor(owner._before) === nativeView) || (owner._after && nativeViewFor(owner._after) === nativeView)) return owner;
 
   // A recycling list keeps its rows apart from its children.
   for (const children of [owner._children ?? owner._viewChildren, owner._cells?.keys()]) {
@@ -449,6 +485,18 @@ function clearWindowsActive(view: any) {
   for (const state of WINDOWS_ACTIVE_STATES) view._removeVisualState(state);
 }
 
+const ACTIVE_EVENTS = ['pointerdown', 'pointerup', 'pointercancel'];
+const HOVER_EVENTS = ['pointerenter', 'pointerleave'];
+
+function onPointerActive(this: any, event: { type: string }) {
+  for (const state of WINDOWS_ACTIVE_STATES) event.type === 'pointerdown' ? this._addVisualState(state) : this._removeVisualState(state);
+}
+
+function onPointerHover(this: any, event: { type: string; pointerType?: string }) {
+  if (event.type !== 'pointerenter') this._removeVisualState('hover');
+  else if (event.pointerType !== 'touch') this._addVisualState('hover');
+}
+
 function onWindowsHoverEnter(args: EventData) {
   (args.object as any)._addVisualState('hover');
 }
@@ -466,7 +514,7 @@ function onWindowsBlur(this: any) {
 }
 
 function onWindowsFocusVisible(this: any) {
-  if (masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
+  if (!(__WINDOWS__ || __LINUX__) || masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
 }
 
 function onWindowsFocusVisibleEnd(this: any) {
@@ -554,6 +602,7 @@ export function setWindowsInnerHTML(build: (view: any, html: string) => void) {
   windowsInnerHTML = build;
 }
 
+export interface ViewBase extends AriaAttributes {}
 export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   textContent: string;
   _children: (NSView | { text?: string } | TextNode)[] = [];
@@ -564,6 +613,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private static _teardownScheduled = false;
 
   public _tearDownUI(force?: boolean): void {
+    if (__WINDOWS__ && this.parent && !(this.parent as any)[isMasonView_] && (this as any)[native_]) masonEngine().ReleaseRoot?.((this as any)[native_]);
     if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__) && !force && !this.reusable && this._context && this.nativeViewProtected) {
       // A keyed move tears down and re-adds within one patch. Detach only this
       // element and defer the recursive teardown; _setupUI cancels it on re-attach.
@@ -785,6 +835,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         nativeView.mason_innerHTML = value;
       }
     }
+    this._restoreGenerated();
   }
 
   private _rememberNativeOwner(nativeView = nativeViewFor(this)) {
@@ -870,6 +921,48 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     return nativeScrollMetric(this, 'clientHeight');
   }
 
+  /** The smallest box around the element in its window, transforms and scrolling included. */
+  getBoundingClientRect(): DOMRect {
+    return boundingRect(this);
+  }
+
+  /** One box, or one for each line of an inline element; none while the element isn't shown. */
+  getClientRects(): DOMRect[] {
+    return clientRects(this);
+  }
+
+  /** The nearest positioned ancestor, else the outermost Mason element, which `offsetLeft` and `offsetTop` count from. */
+  get offsetParent(): ViewBase | null {
+    return offsetParentOf(this);
+  }
+
+  get offsetLeft(): number {
+    return Math.round(offsetBox(this, this.offsetParent).left);
+  }
+
+  get offsetTop(): number {
+    return Math.round(offsetBox(this, this.offsetParent).top);
+  }
+
+  /** The border box before transforms. */
+  get offsetWidth(): number {
+    return Math.round(offsetBox(this).width);
+  }
+
+  get offsetHeight(): number {
+    return Math.round(offsetBox(this).height);
+  }
+
+  /** Left border width. */
+  get clientLeft(): number {
+    return Math.round(offsetBox(this).border[3]);
+  }
+
+  /** Top border width. */
+  get clientTop(): number {
+    return Math.round(offsetBox(this).border[0]);
+  }
+
   scrollTo(options?: ScrollToOptions): void;
   scrollTo(x: number, y: number): void;
   scrollTo(xOrOptions?: number | ScrollToOptions, y?: number): void {
@@ -905,13 +998,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const pending = this._masonPendingScroll;
     const left = !dx ? NaN : (pending && !isNaN(pending.left) ? pending.left : this.scrollLeft) + dx;
     const top = !dy ? NaN : (pending && !isNaN(pending.top) ? pending.top : this.scrollTop) + dy;
-    nativeScrollTo(this, left, top, smooth);
+    nativeScrollTo(this, left, top, smooth, true);
   }
 
   /** Scrolls the scroll containers above this element so it's visible. */
   scrollIntoView(arg?: boolean | ScrollIntoViewOptions): void {
     const native = (this as any)[native_];
     if (!native) return;
+    flushStyleSyncs();
     const options: ScrollIntoViewOptions = arg !== null && typeof arg === 'object' ? arg : { block: arg === false ? 'end' : 'start' };
     const block = SCROLL_POSITIONS[options.block ?? 'start'] ?? 0;
     const inline = SCROLL_POSITIONS[options.inline ?? 'nearest'] ?? 3;
@@ -1083,7 +1177,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const flags = this[touchAction_];
     const native = this[native_] as any;
     if (flags === undefined || !native) return;
-    const node = native.node ?? (__IOS__ ? (this as any).ios?.node : undefined);
+    const node = nativeNodeOf(this, native);
     if (node) node.touchAction = flags;
   }
 
@@ -1098,8 +1192,22 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       masonEngine().SetPointerEvents?.(native, value);
       return;
     }
-    const node = native.node ?? (__IOS__ ? (this as any).ios?.node : undefined);
+    const node = nativeNodeOf(this, native);
     if (node) node.pointerEvents = value;
+  }
+
+  [userSelect_]: number | undefined;
+
+  _applyUserSelect() {
+    const value = this[userSelect_];
+    const native = this[native_] as any;
+    if (value === undefined || !native) return;
+    if (__WINDOWS__ || __LINUX__) {
+      masonEngine().SetUserSelect?.(native, value);
+      return;
+    }
+    const node = nativeNodeOf(this, native);
+    if (node) node.userSelect = value;
   }
 
   [cursor_]: string | undefined;
@@ -1173,15 +1281,16 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   _applyTabIndex() {
     const native = this[native_] as any;
-    if (native && (__WINDOWS__ || __LINUX__)) {
-      const index = this[tabIndex_] ?? (this._defaultTabIndex() < 0 ? NO_TAB_INDEX : 0);
-      masonEngine().SetTabIndex?.(native, index);
-    }
+    if (!native || __ANDROID__) return;
+    const index = this[tabIndex_] ?? (this._defaultTabIndex() < 0 ? NO_TAB_INDEX : 0);
+    if (__APPLE__) native.mason_setTabIndex?.(index);
+    else masonEngine().SetTabIndex?.(native, index);
   }
 
   focus(): boolean {
-    if (!(__WINDOWS__ || __LINUX__)) return super.focus();
     const native = this[native_] as any;
+    if (__APPLE__) return native?.mason_focus ? native.mason_focus() : super.focus();
+    if (!(__WINDOWS__ || __LINUX__)) return super.focus();
     return native ? !!masonEngine().Focus?.(native) : false;
   }
 
@@ -1189,9 +1298,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const native = this[native_] as any;
     if (!native) return;
     if (__ANDROID__) native.clearFocus();
-    else if (__APPLE__) native.endEditing?.(true);
+    else if (__APPLE__) native.mason_blur?.();
     else if (__WINDOWS__ || __LINUX__) masonEngine().Blur?.(native);
   }
+
+  /** Clicks the element from code: its `click` listeners run, then what a click on it does. */
+  click(): void {
+    if (isControl(this) && !this.isEnabled) return;
+    const event = fireEvent(this, 'click', { button: 0, detail: 0 }, { cancelable: true });
+    if (!event.defaultPrevented) this._clickAction();
+  }
+
+  /** What the native control does when clicked, for the ones that don't listen for `click`. */
+  _clickAction(): void {}
 
   /** Pointer events for `pointerId` target this element until it's released or the pointer goes up. */
   setPointerCapture(pointerId: number): void {
@@ -1232,6 +1351,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super.initNativeView();
     this._applyTouchAction();
     this._applyPointerEvents();
+    this._applyUserSelect();
     if (this[tabIndex_] !== undefined) this._applyTabIndex();
     if (this[cursor_]) this._applyCursor();
     if (this[title_]) this._applyTitle();
@@ -1292,9 +1412,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
   }
 
-  public addEventListener(arg: string, callback: any, thisArg?: any) {
+  public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
+    arg = domEventName(arg);
     const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
-    this._addEventListener(arg, callback, thisArg);
+    this._addEventListener(arg, callback, thisArg, once);
     if (!listened && (__APPLE__ || __LINUX__) && this._masonListensToLayout()) {
       if (__APPLE__) this._masonAddLayoutWork(1);
       if (__LINUX__) this._masonWatchLayout(true);
@@ -1302,6 +1423,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   public removeEventListener(arg: string, callback: any, thisArg?: any) {
+    arg = domEventName(arg);
     const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
     this._removeEventListener(arg, callback, thisArg);
     if (listened && (__APPLE__ || __LINUX__) && !this._masonListensToLayout()) {
@@ -1338,11 +1460,26 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     setTimeout(listener, 0);
   }
 
-  private _addEventListener(arg: string, callback: any, thisArg?: any) {
+  /** The listeners that remove themselves, with what was registered in their place. */
+  private _onceListeners: Array<{ arg: string; callback: any; thisArg: any; wrapped: any }> | undefined;
+
+  private _addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
     if (typeof thisArg === 'boolean') {
       thisArg = {
         capture: thisArg,
       };
+    }
+    // The web's `{ once: true }` arrives as `thisArg`.
+    if ((once || thisArg?.once === true) && typeof callback === 'function') {
+      const listeners = (this._onceListeners ??= []);
+      if (listeners.some((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg)) return;
+      const owner = new WeakRef(this);
+      const original = callback;
+      callback = function (this: unknown, event: any) {
+        owner.deref()?.removeEventListener(arg, original, thisArg);
+        return original.call(this, event);
+      };
+      listeners.push({ arg, callback: original, thisArg, wrapped: callback });
     }
     if (typeof arg !== 'string') {
       super.addEventListener(arg, callback, thisArg);
@@ -1365,6 +1502,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         capture: thisArg,
       };
     }
+    const at = this._onceListeners?.findIndex((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg) ?? -1;
+    if (at >= 0) callback = this._onceListeners.splice(at, 1)[0].wrapped;
 
     if (typeof arg === 'string') {
       const nativeEventName = masonNativeEventName(arg);
@@ -1378,11 +1517,17 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super.removeEventListener(arg, callback, thisArg);
   }
 
+  // Views with a transition take their state styles from core's cascade, where the change can play.
+  private _followsStates() {
+    return __WINDOWS__ || __LINUX__ || declaresTransition(this);
+  }
+
   private _applyPseudoClassStyles(pseudoClass: string, view, styles: Record<string, any>) {
     // Core re-matches the stylesheet on each state change there; no per-state style buffers.
     if (__WINDOWS__ || __LINUX__) return;
     if (pseudoClass && styles && pseudoClass in styles) {
-      const current = styles[pseudoClass];
+      // An empty state style still turns off a button's own pressed look.
+      const current = declaresTransition(this) ? {} : styles[pseudoClass];
       //@ts-ignore
       const existing = this[pseudoStyles_]?.[pseudoClass];
 
@@ -1403,7 +1548,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const styles = compile(this);
     //@ts-ignore
     this._applyPseudoClassStyles('hover', this._view, styles);
-    if (__WINDOWS__ || __LINUX__) {
+    if (!(__WINDOWS__ || __LINUX__)) {
+      this._followPointer(subscribe, 'hover', HOVER_EVENTS, onPointerHover);
+    } else {
       if (subscribe) {
         this.on('mouseEnter', onWindowsHoverEnter);
         this.on('mouseLeave', onWindowsHoverLeave);
@@ -1421,7 +1568,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     //@ts-ignore
     this._applyPseudoClassStyles('active', this._view, styles);
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (!(__WINDOWS__ || __LINUX__)) {
+      this._followPointer(subscribe, 'active', ACTIVE_EVENTS, onPointerActive);
+    } else {
       if (subscribe) {
         this.on('touch', onWindowsActiveTouch);
         this.on('mouseLeave', onWindowsActiveLeave);
@@ -1435,6 +1584,21 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       // @ts-ignore
       const view = this._view;
       if (view?.IsButton) view.DimsWhenPressed = !subscribe;
+    }
+  }
+
+  private _followedStates: Set<string> | undefined;
+
+  private _followPointer(subscribe: boolean, state: string, events: string[], handler: (args: any) => void) {
+    const followed = (this._followedStates ??= new Set());
+    if (subscribe === followed.has(state) || (subscribe && !this._followsStates())) return;
+    if (subscribe) {
+      followed.add(state);
+      for (const event of events) this.addEventListener(event, handler, this);
+    } else {
+      followed.delete(state);
+      for (const event of events) this.removeEventListener(event, handler, this);
+      handler.call(this, { type: '' });
     }
   }
 
@@ -1491,11 +1655,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _watchFocus(state: string, start: string, end: string, onStart: any, onEnd: any, subscribe: boolean) {
     //@ts-ignore
     this._applyPseudoClassStyles(state, this._view, compile(this));
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    const followed = (this._followedStates ??= new Set());
+    if (subscribe === followed.has(state) || (subscribe && !this._followsStates())) return;
     if (subscribe) {
+      followed.add(state);
       this.on(start, onStart, this);
       this.on(end, onEnd, this);
     } else {
+      followed.delete(state);
       this.off(start, onStart, this);
       this.off(end, onEnd, this);
       (this as any)._removeVisualState(state);
@@ -1506,12 +1673,16 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   // The default ring gives way to an element's own :focus or :focus-visible style.
   private _syncFocusRing(state: string, styled: boolean) {
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    if (__ANDROID__) return;
     const styles = (this._focusStyles ??= new Set());
     if (styled) styles.add(state);
     else styles.delete(state);
     //@ts-ignore
-    if (this._view) masonEngine().SetFocusRing?.(this._view, styles.size === 0);
+    if (!this._view) return;
+    //@ts-ignore
+    if (__APPLE__) this._view.mason_setFocusRing?.(styles.size === 0);
+    //@ts-ignore
+    else masonEngine().SetFocusRing?.(this._view, styles.size === 0);
   }
 
   @PseudoClassHandler('blur')
@@ -1551,19 +1722,70 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
   }
 
+  // Core's lifecycle and cascade walks, which take in the generated elements.
   public eachChild(callback: (child: NSViewBase) => boolean) {
-    this._eachViewChild(callback as never);
+    if (this._before && callback(this._before) === false) return;
+    if (this._eachViewChild(callback as never) && this._after) callback(this._after);
   }
 
-  // Live and allocation-free, like core's LayoutBase.eachChildView (walks run per view).
-  private _eachViewChild(callback: (child: NSView) => unknown) {
+  /** The `::before` and `::after` elements, once a rule may give them content. */
+  _before: any;
+  _after: any;
+
+  /** False for replaced elements and controls, which generate no content. */
+  get _hasGeneratedContent(): boolean {
+    return true;
+  }
+
+  _addGenerated(slot: '_before' | '_after', element: any) {
+    this[slot] = element;
+    element[isTextChild_] = !!this[isText_];
+    this._addView(element);
+  }
+
+  /** Puts a generated element into the native tree, or takes it out while it has no content. */
+  _placeGenerated(element: any, shown: boolean) {
+    if (!this._context || !element.nativeViewProtected || !!element._isAddedToNativeVisualTree === shown) return;
+    this._masonSettleNativeAdds();
+    if (shown) {
+      element._isAddedToNativeVisualTree = this._addViewToNativeVisualTree(element, -1);
+    } else {
+      this._removeViewFromNativeVisualTree(element);
+      element._isAddedToNativeVisualTree = false;
+    }
+    this.requestLayout();
+  }
+
+  /** Puts the generated elements back after native code replaced all the children. */
+  _restoreGenerated() {
+    for (const element of [this._before, this._after]) {
+      if (!element?._isAddedToNativeVisualTree) continue;
+      element._isAddedToNativeVisualTree = element._isMasonChild = false;
+      this._placeGenerated(element, true);
+    }
+  }
+
+  /** The native index after the last child, which is before a `::after`. */
+  private _nativeEnd(): number {
+    if (this._before?._isMasonChild || this._after?._isMasonChild) return this._nativeIndexFor(this._children.length);
+    return __WINDOWS__ || __LINUX__ ? -1 : this._children.length;
+  }
+
+  private _nativeSlot(index: number): number {
+    return this._before?._isMasonChild ? this._nativeIndexFor(index) : index;
+  }
+
+  // Live and allocation-free, like core's LayoutBase.eachChildView (walks run per view), and
+  // likewise stopped by a callback that returns false.
+  private _eachViewChild(callback: (child: NSView) => unknown): boolean {
     const children = this._children;
     for (let i = 0, length = children.length; i < length; i++) {
       const child = children[i];
       if (child && !child[isPlaceholder_] && child instanceof NSView) {
-        callback(child);
+        if (callback(child) === false) return false;
       }
     }
+    return true;
   }
 
   // Core's iOS requestLayout climbs to the Page and re-measures the whole tree in JS.
@@ -1799,14 +2021,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _masonAddChild(child: any) {
     if (!(child instanceof NSView)) this._masonSettleNativeAdds();
     if (child && child[isPlaceholder_] && child._view) {
+      const after = !!this._after?._isMasonChild;
       if (__ANDROID__) {
         //@ts-ignore
-        this._view.append(child._view);
+        if (after) this._view.addChildAt(child._view, this._nativeEnd());
+        //@ts-ignore
+        else this._view.append(child._view);
       }
 
       if (__APPLE__) {
         //@ts-ignore
-        this._view.mason_append(child._view);
+        if (after) this._view.mason_addChildAtElement(child._view, this._nativeEnd());
+        //@ts-ignore
+        else this._view.mason_append(child._view);
       }
 
       if (this[isText_]) {
@@ -1832,12 +2059,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         if (this._view) {
           if (__ANDROID__) {
             //@ts-ignore
-            this._view.addChildAt(child[text_] || '', this._children.length);
+            this._view.addChildAt(child[text_] || '', this._nativeEnd());
           }
 
           if (__APPLE__) {
             //@ts-ignore
-            this._view.mason_addChildAtText(child[text_] || '', this._children.length);
+            this._view.mason_addChildAtText(child[text_] || '', this._nativeEnd());
           }
         }
         this._children.push(child);
@@ -1846,12 +2073,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         if (this._view) {
           if (__ANDROID__) {
             //@ts-ignore
-            this._view.addChildAt(child[native_], this._children.length);
+            this._view.addChildAt(child[native_], this._nativeEnd());
           }
 
           if (__APPLE__) {
             //@ts-ignore
-            this._view.mason_addChildAtNode(child[native_], this._children.length);
+            this._view.mason_addChildAtNode(child[native_], this._nativeEnd());
           }
         }
         this._children.push(child);
@@ -1894,7 +2121,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // lazily (on `loaded`), so a raw `_children` index can run ahead of the
   // native children list and push the insert past the end.
   private _nativeIndexFor(atIndex: number) {
-    let index = 0;
+    let index = this._before?._isMasonChild ? 1 : 0;
     const max = Math.min(atIndex, this._children.length);
     for (let i = 0; i < max; i++) {
       const c: any = this._children[i];
@@ -1925,6 +2152,11 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   _nativeAttachIndex(child: any, atIndex: number): { jsIndex: number; nativeIndex: number } {
+    if (child[generated_]) {
+      this._attachCursor = undefined;
+      const at = child === this._before ? 0 : this._children.length;
+      return { jsIndex: at, nativeIndex: child === this._before ? 0 : this._nativeIndexFor(at) };
+    }
     const proxy = this._hoistingProxy(child);
     if (proxy) {
       // Core offsets a passthrough host's children by the host's own slot only under a
@@ -1960,7 +2192,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // Windows attaches element children on load with no index, after text runs that attached
   // straight away, so an append would land them after text that comes later.
   _windowsNativeIndexOf(child: any, atIndex: number): number {
-    if (this._hoistingProxy(child)) return this._nativeAttachIndex(child, atIndex).nativeIndex;
+    if (child[generated_] || this._hoistingProxy(child)) return this._nativeAttachIndex(child, atIndex).nativeIndex;
     if (atIndex >= 0) return atIndex;
     const slot = this._children.indexOf(child);
     return slot >= 0 ? this._nativeIndexFor(slot) : atIndex;
@@ -2017,12 +2249,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
       if (__ANDROID__) {
         //@ts-ignore
-        this._view.replaceChildAt(child._view, atIndex);
+        this._view.replaceChildAt(child._view, this._nativeSlot(atIndex));
       }
 
       if (__APPLE__) {
         //@ts-ignore
-        this._view.mason_replaceChildAtElement(child._view, atIndex);
+        this._view.mason_replaceChildAtElement(child._view, this._nativeSlot(atIndex));
       }
 
       if (__WINDOWS__ || __LINUX__) {
@@ -2040,12 +2272,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         if (this._view) {
           if (__ANDROID__) {
             //@ts-ignore
-            this._view.replaceChildAt(child[text_] || '', atIndex);
+            this._view.replaceChildAt(child[text_] || '', this._nativeSlot(atIndex));
           }
 
           if (__APPLE__) {
             //@ts-ignore
-            this._view.mason_replaceChildAtText(child[text_] || '', atIndex);
+            this._view.mason_replaceChildAtText(child[text_] || '', this._nativeSlot(atIndex));
           }
         }
         if (this._children.length >= atIndex) {
@@ -2372,9 +2604,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _nativeReplaceChild(textNode: any, index: number) {
     this._masonSettleNativeAdds();
     //@ts-ignore
-    if (__ANDROID__) this._view.replaceChildAt(textNode, index);
+    if (__ANDROID__) this._view.replaceChildAt(textNode, this._nativeSlot(index));
     //@ts-ignore
-    if (__APPLE__) this._view.mason_replaceChildAtNode(textNode, index);
+    if (__APPLE__) this._view.mason_replaceChildAtNode(textNode, this._nativeSlot(index));
     if (__WINDOWS__ || __LINUX__) {
       this._windowsRemoveSlot(index);
       this._windowsInsertContent(textNode, this._nativeIndexFor(index));
@@ -2429,7 +2661,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
     switch (operation.type) {
       case 'add':
-        this._nativeAddChild(textNode, __WINDOWS__ || __LINUX__ ? -1 : this._children.length);
+        this._nativeAddChild(textNode, this._nativeEnd());
         //@ts-ignore
         this._children.push({ ...entry, [textNodeIndex_]: this._children.length });
         break;
@@ -2449,12 +2681,69 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     }
   }
 
+  _onCssStateChange() {
+    super._onCssStateChange();
+    this._reportCssState();
+  }
+
+  /** Names what the matched rules set that nothing reads; only while CSS diagnostics are on. */
+  private _reportCssState() {
+    if (!cssDiagnosticsEnabled()) return;
+    reportUnknownProperties(this as never, Object.entries((this as any)._cssState?._appliedPropertyValues ?? {}));
+  }
+
+  onResumeNativeUpdates() {
+    super.onResumeNativeUpdates();
+    flushTransitions(this.style);
+  }
+
+  onUnloaded() {
+    transitionsUnloaded(this.style);
+    super.onUnloaded();
+  }
+
   onLoaded() {
     super.onLoaded();
+    transitionsLoaded(this.style);
+    this._reportCssState();
     if (this._masonLayoutOnLoad) {
       this._masonLayoutOnLoad = false;
       this.requestLayout();
     }
+  }
+
+  // The text size factor in use here; 1 unless the user picked another size and the app follows it.
+  _textScale = 1;
+
+  /** iOS: text follows the user's text size where core's own opt-in says so. Android always does. */
+  _syncTextScale() {
+    if (!__APPLE__) return;
+    const style: any = this.style;
+    let scale = 1;
+    if (style.iosAccessibilityAdjustsFontSize) {
+      scale = Math.max(style.fontScaleInternal, style.iosAccessibilityMinFontScale || 0);
+      if (style.iosAccessibilityMaxFontScale) scale = Math.min(scale, style.iosAccessibilityMaxFontScale);
+    }
+    this._textScale = scale;
+    const inherited = (this.parent as any)?._textScale;
+    // 0 takes the parent's, which reaches the native children too.
+    (this as any)._view?.mason_setTextScale?.(scale === (inherited ?? 1) ? 0 : scale);
+  }
+
+  [fontScaleInternalProperty.setNative](_value: number) {
+    this._syncTextScale();
+  }
+
+  [iosAccessibilityAdjustsFontSizeProperty.setNative](_value: boolean) {
+    this._syncTextScale();
+  }
+
+  [iosAccessibilityMinFontScaleProperty.setNative](_value: number) {
+    this._syncTextScale();
+  }
+
+  [iosAccessibilityMaxFontScaleProperty.setNative](_value: number) {
+    this._syncTextScale();
   }
 
   [fontInternalProperty.setNative](value: any) {
@@ -2616,7 +2905,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _nativeBorderRadiusCorners(): CornerRadius[] {
     // @ts-ignore
     const style = this._styleHelper as MasonStyle | undefined;
-    if ((__ANDROID__ || __APPLE__) && style && !style.hasBorderRadius()) {
+    if (style && !style.hasBorderRadius()) {
       return borderRadiusCorners('0');
     }
     const native = String(style?.borderRadius ?? '').trim();
@@ -2633,12 +2922,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!style) {
       return;
     }
-    if (__ANDROID__ || __APPLE__) {
-      const css = isCssLength(value) ? value.css : typeof value === 'string' ? value : undefined;
-      if (css !== undefined ? (style as MasonStyle)._writeCornerCss(corner, css) : (style as MasonStyle)._writeCornerLength(corner, value)) {
-        (this as any)[borderRadiusCorners_] = undefined;
-        return;
-      }
+    const cornerCss = isCssLength(value) ? value.css : typeof value === 'string' ? value : undefined;
+    if (cornerCss !== undefined ? (style as MasonStyle)._writeCornerCss(corner, cornerCss) : (style as MasonStyle)._writeCornerLength(corner, value)) {
+      (this as any)[borderRadiusCorners_] = undefined;
+      return;
     }
     let corners: CornerRadius[] = (this as any)[borderRadiusCorners_];
     if (!corners) {
@@ -2649,7 +2936,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const css = resolveCssMathIn(text, (style as MasonStyle).emBasisFor(text));
     const radius = (corners[corner] = /\s/.test(css) ? parseCornerRadius(css) : [css, css]);
     const shorthand = composeBorderRadius(corners);
-    if ((__ANDROID__ || __APPLE__) && (style as MasonStyle)._writeCornerRadius(corner, radius, shorthand)) {
+    if ((style as MasonStyle)._writeCornerRadius(corner, radius, shorthand)) {
       return;
     }
     // @ts-ignore
@@ -2659,7 +2946,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _nativeCornerRadius(corner: CornerIndex): string {
     // @ts-ignore
     const style = this._styleHelper as MasonStyle | undefined;
-    if ((__ANDROID__ || __APPLE__) && style && style._cornerRadiusIsZero(corner)) {
+    if (style?._cornerRadiusIsZero(corner)) {
       return '0';
     }
     const [h, v] = this._nativeBorderRadiusCorners()[corner];
@@ -2698,46 +2985,20 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._borderRadiusCorner(3, value);
   }
 
-  private _borderSideColor(side: 't' | 'r' | 'b' | 'l', value: any) {
-    if (__ANDROID__ || __APPLE__) {
-      const s = (this as any)._styleHelper as MasonStyle | undefined;
-      if (s) {
-        s.setBorderSideColor(side === 't' ? 'top' : side === 'r' ? 'right' : side === 'b' ? 'bottom' : 'left', value);
-        return;
-      }
-    }
-    let sides = (this as any)[borderSideColors_];
-    if (!sides) {
-      sides = (this as any)[borderSideColors_] = { t: 'transparent', r: 'transparent', b: 'transparent', l: 'transparent' };
-    }
-    sides[side] = colorToCssString(value);
-    const shorthand = `${sides.t} ${sides.r} ${sides.b} ${sides.l}`;
-    if (__ANDROID__) {
-      // @ts-ignore
-      nodeHelper().setBorderColor(this.nativeView, shorthand);
-    } else if (__APPLE__) {
-      // @ts-ignore
-      (this.nativeView as any)?.style?.setBorderColor(shorthand);
-    } else if (__WINDOWS__ || __LINUX__) {
-      // @ts-ignore
-      this._styleHelper?.setBorderColor(shorthand);
-    }
-  }
-
   [borderTopColorProperty.setNative](value: any) {
-    this._borderSideColor('t', value);
+    (this as any)._styleHelper?.setBorderSideColor('top', value);
   }
 
   [borderRightColorProperty.setNative](value: any) {
-    this._borderSideColor('r', value);
+    (this as any)._styleHelper?.setBorderSideColor('right', value);
   }
 
   [borderBottomColorProperty.setNative](value: any) {
-    this._borderSideColor('b', value);
+    (this as any)._styleHelper?.setBorderSideColor('bottom', value);
   }
 
   [borderLeftColorProperty.setNative](value: any) {
-    this._borderSideColor('l', value);
+    (this as any)._styleHelper?.setBorderSideColor('left', value);
   }
 
   set border(value) {
@@ -2939,8 +3200,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       (this.nativeView as any).style.applyListStyleType(String(value));
     } else if (__WINDOWS__ || __LINUX__) {
       const style = (this as any)._styleHelper;
-      const type = String(value).trim().toLowerCase();
-      if (style && (type === 'none' || type === 'disc' || type === 'circle' || type === 'square' || type === 'decimal')) style.listStyleType = type;
+      if (style) style.listStyleType = String(value).trim().toLowerCase() as ListStyleType;
     }
   }
 
@@ -2994,7 +3254,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   [displayProperty.setNative](value) {
     // @ts-ignore
     const style = this._styleHelper;
-    if (style) applyDisplay(style, value);
+    // Text draws in its own element: without a box it lays out as inline.
+    if (style) applyDisplay(style, value === 'contents' && this instanceof TextBase ? 'inline' : value);
   }
 
   get overflow() {
@@ -3087,14 +3348,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     // @ts-ignore
     const style = this._styleHelper;
     if (style) {
+      const inherited = this.style[colorProperty.sourceKey] === 1;
+      // A button's text has a color of its own, also in the elements inside it.
+      const own = inherited && ((this[formPart_] === 'button' && !ViewBase.preflight) || !!this.parent?.[ownTextColor_]);
+      if (own || this[ownTextColor_]) this[ownTextColor_] = own;
       // Duck-typed via normalizeColorValue (robust to cross-core Color instances).
-      // @ts-ignore
-      style.color = value;
+      if (own) style.color = undefined;
+      else if (inherited && isControl(this)) style.inheritColor(value);
+      else style.color = value;
       if (__WINDOWS__ || __LINUX__) {
         // Push the resolved color to the Text container's TextBlock (the default for all runs).
         // Imperative — not during layout.
         try {
-          const argb = (style as any).color >>> 0 || 0;
+          const argb = own ? 0xff000000 : (style as any).color >>> 0 || 0;
           const view = (this as any)._view;
           if (view && argb && typeof view.SetColor === 'function') view.SetColor(argb);
         } catch (_) {}
@@ -3116,6 +3382,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (style) {
       style.flexDirection = value;
     }
+  }
+
+  [orderProperty.setNative](value) {
+    // @ts-ignore
+    const style = this._styleHelper;
+    if (style) style.order = value ?? 0;
   }
 
   [flexGrowProperty.setNative](value) {
@@ -3942,6 +4214,8 @@ for (const property of [translateXProperty, translateYProperty, scaleXProperty, 
     coreSetNative.call(this, value);
   };
 }
+// The element's own style has it, as the web's.
+(ViewBase.prototype as any)[(corePerspectiveProperty as any).setNative] = () => {};
 
 // Core's Windows Font resolves app/fonts files to an ms-appx URI (and generics to system fonts);
 // the bare family name only finds installed fonts.
@@ -3998,6 +4272,7 @@ let inlineMirroring: any = null;
 
 /** Applies a style attribute: mason-core writes what the style buffer holds, core the rest. */
 export function applyInlineStyle(view: any, block: string) {
+  if (cssDiagnosticsEnabled()) reportUnknownProperties(view, splitDeclarations(block));
   const rest: [string, string][] | null = view._styleHelper?.applyInlineDeclarations?.(block) ?? null;
   if (!rest) {
     view.setInlineStyle(block);
@@ -4075,6 +4350,12 @@ for (const { property, group, slot, physical } of logicalLonghands) {
 }
 
 // Logical borders, corners and overflow: see logical-boxes.ts.
+for (const property of writtenLonghands) {
+  (ViewBase.prototype as any)[property.setNative] = function (this: any, value: unknown) {
+    const style = this._styleHelper;
+    if (style) style[property.name] = value;
+  };
+}
 installLogicalBoxes(ViewBase.prototype);
 defineAria(ViewBase.prototype);
 
@@ -4106,7 +4387,7 @@ function computedMargins(view: any): number[] | null {
     const node = native.getNode?.();
     return node ? [node.getComputedMarginTop(), node.getComputedMarginRight(), node.getComputedMarginBottom(), node.getComputedMarginLeft()] : null;
   }
-  const node = native.node ?? (__IOS__ ? view.ios?.node : undefined);
+  const node = nativeNodeOf(view, native);
   if (!node) return null;
   const l = node.computedLayout;
   return l ? [l.marginTop, l.marginRight, l.marginBottom, l.marginLeft] : null;
@@ -4179,11 +4460,37 @@ export class TextBase extends ViewBase {
 
 textContentProperty.register(ViewBase);
 
+const BUTTON_TYPES = ['submit', 'reset', 'button'];
+
 export class ButtonBase extends TextBase {
+  /** What a click does to the button's form: `submit` it, `reset` it, or nothing for `button`. */
+  declare type: 'submit' | 'reset' | 'button';
+  declare name: string;
+  declare value: string;
   _defaultTabIndex(): number {
     return 0;
   }
+
+  onLoaded() {
+    super.onLoaded();
+    controlLoaded(this);
+  }
+
+  onUnloaded() {
+    controlUnloaded(this);
+    super.onUnloaded();
+  }
+
+  _attributeChanged(name: string) {
+    if (name === 'type' && this.isLoaded) wireControl(this);
+  }
 }
+
+defineControl(ButtonBase, 'button');
+defineAttribute(ButtonBase, 'type', 'submit', (value) => (BUTTON_TYPES.includes(value) ? value : 'submit'));
+defineAttribute(ButtonBase, 'name', '', String);
+defineAttribute(ButtonBase, 'value', '', String);
+defineAttribute(ButtonBase, 'formNoValidate', false, flag);
 
 if (__WINDOWS__ || __LINUX__) {
   const guarded = [
@@ -4197,6 +4504,7 @@ if (__WINDOWS__ || __LINUX__) {
     directionProperty,
     flexDirectionProperty,
     flexWrapProperty,
+    orderProperty,
     flexGrowProperty,
     flexShrinkProperty,
     flexBasisProperty,
@@ -4282,6 +4590,10 @@ export const srcProperty = new Property<ImageBase, string>({
 });
 
 export class ImageBase extends ViewBase {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   src: string;
   private _alt: string | undefined;
 
@@ -4809,3 +5121,14 @@ function wrapNativeEvent(type: string): Event {
       return new Event();
   }
 }
+
+// The text types whose user-agent style sets a weight, slant, family or white-space.
+const UA_TEXT_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16]);
+Object.defineProperty(TextBase.prototype, uaText_, {
+  get(this: any) {
+    return UA_TEXT_TYPES.has(this._type);
+  },
+});
+Object.defineProperty(ButtonBase.prototype, uaText_, { value: true });
+(ViewBase.prototype as any)._isMasonElement = true;
+for (const proto of [ViewBase.prototype, TextBase.prototype]) restoreDefaultsIn(proto, _getStyleProperties() as never);

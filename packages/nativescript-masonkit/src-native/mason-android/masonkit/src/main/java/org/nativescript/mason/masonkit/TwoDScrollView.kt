@@ -2,6 +2,7 @@ package org.nativescript.mason.masonkit
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Point
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.FocusFinder
@@ -67,7 +68,11 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
 
   private var lastScroll: Long = 0
 
+  // The one running last: flings and plain scrolls, or the spring to a snap position.
   private var scroller: OverScroller? = null
+  private var flingScroller: OverScroller? = null
+  private var snapScroller: OverScroller? = null
+  private val snapSpring = SnapSpring()
 
   private var scrollChangeListener: ScrollChangeListener? = null
 
@@ -181,7 +186,8 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
     get() = (MAX_SCROLL_FACTOR * width).toInt()
 
   private fun initTwoDScrollView(context: Context?, attrs: AttributeSet?) {
-    scroller = OverScroller(getContext())
+    flingScroller = OverScroller(getContext())
+    scroller = flingScroller
     isFocusable = true
     descendantFocusability = FOCUS_AFTER_DESCENDANTS
     setWillNotDraw(false)
@@ -238,6 +244,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
         val handled = super.dispatchTouchEvent(ev)
         touchActive = false
+        settle()
         onScrollMotionEnded()
         return handled
       }
@@ -260,6 +267,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
   private var pendingScrollX = Float.NaN
   private var pendingScrollY = Float.NaN
   private var pendingScrollSmooth = false
+  private var pendingScrollRelative = false
   internal var hasPendingScroll = false
     private set
 
@@ -274,10 +282,11 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
   internal fun toWebScrollLeft(x: Float): Float = if (scrollsFromRight) x - maxScrollX else x
 
   /** Keeps a scrollTo made before layout for the next layout pass; a later one replaces it per axis. */
-  internal fun setPendingScroll(x: Float, y: Float, smooth: Boolean) {
+  internal fun setPendingScroll(x: Float, y: Float, smooth: Boolean, relative: Boolean = false) {
     if (!x.isNaN()) pendingScrollX = x
     if (!y.isNaN()) pendingScrollY = y
     pendingScrollSmooth = smooth
+    pendingScrollRelative = relative
     hasPendingScroll = true
   }
 
@@ -289,15 +298,55 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
     val y = if (pendingScrollY.isNaN()) scrollY else pendingScrollY.roundToInt()
     pendingScrollX = Float.NaN
     pendingScrollY = Float.NaN
-    webScrollTo(x, y, pendingScrollSmooth)
+    webScrollTo(x, y, pendingScrollSmooth, pendingScrollRelative)
   }
 
-  /** Scrolls to (x, y), clamped to the scroll range; [smooth] animates it. */
-  internal fun webScrollTo(x: Int, y: Int, smooth: Boolean) {
+  /** The node whose `scroll-snap-type` applies here, if any. */
+  private fun snapNode(): Node? =
+    (this as? Element)?.node?.takeIf { (enableScrollX || enableScrollY) && ScrollSnap.isOn(it) }
+
+  /** Goes to the snap position a drag was let go near. */
+  private fun settle() {
+    if (touchActive || dragAxes != 0 || !scroller!!.isFinished || nestedScrollAxes != 0) return
+    val node = snapNode() ?: return
+    ScrollSnap.rest(this, node, scrollX, scrollY, false)?.let { springTo(it, 0, 0) }
+  }
+
+  private fun springTo(to: Point, velocityX: Int, velocityY: Int) {
+    val dx = to.x - scrollX
+    val dy = to.y - scrollY
+    if (!scroller!!.isFinished) scroller!!.abortAnimation()
+    if (dx == 0 && dy == 0) return
+    val spring = snapScroller ?: OverScroller(context, snapSpring).also { snapScroller = it }
+    scroller = spring
+    lastScrollerX = scrollX
+    lastScrollerY = scrollY
+    val horizontal = abs(dx) > abs(dy)
+    val distance = if (horizontal) dx else dy
+    val velocity = (if (horizontal) velocityX else velocityY) * if (distance < 0) -1 else 1
+    val density = resources.displayMetrics.density
+    spring.startScroll(scrollX, scrollY, dx, dy, snapSpring.start(abs(distance) / density, velocity / density))
+    postInvalidateOnAnimation()
+  }
+
+  /** Keeps what this was snapped to snapped after a layout. */
+  internal fun snapAfterLayout() {
+    if (isScrollInMotion || hasPendingScroll) return
+    val node = snapNode() ?: return
+    ScrollSnap.afterLayout(this, node)?.let { scrollTo(it.x, it.y) }
+  }
+
+  /**
+   * Scrolls to (x, y), clamped to the scroll range; [smooth] animates it. A [relative] scroll
+   * snaps in its own direction.
+   */
+  internal fun webScrollTo(x: Int, y: Int, smooth: Boolean, relative: Boolean = false) {
     val wasAnimating = !scroller!!.isFinished
     if (wasAnimating) scroller!!.abortAnimation()
-    val dx = x.coerceIn(0, maxScrollX) - scrollX
-    val dy = y.coerceIn(0, maxScrollY) - scrollY
+    scroller = flingScroller
+    val to = snapNode()?.let { ScrollSnap.rest(this, it, x, y, relative) }
+    val dx = (to?.x ?: x).coerceIn(0, maxScrollX) - scrollX
+    val dy = (to?.y ?: y).coerceIn(0, maxScrollY) - scrollY
     if (dx == 0 && dy == 0) {
       if (wasAnimating) onScrollMotionEnded()
       return
@@ -363,7 +412,10 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
 
   override fun onTouchEvent(ev: MotionEvent): Boolean {
     if (ev.action == MotionEvent.ACTION_DOWN && ev.edgeFlags != 0) return false
-    if (!canScroll()) return super.onTouchEvent(ev)
+    if (!canScroll()) {
+      ViewUtils.focusBeforeClick(this, ev)
+      return super.onTouchEvent(ev)
+    }
 
     if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
     if (ev.actionMasked != MotionEvent.ACTION_DOWN) velocityTracker!!.addMovement(ev)
@@ -451,6 +503,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
         vt!!.computeCurrentVelocity(1000, maximumVelocity.toFloat())
         val initialXVelocity = if ((dragAxes and TouchAction.PAN_X) != 0) vt.xVelocity.toInt() else 0
         val initialYVelocity = if ((dragAxes and TouchAction.PAN_Y) != 0) vt.yVelocity.toInt() else 0
+        val dragged = dragAxes != 0
         dragAxes = 0
         if ((abs(initialXVelocity) + abs(initialYVelocity) > minimumVelocity) && childCount > 0) {
           fling(-initialXVelocity, -initialYVelocity)
@@ -463,6 +516,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
         releaseEdgeEffects()
         postInvalidateOnAnimation()
         // Let the view handle the up event (e.g. for tap/click listeners)
+        if (!dragged) ViewUtils.focusBeforeClick(this, ev)
         super.onTouchEvent(ev)
       }
 
@@ -795,6 +849,10 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
 
     val duration = AnimationUtils.currentAnimationTimeMillis() - lastScroll
     if (duration > ANIMATED_SCROLL_GAP) {
+      if (scroller !== flingScroller) {
+        scroller!!.abortAnimation()
+        scroller = flingScroller
+      }
       scroller!!.startScroll(scrollX, scrollY, dx, dy)
       awakenScrollBars(SCROLL_ANIMATION_DURATION)
       invalidate()
@@ -1039,6 +1097,10 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
       // Begin a NON_TOUCH nested-scroll pass so the fling can hand off
       // unconsumed momentum to (or borrow it from) a nested parent.
       startNestedScroll(nestedScrollAxes(), ViewCompat.TYPE_NON_TOUCH)
+      if (scroller !== flingScroller) {
+        scroller!!.abortAnimation()
+        scroller = flingScroller
+      }
       lastScrollerX = scrollX
       lastScrollerY = scrollY
 
@@ -1049,6 +1111,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
         if (enableScrollX) overflingDistance else 0,
         if (enableScrollY) overflingDistance else 0
       )
+      snapFling(vx, vy)
 
       // Move focus along with the fling only for keyboard/D-pad users. In touch
       // mode this focused the first focusable descendant, a text field, on
@@ -1070,6 +1133,16 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
       awakenScrollBars(SCROLL_ANIMATION_DURATION)
       postInvalidateOnAnimation()
     }
+  }
+
+  // Ends a fling on a snap position; one that already does keeps its own motion.
+  private fun snapFling(vx: Int, vy: Int) {
+    val node = snapNode() ?: return
+    val endX = scroller!!.finalX
+    val endY = scroller!!.finalY
+    val to = ScrollSnap.rest(this, node, endX, endY, true) ?: return
+    val unsnapped = to.x == endX.coerceIn(0, maxScrollX) && to.y == endY.coerceIn(0, maxScrollY)
+    if (!unsnapped) springTo(to, vx, vy)
   }
 
   // Paint the overscroll effects, mirroring framework ScrollView edge drawing.
@@ -1223,6 +1296,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
       if (dragAxes != 0) return
     }
     stopNestedScroll(type)
+    settle()
   }
 
   override fun getNestedScrollAxes(): Int = parentHelper.nestedScrollAxes

@@ -111,8 +111,8 @@ Rules with these pseudo-classes apply to Mason elements while the state holds:
 | --- | --- |
 | `:active` (also core's `:pressed` and `:highlighted`) | while the element is pressed, including inline pieces of text such as an `<a>` inside a `<p>` |
 | `:focus` | while the element has focus |
-| `:focus-visible` | while it has focus from the keyboard, and always for a focused text input (Windows and Linux) |
-| `:focus-within` | while it or an element inside it has focus (Windows and Linux) |
+| `:focus-visible` | while it has focus from the keyboard, and always for a focused text input (not on Android) |
+| `:focus-within` | while it or an element inside it has focus (not on Android) |
 | `:disabled` | while the element is disabled |
 | `:hover` | while a mouse pointer is over the element (wired on Windows; touch screens have no hover) |
 | `:checked` | a checked `<input type="checkbox">` or `<input type="radio">`, as on the web |
@@ -126,6 +126,40 @@ button:active {
   border-color: #16a34a;
 }
 ```
+
+## Generated content
+
+`::before` and `::after` add a box as the first or last child of an element, styled by the rule and filled by `content`.
+
+```css
+.required::after {
+  content: ' *';
+  color: #dc2626;
+}
+
+.card {
+  position: relative;
+}
+
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background-color: #e11d48;
+}
+```
+
+`content` takes strings with CSS escapes, `attr(name)` with an optional fallback, `open-quote` and `close-quote`, and several of them in a row. `none` and `normal` generate nothing. The box is inline until you give it another `display`, inherits from its element, and is a flex or grid item when the element is a flex or grid container. State selectors work on the element: `.item:active::before`.
+
+- The generated boxes aren't in `childNodes`, and their text can't be selected.
+- `attr()` reads the property of that name on the element when the rule applies. Changing the property later doesn't update the text by itself.
+- Counters and `url()` aren't supported in `content`.
+- Form fields and images don't get generated boxes, as on the web.
+
+::: warning NativeScript core version
+This needs a version of NativeScript core whose CSS engine keeps `::before` and `::after` rules. Older versions drop them, and nothing is generated.
+:::
 
 ## Animations
 
@@ -142,7 +176,38 @@ button:active {
 }
 ```
 
-CSS `transition` is not supported. Animate a change with `@keyframes`, or with core's `view.animate()` in code.
+## Transitions
+
+`transition` plays the change of a property from its old value to the new one, whatever caused it: a class, a state such as `:active`, or a style set in code.
+
+```css
+.card {
+  background-color: white;
+  transition: background-color 200ms, transform 200ms ease-out;
+}
+
+.card:active {
+  background-color: #e0f2fe;
+  transform: scale(0.97);
+}
+```
+
+- **Properties**: colors, `opacity`, `transform`, `transform-origin`, `perspective`, `perspective-origin`, `filter`, `backdrop-filter`, `clip-path`, shadows, sizes and their limits, margins, paddings, insets, gaps, border widths and radii, outlines, `flex-grow`, `flex-shrink`, `flex-basis`, font size, line height, letter and word spacing, `text-indent`, background and mask position and size, `object-position` and `visibility`. A shorthand name such as `margin` or `border` covers its longhands, and `all` covers everything.
+- **Values with nothing in between** change at once, as on the web: `auto`, keyword sizes, and `background-image`, gradients included.
+- **Timing functions**: `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier()`, `steps()`, `step-start`, `step-end` and `linear()`.
+- A change made while a transition is running starts from the value on screen. Going back to the old value takes as long as it had taken to get there.
+- The styles an element starts with don't play, only changes after it is on screen.
+- An element whose color or font size is playing takes the children that inherit it along. A transition set on the child itself doesn't play for an inherited change.
+
+Animating a size, margin, padding or font size runs layout on every frame. `transform` and `opacity` don't.
+
+`transitionrun`, `transitionstart`, `transitionend` and `transitioncancel` are raised on the element and bubble to its parents. The event has `propertyName` and `elapsedTime` in seconds:
+
+```ts
+card.addEventListener('transitionend', (event) => {
+  if (event.propertyName === 'opacity') card.visibility = 'collapse';
+});
+```
 
 ## Using Tailwind
 

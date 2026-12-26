@@ -63,9 +63,39 @@ internal fun Int.argbToCssHex(): String {
 
 object StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  const val STYLE_BUFFER_SIZE = 832
+  const val STYLE_BUFFER_SIZE = 920
 
   const val CALC_TYPE: Byte = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+  const val DISPLAY_MODE_CONTENTS: Byte = 4 // display: contents
+  const val TABLE_PART_TABLE: Byte = 1
+  const val TABLE_PART_HEADER_GROUP: Byte = 2
+  const val TABLE_PART_ROW_GROUP: Byte = 3
+  const val TABLE_PART_FOOTER_GROUP: Byte = 4
+  const val TABLE_PART_ROW: Byte = 5
+  const val TABLE_PART_CELL: Byte = 6
+  const val TABLE_PART_CAPTION: Byte = 7
+  const val TABLE_PART_COLUMN: Byte = 8
+  const val TABLE_PART_COLUMN_GROUP: Byte = 9
+  const val TABLE_COLLAPSE: Byte = 1 // border-collapse: collapse
+  const val TABLE_CAPTION_BOTTOM: Byte = 2 // caption-side: bottom
+  const val TABLE_FIXED: Byte = 4 // table-layout: fixed
+  const val TABLE_CELLS_MIDDLE: Byte = 8 // cells without a vertical-align are centred, as in an HTML table
+  const val OUTLINE_STYLE_AUTO: Byte = 1
+  const val OUTLINE_STYLE_NONE: Byte = 10 // written by the author; 0 is unset and keeps the focus ring
+  const val SCROLL_SNAP_X: Byte = 1
+  const val SCROLL_SNAP_Y: Byte = 2
+  const val SCROLL_SNAP_BOTH: Byte = 3
+  const val SCROLL_SNAP_BLOCK: Byte = 4
+  const val SCROLL_SNAP_INLINE: Byte = 5
+  const val SCROLL_SNAP_MANDATORY: Byte = 16
+  const val STACKING_Z_INDEX: Byte = 1 // a z-index other than auto
+  const val STACKING_ISOLATE: Byte = 2 // isolation: isolate
+  const val CONTAIN_INLINE_SIZE: Byte = 1 // its content doesn't set its width
+  const val CONTAIN_BLOCK_SIZE: Byte = 2 // nor its height
+  const val SPACE_PRESERVE: Byte = 1 // transform-style: preserve-3d
+  const val SPACE_HIDDEN_BACK: Byte = 2 // backface-visibility: hidden
+  const val SPACE_ORIGIN: Byte = 4 // perspective-origin is set
+  const val SPACE_TRANSFORMED: Byte = 8 // has a transform, set by the platform
 
   const val DISPLAY = 0
   const val POSITION = 1
@@ -160,7 +190,7 @@ object StyleKeys {
   const val ALIGN = 175
   const val BOX_SIZING = 176
   const val OVERFLOW = 177
-  const val ITEM_IS_TABLE = 178
+  const val TABLE_PART = 178 // TABLE_PART_*, with a display of block
   const val ITEM_IS_REPLACED = 179
   const val DISPLAY_MODE = 180
   const val FORCE_INLINE = 181
@@ -212,7 +242,8 @@ object StyleKeys {
   const val FONT_METRICS_CAP_HEIGHT_OFFSET = 293 // f32 (293-296)
   const val VERTICAL_ALIGN_OFFSET_OFFSET = 297 // f32 (297-300)
   const val VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301
-  const val VERTICAL_ALIGN_ENUM_OFFSET = 302 // f32 (302-305)
+  const val VERTICAL_ALIGN_ENUM_OFFSET = 302
+  const val VERTICAL_ALIGN_SET = 303 // written by the author
   const val FIRST_BASELINE_OFFSET = 306 // f32 (306-309)
   const val Z_INDEX = 310 // i32 (310-313)
   const val ITEM_IS_LIST = 314
@@ -275,7 +306,9 @@ object StyleKeys {
 
   const val GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
   const val FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
-  // 416-418 free.
+  const val STACKING = 416 // STACKING_* bits
+  const val CONTAIN = 417 // CONTAIN_* bits
+  const val MIX_BLEND_MODE = 418 // index into the CSS blend mode list
   const val FONT_VARIANT_NUMERIC = 419 // bitmask
   const val FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -394,6 +427,35 @@ object StyleKeys {
   const val GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
   const val GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   const val FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
+  const val ORDER = 832 // i32 (832-835)
+  const val OUTLINE_WIDTH = 836 // f32 (836-839)
+  const val OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
+  const val OUTLINE_OFFSET = 844 // f32 (844-847)
+  const val OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
+  const val SCROLL_SNAP_TYPE = 849 // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+  const val SCROLL_SNAP_ALIGN = 850 // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+  const val SCROLL_PADDING_PERCENT = 851 // bit per side (top, right, bottom, left): its value is a fraction
+  const val SCROLL_PADDING_TOP = 852 // f32 (852-855)
+  const val SCROLL_PADDING_RIGHT = 856 // f32 (856-859)
+  const val SCROLL_PADDING_BOTTOM = 860 // f32 (860-863)
+  const val SCROLL_PADDING_LEFT = 864 // f32 (864-867)
+  const val SCROLL_MARGIN_TOP = 868 // f32 (868-871)
+  const val SCROLL_MARGIN_RIGHT = 872 // f32 (872-875)
+  const val SCROLL_MARGIN_BOTTOM = 876 // f32 (876-879)
+  const val SCROLL_MARGIN_LEFT = 880 // f32 (880-883)
+  const val TABLE_FLAGS = 884 // TABLE_* bits
+  const val COL_SPAN = 885 // 0 is 1
+  const val ROW_SPAN = 886 // 0 is 1, 255 to the end of the row group
+  const val BORDER_SPACING_X = 887 // f32 (887-890)
+  const val BORDER_SPACING_Y = 891 // f32 (891-894)
+
+  const val SPACE_3D = 895 // SPACE_* bits
+  const val PERSPECTIVE = 896 // f32 (896-899), 0 none
+  const val PERSPECTIVE_ORIGIN_X_TYPE = 900 // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+  const val PERSPECTIVE_ORIGIN_Y_TYPE = 901
+  const val PERSPECTIVE_ORIGIN_X_VALUE = 902 // f32 (902-905)
+  const val PERSPECTIVE_ORIGIN_Y_VALUE = 906 // f32 (906-909)
+  const val TRANSFORM_ORIGIN_Z = 910 // f32 (910-913)
   // </style-keys:offsets>
   const val TRANSFORM_OP_SIZE = 12
   const val MAX_INLINE_TRANSFORM_OPS = 6
@@ -455,7 +517,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val ALIGN = flag(29)
     val BOX_SIZING = flag(30)
     val OVERFLOW = flag(31)
-    val ITEM_IS_TABLE = flag(32)
+    val TABLE_PART = flag(32)
     val ITEM_IS_REPLACED = flag(33)
     val DISPLAY_MODE = flag(34)
     val FORCE_INLINE = flag(35)
@@ -510,6 +572,10 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val VISIBILITY = flag(85)
     val GRID_LANES_DIRECTION = flag(86)
     val FIT_TOLERANCE = flag(87)
+    val ORDER = flag(88)
+    val OUTLINE = flag(89)
+    val SCROLL_SNAP = flag(90)
+    val SPACE_3D = flag(91)
     // </style-keys:state>
 
     /**
@@ -522,7 +588,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       TEXT_TRANSFORM or DECORATION_LINE or DECORATION_COLOR or DECORATION_STYLE or DECORATION_THICKNESS or
       LETTER_SPACING or TEXT_JUSTIFY or BACKGROUND_COLOR or LINE_HEIGHT or
       TEXT_ALIGN or TEXT_OVERFLOW or TEXT_SHADOWS or
-      WORD_SPACING or WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or
+      WORD_SPACING or DIRECTION or WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or
       TEXT_INDENT or LINE_CLAMP or TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT or TEXT_SPACING_TRIM
 
     /**
@@ -533,7 +599,7 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
     val TEXT_LAYOUT: StateKeys = FONT_SIZE or FONT_WEIGHT or FONT_STYLE or FONT_FAMILY or
       FONT_VARIANT_NUMERIC or TEXT_WRAP or WHITE_SPACE or TEXT_TRANSFORM or LETTER_SPACING or
       TEXT_JUSTIFY or LINE_HEIGHT or TEXT_ALIGN or TEXT_OVERFLOW or WORD_SPACING or
-      WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or TEXT_INDENT or LINE_CLAMP or
+      DIRECTION or WRITING_MODE or UNICODE_BIDI or HYPHENS or FONT_STRETCH or TEXT_INDENT or LINE_CLAMP or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT or TEXT_SPACING_TRIM
 
     /**
@@ -557,12 +623,12 @@ class StateKeys internal constructor(val low: Long, val high: Long) {
       JUSTIFY_ITEMS or JUSTIFY_SELF or JUSTIFY_CONTENT or INSET or MARGIN or PADDING or
       BORDER or FLEX_GROW or FLEX_SHRINK or FLEX_BASIS or SIZE or MIN_SIZE or MAX_SIZE or
       GAP or ASPECT_RATIO or GRID_AUTO_FLOW or GRID_COLUMN or GRID_ROW or SCROLLBAR_WIDTH or
-      ALIGN or BOX_SIZING or OVERFLOW or ITEM_IS_TABLE or ITEM_IS_REPLACED or DISPLAY_MODE or
+      ALIGN or BOX_SIZING or OVERFLOW or TABLE_PART or ITEM_IS_REPLACED or DISPLAY_MODE or
       FORCE_INLINE or MIN_CONTENT_WIDTH or MIN_CONTENT_HEIGHT or MAX_CONTENT_WIDTH or
-      MAX_CONTENT_HEIGHT or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
-      TEXT_LAYOUT
+      MAX_CONTENT_HEIGHT or ORDER or FLOAT or CLEAR or LIST_STYLE_POSITION or VERTICAL_ALIGN or VISIBILITY or
+      SCROLL_SNAP or SPACE_3D or TEXT_LAYOUT
 
-    val TREE_HINTS: StateKeys = FLOAT or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
+    val TREE_HINTS: StateKeys = DIRECTION or FLOAT or DISPLAY_MODE or ORDER or OVERFLOW_X or OVERFLOW_Y or OVERFLOW or WRITING_MODE or
       TEXT_ORIENTATION or TEXT_COMBINE_UPRIGHT
 
     fun hasFlag(low: Long, high: Long, flag: StateKeys): Boolean =
@@ -677,6 +743,9 @@ internal fun toAndroidLayoutDirection(direction: Direction): Int = when (directi
 internal object StyleState {
   const val INHERIT: Byte = 0
   const val SET: Byte = 1
+
+  /** A value the element's surroundings gave it, not its own CSS. */
+  const val INHERITED: Byte = 2
 }
 
 
@@ -1057,11 +1126,11 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal var isDirtyHigh = -1L
   private var isSlowDirty = false
     set(value) {
+      field = value
       if (value && !inBatch) {
         node.dirty()
         updateNativeStyle()
       }
-      field = value
     }
 
   private fun isDirtyEmpty(): Boolean = (isDirty == -1L && isDirtyHigh == -1L)
@@ -1222,6 +1291,7 @@ class Style internal constructor(@Transient internal var node: Node) {
         // GONE is `visibility: collapse` or a queued removal (NodeUtils); both outrank display.
         if (view.visibility != visibility && view.visibility != View.GONE) view.visibility = visibility
       }
+      MasonPositioning.displayChanged(node)
     }
     if (!inBatch) {
       updateNativeStyle()
@@ -1290,6 +1360,15 @@ class Style internal constructor(@Transient internal var node: Node) {
       setOrAppendState(StateKeys.FORCE_INLINE)
     }
 
+  /** CSS `order`: where a flex or grid item goes among its siblings. */
+  var order: Int
+    get() = values.getInt(StyleKeys.ORDER)
+    set(value) {
+      prepareMut()
+      values.putInt(StyleKeys.ORDER, value)
+      setOrAppendState(StateKeys.ORDER)
+    }
+
   var zIndex: Int
     get() {
       val base = values.getInt(StyleKeys.Z_INDEX)
@@ -1298,6 +1377,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       values.putInt(StyleKeys.Z_INDEX, value)
+      values.put(StyleKeys.STACKING, (values.get(StyleKeys.STACKING).toInt() or StyleKeys.STACKING_Z_INDEX.toInt()).toByte())
       setOrAppendState(StateKeys.Z_INDEX)
     }
 
@@ -1379,8 +1459,18 @@ class Style internal constructor(@Transient internal var node: Node) {
       val fns = parseTransformList(value) ?: return
       mTransformRaw = value
       mTransformFns = fns
+      markTransformed(fns.isNotEmpty())
       applyTransformToView()
     }
+
+  // Such a box holds the absolutely positioned ones in it.
+  private fun markTransformed(value: Boolean) {
+    val bit = StyleKeys.SPACE_TRANSFORMED.toInt()
+    val bits = values.get(StyleKeys.SPACE_3D).toInt()
+    if ((bits and bit != 0) == value) return
+    prepareMut()
+    values.put(StyleKeys.SPACE_3D, (if (value) bits or bit else bits and bit.inv()).toByte())
+  }
 
   private val hasCssTransform: Boolean
     get() = mTransformFns.isNotEmpty()
@@ -1437,8 +1527,10 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal fun applyTransformToView() {
     val v = node.view as? View ?: return
     val fns = mTransformFns
+    if (usesOutline) outlineChanged()
+    MasonStacking.syncOrder(node, v)
 
-    if (fns.isEmpty()) {
+    if (MasonSpace.transformChanged(node) || fns.isEmpty()) {
       applyPivot(v, false)
       v.translationX = 0f; v.translationY = 0f
       v.scaleX = 1f; v.scaleY = 1f; v.rotation = node.inlineTurn
@@ -1691,7 +1783,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       val old = fontWeight
-      if (value != old) {
+      if (value != old || values.get(StyleKeys.FONT_WEIGHT_STATE) != StyleState.SET) {
         values.putInt(StyleKeys.FONT_WEIGHT, value.weight)
         values.put(StyleKeys.FONT_WEIGHT_STATE, StyleState.SET)
         // Weight lives in the buffer; only a face this style already owns needs it.
@@ -1709,7 +1801,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       val previous = fontStyle
-      if (previous != value) {
+      if (previous != value || values.get(StyleKeys.FONT_STYLE_STATE) != StyleState.SET) {
         // Buffer encoding: 0 normal, 1 italic, 2 oblique.
         val encoded: Byte = when (value) {
           FontStyle.Normal -> 0
@@ -1877,11 +1969,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       prepareMut()
       values.putInt(StyleKeys.BACKGROUND_COLOR, value)
       values.put(StyleKeys.BACKGROUND_COLOR_STATE, StyleState.SET)
-      if (inBatch) {
-        setOrAppendState(StateKeys.BACKGROUND_COLOR)
-      } else {
-        notifyTextStyleChanged(StateKeys.BACKGROUND_COLOR)
-      }
+      setOrAppendState(StateKeys.BACKGROUND_COLOR)
     }
 
   var decorationLine: Styles.DecorationLine
@@ -2051,11 +2139,12 @@ class Style internal constructor(@Transient internal var node: Node) {
     values.put(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, (if (yIsPercent) 1 else 0).toByte())
     values.putFloat(StyleKeys.TRANSFORM_ORIGIN_X_VALUE, if (xIsPercent) x else x * scale)
     values.putFloat(StyleKeys.TRANSFORM_ORIGIN_Y_VALUE, if (yIsPercent) y else y * scale)
+    values.putFloat(StyleKeys.TRANSFORM_ORIGIN_Z, 0f)
     values.put(StyleKeys.TRANSFORM_ORIGIN_STATE, StyleState.SET)
     setOrAppendState(StateKeys.TRANSFORM_ORIGIN)
   }
 
-  /** CSS transform-origin, e.g. `left top`, `20px 50%` or `center`. A z component is ignored. */
+  /** CSS transform-origin, e.g. `left top`, `20px 50%` or `left top 10px`. */
   var transformOrigin: String
     get() {
       if (values.get(StyleKeys.TRANSFORM_ORIGIN_STATE) == StyleState.INHERIT) return "50% 50%"
@@ -2064,13 +2153,24 @@ class Style internal constructor(@Transient internal var node: Node) {
         val v = values.getFloat(valueKey)
         return if (values.get(typeKey).toInt() == 1) "${cssNumber(v)}%" else "${cssNumber(v / scale)}px"
       }
+      val z = values.getFloat(StyleKeys.TRANSFORM_ORIGIN_Z)
       return "${side(StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)} " +
-        side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)
+        side(StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE) +
+        if (z == 0f) "" else " ${cssNumber(z / scale)}px"
     }
     set(value) {
       applyStyle(StyleWrite.Property.TRANSFORM_ORIGIN, value)
     }
 
+
+  /** CSS `perspective`, `perspective-origin`, `transform-style` and `backface-visibility`. */
+  fun setPerspective(value: String) = applyStyle(StyleWrite.Property.PERSPECTIVE, value)
+
+  fun setPerspectiveOrigin(value: String) = applyStyle(StyleWrite.Property.PERSPECTIVE_ORIGIN, value)
+
+  fun setTransformStyle(value: String) = applyStyle(StyleWrite.Property.TRANSFORM_STYLE, value)
+
+  fun setBackfaceVisibility(value: String) = applyStyle(StyleWrite.Property.BACKFACE_VISIBILITY, value)
 
   private fun cssNumber(v: Float): String =
     if (v == v.toLong().toFloat()) v.toLong().toString() else v.toString()
@@ -2095,6 +2195,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       DisplayMode.None -> Display.from(buf.get(StyleKeys.DISPLAY))
       DisplayMode.Inline -> Display.Inline
       DisplayMode.ListItem -> Display.ListItem
+      DisplayMode.Contents -> Display.Contents
       DisplayMode.Box -> {
         when (Display.from(buf.get(StyleKeys.DISPLAY))) {
           Display.Flex -> Display.InlineFlex
@@ -2106,6 +2207,38 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
     }
   }
+
+  /**
+   * Where a row, a row group or a column paints its background when its table has space between the
+   * cells: x, y, width and height for each. Null when it paints all of its box.
+   */
+  internal fun tableBackdrop(): FloatArray? {
+    if (!isValueInitialized || node.nativePtr == 0L) return null
+    return when (values.get(StyleKeys.TABLE_PART)) {
+      0.toByte(), StyleKeys.TABLE_PART_TABLE, StyleKeys.TABLE_PART_CELL, StyleKeys.TABLE_PART_CAPTION -> null
+      else -> NativeHelpers.nativeNodeTableBackdrop(node.mason.nativePtr, node.nativePtr)
+    }
+  }
+
+  /** The columns and rows a cell takes; 255 rows are all that are left in its group. */
+  internal fun setCellSpan(columns: Int, rows: Int) {
+    if (values.get(StyleKeys.COL_SPAN) == columns.toByte() && values.get(StyleKeys.ROW_SPAN) == rows.toByte()) return
+    val buffer = writableValue
+    buffer.put(StyleKeys.COL_SPAN, columns.toByte())
+    buffer.put(StyleKeys.ROW_SPAN, rows.toByte())
+    setOrAppendState(StateKeys.TABLE_PART)
+  }
+
+  /** Centres the cells without a `vertical-align` of their own, as an HTML table does. */
+  internal fun centerCells() {
+    val buffer = writableValue
+    buffer.put(StyleKeys.TABLE_FLAGS, (buffer.get(StyleKeys.TABLE_FLAGS).toInt() or StyleKeys.TABLE_CELLS_MIDDLE.toInt()).toByte())
+    setOrAppendState(StateKeys.TABLE_PART)
+  }
+
+  /** `display: contents`: no box, so nothing of its own is drawn, clipped or hit. */
+  internal val isContents: Boolean
+    get() = isValueInitialized && values.get(StyleKeys.DISPLAY_MODE) == DisplayMode.Contents.value
 
   var display: Display
     get() {
@@ -2149,11 +2282,18 @@ class Style internal constructor(@Transient internal var node: Node) {
           displayMode = DisplayMode.ListItem
           Display.Block.value
         }
+
+        Display.Contents -> {
+          // Text draws in its own element: without a box it lays out as inline.
+          displayMode = if (node.view is TextContainer) DisplayMode.Inline else DisplayMode.Contents
+          Display.Block.value
+        }
       }
 
       prepareMut()
       values.put(StyleKeys.DISPLAY_MODE, displayMode.value)
       values.put(StyleKeys.DISPLAY, display)
+      values.put(StyleKeys.TABLE_PART, 0)
 
       setOrAppendState(StateKeys.DISPLAY.or(StateKeys.DISPLAY_MODE))
 
@@ -2162,6 +2302,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       // Mason positions children itself, and GONE is `visibility: collapse`.
       (node.view as? View)?.visibility =
         if (value == Display.None || node.detailsHidden || hidesView) View.INVISIBLE else View.VISIBLE
+      MasonPositioning.displayChanged(node)
     }
 
   // `visibility: hidden` or `collapse`: the view isn't drawn, though a hidden one keeps its box.
@@ -2875,7 +3016,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       prepareMut()
       field = value
       textShadows = Shadow.parseTextShadow(this, value)
-      if (textShadows.isEmpty()) {
+      if (textShadows.isEmpty() && value.trim() != "none") {
         values.put(StyleKeys.TEXT_SHADOW_STATE, StyleState.INHERIT)
       } else {
         values.put(StyleKeys.TEXT_SHADOW_STATE, StyleState.SET)
@@ -2959,12 +3100,24 @@ class Style internal constructor(@Transient internal var node: Node) {
       StyleWrite.Property.TEXT_DECORATION_COLOR -> decorationChanged(StateKeys.DECORATION_COLOR)
       StyleWrite.Property.TEXT_DECORATION_THICKNESS -> decorationChanged(StateKeys.DECORATION_THICKNESS)
       StyleWrite.Property.TRANSFORM_ORIGIN -> setOrAppendState(StateKeys.TRANSFORM_ORIGIN)
+      in StyleWrite.Property.PERSPECTIVE..StyleWrite.Property.BACKFACE_VISIBILITY -> setOrAppendState(StateKeys.SPACE_3D)
       StyleWrite.Property.OBJECT_POSITION -> setOrAppendState(StateKeys.OBJECT_POSITION)
       StyleWrite.Property.TEXT_INDENT -> setOrAppendState(StateKeys.TEXT_INDENT)
       StyleWrite.Property.WORD_SPACING -> decorationChanged(StateKeys.WORD_SPACING)
       StyleWrite.Property.FONT_STRETCH -> decorationChanged(StateKeys.FONT_STRETCH)
       StyleWrite.Property.FONT_VARIANT_NUMERIC -> decorationChanged(StateKeys.FONT_VARIANT_NUMERIC)
       StyleWrite.Property.FIT_TOLERANCE -> setOrAppendState(StateKeys.FIT_TOLERANCE)
+      StyleWrite.Property.WIDTH, StyleWrite.Property.HEIGHT -> setOrAppendState(StateKeys.SIZE)
+      StyleWrite.Property.MIN_WIDTH, StyleWrite.Property.MIN_HEIGHT -> setOrAppendState(StateKeys.MIN_SIZE)
+      StyleWrite.Property.MAX_WIDTH, StyleWrite.Property.MAX_HEIGHT -> setOrAppendState(StateKeys.MAX_SIZE)
+      in StyleWrite.Property.TOP..StyleWrite.Property.LEFT -> setOrAppendState(StateKeys.INSET)
+      in StyleWrite.Property.MARGIN_TOP..StyleWrite.Property.MARGIN_LEFT -> setOrAppendState(StateKeys.MARGIN)
+      in StyleWrite.Property.PADDING_TOP..StyleWrite.Property.PADDING_LEFT -> setOrAppendState(StateKeys.PADDING)
+      StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP -> setOrAppendState(StateKeys.GAP)
+      StyleWrite.Property.FLEX_BASIS -> setOrAppendState(StateKeys.FLEX_BASIS)
+      in StyleWrite.Property.OUTLINE..StyleWrite.Property.OUTLINE_OFFSET -> outlineChanged()
+      in StyleWrite.Property.SCROLL_SNAP_TYPE..StyleWrite.Property.SCROLL_MARGIN_LEFT -> setOrAppendState(StateKeys.SCROLL_SNAP)
+      in StyleWrite.Property.BORDER_COLLAPSE..StyleWrite.Property.TABLE_LAYOUT -> setOrAppendState(StateKeys.TABLE_PART)
       else -> {
         setOrAppendState(StateKeys.BORDER_RADIUS)
         invalidateBorderRenderer()
@@ -2972,6 +3125,26 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
     return true
   }
+
+  /** Set once the element or one of its pseudo-classes has an `outline`. */
+  internal var usesOutline = false
+    set(value) {
+      field = value
+      if (value) Outline.used = true
+    }
+  internal var pendingOutlines: ArrayList<View>? = null
+
+  internal fun outlineChanged() {
+    usesOutline = true
+    ((node.view as? View)?.parent as? View)?.invalidate()
+  }
+
+  internal fun outlineByte(): Int =
+    resolvePseudoByte(StyleKeys.OUTLINE_STYLE, StyleKeys.OUTLINE_STYLE, values.get(StyleKeys.OUTLINE_STYLE), StateKeys.OUTLINE).toInt()
+
+  internal fun outlineInt(key: Int): Int = resolvePseudoInt(key, key, values.getInt(key), StateKeys.OUTLINE)
+
+  internal fun outlineFloat(key: Int): Float = resolvePseudoFloat(key, key, values.getFloat(key), StateKeys.OUTLINE)
 
   /** Parses [value] in mason-core into [buffer]: this style's or one of its pseudo-class buffers. */
   internal fun writeStyle(buffer: ByteBuffer, property: Int, value: String): Boolean {
@@ -3006,6 +3179,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (state[0] != 0L || state[1] != 0L) {
       setOrAppendState(StateKeys(state[0], state[1]))
       invalidateBorderRenderer()
+      if (state[1] and StateKeys.OUTLINE.high != 0L) outlineChanged()
     }
     if (rest.isNullOrEmpty()) return emptyList()
     return rest.split(RECORD_SEPARATOR).mapNotNull { declaration ->
@@ -3949,6 +4123,8 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
     }
 
+  /** 0 is `normal`, which a subgrid takes from its parent; a gap of zero is stored as -0. */
+  private fun authoredGap(value: Float) = if (value == 0f) -0f else value
 
   var gap: Size<LengthPercentage>
     get() {
@@ -3978,9 +4154,9 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       values.put(StyleKeys.GAP_ROW_TYPE, value.width.type)
-      values.putFloat(StyleKeys.GAP_ROW_VALUE, value.width.value)
+      values.putFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(value.width.value))
       values.put(StyleKeys.GAP_COLUMN_TYPE, value.height.type)
-      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, value.height.value)
+      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(value.height.value))
       setOrAppendState(StateKeys.GAP)
     }
 
@@ -3992,9 +4168,9 @@ class Style internal constructor(@Transient internal var node: Node) {
     ) {
       prepareMut()
       values.put(StyleKeys.GAP_ROW_TYPE, widthType)
-      values.putFloat(StyleKeys.GAP_ROW_VALUE, widthValue)
+      values.putFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(widthValue))
       values.put(StyleKeys.GAP_COLUMN_TYPE, heightType)
-      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, heightValue)
+      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(heightValue))
       setOrAppendState(StateKeys.GAP)
     }
   }
@@ -4003,7 +4179,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (LengthPercentage.isValid(type, value)) {
       prepareMut()
       values.put(StyleKeys.GAP_ROW_TYPE, type)
-      values.putFloat(StyleKeys.GAP_ROW_VALUE, value)
+      values.putFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(value))
       setOrAppendState(StateKeys.GAP)
     }
   }
@@ -4012,7 +4188,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (LengthPercentage.isValid(type, value)) {
       prepareMut()
       values.put(StyleKeys.GAP_COLUMN_TYPE, type)
-      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, value)
+      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(value))
       setOrAppendState(StateKeys.GAP)
     }
   }
@@ -4299,6 +4475,16 @@ class Style internal constructor(@Transient internal var node: Node) {
       isSlowDirty = true
     }
 
+  /** Whether a min or max size is a sizing keyword (`min-content`...). */
+  private fun hasKeywordLimits(): Boolean {
+    if (!StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.MIN_SIZE) &&
+      !StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.MAX_SIZE)
+    ) return false
+    fun keyword(key: Int) = values.get(key).let { it > 2 && it != StyleKeys.CALC_TYPE }
+    return keyword(StyleKeys.MIN_WIDTH_TYPE) || keyword(StyleKeys.MIN_HEIGHT_TYPE) ||
+      keyword(StyleKeys.MAX_WIDTH_TYPE) || keyword(StyleKeys.MAX_HEIGHT_TYPE)
+  }
+
   internal fun updateNativeStyle() {
     if (node.nativePtr == 0L) {
       return
@@ -4323,6 +4509,10 @@ class Style internal constructor(@Transient internal var node: Node) {
       stateKeys.hasFlag(StateKeys.POSITION) || stateKeys.hasFlag(StateKeys.FLOAT)
     if (flowChanged) {
       node.onFlowTypeChanged(firstSync)
+    }
+    // These decide whether an inline element is a box of its own and the room it takes.
+    if (!firstSync && !node.isAnonymous && stateKeys.hasFlag(INLINE_BOX_STATES)) {
+      node.layoutParent?.textHost?.engine?.invalidateInlineSegments()
     }
     val directionDirty = stateKeys.hasFlag(StateKeys.DIRECTION)
     if (directionDirty) {
@@ -4355,6 +4545,8 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (stateKeys.hasFlag(StateKeys.TRANSFORM_ORIGIN)) {
       (node.view as? View)?.takeIf { it is Element }?.let { applyPivot(it, hasCssTransform, reset = true) }
     }
+    if (stateKeys.hasFlag(StateKeys.SPACE_3D) || stateKeys.hasFlag(StateKeys.TRANSFORM_ORIGIN)) MasonSpace.changed(node)
+    if (stateKeys.hasFlag(StateKeys.SPACE_3D)) (node.view as? View)?.let { MasonStacking.syncOrder(node, it) }
 
     // Dispatch object-position to image views
     val objectPositionDirty = stateKeys.hasFlag(StateKeys.OBJECT_POSITION)
@@ -4491,9 +4683,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       )
 
       if (zIndex != 0L) {
-        node.parent?.view.let {
-          if (it is org.nativescript.mason.masonkit.View) it.onChildZIndexChanged() else (it as? TextView)?.invalidate()
-        }
+        MasonStacking.zIndexChanged(node)
       }
 
       resetState()
@@ -4515,13 +4705,11 @@ class Style internal constructor(@Transient internal var node: Node) {
         (isDirtyHigh and StateKeys.LAYOUT_MASK.high) != 0L
 
       if (zIndex != 0L) {
-        node.parent?.view.let {
-          if (it is org.nativescript.mason.masonkit.View) it.onChildZIndexChanged() else (it as? TextView)?.invalidate()
-        }
+        MasonStacking.zIndexChanged(node)
       }
 
-      // Rust sets its float/scroll/writing-mode tree hints only in a native mark, so this one must not dedup.
-      if (StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.TREE_HINTS)) node.dirty(force = true)
+      // Rust sets its tree hints (floats, order, sizing keywords...) only in a native mark, so this one must not dedup.
+      if (StateKeys.hasFlag(isDirty, isDirtyHigh, StateKeys.TREE_HINTS) || hasKeywordLimits()) node.dirty(force = true)
       resetState()
       if (layoutAffecting) {
         (node.view as? Element)?.invalidateLayout()
@@ -4673,6 +4861,7 @@ class Style internal constructor(@Transient internal var node: Node) {
   private var memoStamp = 0
   private var memoMask = 0
   private var memoWritingMode: Byte = 0
+  private var memoDirection = Direction.Inherit
   private var memoUnicodeBidi: Byte = 0
   private var memoHyphens: Byte = 0
   private var memoTextOrientation: Byte = 0
@@ -4887,10 +5076,11 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal val resolvedColor: Int
     get() {
       val state = values.get(StyleKeys.FONT_COLOR_STATE)
-      val base = if (state == StyleState.INHERIT) {
-        parentStyleWithTextValues?.resolvedColor ?: values.getInt(StyleKeys.FONT_COLOR)
-      } else {
-        values.getInt(StyleKeys.FONT_COLOR)
+      val base = when {
+        state == StyleState.SET -> values.getInt(StyleKeys.FONT_COLOR)
+        node.isButton -> node.dimmed(android.graphics.Color.BLACK)
+        state == StyleState.INHERITED -> node.dimmed(values.getInt(StyleKeys.FONT_COLOR))
+        else -> node.dimmed(parentStyleWithTextValues?.resolvedColor ?: values.getInt(StyleKeys.FONT_COLOR))
       }
       return resolvePseudoInt(
         StyleKeys.FONT_COLOR,
@@ -5356,6 +5546,56 @@ class Style internal constructor(@Transient internal var node: Node) {
   internal val resolvedWordSpacingType: Byte
     get() = values.get(StyleKeys.WORD_SPACING_TYPE)
 
+  /** The element's direction: its own, else the nearest ancestor's. Inherit when none sets one. */
+  internal val resolvedDirection: Direction
+    get() {
+      if (memoHas(MEMO_DIRECTION)) return memoDirection
+      val own = direction
+      val value = if (own == Direction.Inherit) parentStyleWithTextValues?.resolvedDirection ?: own else own
+      memoDirection = value
+      memoPut(MEMO_DIRECTION)
+      return value
+    }
+
+  internal val isRightToLeft: Boolean
+    get() = resolvedDirection == Direction.RTL
+
+  /** Whether the box's content starts at its right and scrolls to the left. */
+  internal val scrollsFromRight: Boolean
+    get() = resolvedWritingMode.toInt().let { if (it == 0) isRightToLeft else it == 1 }
+
+  /** The direction of a control's text; its first strong character decides when no element sets one. */
+  internal val controlTextDirection: Int
+    get() = when (resolvedDirection) {
+      Direction.RTL -> android.view.View.TEXT_DIRECTION_RTL
+      Direction.LTR -> android.view.View.TEXT_DIRECTION_LTR
+      else -> android.view.View.TEXT_DIRECTION_FIRST_STRONG
+    }
+
+  /** The side a control's text starts at, as a horizontal gravity. */
+  internal val controlGravity: Int
+    get() {
+      val start = if (isRightToLeft) android.view.Gravity.RIGHT else android.view.Gravity.START
+      val end = if (isRightToLeft) android.view.Gravity.LEFT else android.view.Gravity.END
+      return when (resolvedTextAlign) {
+        TextAlign.Center -> android.view.Gravity.CENTER_HORIZONTAL
+        TextAlign.Left -> if (isRightToLeft) end else start
+        TextAlign.Right -> if (isRightToLeft) start else end
+        TextAlign.End -> end
+        else -> start
+      }
+    }
+
+  /** text-align as StaticLayout takes it: relative to the paragraph's direction. */
+  internal val layoutAlignment: android.text.Layout.Alignment
+    get() = when (resolvedTextAlign) {
+      TextAlign.Left -> if (isRightToLeft) android.text.Layout.Alignment.ALIGN_OPPOSITE else android.text.Layout.Alignment.ALIGN_NORMAL
+      TextAlign.Right -> if (isRightToLeft) android.text.Layout.Alignment.ALIGN_NORMAL else android.text.Layout.Alignment.ALIGN_OPPOSITE
+      TextAlign.End -> android.text.Layout.Alignment.ALIGN_OPPOSITE
+      TextAlign.Center -> android.text.Layout.Alignment.ALIGN_CENTER
+      else -> android.text.Layout.Alignment.ALIGN_NORMAL
+    }
+
   internal val resolvedWritingMode: Byte
     get() {
       if (memoHas(MEMO_WRITING_MODE)) return memoWritingMode
@@ -5775,6 +6015,11 @@ class Style internal constructor(@Transient internal var node: Node) {
       node: Long,
     ): Int
 
+    /** A calc slot's value and `*_CALC_LENGTH` against [basis]. */
+    @CriticalNative
+    @JvmStatic
+    external fun nativeResolveCalc(value: Float, length: Float, basis: Float): Float
+
     @JvmStatic
     external fun nativeStyleChunk(
       mason: Long,
@@ -6037,8 +6282,11 @@ private const val MEMO_LINE_CLAMP = 32
 private const val MEMO_TEXT_ORIENTATION = 64
 private const val MEMO_TEXT_COMBINE = 128
 private const val MEMO_TEXT_SPACING_TRIM = 256
+private const val MEMO_DIRECTION = 512
 
 // Logical side groups: their state key, ORDER offset and logical slot count (see StyleKeys.LOGICAL_SEQ).
+private val INLINE_BOX_STATES = StateKeys.MARGIN or StateKeys.PADDING or StateKeys.BORDER or StateKeys.SIZE
+
 private val LOGICAL_GROUP_KEYS = arrayOf(
   StateKeys.MARGIN, StateKeys.PADDING, StateKeys.INSET, StateKeys.SIZE or StateKeys.MIN_SIZE or StateKeys.MAX_SIZE,
 )

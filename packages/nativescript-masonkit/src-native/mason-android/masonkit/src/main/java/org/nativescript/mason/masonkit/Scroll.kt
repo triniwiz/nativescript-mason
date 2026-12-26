@@ -20,9 +20,14 @@ import kotlin.math.min
  */
 class Scroll @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0, override: Boolean = false
-) : TwoDScrollView(context, attrs), Element, StyleChangeListener {
+) : TwoDScrollView(context, attrs), Element, StyleChangeListener, OrdersChildren {
 
   override lateinit var node: Node
+
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
 
   override val view: android.view.View
     get() = this
@@ -192,6 +197,9 @@ class Scroll @JvmOverloads constructor(
     ViewUtils.repaintIfTextClipped(this, style)
   }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     ViewUtils.dispatchDraw(this, canvas, style, beforeChildren = { c ->
       c.withSave {
@@ -206,6 +214,7 @@ class Scroll @JvmOverloads constructor(
         // as in View, or every bullet silently disappears.
         ListMarkers.draw(this@Scroll, style, this)
         super.dispatchDraw(this)
+        Outline.flush(style, this)
       }
     }
   }
@@ -224,6 +233,25 @@ class Scroll @JvmOverloads constructor(
   }
 
   // addView: manage Mason node tree, then delegate to FrameLayout
+
+  private val paintOrder = PaintOrder(this)
+
+  override fun childOrderChanged() {
+    isChildrenDrawingOrderEnabled = paintOrder.update()
+    invalidate()
+  }
+
+  override fun onViewAdded(child: android.view.View) {
+    super.onViewAdded(child)
+    if (paintOrder.affectedBy(child)) childOrderChanged()
+  }
+
+  override fun onViewRemoved(child: android.view.View) {
+    super.onViewRemoved(child)
+    if (paintOrder.isActive) childOrderChanged()
+  }
+
+  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int = paintOrder.childAt(drawingPosition)
 
   override fun addView(child: android.view.View) {
     child ?: return
@@ -288,6 +316,7 @@ class Scroll @JvmOverloads constructor(
 
     if (parent !is Element) {
       if (!node.mason.inCompute) {
+        node.stretchToHost(specWidthMode, specWidth)
         val widthArg = View.mapMeasureSpec(specWidthMode, specWidth).value
         // Only a vertical scroll container measures its content at an unbounded height; a
         // non-scrolling block root lays out in the height it's given, as View does.
@@ -395,9 +424,9 @@ class Scroll @JvmOverloads constructor(
   }
 
   override val scrollsFromRight: Boolean
-    get() = style.resolvedWritingMode.toInt() == 1
+    get() = style.scrollsFromRight
 
-  // vertical-rl: the scroll offset's distance from the right end, kept until the next layout
+  // Content that starts at the right: the scroll offset's distance from the right end, kept until the next layout
   // places it; -1 when none is pending.
   private var scrollFromEnd = -1
 
@@ -439,6 +468,7 @@ class Scroll @JvmOverloads constructor(
       fromEnd >= 0 -> scrollTo(maxScrollX - fromEnd, scrollY)
       else -> scrollTo(scrollX, scrollY)
     }
+    snapAfterLayout()
   }
 
   override fun generateDefaultLayoutParams(): LayoutParams {

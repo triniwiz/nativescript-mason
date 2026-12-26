@@ -29,6 +29,10 @@ Elements come in two shapes:
 
 All are `display: block` with no default margins or padding: the tag only carries meaning for your stylesheets. `form`, `fieldset` and `legend` are layout containers only; there is no form submission (see [Forms](/elements/forms#form-fieldset-legend-and-label)).
 
+## Tables
+
+`table`, `caption`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, `col`, `colgroup`. See [Tables](/styling/tables).
+
 ## Headings, paragraphs and preformatted text
 
 `h1`-`h6`, `p`, `blockquote`, `pre`. Block-level text elements with browser margins, see [Default styles](#default-styles).
@@ -99,7 +103,14 @@ The full list of user-agent defaults. Lengths are CSS pixels (dips).
 | `dl` | block | `block` | | `16px 0` | |
 | `dd` | block | `block` | | `0 0 0 40px` | |
 | `hr` | block | `block` | | `8px 0` | `height: 0`, 1px solid top border |
+| `table` | block | `table` | | | `border-spacing: 2px` |
+| `caption` | block | `table-caption` | | | `text-align: center` |
+| `td` | block | `table-cell` | | | `padding: 1px` |
+| `th` | block | `table-cell` | bold | | `padding: 1px`, `text-align: center` |
+| `thead`, `tbody`, `tfoot`, `tr`, `col`, `colgroup` | block | the matching `table-*` value | | | |
 | `link` | block | `none` | | | |
 | phrasing elements | text | `inline` | see [the table above](#phrasing-elements) | | |
 
 All of these sit below your stylesheets in the cascade: any rule for the same property wins, as it would over a browser's defaults. With [preflight](/elements/#preflight) on, margins and padding start at 0 (heading font sizes stay) and `<ul>` has no markers.
+
+When a class goes away and no other rule sets a property it set, the property returns to the element's default from this table, not to a blank value.

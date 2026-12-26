@@ -8,6 +8,7 @@ import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
 import { InputType } from '..';
 import { Style } from '../style';
+import { BUTTON_STYLE, CONTROL_BORDER, controlStyle, isPreflightReset } from '../ua-styles';
 import type * as Native from '../native.linux';
 
 function typeToInt(t: InputType): number {
@@ -54,6 +55,8 @@ function typeToInt(t: InputType): number {
       return 19;
     case 'hidden':
       return 20;
+    case 'select' as InputType:
+      return 21;
     default:
       return 0;
   }
@@ -73,6 +76,7 @@ function uaKind(type: InputType): UaKind {
     case 'datetime-local':
     case 'month':
     case 'week':
+    case 'select' as InputType:
       return 'field';
     case 'button':
     case 'submit':
@@ -85,30 +89,12 @@ function uaKind(type: InputType): UaKind {
   }
 }
 
-function ua(top: number, right: number, border: string, radius: number, background: string, align: string): Record<string, unknown> {
-  return {
-    'padding-top': top,
-    'padding-right': right,
-    'padding-bottom': top,
-    'padding-left': right,
-    border,
-    'border-top-left-radius': radius,
-    'border-top-right-radius': radius,
-    'border-bottom-right-radius': radius,
-    'border-bottom-left-radius': radius,
-    'background-color': background,
-    'text-align': align,
-  };
-}
-
-const UA_STYLES: Record<UaKind, Record<string, unknown>> = {
-  field: ua(1, 2, '1 solid #767676', 4, 'transparent', 'left'),
-  button: ua(1, 6, '1 solid #767676', 4, '#efefef', 'center'),
-  swatch: ua(5, 4, '1 solid #767676', 4, '#efefef', 'center'),
-  bare: ua(0, 0, 'none', 0, 'transparent', 'left'),
+const UA_STYLES: Record<UaKind, Record<string, string | number>> = {
+  field: controlStyle(1, 2, CONTROL_BORDER, 4, 'transparent', 'start'),
+  button: BUTTON_STYLE,
+  swatch: controlStyle(5, 4, CONTROL_BORDER, 4, '#efefef', 'center'),
+  bare: controlStyle(0, 0, 'none', 0, 'transparent', 'start'),
 };
-
-const PREFLIGHT_RESET = /^padding-/;
 
 function sameStyleValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -161,7 +147,7 @@ export class Input extends InputElementBase {
     const style = this.style as unknown as Record<string, unknown>;
     const declarations = UA_STYLES[kind];
     for (const property in declarations) {
-      if (ViewBase.preflight && PREFLIGHT_RESET.test(property)) continue;
+      if (isPreflightReset(property)) continue;
       const key = toCamelCase(property);
       // The type can change after the stylesheet has applied (the native view is set up after
       // it), and a stylesheet's value must outlive the UA default it replaced.
@@ -233,7 +219,9 @@ export class Input extends InputElementBase {
   }
 
   [getValueProperty]() {
-    return this._view?.Value ?? '';
+    const value = this._view?.Value ?? '';
+    // What a checked box submits unless it's given a value.
+    return !value && (this.type === 'checkbox' || this.type === 'radio') ? 'on' : value;
   }
 
   [setValueProperty](value) {

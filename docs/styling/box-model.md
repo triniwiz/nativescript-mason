@@ -48,14 +48,15 @@ A percentage `height` needs a containing block with a definite height, as on the
 
 ### Intrinsic sizing keywords
 
-`width`, `height` and `flex-basis` also take `min-content`, `max-content`, `fit-content`, `fit-content(<length-percentage>)` and `stretch`:
+`width`, `height`, their `min-` and `max-` versions, and `flex-basis` also take `min-content`, `max-content`, `fit-content`, `fit-content(<length-percentage>)` and `stretch`:
 
 ```css
 .tag { width: max-content; }
 .panel { width: fit-content(320px); }
+.bubble { width: 80%; max-width: max-content; }
 ```
 
-`min-width`, `max-width`, `min-height` and `max-height` don't take them; the declaration is dropped. Grid track sizes accept them too; see [Grid](/styling/grid).
+For heights, every keyword but `stretch` is the height of the content. Grid track sizes accept the keywords too; see [Grid](/styling/grid).
 
 When a Mason root sits inside a plain NativeScript layout, the NativeScript parent measures a keyword width or height as `auto`.
 

@@ -718,11 +718,26 @@ internal fun clipPathRejectsTouch(view: android.view.View, style: Style, ev: Mot
 internal inline fun Element.dispatchMasonTouch(ev: MotionEvent, dispatch: (MotionEvent) -> Boolean): Boolean {
   val view = view
   if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+    if (MasonSpace.used && MasonSpace.isMisplaced(node)) return false
     if (clipPathRejectsTouch(view, style, ev)) return false
-    if (node.pointerEvents == PointerEvents.NONE && !HitTesting.childTakesPoint(view, ev.x, ev.y)) return false
+    if (!node.takesPointer && !HitTesting.childTakesPoint(view, ev.x, ev.y)) return false
   }
+  val selecting = if (TextSelection.used) TextSelection.onTouch(this, ev) else TextSelection.PASS
+  if (selecting == TextSelection.TAKE) return true
+  val action = ev.action
+  // The selection takes the gesture over from the views that had it.
+  if (selecting == TextSelection.TAKE_OVER) ev.action = MotionEvent.ACTION_CANCEL
   val wantsStream = PointerDispatch.onTouch(this, ev)
-  return dispatch(ev) || wantsStream
+  val lifted = ev.actionMasked == MotionEvent.ACTION_UP && node.hasNativeClickDispatch
+  if (lifted) {
+    node.tapX = ev.x
+    node.tapY = ev.y
+  }
+  val handled = MasonSpace.used && MasonSpace.dispatchTouch(this, ev) || dispatch(ev) || wantsStream || selecting != TextSelection.PASS
+  // Runs after the click, which the view posts while it handles the touch.
+  if (lifted) view.post { node.tapX = Float.NaN }
+  if (selecting == TextSelection.TAKE_OVER) ev.action = action
+  return handled
 }
 
 /** Every Mason view's dispatchHoverEvent: raises mouse and pen pointer events. */

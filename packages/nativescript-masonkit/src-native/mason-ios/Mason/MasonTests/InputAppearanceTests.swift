@@ -70,6 +70,44 @@ final class InputAppearanceTests: XCTestCase {
     XCTAssertEqual(reported, [true])
   }
 
+  func testALongValueScrollsToTheCaret() {
+    let input = MasonInput(mason: NSCMason.shared, type: .Text)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+    input.frame = CGRect(x: 0, y: 0, width: 100, height: 30)
+    window.addSubview(input)
+    window.makeKeyAndVisible()
+    let field = input.textInput
+    func settle() {
+      input.setNeedsLayout()
+      input.layoutIfNeeded()
+      field.layoutIfNeeded()
+    }
+    input.value = "a value that is much longer than its field"
+    settle()
+    XCTAssertEqual(field.contentOffset.x, 0)
+    XCTAssertTrue(field.becomeFirstResponder())
+    field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+    settle()
+    XCTAssertGreaterThan(field.contentOffset.x, 100)
+    let caret = field.caretRect(for: field.endOfDocument)
+    XCTAssertTrue((field.bounds.minX...field.bounds.maxX).contains(caret.maxX - 0.5), "\(caret) in \(field.bounds)")
+    field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.beginningOfDocument)
+    settle()
+    XCTAssertEqual(field.contentOffset.x, 0)
+    field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+    settle()
+    field.resignFirstResponder()
+    settle()
+    XCTAssertEqual(field.contentOffset.x, 0)
+    input.style.direction = .RTL
+    settle()
+    XCTAssertGreaterThan(field.contentOffset.x, 100)
+    input.value = "short"
+    settle()
+    XCTAssertEqual(field.contentOffset.x, 0)
+    window.isHidden = true
+  }
+
   // MARK: text-shadow
 
   private struct Ink {
@@ -114,8 +152,7 @@ final class InputAppearanceTests: XCTestCase {
     var inks = Array(repeating: Ink(), count: colors.count)
     for y in 0..<height {
       for x in 0..<width {
-        // CGContext rows run bottom-up; flip back to view space.
-        let i = ((height - 1 - y) * width + x) * 4
+        let i = (y * width + x) * 4
         guard pixels[i + 3] > 200 else { continue }
         for (n, c) in colors.enumerated()
         where abs(Int(pixels[i]) - c.r) < 40 && abs(Int(pixels[i + 1]) - c.g) < 40 && abs(Int(pixels[i + 2]) - c.b) < 40 {

@@ -2,7 +2,7 @@ package org.nativescript.mason.masonkit.enums
 
 enum class Display(val value: Byte) {
   None(0), Flex(1), Grid(2), Block(3), Inline(4), InlineBlock(5), InlineFlex(6), InlineGrid(7),
-  GridLanes(8), InlineGridLanes(9), ListItem(10);
+  GridLanes(8), InlineGridLanes(9), ListItem(10), Contents(11);
 
   val cssValue: String
     get() {
@@ -18,6 +18,7 @@ enum class Display(val value: Byte) {
         ListItem -> "list-item"
         GridLanes -> "grid-lanes"
         InlineGridLanes -> "inline-grid-lanes"
+        Contents -> "contents"
       }
     }
 
@@ -35,6 +36,7 @@ enum class Display(val value: Byte) {
         8.toByte() -> GridLanes
         9.toByte() -> InlineGridLanes
         10.toByte() -> ListItem
+        11.toByte() -> Contents
         else -> throw IllegalArgumentException("Unknown enum value: $value")
       }
     }

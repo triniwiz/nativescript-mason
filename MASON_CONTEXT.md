@@ -668,9 +668,8 @@ Three things worth knowing:
   local style values. A local value outranks every stylesheet rule in
   NativeScript's cascade, so a UA default set as `view.style.x` cannot be
   overridden — `ul { margin: 0 }` and Tailwind's `list-none` both silently lost.
-- **JSX intrinsics are generated**, not hand-written:
-  `npm run gen:jsx-types` (checked in CI by `npm run test:jsx-types`). The
-  hand-maintained list in demo-react had drifted to 4 tags out of ~60.
+- **JSX types ship in the package** (`react/jsx.d.ts`, used through
+  `jsxImportSource`). `react.spec.ts` compares its tags with the registry.
 
 `<a href>` now works — the native side always made the element clickable
 (`TextView.kt`'s `TextType.A` case) but nothing gave the click a destination.
@@ -977,6 +976,203 @@ inline flow, as on the web, so text wraps across element boundaries.
 - **Accessibility.** `TextAutomationPeer` exposes links and elements listening
   for clicks as `InlineAutomationPeer` children (hyperlink or text, with bounds
   and Invoke), and inline boxes as their own peers.
+
+## Generated content (`::before`, `::after`)
+
+`generated-content.ts` and `GeneratedElement` in `web.ts`. Core rewrites `a::before` to
+`a > ::before` when it parses the selector and exposes the rules as
+`StyleScope.getTypeSelectors('::before')`; on a core without that method everything here is
+inert. Mason patches `CssState.updateMatch`: an element some rule could match in any state
+(`accumulateChanges`, because `mayMatch` is always false on complex selectors) gets a real
+`<span>` in `_before` / `_after`. Its own cascade then decides, so `:active::before` needs no
+extra wiring. It has a style scope that only lets rules naming the slot through (`*` doesn't
+match), stays out of `childNodes`, and joins the native tree only while `content` gives text.
+
+### Margins on inline elements
+
+Inline elements drawn as part of their parent's text have no box, so a side margin is a
+character without ink whose advance is the margin. `mason_node_inline_margins(node, basis)`
+resolves the four sides (logical, percent, calc, em). Images and inline-blocks report their
+margin box to the line instead, on which their vertical margins count.
+
+| Platform | Spacer | Trap |
+| --- | --- | --- |
+| iOS | U+200C with a `CTRunDelegate` | U+2064 is missing from the glyph runs, U+2800 has ink |
+| Android | U+2064 with a `ReplacementSpan` | `collapseFlowSpaces` has to look past it |
+| Linux | U+2064 with a `pango::AttrShape` | needs the font's ascent and descent or `line-height` grows |
+
+`plainText` / `plain()` strip spacers from copied and accessible text.
+
+### A line in a taller box
+
+A lone line starts at the top of its box, as on the web. Only buttons centre it; otherwise the
+element's own `align-items` (or a column's `justify-content`) moves it.
+
+## Stacking contexts
+
+A child's place among its siblings is its `z-index` where that applies (positioned, or a flex
+or grid item, looking through `display: contents`), else between 0 and 1 for a box that paints
+with the positioned ones, else 0. `z-index: auto` and `0` differ, so the style buffer has a
+`STACKING` byte (`STACKING_Z_INDEX`, `STACKING_ISOLATE`) next to `Z_INDEX`.
+
+A box with a `z-index` whose parent isn't a stacking context is *lifted*: its view moves to the
+nearest ancestor that is one, or that clips or scrolls, with the machinery of `position: fixed`.
+Its node, layout, events and accessibility stay where it was written. iOS and Android lift only
+a box that reaches outside its parent, has a negative `z-index` or blends, and then every ordered
+box of the same context that overlaps a lifted one, so that it stays over or under it. Lifted
+boxes of one order paint in document order. Linux decides by style.
+
+| Platform | File | Order | Trap |
+| --- | --- | --- | --- |
+| iOS | `MasonStacking.swift` | `layer.zPosition` | transforms reach the layer a turn late: read them from the style |
+| Android | `MasonStacking.kt` | `getChildDrawingOrder` | a `<div>` is a `Scroll`, so it needs `OrdersChildren` too |
+| Linux | `stacking.rs`, `order.rs` | GTK sibling order | reordering while allocating makes GTK measure without allocating: `settle_measured` before painting |
+
+### Blending and opacity groups
+
+`MIX_BLEND_MODE` in the style buffer is an index into `BLEND_MODES` (`background.rs`), and shares
+the `Z_INDEX` state bit, so a change goes through the stacking code.
+
+- iOS: `layer.compositingFilter`. Core Animation blends a layer with its superlayer's group only,
+  which is why a blended box is lifted into its context.
+- Android: `drawChildAndOutline` draws the child into a `saveLayer` with the mode; a context that
+  holds a blended box gets a plain one. A `saveLayer` without bounds is as large as the view and
+  clips what sticks out of it.
+- Linux: `push_blend`, with the groups opened before anything is painted (`begin_blends`). GTK's
+  shader mixes translucent sources too dark, so they are laid over the grey the mode leaves alone
+  (`neutral`). It aborts on a blend of nothing with nothing.
+
+Android clips a translucent view to its bounds. `Opacity.kt` gives the platform an alpha of 1 and
+lets the parent fade the element when its shadow or a descendant sticks out. An ordered element
+draws its own outset shadow, so that it follows the transform; the parent draws those of plain
+ones. On iOS the shadow is a layer beside the element: `MasonElementLayer` hands it the element's
+opacity, transform and animations.
+
+GTK takes a transform made from a matrix for a 3D one, which its software renderer draws as a pink
+box: parse it (`transform_2d`). Its GL renderer before 4.18 turns groups in a rotated element
+twice, see `turns_groups_twice`.
+
+## Container queries
+
+`container-rules.js` rewrites the CSS text before any parser sees it (the `css` package throws on
+`@container`): rules inside get a `--mason-container: <query>` declaration each, and declarations
+with `cq*` units become `--mason-cq-<name>`. It runs in `container-loader.js` at build time and
+around `addCss` / `setCss` / `appendCss` at run time.
+
+`container-queries.ts` takes the markers off a ruleset the first time it is matched, and wraps
+`CssState.updateDynamicState` to hand core only the selectors whose containers answer yes, with
+`cq*` values in px. Each element keeps the answers it was styled with. When a container raises
+`layoutChanged` its size is read in a microtask, and only elements whose answers differ are styled
+again, so running keyframes aren't restarted.
+
+Size containment is in the engine: `CONTAIN` in the style buffer, `contain_size` in `tree.rs`
+gives a box its empty size where its content would have set it. Vertical boxes aren't contained.
+
+## Direction (right to left)
+
+- **Core** resolves `direction` down the tree in `sync_writing_mode` (`Flow` in `tree.rs`),
+  because loose text and native-API trees never set it themselves. `Style::get_direction()`
+  is own or inherited, `own_direction()` only the element's.
+- **Scrollers:** `writing_mode::reach_left_overflow` moves the content of an rtl scroll
+  container right by its left overflow, so platforms scroll `0..max` as always.
+  `mason_node_scrolls_from_right` says when to start at the end; the web's `scrollLeft` is the
+  physical offset minus the maximum.
+- **Text** reads the resolved direction (`resolvedDirection` on iOS and Android,
+  `TextStyle.direction` on Linux) as the paragraph's base direction. Alignment per platform:
+  CoreText is physical, StaticLayout relative to the paragraph, Pango physical with `auto_dir`
+  off. Android's one-line fast paths (BoringLayout, prepared text) only run left to right.
+- **Unwrapped lines** are laid out wider than the box and then moved: the start edge stays in
+  the box and the rest sticks out at the end side. iOS draws what sticks out in the ink layer.
+- **Loose text** has no `text-overflow` of its own: it takes its block's when that clips.
+- **Fields:** Android ignores a view's text direction in apps without `supportsRtl`, so
+  `TextInput` overrides `getTextDirectionHeuristic`. A single-line `EditText` is laid out a
+  million pixels wide and scrolls itself to its text (`showLine`). GTK flips an entry's
+  alignment when the text itself runs right to left.
+- **TypeScript:** logical declarations are written to the physical sides (`logical-boxes.ts`),
+  which `restoreDefault` skips through `logicallySet_`: the physical property itself was never
+  set, and going back to its default would wipe the side.
+
+## 3D transforms
+
+`crates/mason-core/src/space.rs`. A box is a plane, so perspective and the 3D
+space of its ancestors come to one projective map of that plane (3x3).
+
+- Platforms hand the raw `transform` to the core (`set_transform`) and ask
+  `placed_in_3d(node)` for the map of the box inside its parent, about its top
+  left corner. The parent is mapped itself, so its map is divided out.
+- `None` or `is_3d` false: the platform keeps its own 2D path.
+- `depth` orders the children of a `preserve-3d` box, before `z-index`. Planes
+  that cross are not split. A space seen edge-on is tilted by 0.0009 rad, since
+  its children can't be mapped back from a line.
+- `StyleKeys.SPACE_3D` holds `SPACE_*` bits. `SPACE_TRANSFORMED` is written by the
+  platform with the transform; with it, `perspective` or `preserve-3d` the box is
+  a containing block for absolute ones (`Style::holds_absolute`).
+- A turned `preserve-3d` box moves its children's maps too: they have to be
+  placed again though nothing of theirs changed.
+
+Per platform:
+
+- **Android** (`MasonSpace.kt`): a view can't hold a matrix, so the parent draws
+  each child through `canvas.concat`, and touches are dispatched by Mason. An
+  outermost element uses `setAnimationMatrix` (API 29).
+- **iOS** (`MasonSpace.swift`): the map embedded in a `CATransform3D`; depth goes
+  into `zPosition`. UIKit's `convert` clips at each level, so client rects use
+  `MasonSpace.inWindow`.
+- **Linux** (`space.rs`): the map embedded in a `gsk::Transform`. GTK maps picked
+  points without dividing by w, which `space::picked_point` puts right in
+  `contains`. The software renderer paints 3D nodes pink: it gets the flat map
+  that agrees at the middle of the box.
+- **Windows** (`Space.h`): the map embedded in a `Matrix3DProjection` on
+  `UIElement.Projection`, which XAML also hit tests through; depth goes into
+  `Canvas.ZIndex`. `TransformToVisual` leaves projections out, so client rects use
+  `mason_space::InWindow`.
+- Core's own `css:perspective` can't be redefined, so a stylesheet's `perspective`
+  reaches Mason through a shorthand onto `-mason-perspective`.
+
+## Subgrid
+
+The work is in our taffy fork (`compute/grid/subgrid.rs`): the parent places the items of its
+subgrids, lends them to its own track sizing, and hands each subgrid the sized tracks through
+`subgrid_tracks` / `set_subgrid_tracks` in `tree.rs`. `TreeInner::is_subgrid` decides whether a
+template of `subgrid` counts. Template strings reach the core as they were written, so no platform
+parses them.
+
+- `gap: normal` is +0 in the style buffer and a gap of zero is -0 (`Style::gap_is_normal`): every
+  gap setter has to keep them apart.
+- The items of a subgrid can move while its own box stays the same and nothing in it is dirty. A
+  host that skips such boxes asks `moves_children` and places its children again (GTK; WinUI's
+  arrange pass does the same).
+- `tests/data/grid_pages.txt` holds grids with the rects Chrome gives them, for `grid_pages.rs`.
+
+## Tables
+
+`table.rs` in the core is the whole layout: grid of cells, column widths, row heights, captions,
+collapsed borders. In the style buffer a part of a table is `display: block` plus `TABLE_PART`, so
+native code that only knows blocks keeps working; a native `display` setter has to put
+`TABLE_PART` back to 0. `TABLE_FLAGS`, `COL_SPAN`, `ROW_SPAN` and `BORDER_SPACING_*` hold the rest.
+
+- `VERTICAL_ALIGN_SET` tells an authored `baseline` from the initial one: `<table>` centres the
+  cells that have neither their own, their row's nor their group's (`TABLE_CELLS_MIDDLE`).
+- Rows, groups and columns have empty layout caches; dirt climbs past them to the table.
+- `table_backdrop` gives the rects a row, a group or a column paints its background in. `None`
+  means all of its box, as with collapsed borders.
+- Text elements with a table `display` lay their child elements out as boxes, as flex ones do
+  (`runs::lays_out_items`).
+- `tests/data/table_pages.txt` holds tables with the rects Chrome gives them, for `tables.rs`.
+
+### First baselines
+
+Cells, and flex and grid items with `align-items: baseline`, line up on the first line of their
+text (`first_baseline` in `tree_inline.rs`). A text leaf answers a measure call with
+`BASELINE_QUERY` as the available width: its last line's baseline, or its first line's when the
+available height is `FIRST_BASELINE`.
+
+### Taller text in a line
+
+A line makes room for inline text whose line-height is more than its paragraph's. iOS marks the
+runs with `LINE_BOX_KEY` and moves the lines itself (`grownBoxLines`), since CoreText keeps a
+fixed line height. Android asks every line-height span of a paragraph about each of its lines;
+`LineScan` finds the spans that are on the line and `mixedHeight` adds up what they need.
 
 ## SVG background images
 

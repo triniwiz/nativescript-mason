@@ -54,6 +54,15 @@ class PreparedTextParityTest {
     assertEquals(emptyList<String>(), mismatches.take(20))
   }
 
+  // StaticLayout pools its builders, and on API 35 one a platform TextView used still measures by drawn bounds.
+  @Test
+  fun aPlatformTextViewDoesNotChangeTheNextLayout() {
+    android.widget.TextView(context).apply { this.text = "a platform label that wraps" }
+      .measure(MeasureSpec.makeMeasureSpec(100, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED)
+    alignedParagraphsAreDrawnAsWithStaticLayoutAtEveryWidth()
+    indentedTextIsDrawnAsWithStaticLayoutAtEveryWidth()
+  }
+
   @Test
   fun textsWithHyphensUrlsAndFallbackFontsMatchStaticLayout() = assertSamplesMatch(BREAK_SAMPLES)
 
@@ -237,6 +246,22 @@ class PreparedTextParityTest {
       root.addView(text(mason, "$value, with a shorter line height", 16f, prepares = false) { it.setLineHeight(10f, false) })
     }
     root
+  }
+
+  @Test
+  fun aResizedTextDrawsTheLinesItsBoxWasMeasuredFor() = withPreparedText(false) {
+    val mason = Mason()
+    val root = column(mason)
+    val view = text(mason, ALIGNED_SAMPLES.last(), 16f).also { root.addView(it) }
+    val mismatches = mutableListOf<String>()
+    for (step in 0..60) {
+      drawnAt(root, 240.5f)
+      val width = 110f + step * 0.37f
+      drawnAt(root, width)
+      val drawn = view.cachedStaticLayout!!.height
+      if (drawn != view.node.computedHeight.toInt()) mismatches += "at $width, $drawn in ${view.node.computedHeight}"
+    }
+    assertEquals(emptyList<String>(), mismatches)
   }
 
   @Test
@@ -600,7 +625,13 @@ class PreparedTextParityTest {
         return Measured(n.computedWidth, n.computedHeight, IntArray(lines.lineCount) { lines.lineStart(it) })
       }
       val text = view.engine.applyTextIfNeeded()
-      val layout = StaticLayout.Builder.obtain(text, 0, text.length, view.paint, ceilConstraint(contentWidth)).build()
+      val wraps = view.style.whiteSpace != Styles.WhiteSpace.NoWrap && view.style.whiteSpace != Styles.WhiteSpace.Pre
+      val width = if (wraps) ceilConstraint(contentWidth) else UNWRAPPED_WIDTH
+      val builder = StaticLayout.Builder.obtain(text, 0, text.length, view.paint, width)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        builder.setUseBoundsForWidth(false).setShiftDrawingOffsetForStartOverhang(false)
+      }
+      val layout = builder.build()
       return Measured(n.computedWidth, n.computedHeight, IntArray(layout.lineCount) { layout.getLineStart(it) })
     }
 
@@ -644,6 +675,7 @@ class PreparedTextParityTest {
   companion object {
     const val TAG = "PreparedTextParity"
     const val CARDS = 200
+    private const val UNWRAPPED_WIDTH = 1 shl 20
     val WIDTHS = floatArrayOf(1080f, 936f, 808f, 680f, 552f, 424f, 360f, 240f, 120f)
     val ODD_WIDTHS = floatArrayOf(1080f, 937f, 808.5f, 681.25f, 551f, 424.75f, 361f, 240.5f, 121.3f)
 

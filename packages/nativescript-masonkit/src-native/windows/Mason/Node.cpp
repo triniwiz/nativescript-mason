@@ -379,18 +379,15 @@ namespace winrt::NativeScript::Mason::implementation
         left = g_layoutSink[8] + g_layoutSink[16];
     }
 
-    void Node::ContentOrigin(float& x, float& y)
+    void Node::Borders(float& left, float& top, float& right, float& bottom)
     {
-        // The frame's x and y, plus the left and top border and padding (see ContentInsets).
         g_layoutSink.clear();
         mason_node_layout_shallow(m_mason, m_node, &LayoutSink);
-        if (g_layoutSink.size() < 17)
-        {
-            x = y = 0.0f;
-            return;
-        }
-        x = g_layoutSink[1] + g_layoutSink[8] + g_layoutSink[16];
-        y = g_layoutSink[2] + g_layoutSink[5] + g_layoutSink[13];
+        const bool any = g_layoutSink.size() >= 17;
+        top = any ? g_layoutSink[5] : 0.0f;
+        right = any ? g_layoutSink[6] : 0.0f;
+        bottom = any ? g_layoutSink[7] : 0.0f;
+        left = any ? g_layoutSink[8] : 0.0f;
     }
 
     float Node::LayoutWidth()

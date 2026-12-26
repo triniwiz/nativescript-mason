@@ -23,6 +23,7 @@ namespace winrt::NativeScript::Mason::implementation
     TextArea::TextArea()
     {
         m_node = nsm::Mason::Instance().CreateNode(false);
+        winrt::get_self<implementation::Node>(m_node)->MarkControl();
         RequestedTheme(mux::ElementTheme::Light);
         m_box = muxc::TextBox();
         m_box.AcceptsReturn(true);
@@ -36,12 +37,13 @@ namespace winrt::NativeScript::Mason::implementation
         m_events->Wire(m_box, true);
         m_events->Settled();
 
-        auto weak = winrt::make_weak(m_box);
-        nsm::MeasureFunc cb = [weak](float kw, float kh, float aw, float ah) -> int64_t
+        // `rows` and `cols` size it, whatever it holds: longer text scrolls.
+        nsm::MeasureFunc cb = [this](float kw, float kh, float, float) -> int64_t
         {
-            auto b = weak.get();
-            if (!b) return mason_leaf::PackMeasure(0.0f, 0.0f);
-            return mason_leaf::MeasureXaml(b, kw, kh, aw, ah);
+            // An inherited direction changes without a style of its own.
+            if (mason_form::IsRtl(*winrt::get_self<implementation::Node>(m_node)) != m_textApplied.rtl) SyncTextStyle(false);
+            const float size = static_cast<float>(m_box.FontSize());
+            return mason_leaf::PackMeasure(std::isnan(kw) ? m_cols * size * 0.5f : kw, std::isnan(kh) ? m_rows * size * 1.36f : kh);
         };
         m_node.SetMeasure(cb);
     }
@@ -61,25 +63,16 @@ namespace winrt::NativeScript::Mason::implementation
     hstring TextArea::Placeholder() const { return m_box.PlaceholderText(); }
     void TextArea::Placeholder(hstring const& value) { m_box.PlaceholderText(value); }
 
-    void TextArea::SyncSize()
-    {
-        const double size = m_box.FontSize();
-        m_box.MinHeight(m_rows > 0 ? m_rows * size * 1.36 : 0.0);
-        m_box.MinWidth(m_cols > 0 ? m_cols * size * 0.5 : 0.0);
-    }
-
     void TextArea::Rows(int32_t value)
     {
-        m_rows = value;
-        SyncSize();
+        m_rows = value > 0 ? value : 1;
         m_node.MarkDirty();
         InvalidateMeasure();
     }
 
     void TextArea::Cols(int32_t value)
     {
-        m_cols = value;
-        SyncSize();
+        m_cols = value > 0 ? value : 1;
         m_node.MarkDirty();
         InvalidateMeasure();
     }
@@ -92,9 +85,7 @@ namespace winrt::NativeScript::Mason::implementation
         mason_form::TextStyle style;
         mason_form::ReadTextStyle(m_node, style);
         style.fontFamily = m_fontFamily;
-        const double before = m_box.FontSize();
         mason_form::ApplyTextStyle(m_box, style, m_textApplied, force);
-        if (m_box.FontSize() != before) SyncSize();
     }
 
     void TextArea::SyncStyle(int32_t d0, int32_t d1, int32_t d2, int32_t d3)
@@ -102,6 +93,7 @@ namespace winrt::NativeScript::Mason::implementation
         m_visual.styleDirty = true;
         const auto dirty = mason_leaf::DirtyWords(d0, d1, d2, d3);
         if (mason_leaf::AnyDirty(dirty, mason_leaf::kControlKeys)) SyncTextStyle(false);
+        if (mason_leaf::AnyDirty(dirty, mason_leaf::kLayoutKeys)) InvalidateMeasure();
         mason_leaf::StyleSynced(get_strong().as<mux::UIElement>(), m_node, dirty);
     }
 

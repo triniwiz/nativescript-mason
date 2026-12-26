@@ -38,6 +38,13 @@ pub use node::{DETAILS_ROLE_DETAILS, DETAILS_ROLE_NONE, DETAILS_ROLE_SUMMARY};
 
 pub mod css;
 pub mod runs;
+mod scroll_snap;
+pub use scroll_snap::SnapScroll;
+mod sticky;
+mod table;
+pub use sticky::StickyScroll;
+mod space;
+pub use space::Placed;
 pub mod svg;
 pub mod style;
 mod tree;
@@ -205,12 +212,7 @@ fn push_layout_record(
     output: &mut Vec<f32>,
     use_rounding: bool,
 ) {
-    let n = &inner.nodes[node];
-    let layout = if use_rounding {
-        n.final_layout
-    } else {
-        n.unrounded_layout
-    };
+    let layout = inner.placed_layout(node, use_rounding);
 
     let export_h = {
         let h = layout.size.height;
@@ -256,7 +258,6 @@ fn copy_output_to_slice_inner(
     position: &mut usize,
     use_rounding: bool,
 ) {
-    let n = &inner.nodes[node];
     let children = inner.children.get(node);
     let len = children.map(|c| c.len()).unwrap_or(0);
     let end = *position + 22;
@@ -264,11 +265,7 @@ fn copy_output_to_slice_inner(
     // Once the caller's buffer is full, keep walking only to report the exact
     // required length. The caller can then grow its reusable buffer and retry.
     if end <= output.len() {
-        let layout = if use_rounding {
-            n.final_layout
-        } else {
-            n.unrounded_layout
-        };
+        let layout = inner.placed_layout(node, use_rounding);
         let export_h = {
             let h = layout.size.height;
             if h.abs() <= 1e-6 && layout.scrollable_overflow_rect.bottom() > h {
@@ -764,7 +761,8 @@ impl Mason {
     }
 
     pub fn layout_raw(&self, node_id: Id) -> Layout {
-        *self.0.layout(node_id.into())
+        let inner = self.0.inner();
+        inner.placed_layout(node_id, inner.use_rounding)
     }
 
     /// The writing mode `node_id` lays its text out in: its own, else the nearest ancestor's.
@@ -792,6 +790,15 @@ impl Mason {
     /// `text-combine-upright` for `node_id`, inherited: 0 none, 1 all, 2-4 digits.
     pub fn resolved_text_combine_upright(&self, node_id: Id) -> u8 {
         crate::tree::resolved_text_combine_upright(&self.0.inner(), node_id)
+    }
+
+    /// Whether the box's content starts at its right and scrolls to the left: vertical-rl, or
+    /// horizontal right-to-left. `scrollLeft` counts from there, and is negative.
+    pub fn scrolls_from_right(&self, node_id: Id) -> bool {
+        match self.resolved_writing_mode(node_id) {
+            crate::style::WritingMode::HorizontalTb => self.is_rtl(node_id),
+            mode => mode == crate::style::WritingMode::VerticalRl,
+        }
     }
 
     pub fn is_rtl(&self, node_id: Id) -> bool {
@@ -851,6 +858,18 @@ impl Mason {
             .unwrap_or_default()
     }
 
+    /// Marks a node as a line of its parent's inline content, made by the platform.
+    pub fn set_anonymous(&mut self, id: Id, value: bool) {
+        if let Some(node) = self.0.inner_mut().nodes.get_mut(id) {
+            node.is_anonymous = value;
+        }
+    }
+
+    /// The floats beside a text; see `TreeInner::floats_beside`.
+    pub fn get_floats_beside(&self, text: Id) -> Vec<f32> {
+        self.0.inner().floats_beside(text)
+    }
+
     /// Return float rects including the `node` id for each rect so callers
     /// can correlate rects with author nodes. Each entry is a tuple
     /// `(Id, left, top, right, bottom)` in engine logical units.
@@ -894,6 +913,12 @@ impl Mason {
 
     pub fn compute_min(&mut self, node_id: Id) {
         self.compute_layout(node_id, Size::min_content());
+    }
+
+    /// See `TreeInner::moves_children`: a host that skips boxes whose own layout didn't change has to
+    /// place the children of this one again.
+    pub fn moves_children(&self, node_id: Id) -> bool {
+        self.0.inner().moves_children(node_id)
     }
 
     /// See `Tree::set_stretch_root`: a list row fills the row width like a block-level box.
@@ -1029,10 +1054,28 @@ impl Mason {
         self.0.children(node)
     }
 
-    /// The node an out-of-flow box's `location` is relative to, when that is not its tree
-    /// parent. `None` for in-flow nodes, and where the containing block is the tree parent.
+    /// The node an out-of-flow box was laid out in, when that is not its tree parent. `None` for in-flow nodes, and where the containing block is the tree parent.
     pub fn containing_block(&self, node: Id) -> Option<Id> {
         self.0.containing_block(node)
+    }
+
+    /// From the bottom of a laid-out box to the baseline it sits on in a line.
+    pub fn inline_baseline(&self, node: Id) -> f32 {
+        self.0.get_child_baseline(node)
+    }
+
+    /// The margins of an inline element (top, right, bottom, left), logical sides and `calc()`
+    /// resolved, percentages against `basis`. A span drawn as part of its line is never laid out,
+    /// so the line makes room for them.
+    pub fn inline_margins(&self, node: Id, basis: f32) -> [f32; 4] {
+        use taffy::ResolveOrZero;
+        let inner = self.0.inner();
+        let Some(n) = inner.nodes.get(node) else {
+            return [0.0; 4];
+        };
+        let margin = n.style().get_margin_em(inner.margin_em_basis(node));
+        [margin.top, margin.right, margin.bottom, margin.left]
+            .map(|side| side.resolve_or_zero(Some(basis), crate::style::utils::resolve_calc))
     }
 
     pub fn dirty(&self, node: Id) -> bool {
@@ -1152,6 +1195,10 @@ impl Mason {
             &mut p.active
         } else if bits.contains(PseudoStates::FOCUS) {
             &mut p.focus
+        } else if bits.contains(PseudoStates::FOCUS_WITHIN) {
+            &mut p.focus_within
+        } else if bits.contains(PseudoStates::FOCUS_VISIBLE) {
+            &mut p.focus_visible
         } else if bits.contains(PseudoStates::DISABLED) {
             &mut p.disabled
         } else if bits.contains(PseudoStates::CHECKED) {
@@ -1820,6 +1867,174 @@ mod tests {
         mason.compute(leaf.id());
 
         assert_eq!(mason.0.get_child_baseline(leaf.id()), 5.0);
+    }
+
+    #[test]
+    fn a_control_answers_its_own_baseline_or_sits_on_its_bottom_edge() {
+        extern "C" fn no_baseline(_: *const std::ffi::c_void, _: f32, _: f32, _: f32, _: f32) -> i64 {
+            MeasureOutput::make(40.0, 20.0)
+        }
+        let mut mason = Mason::new();
+        for (measure, expected) in [(text_leaf_40x20 as extern "C" fn(_, _, _, _, _) -> _, 5.0), (no_baseline, 0.0)] {
+            for replaced in [true, false] {
+                let leaf = mason.create_node();
+                mason.set_measure(leaf.id(), Some(measure), std::ptr::null_mut());
+                mason.with_style_mut(leaf.id(), |s| {
+                    s.set_display_mode(crate::style::DisplayMode::Box);
+                    s.set_item_is_replaced(replaced);
+                });
+                mason.compute(leaf.id());
+                assert_eq!(mason.0.get_child_baseline(leaf.id()), expected);
+            }
+        }
+    }
+
+    fn sized(mason: &mut Mason, width: f32, height: f32) -> NodeRef {
+        let node = mason.create_node();
+        mason.with_style_mut(node.id(), |s| s.set_size(Size::from_lengths(width, height)));
+        node
+    }
+
+    fn location(mason: &Mason, node: &NodeRef) -> (f32, f32) {
+        let layout = mason.0.inner().nodes[node.id()].unrounded_layout;
+        (layout.location.x, layout.location.y)
+    }
+
+    #[test]
+    fn order_moves_flex_items_and_not_blocks() {
+        for (display, expected) in [
+            (Display::Flex, [(20.0, 0.0), (30.0, 0.0), (0.0, 0.0)]),
+            (Display::Block, [(0.0, 0.0), (0.0, 10.0), (0.0, 20.0)]),
+        ] {
+            let mut mason = Mason::new();
+            let root = mason.create_node();
+            let items = [10.0, 20.0, 20.0].map(|w| sized(&mut mason, w, 10.0));
+            mason.with_style_mut(root.id(), |s| s.set_display(display));
+            mason.append_node(root.id(), &items.each_ref().map(|n| n.id()));
+            mason.with_style_mut(items[2].id(), |s| s.set_order(-1));
+            mason.compute(root.id());
+            assert_eq!(items.each_ref().map(|n| location(&mason, n)), expected, "{display:?}");
+
+            mason.with_style_mut(items[2].id(), |s| s.set_order(0));
+            mason.compute(root.id());
+            let x = if display == Display::Flex { 30.0 } else { 0.0 };
+            assert_eq!(location(&mason, &items[2]).0, x);
+        }
+    }
+
+    #[test]
+    fn contents_lays_its_children_out_in_its_parent() {
+        let mut mason = Mason::new();
+        let root = mason.create_node();
+        let (outer, inner) = (mason.create_node(), mason.create_node());
+        let [a, b, c] = [10.0, 20.0, 40.0].map(|w| sized(&mut mason, w, 10.0));
+        for node in [&outer, &inner] {
+            mason.with_style_mut(node.id(), |s| {
+                s.set_contents();
+                s.set_padding(Rect::length(5.0));
+            });
+        }
+        mason.with_style_mut(root.id(), |s| {
+            s.set_display(Display::Flex);
+            s.set_size(Size::from_lengths(200.0, 50.0));
+        });
+        mason.append_node(inner.id(), &[b.id()]);
+        mason.append_node(outer.id(), &[a.id(), inner.id()]);
+        mason.append_node(root.id(), &[outer.id(), c.id()]);
+        mason.compute(root.id());
+        assert_eq!([&a, &b, &c].map(|n| location(&mason, n).0), [0.0, 10.0, 30.0]);
+        for node in [&outer, &inner] {
+            assert_eq!(mason.0.inner().nodes[node.id()].unrounded_layout.size, Size { width: 200.0, height: 50.0 });
+        }
+
+        // A change under the unwrapped nodes reaches the container.
+        mason.with_style_mut(b.id(), |s| s.set_size(Size::from_lengths(60.0, 10.0)));
+        mason.compute(root.id());
+        assert_eq!(location(&mason, &c).0, 70.0);
+
+        mason.with_style_mut(a.id(), |s| s.set_order(1));
+        mason.compute(root.id());
+        assert_eq!([&a, &b, &c].map(|n| location(&mason, n).0), [100.0, 0.0, 60.0]);
+
+        mason.with_style_mut(outer.id(), |s| s.set_display_mode(crate::style::DisplayMode::None));
+        mason.compute(root.id());
+        assert_eq!(location(&mason, &a), (5.0, 5.0));
+        assert_eq!(location(&mason, &c).0, 70.0);
+    }
+
+    // Text that wraps: 30 wide at least, 90 on one line, 10 high per line.
+    extern "C" fn wrapping_text(_: *const std::ffi::c_void, w: f32, _: f32, avail_w: f32, _: f32) -> i64 {
+        let line: f32 = if w >= 0.0 { w } else { avail_w };
+        let width = if line == -1.0 { 30.0 } else if line == -2.0 { 90.0 } else { line.clamp(30.0, 90.0) };
+        MeasureOutput::make(width, 10.0 * (90.0 / width).ceil())
+    }
+
+    #[test]
+    fn min_and_max_sizes_take_sizing_keywords() {
+        use crate::Dimension as D;
+        // (display, width, min-width, max-width) in a 60 wide container => width.
+        let cases = [
+            (Display::Block, D::auto(), D::auto(), D::max_content(), 60.0),
+            (Display::Block, D::length(200.0), D::auto(), D::max_content(), 90.0),
+            (Display::Block, D::length(200.0), D::auto(), D::min_content(), 30.0),
+            (Display::Block, D::length(200.0), D::auto(), D::fit_content(), 60.0),
+            (Display::Block, D::length(200.0), D::auto(), D::fit_content_px(40.0), 40.0),
+            (Display::Block, D::length(200.0), D::auto(), D::stretch(), 60.0),
+            (Display::Block, D::length(10.0), D::min_content(), D::auto(), 30.0),
+            (Display::Block, D::length(10.0), D::max_content(), D::auto(), 90.0),
+            (Display::Flex, D::length(200.0), D::length(0.0), D::max_content(), 60.0),
+            (Display::Flex, D::length(200.0), D::max_content(), D::auto(), 90.0),
+            (Display::Grid, D::length(200.0), D::auto(), D::fit_content(), 60.0),
+        ];
+        for (index, (display, width, min, max, expected)) in cases.into_iter().enumerate() {
+            let mut mason = Mason::new();
+            let root = mason.create_node();
+            let item = mason.create_node();
+            let text = mason.create_text_node();
+            mason.set_measure(text.id(), Some(wrapping_text), std::ptr::null_mut());
+            mason.with_style_mut(root.id(), |s| {
+                s.set_display(display);
+                s.set_size(Size::from_lengths(60.0, 100.0));
+            });
+            mason.with_style_mut(item.id(), |s| {
+                s.set_width(width);
+                s.set_min_size(Size { width: min, height: D::auto() });
+                s.set_max_size(Size { width: max, height: D::auto() });
+            });
+            mason.append_node(item.id(), &[text.id()]);
+            mason.append_node(root.id(), &[item.id()]);
+            mason.compute(root.id());
+            let layout = mason.0.inner().nodes[item.id()].unrounded_layout;
+            assert_eq!(layout.size.width, expected, "case {index}");
+        }
+    }
+
+    #[test]
+    fn content_heights_limit_a_box_and_follow_its_content() {
+        use crate::Dimension as D;
+        let mut mason = Mason::new();
+        let root = mason.create_node();
+        let item = mason.create_node();
+        let text = mason.create_text_node();
+        mason.set_measure(text.id(), Some(wrapping_text), std::ptr::null_mut());
+        mason.with_style_mut(root.id(), |s| s.set_size(Size::from_lengths(100.0, 100.0)));
+        mason.with_style_mut(item.id(), |s| {
+            s.set_size(Size { width: D::length(45.0), height: D::length(5.0) });
+            s.set_min_size(Size { width: D::auto(), height: D::min_content() });
+        });
+        mason.append_node(item.id(), &[text.id()]);
+        mason.append_node(root.id(), &[item.id()]);
+        mason.compute(root.id());
+        let height = |mason: &Mason| mason.0.inner().nodes[item.id()].unrounded_layout.size.height;
+        assert_eq!(height(&mason), 20.0);
+
+        mason.with_style_mut(item.id(), |s| s.set_width(D::length(30.0)));
+        mason.compute(root.id());
+        assert_eq!(height(&mason), 30.0);
+
+        mason.with_style_mut(item.id(), |s| s.set_min_size(Size::auto()));
+        mason.compute(root.id());
+        assert_eq!(height(&mason), 5.0);
     }
 
     #[test]

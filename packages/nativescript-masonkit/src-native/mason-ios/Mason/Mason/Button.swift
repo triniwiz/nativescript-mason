@@ -204,6 +204,7 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
 
   private func setup(){
     isOpaque = false
+    contentMode = .redraw
     style.setStyleChangeListener(listener: self)
     
     let scale = NSCMason.scale
@@ -214,12 +215,16 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
 
     // Preflight (Tailwind-style) drops the UA border, background, padding and font.
     let preflight = node.mason.preflight
+    node.isButton = !preflight
     configure { style in
       style.display = Display.InlineBlock
       style.textWrap = .NoWrap
       style.textAlign = .Center
       if !preflight {
         style.fontFamily = "system-ui"
+        style.fontSize = Constants.DEFAULT_FONT_SIZE
+        style.fontWeight = "normal"
+        style.fontStyle = .Normal
         style.padding = MasonRect(.Points(y), .Points(x), .Points(y), .Points(x))
         style.background = "#F0F0F0"
         style.border = "1 solid #767676"
@@ -256,6 +261,15 @@ public class Button: MasonControlBase,MasonEventTarget, MasonElement, MasonEleme
     }
   }
   
+  public override var isEnabled: Bool {
+    didSet {
+      guard node.isDisabledControl == isEnabled else { return }
+      node.isDisabledControl = !isEnabled
+      onStyleChange(StateKeys.color.low, StateKeys.color.high)
+      setNeedsDisplay()
+    }
+  }
+
   public func onStyleChange(_ low: UInt64, _ high: UInt64) {
     engine.onStyleChange(low, high)
   }
@@ -374,8 +388,7 @@ extension Button {
   /// The button's text, its accessible name as for <button> on the web.
   private var accessibilityText: String {
     if node.itemizesChildren { return node.descendantText }
-    return engine.buildAttributedString().string
-      .replacingOccurrences(of: "\u{FFFC}", with: "")
+    return TextEngine.plainText(engine.buildAttributedString())
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 

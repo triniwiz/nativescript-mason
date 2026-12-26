@@ -22,6 +22,7 @@
 #include "Node.h"
 #include "Positioning.h"
 #include "ScrollHost.h"
+#include "Space.h"
 #include "RootScale.h"
 #include "TextAtlas.h"
 #include "VisualState.h"
@@ -219,6 +220,7 @@ namespace mason_panel
                 wf ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent, available.Width,
                 hf ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent, available.Height);
             mason_leaf::FlushAfterCompute();
+            mason_scroll::SyncRoot(self, node);
             if (layer) mason_position::MeasureLayer(layer, available);
             return winrt::get_self<winrt::NativeScript::Mason::implementation::Node>(node)->LayoutSize();
         }
@@ -314,8 +316,16 @@ namespace mason_panel
                     rect.Height += static_cast<float>(m.Top + m.Bottom);
                 }
             }
+            if (el)
+            {
+                auto* impl = winrt::get_self<winrt::NativeScript::Mason::implementation::Node>(el.Node());
+                if (mason_node_moves_children(impl->MasonPtr(), impl->NodePtr())) child.InvalidateArrange();
+            }
             child.Arrange(rect);
+            if (auto placed = el ? el : scrollContent) mason_space::Place(child, placed.Node(), rect.Width, rect.Height);
         }
+        // Its own parent doesn't place an outermost one.
+        if (isRoot) mason_space::Place(self, node, finalSize.Width, finalSize.Height);
 
         if (layer && !layerLast) mason_position::KeepLayerLastLater(self.as<muxc::Panel>());
         if (layer || !mason_position::Links().empty())

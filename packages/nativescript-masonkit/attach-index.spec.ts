@@ -118,3 +118,17 @@ describe('passthrough hosts', () => {
     expect(h._nativeAttachIndex(children[2], -1).nativeIndex).toBe(3);
   });
 });
+
+describe('eachChild', () => {
+  it('stops when the callback returns false', () => {
+    const h = new ViewBase() as any;
+    const children = [new ViewBase(), new ViewBase(), new ViewBase()];
+    h._children = children;
+    const seen: any[] = [];
+    h.eachChild((child: any) => {
+      seen.push(child);
+      return child !== children[1];
+    });
+    expect(seen).toEqual(children.slice(0, 2));
+  });
+});

@@ -66,6 +66,35 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
   }
 
   companion object {
+    private val TABLE_GROUPS = setOf("thead", "tbody", "tfoot")
+    private val TABLE_PARENTS = TABLE_GROUPS + setOf("table", "tr", "colgroup")
+    private val ENDED_BY_CELL = setOf("td", "th", "caption", "colgroup")
+    private val ENDED_BY_GROUP = TABLE_GROUPS + setOf("tr", "caption", "colgroup")
+
+    /** What each part of a table ends when it starts, up to the table it is in. */
+    private val CLOSES_IN_TABLE = mapOf(
+      "td" to ENDED_BY_CELL,
+      "th" to ENDED_BY_CELL,
+      "tr" to setOf("tr", "caption", "colgroup"),
+      "thead" to ENDED_BY_GROUP,
+      "tbody" to ENDED_BY_GROUP,
+      "tfoot" to ENDED_BY_GROUP,
+      "colgroup" to TABLE_GROUPS + setOf("caption", "colgroup"),
+    )
+
+    private val TABLE_STYLES = mapOf(
+      "table" to "display:table;border-spacing:2px",
+      "caption" to "display:table-caption;text-align:center",
+      "thead" to "display:table-header-group",
+      "tbody" to "display:table-row-group",
+      "tfoot" to "display:table-footer-group",
+      "tr" to "display:table-row",
+      "td" to "display:table-cell;padding:1px",
+      "th" to "display:table-cell;padding:1px;text-align:center;font-weight:bold",
+      "col" to "display:table-column",
+      "colgroup" to "display:table-column-group",
+    )
+
     // Single shared splitter reused for every space-delimited shorthand
     // (gap, inset, flex, grid-auto-flow, text-decoration, …).
     private val WHITESPACE = Regex("\\s+")
@@ -92,7 +121,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     /** Resolves parsed inline viewport units again against the current window. */
     internal fun refreshViewportStyles(mason: Mason) {
       if (viewportStyles.isEmpty()) return
-      for ((element, block) in viewportStyles.entries.toList()) {
+      for ((element, block) in held(viewportStyles.entries)) {
         val parser = HTMLParser(mason, element.view.context)
         element.configure { style -> parser.applyDeclarations(block, style) }
       }
@@ -290,7 +319,9 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     var dropped = 0
     var lastToken: Token? = null
 
-    for (token in tokens) {
+    var next = 0
+    for ((index, token) in tokens.withIndex()) {
+      if (index < next) continue
       val previous = lastToken
       lastToken = token
       if (dropped > 0) {
@@ -305,6 +336,13 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
             if (!token.selfClosing && token.name in RAW_TEXT_ELEMENTS) dropped++
             continue
           }
+          CLOSES_IN_TABLE[token.name]?.let { ended ->
+            val table = stack.indexOfLast { it.first == "table" }
+            if (table >= 0) {
+              val open = (table until stack.size).firstOrNull { stack[it].first in ended }
+              if (open != null) stack.subList(open, stack.size).clear()
+            }
+          }
           val node = createElement(token.name, token.attributes)
 
           val parent = stack.lastOrNull()
@@ -314,7 +352,12 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
             roots.add(node)
           }
 
-          if (!token.selfClosing) {
+          if (!token.selfClosing && (token.name == "select" || token.name == "textarea")) {
+            var end = index + 1
+            while (end < tokens.size && (tokens[end] as? Token.CloseTag)?.name != token.name) end++
+            fillControl(node.view, tokens.subList(index + 1, end))
+            next = end + 1
+          } else if (!token.selfClosing) {
             stack.add(token.name to node)
           }
         }
@@ -343,7 +386,7 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
           if (previous is Token.OpenTag && previous.name == "pre") {
             text = text.removePrefix("\r\n").removePrefix("\n")
           }
-          if (text.isEmpty() && token.content.isNotEmpty() && parent != null &&
+          if (text.isEmpty() && token.content.isNotEmpty() && parent != null && parent.first !in TABLE_PARENTS &&
             parent.second.style.display.let { it == Display.Block || it == Display.Inline || it == Display.InlineBlock }
           ) {
             text = " "
@@ -365,6 +408,55 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     }
 
     return roots
+  }
+
+  /** Gives a `<textarea>` its text or a `<select>` its options. */
+  private fun fillControl(view: Any?, tokens: List<Token>) {
+    if (view is TextArea) {
+      view.value = decodeEntities(tokens.filterIsInstance<Token.Text>().joinToString("") { it.content }).removePrefix("\n")
+      return
+    }
+    val select = view as? Input ?: return
+    val lines = mutableListOf<Pair<String, StringBuilder>>()
+    var inOption = false
+    var grouped = false
+    var groupDisabled = false
+    var index = -1
+    var chosen = -1
+    var first = -1
+    for (token in tokens) {
+      when (token) {
+        is Token.OpenTag -> when (token.name) {
+          "optgroup" -> {
+            inOption = false
+            grouped = true
+            groupDisabled = "disabled" in token.attributes
+            lines.add("g" to StringBuilder(token.attributes["label"] ?: ""))
+          }
+          "option" -> {
+            index++
+            val disabled = groupDisabled || "disabled" in token.attributes
+            val label = token.attributes["label"] ?: ""
+            lines.add((if (grouped) "i" else "") + (if (disabled) "d" else "") to StringBuilder(label))
+            if ("selected" in token.attributes) chosen = index
+            if (first < 0 && !disabled) first = index
+            // A label is shown instead of the text.
+            inOption = label.isEmpty()
+          }
+        }
+        is Token.CloseTag -> when (token.name) {
+          "optgroup" -> {
+            inOption = false
+            grouped = false
+            groupDisabled = false
+          }
+          "option" -> inOption = false
+        }
+        is Token.Text -> if (inOption) lines.last().second.append(token.content)
+      }
+    }
+    select.options = lines.joinToString("\u001E") { (flags, label) -> "$flags\u001F${collapseWhitespace(label.toString()).trim()}" }
+    select.selectedIndex = if (chosen >= 0) chosen else first
   }
 
   // endregion
@@ -419,6 +511,22 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     }
   }
 
+  /** The browser UA styles of the parts of a table, as in web.ts, and the columns and rows they span. */
+  private fun applyTableUaDefaults(style: Style, name: String, attributes: Map<String, String>) {
+    applyDeclarations(TABLE_STYLES.getValue(name), style)
+    val isCell = name == "td" || name == "th"
+    when {
+      name == "table" -> style.centerCells()
+      isCell -> {
+        val toEnd = attributes["rowspan"]?.trim()?.toIntOrNull() == 0
+        style.setCellSpan(spanOf(attributes["colspan"]), if (toEnd) 255 else spanOf(attributes["rowspan"]))
+      }
+      name == "col" || name == "colgroup" -> style.setCellSpan(spanOf(attributes["span"]), 1)
+    }
+  }
+
+  private fun spanOf(value: String?): Int = (value?.trim()?.toIntOrNull() ?: 1).coerceIn(1, 254)
+
   private fun createElement(name: String, attributes: Map<String, String>): Node {
     val element: Element = when (name) {
       // Container / block-level elements
@@ -458,6 +566,9 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
       "ol" -> mason.createView(context).also { applyListUaDefaults(it, ordered = true) }
       "li" -> mason.createTextView(context, TextType.Li)
 
+      "table", "caption", "thead", "tbody", "tfoot", "tr", "td", "th", "col", "colgroup" ->
+        mason.createView(context).also { applyTableUaDefaults(it.node.style, name, attributes) }
+
       // Self-closing / special elements
       "br" -> mason.createBr(context)
 
@@ -476,6 +587,8 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
         val inputType = mapInputType(attributes["type"])
         mason.createInput(context, inputType)
       }
+
+      "select" -> mason.createInput(context, Input.Type.Select)
 
       // Multi-line text input
       "textarea" -> mason.createTextArea(context)
@@ -533,12 +646,14 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
             style.size = Size(current.width, d)
           }
         }
-        "value" -> {
-          when (element) {
-            is Input -> element.value = value
-            is TextArea -> element.value = value
-            else -> {}
-          }
+        "checked" -> (element as? Input)?.checked = true
+        "readonly" -> {
+          (element as? Input)?.readOnly = true
+          (element as? TextArea)?.readOnly = true
+        }
+        "maxlength" -> value.toIntOrNull()?.takeIf { it >= 0 }?.let {
+          (element as? Input)?.maxLength = it
+          (element as? TextArea)?.maxLength = it
         }
         "name" -> {
           when (element) {
@@ -559,6 +674,13 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
           element.view.isEnabled = false
         }
       }
+    }
+    if (element is Input) {
+      if (listOf("min", "max", "step").any { it in attributes }) {
+        element.setBounds(attributes["min"] ?: "", attributes["max"] ?: "", attributes["step"] ?: "")
+      }
+      // The limits decide which values a range takes.
+      attributes["value"]?.let { element.value = it }
     }
   }
 

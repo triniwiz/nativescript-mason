@@ -2,7 +2,7 @@ import { unsetValue } from '@nativescript/core';
 import { logicalBoxGroups } from './properties';
 import type { LogicalBoxGroup } from './properties';
 import type { Style as MasonStyle } from './style';
-import { remapLogicalBoxes_ } from './symbols';
+import { logicallySet_, remapLogicalBoxes_ } from './symbols';
 
 // Logical borders, corners and overflow (see properties.ts). Their painters read physical
 // sides, so a Mason view writes each side the later of its physical and logical declarations,
@@ -66,6 +66,12 @@ function boxFlow(view: any): [writingMode: number, rtl: boolean] {
   return [Math.max(writingMode, 0), direction === 'rtl'];
 }
 
+/** Whether a rule, a style attribute or the app sets the property. */
+function isDeclared(style: any, property: any): boolean {
+  if (property.sourceKey) return !!style[property.sourceKey];
+  return property.isSet ? property.isSet(style) : true;
+}
+
 function applyLogicalBoxGroup(view: any, group: LogicalBoxGroup, state: LogicalBoxState) {
   const stamps = state.stamps.get(group);
   if (!stamps) return;
@@ -74,6 +80,7 @@ function applyLogicalBoxGroup(view: any, group: LogicalBoxGroup, state: LogicalB
   if (!last) state.fromLogical.set(group, (last = new Array(count).fill(false)));
   const [writingMode, rtl] = boxFlow(view);
   const on = logicalSlotsOn(group.kind, writingMode, rtl);
+  const owned: Set<string> = (view[logicallySet_] ??= new Set());
   state.applying = true;
   try {
     for (let slot = 0; slot < count; slot++) {
@@ -82,6 +89,8 @@ function applyLogicalBoxGroup(view: any, group: LogicalBoxGroup, state: LogicalB
       // A side neither kind ever moved keeps what its physical declaration wrote.
       if (!fromLogical && !last[slot]) continue;
       last[slot] = fromLogical;
+      if (fromLogical) owned.add(group.physical[slot].name);
+      else owned.delete(group.physical[slot].name);
       const property = fromLogical ? group.logical[logical] : group.physical[slot];
       const value = view.style[property.name];
       view[group.physical[slot].setNative](value == null || value === unsetValue ? group.initial : value);
@@ -104,7 +113,7 @@ export function installLogicalBoxes(target: any) {
         const state: LogicalBoxState | undefined = this[logicalBoxes_];
         const stamps = state && !state.applying ? state.stamps.get(group) : undefined;
         if (!stamps) return write?.call(this, value);
-        stamps[slot] = ++state.seq;
+        stamps[slot] = isDeclared(this.style, property) ? ++state.seq : 0;
         write?.call(this, value);
         applyLogicalBoxGroup(this, group, state);
       };

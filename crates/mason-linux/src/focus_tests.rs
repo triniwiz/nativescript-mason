@@ -379,7 +379,7 @@ fn keys_bubble_from_the_focus_and_can_be_canceled() {
             let button = named(Kind::Button, "button", root);
             listen(&button, &["click", "keydown"]);
             parts.push(button);
-            named(Kind::Input, "input", root);
+            parts.push(named(Kind::Input, "input", root));
         });
         listen(&root, &["keydown", "keyup"]);
         press(&window, TAB);
@@ -391,7 +391,7 @@ fn keys_bubble_from_the_focus_and_can_be_canceled() {
         assert!(press(&window, ENTER));
         assert_eq!(log(), ["keydown button Enter", "keydown root Enter"]);
         CANCEL.with(|c| c.set(""));
-        focus::focus(&Element::from_widget(&root.last_child().unwrap()).unwrap());
+        focus::focus(&parts[1]);
         assert!(!press(&window, SPACE));
         assert_eq!(log(), ["keydown root"]);
         window.destroy();

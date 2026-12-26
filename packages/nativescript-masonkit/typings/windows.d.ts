@@ -198,6 +198,8 @@ declare namespace NativeScript.Mason {
     SetPointerEvents(element: any, value: number): void;
     // INT32_MIN for an element without a tabindex.
     SetTabIndex(element: any, value: number): void;
+    // `disabled` on a control: it takes no focus, keys or clicks.
+    SetDisabled(element: any, disabled: boolean): void;
     // `role` or an `aria-*` attribute; an empty value clears it.
     SetAria(element: any, name: string, value: string): void;
     // CSS `cursor`; empty for an element that takes its parent's.
@@ -215,14 +217,24 @@ declare namespace NativeScript.Mason {
     HasPointerCapture(element: any, pointerId: number): boolean;
     // Scroll offsets and sizes in DIPs; NaN keeps an axis in ScrollTo.
     ScrollLeft(element: any): number;
+    ClientRects(element: any): string;
+    SetUserSelect(element: any, value: number): void;
+    SelectionText(): string;
+    SelectionRects(): string;
+    Select(element: any): void;
+    OffsetBox(element: any, ancestor: any): string;
     ScrollTop(element: any): number;
     ScrollWidth(element: any): number;
     ScrollHeight(element: any): number;
     ClientWidth(element: any): number;
     ClientHeight(element: any): number;
     ScrollTo(element: any, left: number, top: number, smooth: boolean): void;
+    // By an amount; NaN keeps an axis.
+    ScrollRelative(element: any, left: number, top: number, smooth: boolean): void;
     // block/inlineMode: 0 start, 1 center, 2 end, 3 nearest.
     ScrollIntoView(element: any, block: number, inlineMode: number, smooth: boolean): void;
+    HostRoot(element: any): any;
+    ReleaseRoot(element: any): void;
   }
 
   // Implemented by every Mason element (View + the leaf controls). A parent View pulls any child's
@@ -404,6 +416,7 @@ declare namespace NativeScript.Mason {
     Rows: number;
     Cols: number;
     MaxLength: number;
+    ReadOnly: boolean;
     SetFontFamily(families: string): void;
     SetPlaceholderColor(argb: number): void;
     ClearPlaceholderColor(): void;
@@ -423,6 +436,12 @@ declare namespace NativeScript.Mason {
     Placeholder: string;
     Multiple: boolean;
     Accept: string;
+    MaxLength: number;
+    ReadOnly: boolean;
+    Options: string;
+    SelectedIndex: number;
+    SetBounds(min: string, max: string, step: string): void;
+    ActivateControl(): void;
     SetFontFamily(families: string): void;
     SetPlaceholderColor(argb: number): void;
     ClearPlaceholderColor(): void;

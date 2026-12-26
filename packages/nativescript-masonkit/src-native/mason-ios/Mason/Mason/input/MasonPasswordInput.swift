@@ -40,6 +40,21 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   private var lastInputType: String? = nil
   
   
+  var maxLength = -1
+
+  /// The text can be selected but not edited.
+  var readOnly = false {
+    didSet {
+      inputView = readOnly ? UIView() : nil
+      reloadInputViews()
+    }
+  }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if readOnly, action == #selector(paste(_:)) || action == #selector(cut(_:)) || action == #selector(delete(_:)) { return false }
+    return super.canPerformAction(action, withSender: sender)
+  }
+
   @objc func editingChanged() {
     guard let owner = owner else { return }
     
@@ -65,13 +80,25 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   func textFieldShouldReturn(_ textField: UITextField) -> Bool {
     if let owner = owner {
       MasonKeyboardEvent.dispatchEnter(owner)
+      raiseChange()
     }
     return false
   }
   
+  func textFieldDidBeginEditing(_ textField: UITextField) {
+    committed.began(text ?? "")
+    MasonFocus.shared.fieldBegan(owner)
+  }
+
   func textFieldDidEndEditing(_ textField: UITextField) {
-    guard let owner = owner else { return }
-    
+    raiseChange()
+    MasonFocus.shared.resigned(self)
+  }
+
+  private var committed = MasonCommittedText()
+
+  private func raiseChange() {
+    guard let owner = owner, committed.commit(text ?? "") else { return }
     let event = MasonEvent(
       type: "change",
       options: MasonEventOptions(
@@ -87,6 +114,7 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   
   private var didPaste = false
   override func paste(_ sender: Any?) {
+    if readOnly { return }
     didPaste = true
     
     guard let owner = owner else {
@@ -117,6 +145,7 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   
   private var didCut = false
   override func cut(_ sender: Any?) {
+    if readOnly { return }
     didCut = true
     guard let owner = owner else {
       super.cut(sender)
@@ -145,6 +174,24 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   }
   
   func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+    if readOnly { return false }
+    let fitting = fittingText(string, replacing: range, of: textField.text ?? "", maxLength: maxLength)
+    if fitting == string || textField.markedTextRange != nil {
+      return allowsEdit(textField, range, string)
+    }
+    if !fitting.isEmpty, allowsEdit(textField, range, fitting),
+       let start = textField.position(from: textField.beginningOfDocument, offset: range.location),
+       let end = textField.position(from: start, offset: range.length),
+       let place = textField.textRange(from: start, to: end) {
+      textField.replace(place, withText: fitting)
+      editingChanged()
+    } else {
+      didPaste = false
+    }
+    return false
+  }
+
+  private func allowsEdit(_ textField: UITextField, _ range: NSRange, _ string: String) -> Bool {
     let isRedoingOrUndoing = textField.undoManager?.isRedoing ?? false || textField.undoManager?.isUndoing ?? false
     
     if (didCut) {

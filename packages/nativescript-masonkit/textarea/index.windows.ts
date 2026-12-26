@@ -1,24 +1,16 @@
 import { Color, CSSType, fontInternalProperty } from '@nativescript/core';
 import { placeholderColorProperty } from '@nativescript/core/ui/editable-text-base/editable-text-base-common';
+import { isEnabledProperty } from '@nativescript/core/ui/core/view';
 import { ViewBase, windowsFontSource } from '../common';
 import { TextAreaBase, rowsProperty, colsProperty, maxLengthProperty } from './common';
 import { defaultValueProperty, defineOwnValueProperty, getValueProperty, setValueProperty, placeholderProperty } from '../input/common';
 import { style_, isMasonView_, native_ } from '../symbols';
 import { Tree } from '../tree';
+import { masonEngine } from '../panel-helpers';
 import { Style } from '../style';
+import { applyUaCss, CONTROL_BORDER, controlStyle } from '../ua-styles';
 
-const UA_STYLE: Record<string, unknown> = {
-  'padding-top': 2,
-  'padding-right': 2,
-  'padding-bottom': 2,
-  'padding-left': 2,
-  border: '1 solid #767676',
-  'border-top-left-radius': 4,
-  'border-top-right-radius': 4,
-  'border-bottom-right-radius': 4,
-  'border-bottom-left-radius': 4,
-  'background-color': 'transparent',
-};
+const UA_STYLE = controlStyle(2, 2, CONTROL_BORDER, 4, 'transparent');
 
 @CSSType('textarea')
 export class TextArea extends TextAreaBase {
@@ -26,11 +18,7 @@ export class TextArea extends TextAreaBase {
   constructor() {
     super();
     this[isMasonView_] = true;
-    const style = this.style as unknown as Record<string, unknown>;
-    for (const property in UA_STYLE) {
-      if (ViewBase.preflight && property.startsWith('padding-')) continue;
-      style[`css:${property}`] = UA_STYLE[property];
-    }
+    applyUaCss(this, UA_STYLE);
   }
 
   get _view(): NativeScript.Mason.TextArea {
@@ -70,6 +58,10 @@ export class TextArea extends TextAreaBase {
 
   [placeholderProperty.setNative](value) {
     if (this._view) this._view.Placeholder = value ?? '';
+  }
+
+  [isEnabledProperty.setNative](value: boolean) {
+    masonEngine().SetDisabled?.(this._view, !value);
   }
 
   [rowsProperty.setNative](value) {

@@ -1,7 +1,7 @@
 //! `mason:viewport`: the part of an element the user can see, raised after layout and before the
 //! frame is drawn, so rows added for it are in the same frame.
 
-use crate::element::{is_internal, Element};
+use crate::element::{is_chrome, Element};
 use crate::{engine, events};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -118,10 +118,8 @@ fn visible(el: &Element) -> (f32, f32) {
 
 /// Each child's top, height and vertical margins.
 fn boxes(el: &Element, out: &mut String) {
-    let mut child = el.first_child();
-    while let Some(c) = child {
-        child = c.next_sibling();
-        if is_internal(&c) {
+    for c in crate::order::children(el.upcast_ref()) {
+        if is_chrome(&c) {
             continue;
         }
         if !c.is_visible() {

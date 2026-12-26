@@ -1,3 +1,4 @@
+use crate::node::NodeType;
 use crate::pass_lock::RawRwLock;
 use crate::writing_mode::LayoutFrame;
 use crate::Style;
@@ -6,22 +7,27 @@ use std::ops::Deref;
 use style_atoms::Atom;
 use taffy::{
     AbsoluteAxis, AlignContent, AlignItems, AlignSelf, BlockContainerStyle, BlockItemStyle,
-    BoxGenerationMode, BoxSizing, Clear, CoreStyle, Dimension, Direction, Display, FlexDirection,
-    FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float, GenericGridTemplateComponent,
-    FitTolerance, GridAutoFlow, GridContainerStyle, GridLanesDirection, GridItemStyle, GridPlacement, GridTemplateArea,
-    GridTemplateComponent, GridTemplateRepetition, JustifyContent, LengthPercentage,
-    LengthPercentageAuto, Line, Point, Position, Rect, Size, TextAlign, TrackSizingFunction,
+    BoxGenerationMode, BoxSizing, Clear, CoreStyle, Dimension, Direction, Display, FitTolerance,
+    FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle, Float,
+    GenericGridTemplateComponent, GridAutoFlow, GridContainerStyle, GridItemStyle,
+    GridLanesDirection, GridPlacement, GridTemplateArea, GridTemplateComponent,
+    GridTemplateRepetition, JustifyContent, LengthPercentage, LengthPercentageAuto, Line, Point,
+    Position, Rect, Size, SubgridTemplate, TextAlign, TrackSizingFunction,
 };
 
 /// `.1` is the frame the asking algorithm runs in: sides and sizes are read in it, so a
 /// vertical container's algorithm sees its inline axis as x (see `writing_mode`).
 /// `.2` is the font size (CSS px) the node's `em` margins resolve against.
 /// `.3` is the width a stretched layout root fills, standing in for its auto width.
+/// `.5` is whether the node's writing mode is that of the frame.
+/// `.4` tells buttons and images, which keep their own width as blocks, from other elements.
 pub struct StyleGuard<'a>(
     pub(crate) MappedRwLockReadGuard<'a, RawRwLock, Style>,
     pub(crate) LayoutFrame,
     pub(crate) f32,
     pub(crate) Option<f32>,
+    pub(crate) NodeType,
+    pub(crate) bool,
 );
 
 impl<'a> Deref for StyleGuard<'a> {
@@ -43,12 +49,22 @@ impl<'a> CoreStyle for StyleGuard<'a> {
     }
     #[inline(always)]
     fn is_block(&self) -> bool {
+        // An inline-level element isn't one from outside: as a root it shrinks to fit.
         matches!(self.get_display(), Display::Block)
+            && !matches!(
+                self.display_mode(),
+                crate::style::DisplayMode::Box | crate::style::DisplayMode::Inline
+            )
     }
 
     #[inline(always)]
     fn is_compressible_replaced(&self) -> bool {
-        self.get_item_is_replaced()
+        self.get_item_is_replaced() || matches!(self.4, NodeType::Button | NodeType::Image)
+    }
+
+    #[inline(always)]
+    fn is_replaced(&self) -> bool {
+        self.4 == NodeType::Image
     }
 
     #[inline(always)]
@@ -76,6 +92,14 @@ impl<'a> CoreStyle for StyleGuard<'a> {
     #[inline(always)]
     fn scrollbar_width(&self) -> f32 {
         self.get_scrollbar_width()
+    }
+
+    #[inline(always)]
+    fn is_containing_block(&self) -> taffy::style::ContainingBlockClaims {
+        taffy::style::ContainingBlockClaims {
+            absolute: self.0.holds_absolute(),
+            fixed: false,
+        }
     }
 
     #[inline(always)]
@@ -159,7 +183,7 @@ impl<'a> BlockItemStyle for StyleGuard<'a> {
 
     #[inline(always)]
     fn is_table(&self) -> bool {
-        self.get_item_is_table()
+        self.table_part() == crate::style::utils::TABLE_PART_TABLE
     }
 
     #[inline(always)]
@@ -338,6 +362,11 @@ impl<'a> GridContainerStyle for StyleGuard<'a> {
     }
 
     #[inline(always)]
+    fn gap_is_normal(&self) -> Size<bool> {
+        Style::gap_is_normal(self)
+    }
+
+    #[inline(always)]
     fn align_content(&self) -> AlignContent {
         self.get_align_content().unwrap_or(AlignContent::NORMAL)
     }
@@ -379,6 +408,30 @@ impl<'a> taffy::OofItemStyle for StyleGuard<'a> {
 }
 
 impl<'a> GridItemStyle for StyleGuard<'a> {
+    #[inline(always)]
+    fn is_subgrid(&self) -> Size<bool> {
+        let grid = self.grid();
+        let is_subgrid = Size {
+            width: grid.subgrid_columns.is_some(),
+            height: grid.subgrid_rows.is_some(),
+        };
+        if !(is_subgrid.width || is_subgrid.height) || !self.5 || !self.can_be_subgrid() {
+            return Size {
+                width: false,
+                height: false,
+            };
+        }
+        is_subgrid
+    }
+
+    fn subgrid(&self) -> Size<Option<SubgridTemplate<Atom>>> {
+        let grid = self.grid();
+        Size {
+            width: grid.subgrid_columns.as_deref().cloned(),
+            height: grid.subgrid_rows.as_deref().cloned(),
+        }
+    }
+
     #[inline(always)]
     fn grid_row(&self) -> Line<GridPlacement<Atom>> {
         self.get_grid_row()

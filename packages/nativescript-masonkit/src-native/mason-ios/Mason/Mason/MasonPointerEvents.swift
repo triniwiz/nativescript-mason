@@ -265,8 +265,9 @@ final class MasonPointerDispatch {
   // MARK: Targets
 
   /// The node a pointer over `hitView` (at `point` in its coordinates) targets: the nearest element,
-  /// or the inline element a text view draws there; pointer-events: none nodes pass it up.
-  static func target(hitView: UIView?, point: CGPoint) -> MasonNode? {
+  /// or the inline element a text view draws there; pointer-events: none nodes pass it up,
+  /// and so do the boxes made for loose text unless `anonymous` is set.
+  static func target(hitView: UIView?, point: CGPoint, anonymous: Bool = false) -> MasonNode? {
     var view = hitView
     while let v = view, !(v is MasonElement) { view = v.superview }
     guard let element = view as? MasonElement else { return nil }
@@ -274,7 +275,7 @@ final class MasonPointerDispatch {
     if view === hitView, let text = view as? MasonText, let inline = text.engine.inlineNode(at: point), inline !== text.node {
       node = inline
     }
-    while let n = node, n.pointerEvents == MasonPointerEventsValue.none { node = n.parent }
+    while let n = node, !n.takesPointer || (n.isAnonymous && !anonymous) { node = n.parent }
     return node
   }
 
@@ -624,6 +625,7 @@ final class MasonPointerRecognizer: MasonGestureRecognizerBase {
 
   override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
     preventingGestureRecognizer is UIPanGestureRecognizer || preventingGestureRecognizer is UIPinchGestureRecognizer
+      || (preventingGestureRecognizer as? MasonSelectionPress)?.isMouse == false
   }
 #endif
 }
@@ -703,7 +705,7 @@ extension MasonEventTarget {
 extension UIView {
   /// The hit view for `pointer-events`: an element set to none isn't hit itself, its children still can be.
   internal func masonPointerHit(_ hit: UIView?) -> UIView? {
-    if hit === self, let element = self as? MasonElement, element.node.pointerEvents == MasonPointerEventsValue.none {
+    if hit === self, let element = self as? MasonElement, !element.node.takesPointer {
       return nil
     }
     return hit
@@ -729,6 +731,15 @@ extension UIView {
 // pointer-events: none elements aren't hit themselves; their subviews still are.
 extension MasonUIView {
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if MasonStacking.reorders(self) {
+      guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
+      let inside = self.point(inside: point, with: event)
+      guard inside || MasonElementHelpers.overflowMayHit(self, point) else { return nil }
+      for child in MasonElementHelpers.zSortedSubviews(self).reversed() {
+        if let hit = child.hitTest(child.convert(point, from: self), with: event) { return hit }
+      }
+      return inside ? masonPointerHit(self) : nil
+    }
     if let hit = super.hitTest(point, with: event) { return masonPointerHit(hit) }
     // UIKit stops at our bounds; overflow: visible children painted outside them still take touches.
     guard MasonElementHelpers.overflowMayHit(self, point) else { return nil }
@@ -765,7 +776,7 @@ extension Img {
 
 extension MasonInput {
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    masonPointerHit(super.hitTest(point, with: event))
+    controlTakes(masonPointerHit(super.hitTest(point, with: event)))
   }
 }
 

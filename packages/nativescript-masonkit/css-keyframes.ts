@@ -142,7 +142,7 @@ export const interpolateSizeList: Interpolate = listInterpolator(size);
 // ---------------------------------------------------------------------------------------------
 // Timing
 
-function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
   const sample = (a1: number, a2: number, s: number) => ((1 - 3 * a2 + 3 * a1) * s + (3 * a2 - 6 * a1)) * s * s + 3 * a1 * s;
   const slope = (a1: number, a2: number, s: number) => 3 * (1 - 3 * a2 + 3 * a1) * s * s + 2 * (3 * a2 - 6 * a1) * s + 3 * a1;
   return (t) => {
@@ -233,7 +233,7 @@ export function sampleTrack(track: Pick<Track, 'interpolate' | 'stops'>, base: s
 const driver_ = Symbol('mason:keyframeDriver');
 const tracks_ = Symbol('mason:keyframeTracks');
 
-const nextFrame: (callback: () => void) => unknown = typeof requestAnimationFrame === 'function' ? (callback) => requestAnimationFrame(callback) : (callback) => setTimeout(callback, 16);
+export const nextFrame: (callback: () => void) => unknown = typeof requestAnimationFrame === 'function' ? (callback) => requestAnimationFrame(callback) : (callback) => setTimeout(callback, 16);
 
 class KeyframeDriver {
   private stopped = false;

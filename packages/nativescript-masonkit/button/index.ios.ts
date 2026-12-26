@@ -42,6 +42,7 @@ export class Button extends ButtonBase {
     const nativeView = this._view;
     if (nativeView) {
       nativeView.textContent = value;
+      this._restoreGenerated();
     }
   }
 
@@ -93,7 +94,8 @@ export class Button extends ButtonBase {
     if (nativeView && child.nativeViewProtected) {
       child[isTextChild_] = true;
 
-      const index = atIndex <= -1 ? this._children.indexOf(child) : atIndex;
+      const { nativeIndex: index } = (this as any)._nativeAttachIndex(child, atIndex);
+      child._isMasonChild = true;
       nativeView.addViewAt(child.nativeViewProtected, index);
       this._masonAdoptForeign(child);
       return true;
@@ -103,7 +105,9 @@ export class Button extends ButtonBase {
   }
 
   _removeViewFromNativeVisualTree(view: ViewBase): void {
+    (this as any)._invalidateAttachCursor();
     view[isTextChild_] = false;
+    (view as any)._isMasonChild = false;
     super._removeViewFromNativeVisualTree(view);
   }
 

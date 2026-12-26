@@ -23,9 +23,13 @@ The heading and paragraph are blocks. Inside the paragraph, the text, `<b>` and 
 | `inline-block` | An atomic inline box: sits in a line like text, sized and padded like a block |
 | `flex`, `inline-flex` | [Flex container](/styling/flexbox), block-level or inline-level |
 | `grid`, `inline-grid` | [Grid container](/styling/grid), block-level or inline-level |
+| `table`, `inline-table`, `table-row`, `table-cell`, ... | [Tables](/styling/tables) and their parts |
+| `contents` | No box of its own: the children lay out as children of the parent |
 | `none` | Not laid out or drawn |
 
-`contents`, `flow-root`, `list-item` and `table` values aren't supported. Lists draw their markers without `list-item`; see [Lists](/elements/lists).
+An element with `display: contents` draws no background, border or shadow, ignores its size, padding and margin, and lets touches through to what's beneath; its children behave as usual and still inherit from it. A text element has to draw its text somewhere, so there `contents` acts as `inline`.
+
+`flow-root` and `list-item` aren't supported. Lists draw their markers without `list-item`; see [Lists](/elements/lists).
 
 ## Inline flow
 
@@ -35,6 +39,7 @@ Consecutive inline-level children of a block container (text, inline elements, i
 - Whitespace collapses as in HTML: no doubled spaces where two elements meet, none at the start of a line.
 - Inline-blocks and form controls sit on the line as real views, and receive taps, gestures and accessibility like any view.
 - `vertical-align` positions inline boxes on the line (`baseline`, `middle`, `top`, `bottom`, `text-top`, `text-bottom`, `sub`, `super`, or a length).
+- Floats and `position: absolute | fixed` boxes don't break the text: the words before and after them stay on one line.
 - Taps on a piece of text (an `<a>` inside a `<p>`) are dispatched to that element, and `:active` applies to it while pressed.
 
 ```html
@@ -77,7 +82,21 @@ Vertical margins between adjacent block siblings collapse to the larger of the t
 }
 ```
 
-Text beside a float wraps around the float's margin box, and the block grows to fit the wrapped lines.
+Text beside a float wraps around the float's margin box, and the block grows to fit the wrapped lines. That includes text in blocks beside the float, not only its direct siblings. A block with its own formatting context (`overflow` other than `visible`, `inline-block`, flex and grid containers) keeps its text out of the float's reach.
+
+A float without a `width` is as wide as its content. One written in or after a line of text sits beside that line:
+
+```html
+<h3>Inbox <small class="count">12</small></h3>
+```
+
+```css
+.count {
+  float: right;
+}
+```
+
+When the text takes several lines, a float written later in it starts beside the first line, where a browser starts it beside the line it is written in.
 
 ## Writing modes
 

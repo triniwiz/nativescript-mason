@@ -114,7 +114,7 @@ SCROLLBAR_WIDTH                      f32
 ALIGN                                u8
 BOX_SIZING                           u8
 OVERFLOW                             u8
-ITEM_IS_TABLE                        u8
+TABLE_PART                           u8           # TABLE_PART_*, with a display of block
 ITEM_IS_REPLACED                     u8
 DISPLAY_MODE                         u8
 FORCE_INLINE                         u8
@@ -166,8 +166,9 @@ FONT_METRICS_LEADING_OFFSET          f32
 FONT_METRICS_CAP_HEIGHT_OFFSET       f32
 VERTICAL_ALIGN_OFFSET_OFFSET         f32
 VERTICAL_ALIGN_IS_PERCENT_OFFSET     u8
-VERTICAL_ALIGN_ENUM_OFFSET           f32
-FIRST_BASELINE_OFFSET                f32
+VERTICAL_ALIGN_ENUM_OFFSET           u8
+VERTICAL_ALIGN_SET                   u8      # written by the author
+FIRST_BASELINE_OFFSET                f32     @306
 Z_INDEX                              i32
 ITEM_IS_LIST                         u8
 ITEM_IS_LIST_ITEM                    u8
@@ -229,7 +230,9 @@ PSEUDO_SET_MASK_HIGH                 i64
 
 GRID_LANES_DIRECTION                 u8     @414  # 0 normal, 1 row, 2 column
 FIT_TOLERANCE_TYPE                   u8           # 0 normal (1em), 1 length, 2 percent, 3 infinite
-# 416-418 free.
+STACKING                             u8           # STACKING_* bits
+CONTAIN                              u8           # CONTAIN_* bits
+MIX_BLEND_MODE                       u8           # index into the CSS blend mode list
 FONT_VARIANT_NUMERIC                 u8     @419  # bitmask
 FONT_VARIANT_NUMERIC_STATE           u8
 
@@ -348,9 +351,68 @@ MAX_HEIGHT_CALC_LENGTH               f32
 GAP_ROW_CALC_LENGTH                  f32
 GAP_COLUMN_CALC_LENGTH               f32
 FIT_TOLERANCE_VALUE                  f32
+ORDER                                i32
+OUTLINE_WIDTH                        f32
+OUTLINE_COLOR                        u32     # the unset color follows the text
+OUTLINE_OFFSET                       f32
+OUTLINE_STYLE                        u8      # as BORDER_*_STYLE and OUTLINE_STYLE_*
+SCROLL_SNAP_TYPE                     u8      # SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+SCROLL_SNAP_ALIGN                    u8      # block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+SCROLL_PADDING_PERCENT               u8      # bit per side (top, right, bottom, left): its value is a fraction
+SCROLL_PADDING_TOP                   f32
+SCROLL_PADDING_RIGHT                 f32
+SCROLL_PADDING_BOTTOM                f32
+SCROLL_PADDING_LEFT                  f32
+SCROLL_MARGIN_TOP                    f32
+SCROLL_MARGIN_RIGHT                  f32
+SCROLL_MARGIN_BOTTOM                 f32
+SCROLL_MARGIN_LEFT                   f32
+TABLE_FLAGS                          u8      # TABLE_* bits
+COL_SPAN                             u8      # 0 is 1
+ROW_SPAN                             u8      # 0 is 1, 255 to the end of the row group
+BORDER_SPACING_X                     f32
+BORDER_SPACING_Y                     f32
+
+SPACE_3D                             u8      # SPACE_* bits
+PERSPECTIVE                          f32     # 0 none
+PERSPECTIVE_ORIGIN_X_TYPE            u8      # as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+PERSPECTIVE_ORIGIN_Y_TYPE            u8
+PERSPECTIVE_ORIGIN_X_VALUE           f32
+PERSPECTIVE_ORIGIN_Y_VALUE           f32
+TRANSFORM_ORIGIN_Z                   f32
 
 [codes]
 CALC_TYPE                            i8     10  # calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+DISPLAY_MODE_CONTENTS                i8     4   # display: contents
+TABLE_PART_TABLE                     i8     1
+TABLE_PART_HEADER_GROUP              i8     2
+TABLE_PART_ROW_GROUP                 i8     3
+TABLE_PART_FOOTER_GROUP              i8     4
+TABLE_PART_ROW                       i8     5
+TABLE_PART_CELL                      i8     6
+TABLE_PART_CAPTION                   i8     7
+TABLE_PART_COLUMN                    i8     8
+TABLE_PART_COLUMN_GROUP              i8     9
+TABLE_COLLAPSE                       i8     1   # border-collapse: collapse
+TABLE_CAPTION_BOTTOM                 i8     2   # caption-side: bottom
+TABLE_FIXED                          i8     4   # table-layout: fixed
+TABLE_CELLS_MIDDLE                   i8     8   # cells without a vertical-align are centred, as in an HTML table
+OUTLINE_STYLE_AUTO                   i8     1
+OUTLINE_STYLE_NONE                   i8     10  # written by the author; 0 is unset and keeps the focus ring
+SCROLL_SNAP_X                        i8     1
+SCROLL_SNAP_Y                        i8     2
+SCROLL_SNAP_BOTH                     i8     3
+SCROLL_SNAP_BLOCK                    i8     4
+SCROLL_SNAP_INLINE                   i8     5
+SCROLL_SNAP_MANDATORY                i8     16
+STACKING_Z_INDEX                     i8     1       # a z-index other than auto
+STACKING_ISOLATE                     i8     2       # isolation: isolate
+CONTAIN_INLINE_SIZE                  i8     1       # its content doesn't set its width
+CONTAIN_BLOCK_SIZE                   i8     2       # nor its height
+SPACE_PRESERVE                       i8     1       # transform-style: preserve-3d
+SPACE_HIDDEN_BACK                    i8     2       # backface-visibility: hidden
+SPACE_ORIGIN                         i8     4       # perspective-origin is set
+SPACE_TRANSFORMED                    i8     8       # has a transform, set by the platform
 
 [state]
 DISPLAY
@@ -385,7 +447,7 @@ SCROLLBAR_WIDTH
 ALIGN
 BOX_SIZING
 OVERFLOW
-ITEM_IS_TABLE
+TABLE_PART
 ITEM_IS_REPLACED
 DISPLAY_MODE
 FORCE_INLINE
@@ -441,3 +503,7 @@ TEXT_SPACING_TRIM
 VISIBILITY
 GRID_LANES_DIRECTION
 FIT_TOLERANCE
+ORDER
+OUTLINE
+SCROLL_SNAP
+SPACE_3D

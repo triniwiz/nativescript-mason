@@ -307,4 +307,15 @@ final class TextIndentLineClampTests: XCTestCase {
     XCTAssertEqual(corner.x, 200, accuracy: 0.01)
     XCTAssertEqual(corner.y, 80, accuracy: 0.01)
   }
+
+  func testTextShadowIsInherited() {
+    let (root, p) = paragraph("shadow") { root, _ in root.style.textShadow = "2px 2px 0 red" }
+    XCTAssertEqual(p.style.resolvedTextShadows.count, 1)
+    p.style.textShadow = "none"
+    XCTAssertTrue(p.style.resolvedTextShadows.isEmpty)
+    p.style.textShadow = ""
+    XCTAssertEqual(p.style.resolvedTextShadows.count, 1)
+    root.style.textShadow = ""
+    XCTAssertTrue(p.style.resolvedTextShadows.isEmpty)
+  }
 }

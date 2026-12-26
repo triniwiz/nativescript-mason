@@ -1,9 +1,11 @@
 //! Keyboard focus as on the web: tabindex, Tab order, focus and key events, keyboard activation.
 
 use crate::details;
-use crate::element::{is_internal, Element, Kind, ROLE_SUMMARY};
+use crate::element::{is_chrome, Element, Kind, ROLE_SUMMARY};
 use crate::events::{self, anchor, EventInit};
+use crate::positioning;
 use crate::scroll;
+use crate::selection;
 use crate::text::{self, Entry};
 use gtk::gdk;
 use gtk::glib;
@@ -112,7 +114,14 @@ pub fn is_visible(el: &Element) -> bool {
 }
 
 pub fn draws_ring(el: &Element) -> bool {
-    is_visible(el) && state(el).ring.get() && !is_input(el)
+    if !is_visible(el) || is_input(el) {
+        return false;
+    }
+    match el.style().u8(StyleKeys::OUTLINE_STYLE) {
+        0 => state(el).ring.get(),
+        // inline text has no box to outline, so the ring stands in
+        style => style != mason_core::style::OUTLINE_STYLE_NONE as u8 && host_of(el).is_some(),
+    }
 }
 
 pub fn set_ring(el: &Element, on: bool) {
@@ -128,7 +137,7 @@ pub fn focus(el: &Element) -> bool {
     crate::input::focus(el);
     let focused = el.focus_child().is_some();
     if focused {
-        scroll::into_view(el, 3, 3);
+        scroll::into_view(el, 3, 3, false);
     }
     focused
 }
@@ -151,7 +160,7 @@ fn take(el: &Element, reveal: bool) -> bool {
         focus_changed(&window, &state);
     }
     if reveal {
-        scroll::into_view(el, 3, 3);
+        scroll::into_view(el, 3, 3, false);
     }
     true
 }
@@ -194,10 +203,8 @@ fn tab_children(el: &Element) -> Vec<Stop> {
         inline_stops(el, &mut out);
         return out;
     }
-    let mut child = el.first_child();
-    while let Some(c) = child {
-        child = c.next_sibling();
-        if is_input(el) || !is_internal(&c) {
+    for c in crate::order::children(el.upcast_ref()) {
+        if is_input(el) || !is_chrome(&c) {
             out.push(Stop::Widget(c));
         }
     }
@@ -225,6 +232,17 @@ fn inline_stops(el: &Element, out: &mut Vec<Stop>) {
     }
 }
 
+/// The child that holds the focus, in the document.
+fn focused_child(el: &Element) -> Option<gtk::Widget> {
+    if !positioning::any_fixed() {
+        return el.focus_child();
+    }
+    let focused = el.root().and_then(|r| r.focus());
+    let up = std::iter::successors(focused, |w| positioning::parent_of(w));
+    let me = el.upcast_ref::<gtk::Widget>();
+    up.into_iter().find(|w| positioning::parent_of(w).as_ref() == Some(me))
+}
+
 pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
     let forward = match direction {
         gtk::DirectionType::TabForward => true,
@@ -234,7 +252,7 @@ pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
     if el.style().u8(StyleKeys::DISPLAY) == 0 {
         return false;
     }
-    let inside = el.focus_child();
+    let inside = focused_child(el);
     if is_input(el) && skips_tab(el) && inside.is_none() {
         return false;
     }
@@ -265,7 +283,7 @@ pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
     });
     if moved {
         if is_input(el) && inside.is_none() {
-            scroll::into_view(el, 3, 3);
+            scroll::into_view(el, 3, 3, false);
         }
         return true;
     }
@@ -309,7 +327,11 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
 
     let before = gtk::EventControllerLegacy::new();
     before.set_propagation_phase(gtk::PropagationPhase::Capture);
-    before.connect_event(|_, event| {
+    let w = window.downgrade();
+    before.connect_event(move |_, event| {
+        if let Some(window) = w.upgrade() {
+            selection::observe(&window, event);
+        }
         if is_press(event) {
             KEYBOARD.with(|k| k.set(false));
             PRESS_PREVENTED.with(|p| p.set(false));
@@ -324,11 +346,13 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
         if let (true, Some(window)) = (is_press(event), w.upgrade()) {
             if !PRESS_PREVENTED.with(|p| p.get()) {
                 pressed(&window, event);
+                selection::pressed(&window, event);
             }
         }
         glib::Propagation::Proceed
     });
     window.add_controller(after);
+    selection::install(window);
 
     let s = state.clone();
     window.connect_focus_widget_notify(move |window| focus_changed(window, &s));
@@ -403,6 +427,9 @@ pub(crate) fn key_pressed(
     let key = init.key.clone();
     let repeat = init.repeat;
     if events::dispatch(&target, init).default_prevented() {
+        return glib::Propagation::Stop;
+    }
+    if selection::key(window, keyval, mods) {
         return glib::Propagation::Stop;
     }
     if chord || focused_element(window).as_ref() != Some(&target) {
@@ -538,6 +565,9 @@ fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
     if let Some(old) = &old {
         self::state(old).visible.set(false);
         anchor(old).queue_draw();
+        if is_input(old) {
+            crate::input::commit(old);
+        }
         raise(old, "blur", false, new.as_ref());
         raise(old, "focusout", true, new.as_ref());
     }

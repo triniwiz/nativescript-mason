@@ -114,6 +114,6 @@ A plain NativeScript view inside a Mason container becomes a Mason leaf node and
 
 `elements.ts` exports `getMasonKitElements()`, the single list of every tag MasonKit backs: the `/web` HTML elements (tag read from each class's `@CSSType` decorator) and MasonKit's own widgets (`View`, `Text`, `Scroll`, `Img`, `Button`, `Input`, `TextArea`, `Br`, `Ul`, `Ol`, `Li`). Each entry says whether the element is a container that needs child-aware wiring.
 
-The Angular, Vue and Svelte entry points build their `registerElement` loops from it, and `npm run gen:jsx-types` generates the JSX intrinsic typings for the React demo from the same sources. Adding a tag to `web.ts` reaches every framework at once; `elements.spec.ts` guards the list.
+The Angular, Vue and Svelte entry points build their `registerElement` loops from it, so adding a tag to `web.ts` reaches every framework at once; `elements.spec.ts` guards the list. The JSX types in `react/jsx.d.ts` name each tag's class, and `react.spec.ts` fails when the two differ.
 
 UA default styles for tags (heading sizes, paragraph and list margins) are applied through `applyUaCss()` in `web.ts`, which writes them at the stylesheet tier rather than as local values, so app CSS such as `ul { margin: 0 }` can override them.

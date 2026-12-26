@@ -592,6 +592,15 @@ pub extern "C" fn mason_node_get_white_space(mason: *mut CMason, node: *mut CMas
     unsafe { (*mason).0.resolved_white_space((*node).0.id()) }
 }
 
+/// 1 when the box's content starts at its right and scrolls to the left.
+#[no_mangle]
+pub extern "C" fn mason_node_scrolls_from_right(mason: *mut CMason, node: *mut CMasonNode) -> u8 {
+    if mason.is_null() || node.is_null() {
+        return 0;
+    }
+    unsafe { (*mason).0.scrolls_from_right((*node).0.id()) as u8 }
+}
+
 #[no_mangle]
 pub extern "C" fn mason_node_get_direction(mason: *mut CMason, node: *mut CMasonNode) -> u8 {
     if mason.is_null() || node.is_null() {
@@ -721,9 +730,25 @@ pub extern "C" fn mason_node_get_float_rects_buffer(
     }
 }
 
-/// Writes up to `capacity` floats of the container's float exclusions
-/// (`[left, top, width, height, side]` margin boxes, see `Mason::get_float_exclusions`)
-/// into `out` and returns how many there are in total.
+/// Marks a node as a line of its parent's inline content, for one not created anonymous.
+#[no_mangle]
+pub extern "C" fn mason_node_set_anonymous(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    value: bool,
+) {
+    if mason.is_null() || node.is_null() {
+        return;
+    }
+    unsafe {
+        let id = (*node).0.id();
+        (*mason).0.set_anonymous(id, value);
+    }
+}
+
+/// Writes up to `capacity` values of the floats beside the text `node` into `out` and returns
+/// how many there are in total: `[left, top, width, height, side]` margin boxes in its content
+/// box, side 1 for left and 2 for right.
 #[no_mangle]
 pub extern "C" fn mason_node_get_float_exclusions(
     mason: *mut CMason,
@@ -737,7 +762,7 @@ pub extern "C" fn mason_node_get_float_exclusions(
     unsafe {
         let mason = &(*mason).0;
         let node = &(*node).0;
-        let output = mason.get_float_exclusions(node.id());
+        let output = mason.get_floats_beside(node.id());
         if !out.is_null() {
             let n = output.len().min(capacity);
             std::ptr::copy_nonoverlapping(output.as_ptr(), out, n);
@@ -1552,5 +1577,218 @@ pub extern "C" fn mason_node_set_apple_node(
         let mason = &mut (*mason).0;
         let node_id = &(*node).0;
         mason.set_apple_data(node_id.id(), apple_node);
+    }
+}
+
+/// Where the scroll container `node` comes to rest for a scroll from `from` to `to`, written to
+/// `out` (x, y). False when it doesn't snap. `directional` is a fling or a relative scroll; `port`
+/// is the scrollport's width and height when another view scrolls the container, else null.
+#[no_mangle]
+pub extern "C" fn mason_node_snap_scroll(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    max_x: f32,
+    max_y: f32,
+    directional: bool,
+    port: *const f32,
+    out: *mut f32,
+) -> bool {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let scroll = mason_core::SnapScroll {
+            from: (from_x, from_y),
+            to: (to_x, to_y),
+            max: (max_x, max_y),
+            directional,
+            port: port_of(port),
+        };
+        write_offset((*mason).0.snap_scroll((*node).0.id(), scroll), out)
+    }
+}
+
+/// The offset of the scroll container `node` after a layout: what it snapped to stays snapped.
+#[no_mangle]
+pub extern "C" fn mason_node_resnap_scroll(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    x: f32,
+    y: f32,
+    max_x: f32,
+    max_y: f32,
+    port: *const f32,
+    out: *mut f32,
+) -> bool {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let at = (*mason)
+            .0
+            .resnap_scroll((*node).0.id(), (x, y), (max_x, max_y), port_of(port));
+        write_offset(at, out)
+    }
+}
+
+/// An inline element's margins (top, right, bottom, left) in px, percentages against `basis`.
+#[no_mangle]
+pub extern "C" fn mason_node_inline_margins(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    basis: f32,
+    out: *mut f32,
+) {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return;
+    }
+    unsafe {
+        let margins = (*mason).0.inline_margins((*node).0.id(), basis);
+        std::ptr::copy_nonoverlapping(margins.as_ptr(), out, 4);
+    }
+}
+
+/// Where a row, row group or column of a table with space between its cells paints its background:
+/// `x, y, width, height` in its box for each of up to `capacity` cells. Returns how many there are,
+/// -1 when it paints all of its box.
+#[no_mangle]
+pub extern "C" fn mason_node_table_backdrop(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    out: *mut f32,
+    capacity: usize,
+) -> i32 {
+    if mason.is_null() || node.is_null() || (out.is_null() && capacity != 0) {
+        return -1;
+    }
+    let cells = unsafe { (*mason).0.table_backdrop((*node).0.id()) };
+    let Some(cells) = cells else { return -1 };
+    for (i, cell) in cells.iter().take(capacity).enumerate() {
+        unsafe { std::ptr::copy_nonoverlapping(cell.as_ptr(), out.add(i * 4), 4) };
+    }
+    cells.len() as i32
+}
+
+/// How far the sticky box `node` is held from (`x`, `y`), where it was laid out in `scroller`
+/// without the scrolling, once that is scrolled to the offset. `port` as for snapping.
+#[no_mangle]
+pub extern "C" fn mason_node_sticky_shift(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    scroller: *mut CMasonNode,
+    x: f32,
+    y: f32,
+    offset_x: f32,
+    offset_y: f32,
+    port: *const f32,
+    out: *mut f32,
+) -> bool {
+    if mason.is_null() || node.is_null() || scroller.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let scroll = mason_core::StickyScroll {
+            origin: (x, y),
+            offset: (offset_x, offset_y),
+            port: port_of(port),
+        };
+        let by = (*mason)
+            .0
+            .sticky_shift((*node).0.id(), (*scroller).0.id(), scroll);
+        write_offset(Some(by), out)
+    }
+}
+
+/// Keeps the node's `transform` for `mason_node_placed_in_3d`. Lengths are in units of `scale` layout
+/// pixels. Returns whether it is a 3D one.
+#[no_mangle]
+pub extern "C" fn mason_node_set_transform(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    value: *const std::ffi::c_char,
+    em: f32,
+    rem: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    scale: f32,
+) -> bool {
+    if mason.is_null() || node.is_null() {
+        return false;
+    }
+    let basis = mason_core::css::filter::LengthBasis {
+        em,
+        rem,
+        viewport: (viewport_width, viewport_height),
+    };
+    unsafe {
+        let value = match value.is_null() {
+            true => Default::default(),
+            false => std::ffi::CStr::from_ptr(value).to_string_lossy(),
+        };
+        (*mason).0.set_transform((*node).0.id(), &value, basis, scale)
+    }
+}
+
+/// How the node is drawn when it or what is around it is in 3D, else false. `out` takes 11 values:
+/// flags (1 replaces its 2D transform, 2 hidden, 4 has a depth), the depth, and a row-major 3x3
+/// matrix about its top left corner.
+#[no_mangle]
+pub extern "C" fn mason_node_placed_in_3d(mason: *mut CMason, node: *mut CMasonNode, out: *mut f32) -> bool {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return false;
+    }
+    unsafe {
+        let Some(placed) = (*mason).0.placed_in_3d((*node).0.id()) else {
+            return false;
+        };
+        std::ptr::copy_nonoverlapping(placed.to_array().as_ptr(), out, 11);
+    }
+    true
+}
+
+/// Whether the node's children can move while its own layout stays the same and nothing in it is dirty.
+#[no_mangle]
+pub extern "C" fn mason_node_moves_children(mason: *mut CMason, node: *mut CMasonNode) -> bool {
+    if mason.is_null() || node.is_null() {
+        return false;
+    }
+    unsafe { (*mason).0.moves_children((*node).0.id()) }
+}
+
+unsafe fn port_of(port: *const f32) -> Option<(f32, f32)> {
+    (!port.is_null()).then(|| (*port, *port.add(1)))
+}
+
+unsafe fn write_offset(at: Option<(f32, f32)>, out: *mut f32) -> bool {
+    let Some((x, y)) = at else { return false };
+    *out = x;
+    *out.add(1) = y;
+    true
+}
+
+/// `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
+#[no_mangle]
+pub extern "C" fn mason_node_scroll_edges(
+    mason: *mut CMason,
+    node: *mut CMasonNode,
+    margin: bool,
+    port: *const f32,
+    out: *mut f32,
+) {
+    if mason.is_null() || node.is_null() || out.is_null() {
+        return;
+    }
+    unsafe {
+        let (mason, id) = (&(*mason).0, (*node).0.id());
+        let edges = if margin {
+            mason.scroll_margin(id)
+        } else {
+            mason.scroll_padding(id, port_of(port))
+        };
+        std::ptr::copy_nonoverlapping(edges.as_ptr(), out, 4);
     }
 }

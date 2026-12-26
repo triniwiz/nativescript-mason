@@ -3,6 +3,9 @@ import { Color, CoreTypes, ItemsSource, KeyedTemplate, Template } from '@natives
 import { TextBase, ViewBase } from './common';
 import { LengthPercentage } from '@nativescript/core/css/parser';
 
+import type { DOMRect } from './dom-rect';
+import type { ValidityState } from './form-validity';
+
 export type InputType = 'text' | 'password' | 'email' | 'number' | 'tel' | 'url' | 'search' | 'date' | 'time' | 'datetime-local' | 'month' | 'week' | 'color' | 'checkbox' | 'radio' | 'button' | 'submit' | 'reset' | 'file' | 'range' | 'hidden';
 
 /**
@@ -15,6 +18,11 @@ export type Length = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthP
 
 export type LengthAuto = CoreTypes.dip | CoreTypes.LengthDipUnit | CoreTypes.LengthPxUnit | CoreTypes.LengthPercentUnit | 'auto' | `${number}px` | `${number}%` | `${number}dip` | `${number}dppx`;
 
+/** `min-` and `max-` sizes also take the sizing keywords. */
+export type ListStyleType = 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal' | 'decimal-leading-zero' | 'lower-alpha' | 'lower-latin' | 'upper-alpha' | 'upper-latin' | 'lower-roman' | 'upper-roman' | 'lower-greek';
+
+export type SizeLimit = LengthAuto | 'min-content' | 'max-content' | 'fit-content' | `fit-content(${string})` | 'stretch';
+
 export type DimensionKeyword = 'min-content' | 'max-content' | 'fit-content' | 'stretch' | 'content' | `fit-content(${string})`;
 
 export type DimensionLength = LengthAuto | DimensionKeyword;
@@ -23,7 +31,9 @@ export type SizeLength = { width: Length; height: Length };
 
 export type Position = 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
 
-export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes';
+export type Display = 'none' | 'flex' | 'grid' | 'block' | 'inline' | 'inline-block' | 'inline-flex' | 'inline-grid' | 'grid-lanes' | 'inline-grid-lanes' | 'contents' | 'table' | 'inline-table' | 'table-header-group' | 'table-row-group' | 'table-footer-group' | 'table-row' | 'table-cell' | 'table-caption' | 'table-column' | 'table-column-group';
+
+export type MixBlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
 
 export type BoxSizing = 'border-box' | 'content-box';
 
@@ -35,7 +45,7 @@ export type FlexDirection = 'column' | 'row' | 'column-reverse' | 'row-reverse';
 
 export type GapTypeUnit = `px` | 'dip' | '%';
 
-export type Gap = Length | `${string}${GapTypeUnit} ${string}${GapTypeUnit}`;
+export type Gap = Length | 'normal' | `${string}${GapTypeUnit} ${string}${GapTypeUnit}`;
 
 export type AlignItems = 'normal' | 'flex-start' | 'flex-end' | 'start' | 'end' | 'center' | 'baseline' | 'stretch';
 
@@ -68,20 +78,20 @@ declare module '@nativescript/core/ui/styling/style' {
     flexWrap: FlexWrap;
     flex: string | 'auto' | 'none' | number | 'initial';
     flexFlow: string;
-    minWidth: LengthAuto;
-    minHeight: LengthAuto;
+    minWidth: SizeLimit;
+    minHeight: SizeLimit;
     width: DimensionLength;
     height: DimensionLength;
-    maxWidth: LengthAuto;
-    maxHeight: LengthAuto;
+    maxWidth: SizeLimit;
+    maxHeight: SizeLimit;
     left: LengthAuto;
     right: LengthAuto;
     top: LengthAuto;
     bottom: LengthAuto;
     gridGap: Gap;
     gap: Gap;
-    rowGap: Length;
-    columnGap: Length;
+    rowGap: Length | 'normal';
+    columnGap: Length | 'normal';
     aspectRatio: number;
     flexBasis: LengthPercentage | DimensionKeyword | string | number;
     alignItems: AlignItems;
@@ -134,6 +144,10 @@ declare module '@nativescript/core/ui/styling/style' {
     textIndent: string;
     lineClamp: number | 'none';
     transformOrigin: string;
+    perspective: string;
+    perspectiveOrigin: string;
+    transformStyle: 'flat' | 'preserve-3d';
+    backfaceVisibility: 'visible' | 'hidden';
     placeItems: string;
     placeContent: string;
     placeSelf: string;
@@ -171,6 +185,52 @@ declare module '@nativescript/core/ui/styling/style' {
     maskBorderRepeat: string;
     maskBorderMode: string;
     caretColor: string | Color;
+    /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+    outline: string;
+    outlineWidth: string | number;
+    outlineStyle: string;
+    outlineColor: string | Color;
+    outlineOffset: string | number;
+    /** `none`, or an axis (`x`, `y`, `both`, `block`, `inline`) and `mandatory` or `proximity`. */
+    scrollSnapType: string;
+    scrollSnapAlign: string;
+    scrollSnapStop: 'normal' | 'always';
+    scrollPadding: string | number;
+    scrollPaddingTop: string | number;
+    scrollPaddingRight: string | number;
+    scrollPaddingBottom: string | number;
+    scrollPaddingLeft: string | number;
+    scrollPaddingInline: string | number;
+    scrollPaddingInlineStart: string | number;
+    scrollPaddingInlineEnd: string | number;
+    scrollPaddingBlock: string | number;
+    scrollPaddingBlockStart: string | number;
+    scrollPaddingBlockEnd: string | number;
+    scrollMargin: string | number;
+    scrollMarginTop: string | number;
+    scrollMarginRight: string | number;
+    scrollMarginBottom: string | number;
+    scrollMarginLeft: string | number;
+    scrollMarginInline: string | number;
+    scrollMarginInlineStart: string | number;
+    scrollMarginInlineEnd: string | number;
+    scrollMarginBlock: string | number;
+    scrollMarginBlockStart: string | number;
+    scrollMarginBlockEnd: string | number;
+    /** `collapse` shares the borders between a table's cells, which then have no spacing. */
+    borderCollapse: 'separate' | 'collapse';
+    /** The space between a table's columns, and its rows when there are two values. */
+    borderSpacing: string | number;
+    /** Set on the table or its caption. */
+    captionSide: 'top' | 'bottom';
+    /** `fixed` sizes a table's columns from its first row and columns, without looking at the content. */
+    tableLayout: 'auto' | 'fixed';
+    /** `<property> <duration> <timing function> <delay>`, comma separated. */
+    transition: string;
+    transitionProperty: string;
+    transitionDuration: string;
+    transitionTimingFunction: string;
+    transitionDelay: string;
   }
 }
 
@@ -182,12 +242,12 @@ interface Style {
   flexWrap: FlexWrap;
   flex: string | 'auto' | 'none' | number | 'initial';
   flexFlow: string;
-  minWidth: LengthAuto;
-  minHeight: LengthAuto;
+  minWidth: SizeLimit;
+  minHeight: SizeLimit;
   width: DimensionLength;
   height: DimensionLength;
-  maxWidth: LengthAuto;
-  maxHeight: LengthAuto;
+  maxWidth: SizeLimit;
+  maxHeight: SizeLimit;
   left: LengthAuto;
   right: LengthAuto;
   top: LengthAuto;
@@ -202,11 +262,11 @@ interface Style {
   paddingRight: Length;
   paddingTop: Length;
   paddingBottom: Length;
-  listStyleType: 'none' | 'custom' | 'disc' | 'circle' | 'square' | 'decimal';
+  listStyleType: ListStyleType;
   gridGap: Gap;
   gap: Gap;
-  rowGap: Length;
-  columnGap: Length;
+  rowGap: Length | 'normal';
+  columnGap: Length | 'normal';
   aspectRatio: number;
   flexBasis: LengthPercentage | DimensionKeyword | string | number;
   alignItems: AlignItems;
@@ -259,6 +319,10 @@ interface Style {
   textIndent: string;
   lineClamp: number | 'none';
   transformOrigin: string;
+  perspective: string;
+  perspectiveOrigin: string;
+  transformStyle: 'flat' | 'preserve-3d';
+  backfaceVisibility: 'visible' | 'hidden';
   placeItems: string;
   placeContent: string;
   placeSelf: string;
@@ -293,6 +357,52 @@ interface Style {
   maskBorderRepeat: string;
   maskBorderMode: string;
   caretColor: string | Color;
+  /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+  outline: string;
+  outlineWidth: string | number;
+  outlineStyle: string;
+  outlineColor: string | Color;
+  outlineOffset: string | number;
+  /** `none`, or an axis (`x`, `y`, `both`, `block`, `inline`) and `mandatory` or `proximity`. */
+  scrollSnapType: string;
+  scrollSnapAlign: string;
+  scrollSnapStop: 'normal' | 'always';
+  scrollPadding: string | number;
+  scrollPaddingTop: string | number;
+  scrollPaddingRight: string | number;
+  scrollPaddingBottom: string | number;
+  scrollPaddingLeft: string | number;
+  scrollPaddingInline: string | number;
+  scrollPaddingInlineStart: string | number;
+  scrollPaddingInlineEnd: string | number;
+  scrollPaddingBlock: string | number;
+  scrollPaddingBlockStart: string | number;
+  scrollPaddingBlockEnd: string | number;
+  scrollMargin: string | number;
+  scrollMarginTop: string | number;
+  scrollMarginRight: string | number;
+  scrollMarginBottom: string | number;
+  scrollMarginLeft: string | number;
+  scrollMarginInline: string | number;
+  scrollMarginInlineStart: string | number;
+  scrollMarginInlineEnd: string | number;
+  scrollMarginBlock: string | number;
+  scrollMarginBlockStart: string | number;
+  scrollMarginBlockEnd: string | number;
+  /** `collapse` shares the borders between a table's cells, which then have no spacing. */
+  borderCollapse: 'separate' | 'collapse';
+  /** The space between a table's columns, and its rows when there are two values. */
+  borderSpacing: string | number;
+  /** Set on the table or its caption. */
+  captionSide: 'top' | 'bottom';
+  /** `fixed` sizes a table's columns from its first row and columns, without looking at the content. */
+  tableLayout: 'auto' | 'fixed';
+  /** `<property> <duration> <timing function> <delay>`, comma separated. */
+  transition: string;
+  transitionProperty: string;
+  transitionDuration: string;
+  transitionTimingFunction: string;
+  transitionDelay: string;
 }
 
 interface IViewBase {
@@ -306,16 +416,16 @@ interface IViewBase {
   flexFlow: string;
   width: DimensionLength;
   height: DimensionLength;
-  maxWidth: LengthAuto;
-  maxHeight: LengthAuto;
+  maxWidth: SizeLimit;
+  maxHeight: SizeLimit;
   left: Length;
   right: Length;
   top: Length;
   bottom: Length;
   gridGap: Gap;
   gap: Gap;
-  rowGap: Length;
-  columnGap: Length;
+  rowGap: Length | 'normal';
+  columnGap: Length | 'normal';
   aspectRatio: number;
   flexBasis: DimensionLength;
   alignItems: AlignItems;
@@ -368,6 +478,10 @@ interface IViewBase {
   textIndent: string;
   lineClamp: number | 'none';
   transformOrigin: string;
+  perspective: string;
+  perspectiveOrigin: string;
+  transformStyle: 'flat' | 'preserve-3d';
+  backfaceVisibility: 'visible' | 'hidden';
   placeItems: string;
   placeContent: string;
   placeSelf: string;
@@ -402,8 +516,67 @@ interface IViewBase {
   maskBorderRepeat: string;
   maskBorderMode: string;
   caretColor: string | Color;
+  /** `<width> || <style> || <color>`, drawn outside the border box without taking space. */
+  outline: string;
+  outlineWidth: string | number;
+  outlineStyle: string;
+  outlineColor: string | Color;
+  outlineOffset: string | number;
+  /** `none`, or an axis (`x`, `y`, `both`, `block`, `inline`) and `mandatory` or `proximity`. */
+  scrollSnapType: string;
+  scrollSnapAlign: string;
+  scrollSnapStop: 'normal' | 'always';
+  scrollPadding: string | number;
+  scrollPaddingTop: string | number;
+  scrollPaddingRight: string | number;
+  scrollPaddingBottom: string | number;
+  scrollPaddingLeft: string | number;
+  scrollPaddingInline: string | number;
+  scrollPaddingInlineStart: string | number;
+  scrollPaddingInlineEnd: string | number;
+  scrollPaddingBlock: string | number;
+  scrollPaddingBlockStart: string | number;
+  scrollPaddingBlockEnd: string | number;
+  scrollMargin: string | number;
+  scrollMarginTop: string | number;
+  scrollMarginRight: string | number;
+  scrollMarginBottom: string | number;
+  scrollMarginLeft: string | number;
+  scrollMarginInline: string | number;
+  scrollMarginInlineStart: string | number;
+  scrollMarginInlineEnd: string | number;
+  scrollMarginBlock: string | number;
+  scrollMarginBlockStart: string | number;
+  scrollMarginBlockEnd: string | number;
+  /** `collapse` shares the borders between a table's cells, which then have no spacing. */
+  borderCollapse: 'separate' | 'collapse';
+  /** The space between a table's columns, and its rows when there are two values. */
+  borderSpacing: string | number;
+  /** Set on the table or its caption. */
+  captionSide: 'top' | 'bottom';
+  /** `fixed` sizes a table's columns from its first row and columns, without looking at the content. */
+  tableLayout: 'auto' | 'fixed';
+  /** `<property> <duration> <timing function> <delay>`, comma separated. */
+  transition: string;
+  transitionProperty: string;
+  transitionDuration: string;
+  transitionTimingFunction: string;
+  transitionDelay: string;
   /** `none` leaves the element itself out of hit testing; children set back to `auto` still take touches. Inherited. */
   pointerEvents: 'auto' | 'none';
+  /** Whether the user can select the text inside. `auto` takes the parent's value, and is `none` when no ancestor sets one. */
+  userSelect: 'auto' | 'none' | 'text' | 'all' | 'contain';
+  /** `isolate` keeps the `z-index` of everything inside within this element. */
+  isolation: 'auto' | 'isolate';
+
+  /** How the element mixes with what its stacking context has painted below it. */
+  mixBlendMode: MixBlendMode;
+  /** Whether `@container` rules inside can ask for its size: `inline-size` for its width, `size` for both. */
+  containerType: 'normal' | 'inline-size' | 'size';
+  /** The names `@container` rules find it by, separated by spaces. */
+  containerName: string;
+  /** `name / type`. */
+  container: string;
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */
   cursor: string;
   elementFromPoint(x: number, y: number): ViewBase | null;
@@ -452,6 +625,21 @@ class VBase extends ViewBase implements IViewBase {
   readonly scrollHeight: number;
   readonly clientWidth: number;
   readonly clientHeight: number;
+  /** Left and top border widths. */
+  readonly clientLeft: number;
+  readonly clientTop: number;
+  /** The border box before transforms, in whole pixels. */
+  readonly offsetWidth: number;
+  readonly offsetHeight: number;
+  /** From the padding edge of `offsetParent`, whatever is scrolled. */
+  readonly offsetLeft: number;
+  readonly offsetTop: number;
+  /** The nearest positioned ancestor, else the outermost Mason element; null for a root, a fixed or an undisplayed element. */
+  readonly offsetParent: ViewBase | null;
+  /** The smallest box around the element in its window, transforms and scrolling included: the coordinates of `clientX` and `clientY`. */
+  getBoundingClientRect(): DOMRect;
+  /** One box, or one for each line of an inline element; none while the element isn't shown. */
+  getClientRects(): DOMRect[];
   scrollTo(options?: ScrollToOptions): void;
   scrollTo(x: number, y: number): void;
   scroll(options?: ScrollToOptions): void;
@@ -479,39 +667,9 @@ class VBase extends ViewBase implements IViewBase {
   /** `tabIndex` under its HTML name. */
   tabindex: number;
 
-  /**
-   * What the element is for screen readers, as ARIA's `role`: `button`, `tab`, `alert` and so on.
-   * On the desktop tags such as `<h1>`, `<nav>`, `<ul>` and `<a href>` have theirs already.
-   */
-  role: string | null;
-  /** Each `aria-*` attribute under its DOM name; `aria-label` and so on work as well. */
-  ariaAtomic: string | null;
-  ariaBusy: string | null;
-  ariaChecked: string | null;
-  ariaDescription: string | null;
-  ariaDisabled: string | null;
-  ariaExpanded: string | null;
-  ariaHasPopup: string | null;
-  ariaHidden: string | null;
-  ariaInvalid: string | null;
-  ariaKeyShortcuts: string | null;
-  ariaLabel: string | null;
-  ariaLevel: string | null;
-  ariaLive: string | null;
-  ariaModal: string | null;
-  ariaMultiSelectable: string | null;
-  ariaOrientation: string | null;
-  ariaPosInSet: string | null;
-  ariaPressed: string | null;
-  ariaReadOnly: string | null;
-  ariaRequired: string | null;
-  ariaRoleDescription: string | null;
-  ariaSelected: string | null;
-  ariaSetSize: string | null;
-  ariaValueMax: string | null;
-  ariaValueMin: string | null;
-  ariaValueNow: string | null;
-  ariaValueText: string | null;
+  /** Clicks the element from code: its `click` listeners run, then what a click on it does. */
+  click(): void;
+
   focus(): boolean;
   blur(): void;
 }
@@ -544,6 +702,19 @@ export interface FocusEvent {
   readonly relatedTarget: ViewBase | null;
   stopPropagation(): void;
   stopImmediatePropagation(): void;
+}
+
+/** Raised for `transitionrun`, `transitionstart`, `transitionend` and `transitioncancel`. */
+export interface TransitionEvent {
+  readonly eventName: string;
+  /** The element whose property changes. */
+  readonly target: ViewBase;
+  /** The element the listener is on. */
+  readonly object: ViewBase;
+  /** The CSS name, such as `background-color`. */
+  readonly propertyName: string;
+  /** Seconds the transition had run for, without its delay. */
+  readonly elapsedTime: number;
 }
 
 /**
@@ -627,14 +798,69 @@ export class Img extends VBase {
 
 export class Scroll extends VBase {}
 
-export class Button extends TextBase {}
+/** What `<input>`, `<textarea>`, `<select>` and `<button>` share. */
+interface FormControl {
+  name: string;
+  disabled: boolean;
+  /** The form the control is in; set it to a form's `id` to join that one. */
+  get form(): any;
+  set form(id: string);
+  /** Whether validation looks at the control: not while it's disabled or read-only. */
+  readonly willValidate: boolean;
+  readonly validity: ValidityState;
+  /** What's wrong with the value, empty while it's valid. */
+  readonly validationMessage: string;
+  /** Makes the control invalid with this message; an empty one clears it. */
+  setCustomValidity(message: string): void;
+  /** Whether the value is valid; raises `invalid` when it isn't. */
+  checkValidity(): boolean;
+  /** `checkValidity()`, focusing the control when it fails. */
+  reportValidity(): boolean;
+}
+
+export interface Button extends FormControl {}
+export class Button extends TextBase {
+  /** What a click does to the button's form. */
+  type: 'submit' | 'reset' | 'button';
+  /** Sent with the form when this button submits it. */
+  value: string;
+}
 
 export class Br extends TextBase {}
 
-export class InputBase extends VBase {}
+export interface InputBase extends FormControl {}
+export class InputBase extends VBase {
+  value: string;
+  /** The initial value, which a form reset puts back. */
+  defaultValue: string;
+  placeholder: string;
+  readOnly: boolean;
+  required: boolean;
+  /** Takes the focus when it's first shown. */
+  autofocus: boolean;
+  /** -1 for no limit. */
+  minLength: number;
+  /** The most a user can enter, in UTF-16 units; -1 for no limit. */
+  maxLength: number;
+}
 
 export class Input extends InputBase {
+  type: InputType;
   checked: boolean;
+  /** The initial checked state, which a form reset puts back. */
+  defaultChecked: boolean;
+  min: string;
+  max: string;
+  step: string;
+  /** A regular expression the whole value must match. */
+  pattern: string;
+  size: number;
+  accept: string;
+  multiple: boolean;
+  valueAsNumber: number;
+  valueAsDate: Date | null;
+  /** Opens the picker of a `file`, `color` or `date` input or the menu of a select. */
+  showPicker(): void;
 }
 
 export class TextNode {
@@ -673,10 +899,19 @@ export class OrderedList extends MasonList {}
 
 export class TextAreaBase extends InputBase {}
 
-export class TextArea extends TextAreaBase {}
+export class TextArea extends TextAreaBase {
+  rows: number;
+  cols: number;
+}
 
 export * from './web';
+export { DOMRect } from './dom-rect';
+export * from './selection';
+export * from './resize-observer';
+export * from './computed-style';
+export * from './intersection-observer';
 export { registerAppFontsDirectory } from './fonts';
+export type { ValidityState } from './form-validity';
 
 export { setCssDiagnostics, getCssDiagnostics, clearCssDiagnostics, formatCssDiagnostics, cssDiagnosticsEnabled } from './diagnostics';
 export type { CssDiagnostic, CssDiagnosticKind, CssDiagnosticsOptions } from './diagnostics';

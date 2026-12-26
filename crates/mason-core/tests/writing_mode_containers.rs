@@ -572,7 +572,7 @@ fn absolute_box_with_a_static_position_in_a_vertical_rl_container() {
         &[
             ("vertical", vertical, 50.0, 0.0, 30.0, 100.0),
             ("p", p, 20.0, 0.0, 10.0, 100.0),
-            ("abs", abs, 60.0, 0.0, 10.0, 10.0),
+            ("abs", abs, 10.0, 0.0, 10.0, 10.0),
         ],
     );
 }

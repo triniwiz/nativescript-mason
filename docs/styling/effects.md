@@ -21,22 +21,11 @@ MasonKit's layout does not read `visibility`, so a hidden element keeps its spac
 
 The function list is applied left to right, as in CSS. Lengths are CSS px; angles take `deg` or `rad`.
 
-| Function | iOS | Android | Windows |
-| --- | --- | --- | --- |
-| `translate()`, `translateX()`, `translateY()` | yes | yes | yes |
-| `scale()`, `scaleX()`, `scaleY()` | yes | yes | yes |
-| `rotate()` | yes | yes | yes |
-| `skew()` | no (use `skewX()`/`skewY()`) | yes | yes |
-| `skewX()`, `skewY()` | yes | yes | yes |
-| `matrix()` | yes | yes | yes |
-| `matrix3d()` | yes | flattened to 2D | flattened to 2D |
-| `translate3d()` | yes (z ignored) | flattened to 2D | flattened to 2D |
-| `scale3d()`, `rotateZ()`, `rotateX()`, `rotateY()`, `rotate3d()` | no | flattened to 2D | `scale3d()` and `rotateZ()` only, in 2D |
-| `perspective()` | no | accepted, no visible effect | no |
+All the transform functions work: `translate`, `scale`, `rotate`, `skew` and `matrix` with their one-axis forms, and the 3D ones, `translate3d`, `translateZ`, `scale3d`, `scaleZ`, `rotateX`, `rotateY`, `rotateZ`, `rotate3d`, `matrix3d` and `perspective`.
 
 Percentages in `translate()` are of the element's own border box, as in CSS, so `translate(-50%, -50%)` centers a box on its anchor point.
 
-A transform is visual only: it does not change layout, so neighbours stay where they were.
+A transform is visual only: it does not change layout, so neighbours stay where they were. An element with a transform is the containing block of the `position: absolute` elements in it, as is one with a `perspective` or with `transform-style: preserve-3d`.
 
 ### transform-origin
 
@@ -45,9 +34,53 @@ A transform is visual only: it does not change layout, so neighbours stay where 
 .corner { transform-origin: 0 0; }
 ```
 
-Takes one or two keywords (`left`, `center`, `right`, `top`, `bottom`, in either order), lengths or percentages. The default is `50% 50%`. A third (z) value is accepted and ignored.
+Takes one or two keywords (`left`, `center`, `right`, `top`, `bottom`, in either order), lengths or percentages, then an optional length towards the viewer. The default is `50% 50% 0`.
 
 On Windows a length origin is converted using the element's size when the transform is applied, and is not recomputed when the element later resizes.
+
+### 3D
+
+`perspective` gives an element's children depth: one turned away from the viewer gets smaller towards its far side. `transform-style: preserve-3d` puts the children in the element's own 3D space, so they turn with it, and the nearest is drawn on top.
+
+```css
+.scene { perspective: 600px; }
+
+.card {
+  position: relative;
+  width: 200px;
+  height: 120px;
+  transform-style: preserve-3d;
+  transition: transform 400ms;
+}
+
+.card.turned { transform: rotateY(180deg); }
+
+.face { position: absolute; inset: 0; backface-visibility: hidden; }
+.back { transform: rotateY(180deg); }
+```
+
+```html
+<div class="scene">
+  <div class="card">
+    <div class="face">Front</div>
+    <div class="face back">Back</div>
+  </div>
+</div>
+```
+
+| Property | Values |
+| --- | --- |
+| `perspective` | `none`, or how far the viewer is from the screen, as a length |
+| `perspective-origin` | Where the viewer looks from: keywords, lengths or percentages. `50% 50%` by default |
+| `transform-style` | `flat`, `preserve-3d` |
+| `backface-visibility` | `visible`, `hidden`: whether an element shows when its back faces the viewer |
+
+- `perspective` applies to the children, `perspective()` in a `transform` to the element itself.
+- An element that clips or scrolls, or has a `mix-blend-mode`, draws its children flat even with `preserve-3d`.
+- Touches, clicks, `elementFromPoint()` and `getBoundingClientRect()` go by what is on screen.
+- Elements in one 3D space are drawn whole, from the farthest to the nearest. Two that cross each other don't cut through one another.
+- A child of a `preserve-3d` element is drawn over that element's own background, even when it is behind it.
+- On Linux, GTK's software renderer draws no perspective: an element keeps its place, size and tilt there, but its sides stay parallel. A text field in perspective takes clicks slightly off there.
 
 ## filter
 
@@ -59,13 +92,36 @@ On Windows a length origin is converted using the element's size when the transf
 
 Functions: `blur()`, `brightness()`, `contrast()`, `drop-shadow()`, `grayscale()`, `hue-rotate()`, `invert()`, `opacity()`, `saturate()`, `sepia()`. Amounts take numbers or percentages, and several functions chain in order. `url()` references to SVG filters are not supported.
 
-`filter` applies to the element and everything inside it.
+`filter` applies to the element and everything inside it. On iOS and Android a box shadow, and content that sticks out of the element, stay unfiltered.
 
 | Platform | Notes |
 | --- | --- |
 | iOS | All functions. |
 | Android | All functions. Fastest on Android 12 (API 31) and later, which use `RenderEffect`; earlier versions take a slower offscreen path. |
 | Windows | All functions. |
+
+## mix-blend-mode
+
+`mix-blend-mode` mixes an element, with everything inside it, with what is painted behind it:
+
+```css
+.photo { position: relative; }
+.photo .tint { position: absolute; inset: 0; background-color: #e11d48; mix-blend-mode: multiply; }
+.hero h1 { color: white; mix-blend-mode: difference; }
+```
+
+It takes `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`, `color` and `luminosity`.
+
+An element mixes with its [stacking context](/styling/positioning#stacking-contexts) only, so `isolation: isolate` on a parent keeps the page behind that parent out of it. An ancestor that clips or scrolls does the same.
+
+| Platform | Notes |
+| --- | --- |
+| iOS | An element in a line of text mixes with that text only. |
+| Android | Needs Android 10 (API 29); older versions have `screen`, `overlay`, `darken` and `lighten`. |
+| Linux | An element in a line of text mixes with that text only. GTK darkens a translucent element in `hue`, `saturation`, `color` and `luminosity`. |
+| Windows | Not supported yet. |
+
+To mix the background layers of one element with each other, use [`background-blend-mode`](/styling/backgrounds-borders#background-shorthand-and-layers).
 
 ## backdrop-filter
 

@@ -10,10 +10,6 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import androidx.core.content.withStyledAttributes
 import androidx.core.util.size
-import com.google.gson.ExclusionStrategy
-import com.google.gson.FieldAttributes
-import com.google.gson.GsonBuilder
-import org.nativescript.fontmanager.FontFace
 import org.nativescript.mason.masonkit.enums.AlignContent
 import org.nativescript.mason.masonkit.enums.AlignItems
 import org.nativescript.mason.masonkit.enums.AlignSelf
@@ -34,9 +30,14 @@ import kotlin.math.roundToInt
 
 open class View @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0, override: Boolean = false
-) : ViewGroup(context, attrs, defStyleAttr), Element, StyleChangeListener {
+) : ViewGroup(context, attrs, defStyleAttr), Element, StyleChangeListener, OrdersChildren {
 
   override lateinit var node: Node
+
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
 
   // private set
   override val style: Style
@@ -55,7 +56,6 @@ open class View @JvmOverloads constructor(
     node.style.setStyleChangeListener(this)
   }
 
-  private val zSortedChildren = mutableListOf<android.view.View>()
 
   init {
     if (!override) {
@@ -75,107 +75,34 @@ open class View @JvmOverloads constructor(
   }
 
 
+  private val paintOrder = PaintOrder(this)
+
+  override fun childOrderChanged() {
+    isChildrenDrawingOrderEnabled = paintOrder.update()
+    invalidate()
+  }
+
   override fun onViewAdded(child: android.view.View) {
     super.onViewAdded(child)
-    if (hasZIndexedChildren || zIndexOf(child) != 0) {
-      rebuildZOrderSafe()
-    }
+    if (paintOrder.affectedBy(child)) childOrderChanged()
   }
 
   override fun onViewRemoved(child: android.view.View) {
     super.onViewRemoved(child)
-    if (hasZIndexedChildren) {
-      rebuildZOrderSafe()
-    }
+    if (paintOrder.isActive) childOrderChanged()
   }
 
-  private var inMutation = false
-  private var hasZIndexedChildren = false
+  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int = paintOrder.childAt(drawingPosition)
 
-  private fun rebuildZOrderSafe() {
-    if (inMutation) return
-    inMutation = true
-    rebuildZOrder()
-    inMutation = false
-  }
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean = dispatchMasonTouch(ev) { super.dispatchTouchEvent(it) }
 
-  private fun onChildStructureChangedSafe() {
-    if (!hasZIndexedChildren) return
-    rebuildZOrderSafe()
-  }
-
-  internal fun onChildZIndexChanged() {
-    hasZIndexedChildren = true
-    rebuildZOrder()
-    invalidate()
-  }
-
-  private fun rebuildZOrder() {
-    zSortedChildren.clear()
-    var hasZ = false
-    for (i in 0 until childCount) {
-      val child = getChildAt(i)
-      zSortedChildren.add(child)
-      if (zIndexOf(child) != 0) hasZ = true
-    }
-    // Nearly every container has no z-index at all: keep tree order and let
-    // ViewGroup draw natively instead of asking getChildDrawingOrder per child.
-    isChildrenDrawingOrderEnabled = hasZ
-    hasZIndexedChildren = hasZ
-    if (hasZ) {
-      // sortBy is stable, so equal z-indices keep tree order without an
-      // indexOfChild() scan per comparison.
-      zSortedChildren.sortBy { zIndexOf(it) }
-    } else {
-      zSortedChildren.clear()
-    }
-  }
-
-  private fun zIndexOf(view: android.view.View): Int {
-    val el = view as? Element ?: return 0
-    return if (el.node.nativePtr == 0L || !el.style.isValueInitialized) 0 else el.style.zIndex
-  }
-
-
-  override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int {
-    val view = zSortedChildren.getOrNull(drawingPosition) ?: return drawingPosition
-    return indexOfChild(view)
-  }
-
-
-  override fun dispatchTouchEvent(ev: MotionEvent): Boolean = dispatchMasonTouch(ev) { event ->
-    // higher zIndex should receive touch first
-    if (hasZIndexedChildren) {
-      for (i in zSortedChildren.size - 1 downTo 0) {
-        val child = zSortedChildren[i]
-        if (child.visibility != VISIBLE) continue
-        if (dispatchToChild(child, event)) return@dispatchMasonTouch true
-      }
-    }
-    super.dispatchTouchEvent(event)
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    ViewUtils.focusBeforeClick(this, event)
+    return super.onTouchEvent(event)
   }
 
   override fun dispatchHoverEvent(event: MotionEvent): Boolean =
     dispatchMasonHover(event) { super.dispatchHoverEvent(it) }
-
-  private fun dispatchToChild(child: android.view.View, ev: MotionEvent): Boolean {
-    // Check if the touch point is within the child's bounds (standard Android behavior)
-    val x = ev.x + scrollX
-    val y = ev.y + scrollY
-    if (x < child.left || x >= child.right || y < child.top || y >= child.bottom) {
-      return false
-    }
-
-    val offsetX = scrollX - child.left
-    val offsetY = scrollY - child.top
-
-    ev.offsetLocation(offsetX.toFloat(), offsetY.toFloat())
-    val handled = child.dispatchTouchEvent(ev)
-    ev.offsetLocation(-offsetX.toFloat(), -offsetY.toFloat())
-
-    return handled
-  }
-
 
   // A <summary> reads as a button that expands or collapses its details (see Details).
   override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -219,6 +146,7 @@ open class View @JvmOverloads constructor(
     // so markers appear in the parent's padding zone (left of the content area).
     ListMarkers.draw(this, style, c)
     super.dispatchDraw(c)
+    Outline.flush(style, c)
   }
 
   // The mask and clip-path cover the whole draw: own box, content and children (see Mask.kt).
@@ -233,6 +161,9 @@ open class View @JvmOverloads constructor(
     super.onDescendantInvalidated(child, target)
     ViewUtils.repaintIfTextClipped(this, style)
   }
+
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
 
   override fun dispatchDraw(canvas: Canvas) {
     ViewUtils.dispatchDraw(
@@ -251,6 +182,7 @@ open class View @JvmOverloads constructor(
    */
   protected fun dispatchDrawChildren(canvas: Canvas) {
     super.dispatchDraw(canvas)
+    Outline.flush(style, canvas)
   }
 
 
@@ -266,22 +198,7 @@ open class View @JvmOverloads constructor(
     invalidate()
   }
 
-//  fun setStyleFromString(style: String) {
-//    try {
-//      val parsedStyle = gson.fromJson(style, Style::class.java)
-//      this.style = parsedStyle
-//    } catch (_: Exception) {
-//    }
-//  }
-
-  fun getStyleAsString(): String? {
-    try {
-      return gson.toJson(style)
-    } catch (e: Exception) {
-      e.printStackTrace()
-    }
-    return null
-  }
+  fun getStyleAsString(): String = style.toString()
 
 
   override fun onAttachedToWindow() {
@@ -323,6 +240,7 @@ open class View @JvmOverloads constructor(
         // comes through as EXACTLY 0, which would force a zero-height layout
         // despite children having intrinsic size. Treat EXACTLY/0 as MaxContent
         // when acting as the root.
+        node.stretchToHost(specWidthMode, specWidth)
         val widthArg = mapMeasureSpec(specWidthMode, specWidth).value
         val heightArg = mapHeightSpecArg(specHeightMode, specHeight)
         node.lastRootWidthArg = widthArg
@@ -388,7 +306,6 @@ open class View @JvmOverloads constructor(
 
     node.appendChild(childNode)
 
-    onChildStructureChangedSafe()
   }
 
   override fun addView(child: android.view.View?, index: Int) {
@@ -416,7 +333,6 @@ open class View @JvmOverloads constructor(
 
     node.addChildAt(childNode, index)
 
-    onChildStructureChangedSafe()
   }
 
   override fun addView(child: android.view.View?, params: ViewGroup.LayoutParams?) {
@@ -442,7 +358,6 @@ open class View @JvmOverloads constructor(
 
     node.appendChild(childNode)
 
-    onChildStructureChangedSafe()
   }
 
   override fun addView(child: android.view.View?, index: Int, params: ViewGroup.LayoutParams?) {
@@ -469,7 +384,6 @@ open class View @JvmOverloads constructor(
 
     node.addChildAt(childNode, index)
 
-    onChildStructureChangedSafe()
   }
 
   override fun removeView(view: android.view.View?) {
@@ -491,14 +405,12 @@ open class View @JvmOverloads constructor(
     // A raw super.removeView would orphan it, leaving stale slots / ghost backgrounds.
     if (childNode.parent == node) {
       node.removeChild(childNode)
-      onChildStructureChangedSafe()
       return
     }
 
     // Not part of our mason subtree — plain android removal.
     super.removeView(view)
 
-    onChildStructureChangedSafe()
   }
 
   override fun removeViewAt(index: Int) {
@@ -509,7 +421,6 @@ open class View @JvmOverloads constructor(
     }
     node.removeChildAt(index)
 
-    onChildStructureChangedSafe()
   }
 
   fun removeChildren(){
@@ -529,7 +440,6 @@ open class View @JvmOverloads constructor(
 
     invalidateLayout(false)
 
-    onChildStructureChangedSafe()
   }
 
   override fun removeViewInLayout(view: android.view.View) {
@@ -2184,26 +2094,6 @@ open class View @JvmOverloads constructor(
     internal fun mapHeightSpecArg(mode: Int, size: Int): Float {
       return if (mode == MeasureSpec.EXACTLY && size == 0) -2f else mapMeasureSpec(mode, size).value
     }
-
-    internal val gson = GsonBuilder().addSerializationExclusionStrategy(object : ExclusionStrategy {
-      override fun shouldSkipField(f: FieldAttributes): Boolean {
-        // Skip Kotlin lazy delegate backing fields (their lambdas capture 'this')
-        if (f.name.endsWith("\$delegate")) return true
-        // Skip known circular reference fields
-        if (f.declaringClass == Style::class.java && f.name == "node") return true
-        if (f.declaringClass == FontFace::class.java && f.name == "owner") return true
-        if (f.declaringClass == Border::class.java && f.name == "owner") return true
-        if (f.declaringClass == BorderRenderer::class.java && f.name == "style") return true
-        return false
-      }
-
-      override fun shouldSkipClass(clazz: Class<*>): Boolean {
-        // Skip Android platform types that don't serialize meaningfully
-        if (clazz.name.startsWith("android.")) return true
-        // Skip types that create circular references
-        return clazz == Node::class.java || clazz == Mason::class.java
-      }
-    }).create()
 
     @JvmStatic
     fun createGridView(mason: Mason, context: Context): View {

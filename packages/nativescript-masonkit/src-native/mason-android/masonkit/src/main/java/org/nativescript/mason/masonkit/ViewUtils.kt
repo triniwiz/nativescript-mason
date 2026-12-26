@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.os.Build
+import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
@@ -45,10 +46,10 @@ class ViewUtils {
       if (view !is ViewGroup) return
       for (i in 0 until view.childCount) {
         val child = view.getChildAt(i)
-        if (child.visibility != android.view.View.VISIBLE) continue
+        if (child.visibility != android.view.View.VISIBLE || MasonSpace.of(child)?.hidden == true) continue
         canvas.withSave {
           translate(child.left.toFloat(), child.top.toFloat())
-          if (!child.matrix.isIdentity) concat(child.matrix)
+          child.drawnMatrix.let { if (!it.isIdentity) concat(it) }
           translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
           drawGlyphMasks(child, this)
         }
@@ -58,6 +59,24 @@ class ViewUtils {
     /** Text-clipped backgrounds paint through descendant text, so its changes and moves repaint them. */
     internal fun repaintIfTextClipped(view: android.view.View, style: Style) {
       if (style.mBackground?.hasTextClip == true) view.invalidate()
+    }
+
+    /** The background of a table's row or column, behind each of its [cells]; it has no border. */
+    private fun drawTableBackdrop(
+      view: android.view.View, canvas: Canvas, style: Style, cells: FloatArray, boxDx: Float, boxDy: Float
+    ) {
+      val background = style.mBackground ?: return
+      if (background.color == null && background.layers.isEmpty()) return
+      for (i in cells.indices step 4) canvas.withSave {
+        canvas.translate(boxDx, boxDy)
+        val (x, y) = cells[i] to cells[i + 1]
+        canvas.clipRect(x, y, x + cells[i + 2], y + cells[i + 3])
+        // A cell that spans reaches out of the box.
+        background.color?.let(canvas::drawColor)
+        if (background.layers.isNotEmpty()) {
+          drawBackgroundLayers(view, canvas, style, background, view.width.toFloat(), view.height.toFloat(), boxDx, boxDy, TextClipPass.ALL)
+        }
+      }
     }
 
     /** The background color and layers in [pass], bottom layer first, each clipped to its box. */
@@ -143,7 +162,7 @@ class ViewUtils {
     private fun anyChildHasOutsetShadow(parent: ViewGroup): Boolean {
       for (i in 0 until parent.childCount) {
         val style = (parent.getChildAt(i) as? Element)?.style ?: continue
-        if (style.hasOutsetBoxShadow() && !isMasked(style)) return true
+        if (style.hasOutsetBoxShadow() && !isMasked(style) && !style.isContents) return true
       }
       return false
     }
@@ -170,21 +189,17 @@ class ViewUtils {
     private fun drawChildOutsetShadows(parent: ViewGroup, canvas: Canvas) {
       for (i in 0 until parent.childCount) {
         val child = parent.getChildAt(i)
-        if (child.width <= 0 || child.height <= 0) continue
-        val childStyle = (child as? Element)?.style ?: continue
-        if (!childStyle.hasOutsetBoxShadow() || isMasked(childStyle)) continue
-
-        canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) {
-          childStyle.mBorderRenderer.updateCache(child.width.toFloat(), child.height.toFloat())
-          childStyle.mBoxShadowRenderer.drawOutsetShadows(
-            child,
-            this,
-            child.width.toFloat(),
-            child.height.toFloat(),
-            childStyle.mBorderRenderer,
-          )
-        }
+        if (MasonStacking.orderOf(child) != 0L) continue
+        canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) { drawOutsetShadow(child, this) }
       }
+    }
+
+    private fun drawOutsetShadow(view: android.view.View, canvas: Canvas) {
+      if (view.width <= 0 || view.height <= 0) return
+      val style = (view as? Element)?.style ?: return
+      if (!style.hasOutsetBoxShadow() || isMasked(style) || style.isContents) return
+      style.mBorderRenderer.updateCache(view.width.toFloat(), view.height.toFloat())
+      style.mBoxShadowRenderer.drawOutsetShadows(view, canvas, view.width.toFloat(), view.height.toFloat(), style.mBorderRenderer)
     }
 
     private fun render(
@@ -201,7 +216,7 @@ class ViewUtils {
       }
 
       val suppressOps = view.getTag(R.id.tag_suppress_ops) as? Boolean ?: false
-      if (suppressOps || (!style.isValueInitialized && style.mFilter == null && style.boxShadows.isEmpty() &&
+      if (suppressOps || style.isContents || (!style.isValueInitialized && style.mFilter == null && style.boxShadows.isEmpty() &&
           style.mBackdropHelper == null && style.mBorderImage == null)
       ) {
         beforeChildren?.invoke(canvas)
@@ -212,9 +227,19 @@ class ViewUtils {
       val width = view.width.toFloat()
       val height = view.height.toFloat()
 
+      // A scrolled container draws in content coordinates; its own box (backdrop,
+      // background, inset shadow, border) stays with the viewport. TextArea
+      // compensates for its own scroll before calling in.
+      val boxDx = if (view is TextArea) 0f else view.scrollX.toFloat()
+      val boxDy = if (view is TextArea) 0f else view.scrollY.toFloat()
+
       // drop-shadow() shadows the whole element, background and border included: the filter
       // records this draw without itself, then paints the shadows and the recording.
       val filterSource = view.getTag(R.id.tag_filter_source) as? Boolean ?: false
+      // The parent draws the shadows of plain children, under them all.
+      if (!filterSource && style.node.paintOrder != 0L) {
+        canvas.withTranslation(boxDx, boxDy) { drawOutsetShadow(view, this) }
+      }
       if (!filterSource && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         resolveFilter(style)
         val filter = style.mFilter
@@ -233,13 +258,15 @@ class ViewUtils {
         superDraw(canvas)
         return
       }
+      style.tableBackdrop()?.let { cells ->
+        drawTableBackdrop(view, canvas, style, cells, boxDx, boxDy)
+        beforeChildren?.invoke(canvas)
+        superDraw(canvas)
+        return
+      }
+
       if (borderless) style.mBorderRenderer.updateCache(width, height)
 
-      // A scrolled container draws in content coordinates; its own box (backdrop,
-      // background, inset shadow, border) stays with the viewport. TextArea
-      // compensates for its own scroll before calling in.
-      val boxDx = if (view is TextArea) 0f else view.scrollX.toFloat()
-      val boxDy = if (view is TextArea) 0f else view.scrollY.toFloat()
       val boxSave = canvas.save()
       if (boxDx != 0f || boxDy != 0f) canvas.translate(boxDx, boxDy)
 
@@ -413,6 +440,13 @@ class ViewUtils {
       root.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         root.defaultFocusHighlightEnabled = false
+      }
+    }
+
+    /** A root that holds the focus this way would spend its first tap on taking it, and not click. */
+    fun focusBeforeClick(view: android.view.View, ev: MotionEvent) {
+      if (ev.actionMasked == MotionEvent.ACTION_UP && view.isClickable && view.isFocusableInTouchMode && !view.isFocused) {
+        view.requestFocus()
       }
     }
 

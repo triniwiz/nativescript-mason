@@ -19,6 +19,7 @@
 #include <winrt/Windows.Foundation.Numerics.h>
 #include <winrt/NativeScript.Mason.h>
 #include "BufferUtil.h"
+#include "include/mason_native.h"
 #include "Node.h"
 #include "FixedLayer.h"
 #include "FixedSlot.h"
@@ -83,7 +84,7 @@ namespace mason_position
             {
             case 1: return F32(valueOff);
             case 2: return F32(valueOff) * basis;
-            case mason_style_keys::kCalcType: return F32(valueOff) * basis + F32(INSET_LEFT_CALC_LENGTH + (typeOff - INSET_LEFT_TYPE) * 4);
+            case mason_style_keys::kCalcType: return mason_css_resolve_calc(F32(valueOff), F32(INSET_LEFT_CALC_LENGTH + (typeOff - INSET_LEFT_TYPE) * 4), basis);
             default: return std::nullopt;
             }
         }

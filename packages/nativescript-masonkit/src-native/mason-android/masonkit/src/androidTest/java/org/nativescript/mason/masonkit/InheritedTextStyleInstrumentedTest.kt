@@ -37,6 +37,27 @@ class InheritedTextStyleInstrumentedTest {
   }
 
   @Test
+  fun textReplacedInAStyledBoxKeepsItsLineHeight() {
+    val mason = Mason()
+    val row = mason.createView(context)
+    row.style.fontSize = 40f
+    val label = mason.createView(context)
+    row.append(label)
+    fun heightOf(text: String): Int {
+      label.node.appendChild(TextNode(mason, text))
+      NativeHelpers.nativeNodeComputeWithSizeAndLayout(mason.nativePtr, row.node.nativePtr, 400f, -1f)
+      row.measure(MeasureSpec.makeMeasureSpec(400, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+      row.layout(0, 0, 400, maxOf(row.measuredHeight, 1))
+      return label.height
+    }
+    val before = heightOf("One")
+    row.style.fontSize = 10f
+    label.node.removeChildren()
+    val after = heightOf("Two")
+    Assert.assertEquals("a quarter of the size", before / 4f, after.toFloat(), 2f)
+  }
+
+  @Test
   fun aDisplayChangeKeepsAHiddenViewHidden() {
     val mason = Mason()
     val div = mason.createView(context)

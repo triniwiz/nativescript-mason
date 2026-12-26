@@ -443,6 +443,13 @@ class Spans {
     }
   }
 
+  /** The room a flattened element's margin takes at one of its ends. */
+  class MarginSpan(private val width: Int) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = width
+
+    override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {}
+  }
+
   class ViewSpannable(val view: View, val node: Node) : ReplacementSpan(), NSCSpan {
 
     override val type: Type

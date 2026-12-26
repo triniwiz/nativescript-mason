@@ -2,13 +2,14 @@
 
 use crate::engine::{self, mason, StyleView};
 use crate::{
-    css::CssState, events::Listeners, image::ImageState, input::InputState, paint, text::TextState,
+    css::CssState, events::Listeners, image::ImageState, input::InputState, order, paint,
+    positioning::{self, StandIn}, text::TextState,
 };
 use gtk::glib::translate::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{glib, graphene, gsk};
-use mason_core::style::{DisplayMode, StyleKeys};
+use mason_core::style::{DisplayMode, StateKeys, StyleKeys};
 use mason_core::{AvailableSpace, Id, NodeRef, Size};
 use std::cell::{Cell, RefCell};
 
@@ -70,6 +71,10 @@ mod imp {
         pub listeners: RefCell<Listeners>,
         pub list_ordered: Cell<bool>,
         pub scroll: RefCell<Option<crate::scroll::ScrollState>>,
+        /// The number of the last scroll animation, and whether it runs.
+        pub motion: Cell<(u32, bool)>,
+        /// Counts the steps that put off settling on a snap position, and whether one still does.
+        pub idle: Cell<(u32, bool)>,
         /// Size of the last allocation, and whether a `mason:layout` is queued for it.
         pub allocated: Cell<(i32, i32)>,
         pub layout_pending: Cell<bool>,
@@ -85,7 +90,18 @@ mod imp {
         pub focus: crate::focus::FocusState,
         pub aria: crate::aria::AriaState,
         pub hover: crate::hover::HoverState,
+        pub selection: crate::selection::SelectState,
         pub viewport: crate::viewport::ViewportState,
+        pub position: crate::positioning::PositionState,
+        /// The children in document order, while they are held in another one.
+        pub order: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
+        /// The `z-index` its parent was last told of.
+        pub stacking: crate::stacking::StackingState,
+        pub space: crate::space::SpaceState,
+        /// A root GTK measured since it was allocated: the layout is the measure's.
+        pub measured: Cell<bool>,
+        /// The window height a root scroller was last laid out for.
+        pub page: Cell<f32>,
         /// The 1-based position a recycling list gives its row; 0 counts the items before it.
         pub list_position: Cell<i32>,
     }
@@ -130,6 +146,12 @@ mod imp {
             if !obj.parent().is_some_and(|p| p.is::<super::Element>()) {
                 crate::focus::attach(&obj);
             }
+            crate::stacking::rooted(&obj);
+        }
+
+        fn unroot(&self) {
+            crate::selection::removed(&self.obj());
+            self.parent_unroot();
         }
 
         fn focus(&self, direction: gtk::DirectionType) -> bool {
@@ -154,12 +176,15 @@ mod imp {
         // GTK picks children before asking the parent, so a pointer-events: none element's
         // children are still hit.
         fn contains(&self, x: f64, y: f64) -> bool {
+            let (x, y) = crate::space::picked_point(&self.obj(), x, y);
             self.pointer_events.get() != 1
+                && !self.obj().is_contents()
                 && self.parent_contains(x, y)
                 && crate::mask::clip_contains(&self.obj(), x, y)
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            super::Element::settle_measured();
             paint::snapshot_element(&self.obj(), snapshot);
         }
     }
@@ -180,7 +205,8 @@ impl Element {
         imp.kind.set(kind);
         let engine = mason();
         let node = match kind {
-            Kind::Text | Kind::Button => engine.create_text_node(),
+            Kind::Text => engine.create_text_node(),
+            Kind::Button => engine.create_button_node(),
             Kind::Image => engine.create_image_node(),
             Kind::Li => engine.create_list_item_node(),
             Kind::Br => engine.create_line_break_node(),
@@ -255,17 +281,31 @@ impl Element {
         self.imp().pointer_events.get()
     }
 
+    /// `display: contents`: no box, so nothing of its own is drawn or hit.
+    pub fn is_contents(&self) -> bool {
+        !self.kind().is_text() && self.style().i8(StyleKeys::DISPLAY_MODE) == mason_core::style::DISPLAY_MODE_CONTENTS
+    }
+
+    /// Where a table's row or column paints its background; see `Mason::table_backdrop`.
+    pub fn table_backdrop(&self) -> Option<Vec<graphene::Rect>> {
+        if self.style().i8(StyleKeys::TABLE_PART) <= mason_core::style::TABLE_PART_TABLE {
+            return None;
+        }
+        let cells = engine::mason().table_backdrop(self.node_id()?)?;
+        Some(cells.iter().map(|[x, y, w, h]| graphene::Rect::new(*x, *y, *w, *h)).collect())
+    }
+
     pub fn set_pointer_events(&self, value: i32) {
         self.imp().pointer_events.set(value);
     }
 
     pub fn mason_parent(widget: &gtk::Widget) -> Option<Element> {
-        let mut cur = widget.parent();
+        let mut cur = positioning::parent_of(widget);
         while let Some(w) = cur {
             if let Ok(el) = w.clone().downcast::<Element>() {
                 return Some(el);
             }
-            cur = w.parent();
+            cur = positioning::parent_of(&w);
         }
         None
     }
@@ -298,12 +338,40 @@ impl Element {
         self.imp().image.borrow_mut()
     }
 
+    /// An input, text area, select or button.
+    pub fn is_control(&self) -> bool {
+        self.input_state().is_some() || self.text_state().as_ref().is_some_and(|s| s.is_button)
+    }
+
+    /// A button keeps its own text color over an inherited one.
+    pub fn is_button(&self) -> bool {
+        use crate::input::{BUTTON, RESET, SUBMIT};
+        self.input_state().as_ref().is_some_and(|s| matches!(s.kind.get(), BUTTON | SUBMIT | RESET))
+            || self.text_state().as_ref().is_some_and(|s| s.is_button)
+    }
+
     pub fn input_state(&self) -> std::cell::Ref<'_, Option<InputState>> {
         self.imp().input.borrow()
     }
 
     pub fn input_state_mut(&self) -> std::cell::RefMut<'_, Option<InputState>> {
         self.imp().input.borrow_mut()
+    }
+
+    pub fn motion(&self) -> (u32, bool) {
+        self.imp().motion.get()
+    }
+
+    pub fn set_motion(&self, turn: u32, running: bool) {
+        self.imp().motion.set((turn, running));
+    }
+
+    pub fn idle(&self) -> (u32, bool) {
+        self.imp().idle.get()
+    }
+
+    pub fn set_idle(&self, turn: u32, waiting: bool) {
+        self.imp().idle.set((turn, waiting));
     }
 
     pub fn scroll_state(&self) -> std::cell::Ref<'_, Option<crate::scroll::ScrollState>> {
@@ -358,6 +426,9 @@ impl Element {
         if let Some(scrolled) = scroll_content(child) {
             return scrolled.node();
         }
+        if let Some(fixed) = child.downcast_ref::<StandIn>().and_then(StandIn::widget) {
+            return Element::child_node(&fixed);
+        }
         foreign_leaf(child)
     }
 
@@ -373,18 +444,18 @@ impl Element {
         }
         let Some(node) = self.try_node() else { return };
         let mut ids = Vec::new();
-        // inline boxes are GTK children too, but the text lays them out
-        let mut child = if self.lays_out_children() {
-            self.first_child()
-        } else {
-            None
-        };
-        while let Some(c) = child {
-            if c.is_visible() && !is_internal(&c) {
+        // The boxes in a text are GTK children too: it lays out all but the out-of-flow ones.
+        let in_text = !self.lays_out_children();
+        for c in order::children(self.upcast_ref()) {
+            if c.is_visible()
+                && !is_chrome(&c)
+                && (!in_text || crate::content::is_out_of_flow(&positioning::placed(&c)))
+                && !positioning::is_laid_out_by_host(&c)
+            {
                 ids.push(Element::child_node(&c).id());
             }
-            child = c.next_sibling();
         }
+        ids.extend(positioning::lifted_in_lines(self).iter().map(|c| Element::child_node(c).id()));
         let engine = mason();
         if !engine.is_children_same(node.id(), &ids) {
             engine.set_children(node.id(), &ids);
@@ -396,14 +467,13 @@ impl Element {
         if let Some(el) = widget.downcast_ref::<Element>() {
             el.sync_children();
         }
-        let mut child = widget.first_child();
-        while let Some(c) = child {
+        for c in order::children(widget) {
             Element::sync_tree(&c);
-            child = c.next_sibling();
         }
     }
 
     pub fn insert_child(&self, child: &gtk::Widget, index: i32) {
+        order::restore(self);
         let target: gtk::Widget = self.clone().upcast();
         if child.parent().as_ref() == Some(&target) {
             child.unparent();
@@ -505,16 +575,72 @@ impl Element {
         self.compute(width, height);
     }
 
+    /// The window a root is scrolled in.
+    fn page_height(&self) -> Option<f32> {
+        let page = self.parent().and_downcast::<gtk::Viewport>()?.height();
+        (page > 0 && self.is_layout_root()).then_some(page as f32)
+    }
+
+    fn note_measured(&self) {
+        if !self.imp().measured.replace(true) {
+            MEASURED.with(|m| m.borrow_mut().push(self.downgrade()));
+        }
+    }
+
+    /// Lays out again the roots GTK measured without allocating them after.
+    pub fn settle_measured() {
+        if MEASURED.with(|m| m.borrow().is_empty()) {
+            return;
+        }
+        for root in MEASURED.with(|m| std::mem::take(&mut *m.borrow_mut())).iter().filter_map(glib::WeakRef::upgrade) {
+            if root.imp().measured.get() && root.width() > 0 && root.is_layout_root() {
+                root.compute_if_needed(root.width() as f32, root.height() as f32);
+            }
+        }
+    }
+
     fn compute_if_needed(&self, width: f32, height: f32) {
         let Some(node) = self.try_node() else { return };
+        let stale = self.imp().measured.replace(false) || mason().dirty(node.id());
+        if let Some(page) = self.page_height() {
+            let cw = self.imp().computed_for.get().0;
+            if stale || (cw - width).abs() > 0.5 || self.imp().page.get() != page {
+                self.compute_root(AvailableSpace::Definite(width), AvailableSpace::Definite(page), true);
+                self.imp().page.set(page);
+            }
+            return;
+        }
         let (cw, ch) = self.imp().computed_for.get();
-        if mason().dirty(node.id()) || (cw - width).abs() > 0.5 || (ch - height).abs() > 0.5 {
+        if stale || (cw - width).abs() > 0.5 || (ch - height).abs() > 0.5 {
             self.compute_root(
                 AvailableSpace::Definite(width),
                 AvailableSpace::Definite(height),
                 true,
             );
         }
+    }
+
+    /// Lays out and scrolls now what is pending above and in this element, as geometry reads do on the web.
+    pub fn flush_layout(&self) {
+        crate::content::flush();
+        Element::settle_measured();
+        let mut above: Vec<Element> = std::iter::successors(Some(self.clone()), |el| Element::mason_parent(el.upcast_ref())).collect();
+        above.reverse();
+        for el in above {
+            if el.width() == 0 || !el.is_mapped() {
+                continue;
+            }
+            let moved = el.scroll_state().as_ref().is_some_and(|s| s.moved.get());
+            let dirty = el.is_layout_root() && el.node_id().is_some_and(|id| mason().dirty(id));
+            if moved || dirty || el.imp().position.stale.get() {
+                el.allocate_children(el.width() as f32, el.height() as f32);
+            }
+        }
+    }
+
+    /// Whether this element or one around it is `display: none`.
+    pub fn is_undisplayed(&self) -> bool {
+        std::iter::successors(Some(self.clone()), |el| Element::mason_parent(el.upcast_ref())).any(|el| el.style().u8(StyleKeys::DISPLAY) == 0)
     }
 
     /// Size of this element's border box from the last layout.
@@ -556,6 +682,7 @@ impl Element {
             };
         }
         // A root sized by GTK (a scroller's viewport, a plain GTK container).
+        self.note_measured();
         let scrolled = self.parent().is_some_and(|p| p.is::<gtk::Viewport>());
         if orientation == gtk::Orientation::Horizontal {
             self.compute_root(AvailableSpace::MaxContent, AvailableSpace::MaxContent, true);
@@ -566,7 +693,10 @@ impl Element {
             } else {
                 AvailableSpace::MaxContent
             };
-            self.compute_root(width, AvailableSpace::MaxContent, true);
+            // fixed boxes and percentages in a scroller are of the part in sight
+            let page = self.page_height();
+            self.imp().page.set(page.unwrap_or(0.0));
+            self.compute_root(width, page.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite), true);
             // a scroller's content reports everything it can scroll to
             if scrolled {
                 self.scroll_extent().1
@@ -599,40 +729,74 @@ impl Element {
     fn allocate_children(&self, width: f32, height: f32) {
         if self.is_layout_root() {
             self.compute_if_needed(width, height);
+        } else {
+            Element::settle_measured();
         }
         match self.kind() {
             Kind::Text | Kind::Button => crate::text::allocate(self, width, height),
             Kind::Input | Kind::TextArea => crate::input::allocate(self, width, height),
             _ => {}
         }
-        if !self.lays_out_children() {
+        let in_text = !self.lays_out_children();
+        if in_text && !matches!(self.kind(), Kind::Text | Kind::Button) {
             return;
         }
         crate::scroll::sync(self);
+        if crate::scroll::window_of(self).is_some() {
+            crate::scroll::keep_window_place(self);
+            crate::scroll::snap_after_layout(self);
+        }
         let (ox, oy) = crate::scroll::offset(self);
+        if let Some(s) = self.scroll_state().as_ref() {
+            s.moved.set(false);
+        }
         // children wholly outside a clipping box can't be hit
         let viewport = self.overflow_clips().then(|| {
             let [t, r, b, l] = crate::paint::BoxGeometry::of(self).border;
             graphene::Rect::new(l, t, (width - l - r).max(0.0), (height - t - b).max(0.0))
         });
+        self.imp().position.stale.set(false);
+        positioning::restick(self);
+        let mut stacked = !self.imp().order.borrow().is_empty();
         let mut child = self.first_child();
         while let Some(c) = child {
             child = c.next_sibling();
-            if !c.is_visible() || is_internal(&c) {
+            if c.is::<StandIn>() {
+                allocate_widget(&c, 0.0, 0.0, 0.0, 0.0, None);
+                continue;
+            }
+            let lifted = positioning::is_lifted(&c);
+            if !c.is_visible()
+                || (!lifted && is_internal(&c))
+                || (!lifted && in_text && !crate::content::is_out_of_flow(&c))
+            {
+                stacked |= !is_internal(&c) && order::key(&c) != order::PLAIN;
                 continue;
             }
             let node = Element::child_node(&c);
             let mut l = engine::layout(node.id());
-            l.location.x -= ox;
-            l.location.y -= oy;
+            if lifted {
+                c.set_child_visible(positioning::is_shown(&c));
+                (l.location.x, l.location.y) = positioning::lifted_at(self, &c, (l.location.x, l.location.y));
+            } else {
+                let (dx, dy) = positioning::stick(&c, (l.location.x, l.location.y));
+                l.location.x += dx - ox;
+                l.location.y += dy - oy;
+            }
+            let placed = crate::space::place(self, &c, &l);
+            stacked |= order::key(&c) != order::PLAIN || crate::space::depth(&c) != 0;
+            let is_hidden = crate::space::is_hidden(&c);
             if let (Some(view), true) = (&viewport, c.is::<Element>()) {
                 let frame =
                     graphene::Rect::new(l.location.x, l.location.y, l.size.width, l.size.height);
-                c.set_can_target(frame.intersection(view).is_some());
+                c.set_can_target(!is_hidden && frame.intersection(view).is_some());
+            } else if c.is::<Element>() && c.can_target() == is_hidden {
+                c.set_can_target(!is_hidden);
             }
-            let transform = c
-                .downcast_ref::<Element>()
-                .and_then(|el| el.css_ref().transform(l.size.width, l.size.height));
+            let transform = placed.or_else(|| {
+                c.downcast_ref::<Element>()
+                    .and_then(|el| el.css_ref().transform(l.size.width, l.size.height))
+            });
             if !c.is::<Element>() {
                 // NativeScript lays its own views out in the frame Mason gave them
                 if let Some(cb) = FOREIGN_LAYOUT.with(|f| f.get()) {
@@ -645,6 +809,9 @@ impl Element {
                     );
                 }
             }
+            if mason().moves_children(node.id()) {
+                c.queue_allocate();
+            }
             allocate_widget(
                 &c,
                 l.location.x,
@@ -653,6 +820,12 @@ impl Element {
                 l.size.height,
                 transform,
             );
+        }
+        if stacked {
+            order::arrange(self);
+        }
+        if !self.parent().is_some_and(|p| p.is::<Element>()) {
+            crate::stacking::check();
         }
     }
 
@@ -685,6 +858,10 @@ impl Element {
         } else {
             self.queue_draw();
         }
+        if dirty & (StateKeys::SPACE_3D.bits() | StateKeys::TRANSFORM_ORIGIN.bits()) != 0 {
+            crate::space::style_changed(self);
+        }
+        crate::stacking::style_changed(self);
         if let Some(p) = self.parent() {
             // text children paint with their host
             if p.downcast_ref::<Element>()
@@ -731,8 +908,13 @@ pub fn dirty_mask(d0: i32, d1: i32, d2: i32, d3: i32) -> u128 {
 }
 
 /// Chrome a widget owns (an input's entry, a text's link overlay): never a Mason child.
-pub fn is_internal(widget: &gtk::Widget) -> bool {
+pub fn is_chrome(widget: &gtk::Widget) -> bool {
     unsafe { widget.data::<bool>("mason-internal").is_some() }
+}
+
+/// Chrome, or a fixed box of an element further in: no child of the element that holds it.
+pub fn is_internal(widget: &gtk::Widget) -> bool {
+    is_chrome(widget) || positioning::is_lifted(widget)
 }
 
 pub fn mark_internal(widget: &gtk::Widget) {
@@ -767,6 +949,11 @@ pub fn scroll_content(widget: &gtk::Widget) -> Option<Element> {
         .ok()
 }
 
+/// The element a child is, or that a GtkScrolledWindow in its place scrolls.
+pub fn element_of(widget: &gtk::Widget) -> Option<Element> {
+    Element::from_widget(widget).or_else(|| scroll_content(widget))
+}
+
 pub fn allocate_widget(
     child: &gtk::Widget,
     x: f32,
@@ -791,6 +978,7 @@ pub type ForeignMeasure = extern "C" fn(*mut gtk::ffi::GtkWidget, f32, f32, f32,
 pub type ForeignLayout = extern "C" fn(*mut gtk::ffi::GtkWidget, f32, f32, f32, f32);
 
 thread_local! {
+    static MEASURED: RefCell<Vec<glib::WeakRef<Element>>> = const { RefCell::new(Vec::new()) };
     static FOREIGN_MEASURE: Cell<Option<ForeignMeasure>> = const { Cell::new(None) };
     static FOREIGN_LAYOUT: Cell<Option<ForeignLayout>> = const { Cell::new(None) };
     pub static SCRATCH: RefCell<[f32; 16]> = const { RefCell::new([0.0; 16]) };

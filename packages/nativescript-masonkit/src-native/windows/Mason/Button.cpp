@@ -49,6 +49,7 @@ namespace winrt::NativeScript::Mason::implementation
     Size Button::ArrangeOverride(Size const& finalSize)
     {
         m_button.Arrange(winrt::Windows::Foundation::Rect{ 0.0f, 0.0f, finalSize.Width, finalSize.Height });
+        m_visual.borderOnTop = true;
         mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
         return finalSize;
     }

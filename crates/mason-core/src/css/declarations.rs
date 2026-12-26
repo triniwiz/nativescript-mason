@@ -2,14 +2,21 @@
 //! written into it, with the encodings the TS `Style` setters use; the rest come back for the
 //! platform's own setters (backgrounds, masks, shadows, filters, transforms, fonts, grid).
 
-use super::background::parse_with;
+use super::background::{parse_with, BLEND_MODES};
 use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
-use crate::style::utils::CALC_TYPE;
+use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS, STACKING_ISOLATE, STACKING_Z_INDEX};
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
+use super::scroll_snap;
+use super::space;
 use super::style_write::{self, put_f32, put_i8, put_u32, put_u8};
 use super::style_write_keys::property;
-use crate::style::{stamp_physical, StateKeys, StyleKeys as K};
+use super::table;
+use crate::style::{
+    stamp_physical, StateKeys, StyleKeys as K, TABLE_PART_CAPTION, TABLE_PART_CELL, TABLE_PART_COLUMN, TABLE_PART_COLUMN_GROUP,
+    TABLE_PART_FOOTER_GROUP, TABLE_PART_HEADER_GROUP, TABLE_PART_ROW, TABLE_PART_ROW_GROUP,
+    TABLE_PART_TABLE,
+};
 use cssparser::{ParseError, Parser, Token};
 
 type PResult<'i, T> = Result<T, ParseError<'i, ()>>;
@@ -153,25 +160,56 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "text-decoration-style" => (property::TEXT_DECORATION_STYLE, StateKeys::DECORATION_STYLE),
         "text-decoration-color" => (property::TEXT_DECORATION_COLOR, StateKeys::DECORATION_COLOR),
         "text-decoration-thickness" => (property::TEXT_DECORATION_THICKNESS, StateKeys::DECORATION_THICKNESS),
-        _ => return None,
+        "outline" => (property::OUTLINE, StateKeys::OUTLINE),
+        "outline-width" => (property::OUTLINE_WIDTH, StateKeys::OUTLINE),
+        "outline-style" => (property::OUTLINE_STYLE, StateKeys::OUTLINE),
+        "outline-color" => (property::OUTLINE_COLOR, StateKeys::OUTLINE),
+        "outline-offset" => (property::OUTLINE_OFFSET, StateKeys::OUTLINE),
+        _ => match table::property_of(name) {
+            Some(property) => (property, StateKeys::TABLE_PART),
+            None => match space::property_of(name) {
+                Some(property) => (property, StateKeys::SPACE_3D),
+                None => (scroll_snap::property_of(name)?, StateKeys::SCROLL_SNAP),
+            },
+        },
     })
+}
+
+fn set_stacking(buf: &mut [u8], bit: i8, on: bool) {
+    set_bit(buf, K::STACKING, bit, on);
+}
+
+fn set_bit(buf: &mut [u8], key: K, bit: i8, on: bool) {
+    let bits = &mut buf[key as usize];
+    *bits = if on { *bits | bit as u8 } else { *bits & !(bit as u8) };
 }
 
 fn keyword<T: Copy>(value: &str, table: &[(&str, T)]) -> Option<T> {
     table.iter().find(|(k, _)| value.eq_ignore_ascii_case(k)).map(|(_, v)| *v)
 }
 
-const DISPLAY: [(&str, (i8, i8)); 10] = [
-    ("none", (0, 0)),
-    ("flex", (1, 0)),
-    ("grid", (2, 0)),
-    ("block", (3, 0)),
-    ("inline", (1, 1)),
-    ("inline-block", (3, 2)),
-    ("inline-flex", (1, 2)),
-    ("inline-grid", (2, 2)),
-    ("grid-lanes", (8, 0)),
-    ("inline-grid-lanes", (8, 2)),
+const DISPLAY: [(&str, (i8, i8, i8)); 21] = [
+    ("none", (0, 0, 0)),
+    ("flex", (1, 0, 0)),
+    ("grid", (2, 0, 0)),
+    ("block", (3, 0, 0)),
+    ("inline", (1, 1, 0)),
+    ("inline-block", (3, 2, 0)),
+    ("inline-flex", (1, 2, 0)),
+    ("inline-grid", (2, 2, 0)),
+    ("grid-lanes", (8, 0, 0)),
+    ("inline-grid-lanes", (8, 2, 0)),
+    ("contents", (3, DISPLAY_MODE_CONTENTS, 0)),
+    ("table", (3, 0, TABLE_PART_TABLE)),
+    ("inline-table", (3, 2, TABLE_PART_TABLE)),
+    ("table-header-group", (3, 0, TABLE_PART_HEADER_GROUP)),
+    ("table-row-group", (3, 0, TABLE_PART_ROW_GROUP)),
+    ("table-footer-group", (3, 0, TABLE_PART_FOOTER_GROUP)),
+    ("table-row", (3, 0, TABLE_PART_ROW)),
+    ("table-cell", (3, 0, TABLE_PART_CELL)),
+    ("table-caption", (3, 0, TABLE_PART_CAPTION)),
+    ("table-column", (3, 0, TABLE_PART_COLUMN)),
+    ("table-column-group", (3, 0, TABLE_PART_COLUMN_GROUP)),
 ];
 const POSITION: [(&str, i8); 5] = [("static", 0), ("relative", 1), ("absolute", 2), ("fixed", 3), ("sticky", 4)];
 const OVERFLOW: [(&str, i8); 5] = [("visible", 0), ("hidden", 1), ("scroll", 2), ("clip", 3), ("auto", 4)];
@@ -216,7 +254,6 @@ const TEXT_TRANSFORM: [(&str, i8); 7] = [
 const TEXT_WRAP: [(&str, u8); 5] = [("wrap", 0), ("stable", 0), ("nowrap", 1), ("balance", 2), ("pretty", 3)];
 const TEXT_JUSTIFY: [(&str, i8); 5] = [("none", -1), ("auto", 0), ("inter-word", 1), ("inter-character", 2), ("distribute", 3)];
 const TEXT_ALIGN: [(&str, i8); 6] = [("left", 1), ("right", 2), ("center", 3), ("justify", 4), ("start", 5), ("end", 6)];
-const LIST_STYLE_TYPE: [(&str, u8); 5] = [("none", 0), ("disc", 2), ("circle", 3), ("square", 4), ("decimal", 5)];
 const OBJECT_FIT: [(&str, u8); 5] = [("contain", 0), ("cover", 1), ("fill", 2), ("none", 3), ("scale-down", 4)];
 const FONT_WEIGHT: [(&str, i32); 2] = [("normal", 400), ("bold", 700)];
 const FONT_STYLE: [(&str, i8); 3] = [("normal", 0), ("italic", 1), ("oblique", 2)];
@@ -290,9 +327,20 @@ fn css_px<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, Len> {
     .ok_or_else(|| location.new_custom_error(()))
 }
 
-/// One or two gap values; `calc` also takes calc() sums.
-fn gap_pair<'i>(i: &mut Parser<'i, '_>, calc: bool) -> Result<(CalcValue, Option<CalcValue>), ParseError<'i, ()>> {
-    let one = |i: &mut Parser<'i, '_>| if calc { value_calc(i, false) } else { value(i, false).map(CalcValue::Plain) };
+/// One or two gap values, `None` for `normal`; `calc` also takes calc() sums.
+fn gap_pair<'i>(
+    i: &mut Parser<'i, '_>,
+    calc: bool,
+) -> Result<(Option<CalcValue>, Option<Option<CalcValue>>), ParseError<'i, ()>> {
+    let one = |i: &mut Parser<'i, '_>| {
+        if i.try_parse(|i| i.expect_ident_matching("normal")).is_ok() {
+            Ok(None)
+        } else if calc {
+            value_calc(i, false).map(Some)
+        } else {
+            value(i, false).map(|v| Some(CalcValue::Plain(v)))
+        }
+    };
     let first = one(i)?;
     let second = i.try_parse(one).ok();
     Ok((first, second))
@@ -325,9 +373,10 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
     }
     match name {
         "display" => {
-            let (display, mode) = or_ignore!(keyword(v, &DISPLAY));
+            let (display, mode, part) = or_ignore!(keyword(v, &DISPLAY));
             put_i8(buf, K::DISPLAY, display);
             put_i8(buf, K::DISPLAY_MODE, mode);
+            put_i8(buf, K::TABLE_PART, part);
             done(StateKeys::DISPLAY | StateKeys::DISPLAY_MODE)
         }
         "position" => {
@@ -443,7 +492,12 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             if name != "gap" && parts.1.is_some() {
                 return Some(0);
             }
-            let encode = |v: CalcValue| lp_codes_calc(encode_calc(v, basis));
+            // -0 is a zero the author wrote, see `Style::gap_is_normal`.
+            let encode = |v: Option<CalcValue>| match v.map(|v| lp_codes_calc(encode_calc(v, basis))) {
+                None => (0, 0.0, 0.0),
+                Some((0, 0.0, _)) => (0, -0.0, 0.0),
+                Some(code) => code,
+            };
             let first = encode(parts.0);
             let second = parts.1.map_or(first, encode);
             if name != "column-gap" {
@@ -516,9 +570,25 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::ASPECT_RATIO)
         }
         "z-index" => {
-            let z = or_ignore!(v.parse::<i32>().ok());
-            put_u32(buf, K::Z_INDEX, z as u32);
+            let z = if v.eq_ignore_ascii_case("auto") { None } else { Some(or_ignore!(v.parse::<i32>().ok())) };
+            put_u32(buf, K::Z_INDEX, z.unwrap_or(0) as u32);
+            set_stacking(buf, STACKING_Z_INDEX, z.is_some());
             done(StateKeys::Z_INDEX)
+        }
+        "mix-blend-mode" => {
+            let mode = BLEND_MODES.iter().position(|m| m.eq_ignore_ascii_case(v));
+            buf[K::MIX_BLEND_MODE as usize] = or_ignore!(mode) as u8;
+            done(StateKeys::Z_INDEX)
+        }
+        "isolation" => {
+            let isolate = or_ignore!(keyword(v, &[("auto", 0), ("isolate", 1)]));
+            set_stacking(buf, STACKING_ISOLATE, isolate != 0);
+            done(StateKeys::Z_INDEX)
+        }
+        "order" => {
+            let order = or_ignore!(v.parse::<i32>().ok());
+            put_u32(buf, K::ORDER, order as u32);
+            done(StateKeys::ORDER)
         }
         "color" => {
             match or_ignore!(parse_with(v, parse_color)) {
@@ -611,7 +681,7 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::TEXT_ALIGN)
         }
         "list-style-type" => {
-            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &LIST_STYLE_TYPE)));
+            put_u8(buf, K::LIST_STYLE_TYPE, or_ignore!(keyword(v, &super::list_marker::TYPES)));
             put_i8(buf, K::LIST_STYLE_TYPE_STATE, 1);
             done(StateKeys::LIST_STYLE_TYPE)
         }
@@ -625,7 +695,7 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             done(StateKeys::OBJECT_FIT)
         }
         "transform-origin" | "object-position" => {
-            let ((xt, x), (yt, y)) = or_ignore!(position(v, basis, name == "transform-origin"));
+            let ((xt, x), (yt, y), z) = or_ignore!(position(v, basis, name == "transform-origin"));
             let keys = if name == "transform-origin" {
                 (K::TRANSFORM_ORIGIN_X_TYPE, K::TRANSFORM_ORIGIN_X_VALUE, K::TRANSFORM_ORIGIN_Y_TYPE, K::TRANSFORM_ORIGIN_Y_VALUE, K::TRANSFORM_ORIGIN_STATE)
             } else {
@@ -636,7 +706,14 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
             put_u8(buf, keys.2, yt);
             put_f32(buf, keys.3, y);
             put_u8(buf, keys.4, 1);
-            done(if name == "transform-origin" { StateKeys::TRANSFORM_ORIGIN } else { StateKeys::OBJECT_POSITION })
+            if name == "transform-origin" {
+                put_f32(buf, K::TRANSFORM_ORIGIN_Z, z);
+            }
+            done(if name == "transform-origin" {
+                StateKeys::TRANSFORM_ORIGIN
+            } else {
+                StateKeys::OBJECT_POSITION
+            })
         }
         "text-indent" => {
             // `hanging` and `each-line` are accepted and not modelled.
@@ -707,17 +784,21 @@ fn percent_or_length(css: &str, basis: &BoxBasis) -> Option<(u8, f32)> {
     }
 }
 
-/// `transform-origin` (x y z, z ignored) or `object-position` (x y): keywords in either order, a
-/// missing axis centred; percentages as written (type 1), lengths in platform pixels (type 0).
-fn position(css: &str, basis: &BoxBasis, allow_z: bool) -> Option<((u8, f32), (u8, f32))> {
+/// `transform-origin` (x y z) or `object-position` (x y): keywords in either order, a missing
+/// axis centred; percentages as written (type 1), lengths in platform pixels (type 0).
+pub(super) fn position(
+    css: &str,
+    basis: &BoxBasis,
+    allow_z: bool,
+) -> Option<((u8, f32), (u8, f32), f32)> {
     let parts: Vec<&str> = css.split_whitespace().collect();
     if parts.is_empty() || parts.len() > if allow_z { 3 } else { 2 } {
         return None;
     }
-    if allow_z && parts.len() == 3 {
-        // The z offset must still be a length.
-        percent_or_length(parts[2], basis).filter(|(t, _)| *t == 0)?;
-    }
+    let z = match parts.get(2) {
+        Some(z) => percent_or_length(z, basis).filter(|(t, _)| *t == 0)?.1,
+        None => 0.0,
+    };
     let x_kw = |t: &str| keyword(t, &[("left", 0.0), ("center", 50.0), ("right", 100.0)]);
     let y_kw = |t: &str| keyword(t, &[("top", 0.0), ("center", 50.0), ("bottom", 100.0)]);
     let (mut first, mut second) = (parts[0], parts.get(1).copied().unwrap_or("center"));
@@ -733,7 +814,7 @@ fn position(css: &str, basis: &BoxBasis, allow_z: bool) -> Option<((u8, f32), (u
         Some(p) => (1, p),
         None => percent_or_length(second, basis)?,
     };
-    Some((x, y))
+    Some((x, y, z))
 }
 
 /// `none | auto | initial | <grow> <shrink>? <basis>? | <basis>`, as grow, shrink and basis.
@@ -811,6 +892,20 @@ mod tests {
     }
 
     #[test]
+    fn writes_blend_modes() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let mut write = |block: &str| {
+            let applied = apply_block(block, &BASIS, 0, &mut buf);
+            assert!(applied.rest.is_empty(), "{block}");
+            buf[K::MIX_BLEND_MODE as usize]
+        };
+        assert_eq!(write("mix-blend-mode: Multiply"), 1);
+        assert_eq!(write("mix-blend-mode: plus-lighter"), 1);
+        assert_eq!(write("mix-blend-mode: luminosity"), 15);
+        assert_eq!(write("mix-blend-mode: normal"), 0);
+    }
+
+    #[test]
     fn writes_grid_lanes() {
         let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
         let a = apply_block("display: grid-lanes; grid-lanes-direction: row; fit-tolerance: 4px", &BASIS, 0, &mut buf);
@@ -875,6 +970,7 @@ mod tests {
         assert_eq!((f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize]), (1.4, 0));
         assert_eq!(buf[K::TEXT_ALIGN as usize], 3);
         assert_eq!(u32::from_le_bytes(buf[K::Z_INDEX as usize..][..4].try_into().unwrap()), 3);
+        assert_eq!(buf[K::STACKING as usize], STACKING_Z_INDEX as u8);
         assert_eq!(a.rest, vec![("background".to_string(), "red".to_string()), ("font-family".to_string(), "serif".to_string())]);
         let expected = StateKeys::DISPLAY | StateKeys::DISPLAY_MODE | StateKeys::FLEX_GROW | StateKeys::GAP | StateKeys::SIZE | StateKeys::MAX_SIZE
             | StateKeys::PADDING | StateKeys::FONT_COLOR | StateKeys::FONT_SIZE | StateKeys::FONT_WEIGHT | StateKeys::LINE_HEIGHT | StateKeys::TEXT_ALIGN | StateKeys::Z_INDEX;
@@ -928,14 +1024,14 @@ mod tests {
     #[test]
     fn position_keywords_and_lengths() {
         for (css, want) in [
-            ("center", ((1, 50.0), (1, 50.0))),
-            ("top left", ((1, 0.0), (1, 0.0))),
-            ("left top", ((1, 0.0), (1, 0.0))),
-            ("top", ((1, 50.0), (1, 0.0))),
-            ("right", ((1, 100.0), (1, 50.0))),
-            ("bottom center", ((1, 50.0), (1, 100.0))),
-            ("10px 20%", ((0, 20.0), (1, 20.0))),
-            ("25% 75% 10px", ((1, 25.0), (1, 75.0))),
+            ("center", ((1, 50.0), (1, 50.0), 0.0)),
+            ("top left", ((1, 0.0), (1, 0.0), 0.0)),
+            ("left top", ((1, 0.0), (1, 0.0), 0.0)),
+            ("top", ((1, 50.0), (1, 0.0), 0.0)),
+            ("right", ((1, 100.0), (1, 50.0), 0.0)),
+            ("bottom center", ((1, 50.0), (1, 100.0), 0.0)),
+            ("10px 20%", ((0, 20.0), (1, 20.0), 0.0)),
+            ("25% 75% 10px", ((1, 25.0), (1, 75.0), 20.0)),
         ] {
             assert_eq!(position(css, &BASIS, true), Some(want), "{css}");
         }

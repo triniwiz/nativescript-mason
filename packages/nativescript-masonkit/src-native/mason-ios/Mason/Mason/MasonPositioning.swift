@@ -29,6 +29,11 @@ enum MasonPositioning {
     return overflow.x == .Scroll || overflow.x == .Auto || overflow.y == .Scroll || overflow.y == .Auto
   }
 
+  private static func hidesOverflow(_ view: UIView) -> Bool {
+    guard let overflow = (view as? MasonElement)?.style.overflow else { return false }
+    return overflow.x == .Hidden || overflow.y == .Hidden
+  }
+
   /// `view`'s origin in `host`'s content space, ignoring scroll offsets; zero when `view` is `host`.
   static func origin(of view: UIView, in host: UIView) -> CGPoint {
     var origin = CGPoint.zero
@@ -46,36 +51,6 @@ enum MasonPositioning {
     guard let parent = view.superview else { return base }
     let offset = origin(of: parent, in: host)
     return CGPoint(x: base.x + offset.x, y: base.y + offset.y)
-  }
-
-  /// Content extent of a scroll host, at least its viewport.
-  private static func scrollExtent(_ host: UIView) -> CGSize {
-    var size = host.bounds.size
-    if let scroll = host as? UIScrollView {
-      size.width = max(size.width, scroll.contentSize.width)
-      size.height = max(size.height, scroll.contentSize.height)
-    } else if let mv = host as? MasonUIView {
-      size.width = max(size.width, mv.contentSize.width)
-      size.height = max(size.height, mv.contentSize.height)
-    }
-    return size
-  }
-
-  /// `side` 0 left, 1 right, 2 top, 3 bottom: a calc() inset adds its length to the percentage.
-  private static func resolvedInset(_ style: MasonStyle, _ side: Int, _ v: MasonLengthPercentageAuto, relativeTo dimension: CGFloat) -> CGFloat? {
-    switch v {
-    case .Auto: return nil
-    case .Zero: return 0
-    // Lengths are device pixels; the scroller works in points.
-    case .Points(let p): return CGFloat(p) / CGFloat(NSCMason.scale)
-    case .Percent(let p):
-      var calc: CGFloat = 0
-      if style.getInt8(StyleKeys.INSET_LEFT_TYPE + side) == StyleKeys.CALC_TYPE {
-        calc = CGFloat(style.getFloat(StyleKeys.INSET_LEFT_CALC_LENGTH + side * 4)) / CGFloat(NSCMason.scale)
-      }
-      // A percentage is stored as a fraction.
-      return dimension * CGFloat(p) + calc
-    }
   }
 
   // MARK: - Fixed
@@ -102,8 +77,10 @@ enum MasonPositioning {
         node.fixedOriginalSuperview = view.superview
       }
       host.addSubview(view)
+      lifted(node, view)
     }
     host.bringSubviewToFront(view)
+    node.isLifted = false
     node.fixedRootOrigin = frame.origin
     fixedViews.add(view)
     let offset = origin(of: rootView, in: host)
@@ -111,7 +88,13 @@ enum MasonPositioning {
     frame.origin.y += offset.y
   }
 
-  // Views placed by applyFixed, so rootDidMove can find them.
+  /// `view` now lives outside its tree parent.
+  static func lifted(_ node: MasonNode, _ view: UIView) {
+    fixedViews.add(view)
+    if hasAncestor(node, where: { $0.hasClickGesture }) { (view as? MasonEventTarget)?.ensureClickGesture() }
+  }
+
+  // Views living outside their tree parent.
   private static let fixedViews = NSHashTable<UIView>.weakObjects()
 
   // The host keeps its place when the root moves (e.g. NativeScript lays the page
@@ -132,6 +115,33 @@ enum MasonPositioning {
     }
   }
 
+  private static func hasAncestor(_ node: MasonNode, where matches: (MasonNode) -> Bool) -> Bool {
+    var current = node.parent
+    while let n = current {
+      if matches(n) { return true }
+      current = n.parent
+    }
+    return false
+  }
+
+  /// A tap on a fixed box doesn't reach the views around its place in the tree, so the box sends the click.
+  static func clickListenerAdded(_ added: MasonNode) {
+    guard fixedViews.count > 0 else { return }
+    for case let element as MasonEventTarget in fixedViews.allObjects where hasAncestor(element.node, where: { $0 === added }) {
+      element.ensureClickGesture()
+    }
+  }
+
+  /// A `display: none` subtree hides its fixed boxes too; laying them out again shows them.
+  static func subtreeHidden(_ hidden: MasonNode) {
+    guard fixedViews.count > 0 else { return }
+    for case let view as UIView in fixedViews.allObjects {
+      var current = (view as? MasonElement)?.node
+      while let n = current, n !== hidden { current = n.parent }
+      if current != nil { view.isHidden = true }
+    }
+  }
+
   /// A removed subtree takes its fixed boxes back out of their hosts.
   static func subtreeDetached(_ removed: MasonNode) {
     guard fixedViews.count > 0 else { return }
@@ -148,14 +158,19 @@ enum MasonPositioning {
     }
   }
 
-  // Undoes applyFixed once a node stops being fixed.
+  // Puts a box that is no longer fixed or lifted back in its parent.
   static func clearPositioning(node: MasonNode, view: UIView) {
     node.stickyScrollHost = nil
+    node.isLifted = false
     if fixedViews.count > 0 { fixedViews.remove(view) }
     if let original = node.fixedOriginalSuperview {
       node.fixedOriginalSuperview = nil
       if view.superview !== original {
-        original.addSubview(view)
+        let siblings = node.layoutParent?.children.prefix { $0 !== node } ?? []
+        let before = siblings.last { $0.view?.superview === original }?.view
+        MasonStacking.moving {
+          if let before { original.insertSubview(view, aboveSubview: before) } else { original.insertSubview(view, at: 0) }
+        }
       }
     }
   }
@@ -166,7 +181,7 @@ enum MasonPositioning {
   private static func nearestScrollAncestor(of view: UIView) -> UIView? {
     var current = view.superview
     while let v = current {
-      if isScrollContainer(v) {
+      if isScrollContainer(v) || hidesOverflow(v) {
         return v
       }
       current = v.superview
@@ -184,11 +199,6 @@ enum MasonPositioning {
 
     node.stickyLocalOrigin = frame.origin
     node.stickyNaturalOrigin = accumulateOrigin(frame.origin, from: view, upTo: host)
-    node.stickyViewSize = frame.size
-    // A direct child of the scroller is held within its whole scrollable area.
-    node.stickyContainingBlockRect = parentView === host
-      ? CGRect(origin: .zero, size: scrollExtent(host))
-      : CGRect(origin: origin(of: parentView, in: host), size: parentView.bounds.size)
     node.stickyScrollHost = host
 
     if let scroll = host as? Scroll {
@@ -200,7 +210,7 @@ enum MasonPositioning {
     let delta = stickyDelta(node: node, host: host)
     frame.origin.x += delta.x
     frame.origin.y += delta.y
-    updateEngagement(node: node, view: view, delta: delta)
+    node.isStickyEngaged = delta != .zero
   }
 
   // Called on scroll: recomputes every registered sticky descendant's offset.
@@ -214,52 +224,20 @@ enum MasonPositioning {
       if view.frame.origin != newOrigin {
         view.frame.origin = newOrigin
       }
-      updateEngagement(node: node, view: view, delta: delta)
+      node.isStickyEngaged = delta != .zero
     }
   }
 
-  // Shift off natural position to hold the inset, clamped within the containing block.
+  // Shift off its natural position that holds the box in the host's sight and in its own parent.
   private static func stickyDelta(node: MasonNode, host: UIView) -> CGPoint {
-    let viewport = host.bounds
+    guard let scroller = (host as? MasonElement)?.node else { return .zero }
+    let scale = CGFloat(NSCMason.scale)
     let natural = node.stickyNaturalOrigin
-    let size = node.stickyViewSize
-    let cb = node.stickyContainingBlockRect
-    let inset = node.style.inset
-
-    var dy: CGFloat = 0
-    if let top = resolvedInset(node.style, 2, inset.top, relativeTo: cb.height) {
-      let minY = viewport.origin.y + top
-      if natural.y < minY { dy = minY - natural.y }
-    } else if let bottom = resolvedInset(node.style, 3, inset.bottom, relativeTo: cb.height) {
-      let maxY = viewport.origin.y + viewport.height - bottom - size.height
-      if natural.y > maxY { dy = maxY - natural.y }
-    }
-    let minDy = cb.minY - natural.y
-    let maxDy = cb.maxY - size.height - natural.y
-    dy = max(minDy, min(dy, maxDy))
-
-    var dx: CGFloat = 0
-    if let left = resolvedInset(node.style, 0, inset.left, relativeTo: cb.width) {
-      let minX = viewport.origin.x + left
-      if natural.x < minX { dx = minX - natural.x }
-    } else if let right = resolvedInset(node.style, 1, inset.right, relativeTo: cb.width) {
-      let maxX = viewport.origin.x + viewport.width - right - size.width
-      if natural.x > maxX { dx = maxX - natural.x }
-    }
-    let minDx = cb.minX - natural.x
-    let maxDx = cb.maxX - size.width - natural.x
-    dx = max(minDx, min(dx, maxDx))
-
-    return CGPoint(x: dx, y: dy)
-  }
-
-  private static func updateEngagement(node: MasonNode, view: UIView, delta: CGPoint) {
-    let engaged = delta.x != 0 || delta.y != 0
-    if engaged != node.isStickyEngaged {
-      node.isStickyEngaged = engaged
-      if engaged, let superview = view.superview {
-        superview.bringSubviewToFront(view)
-      }
-    }
+    let offset = host.bounds.origin
+    var by: [Float] = [0, 0]
+    _ = mason_node_sticky_shift(node.mason.nativePtr, node.nativePtr, scroller.nativePtr,
+                                Float(natural.x * scale), Float(natural.y * scale),
+                                Float(offset.x * scale), Float(offset.y * scale), nil, &by)
+    return CGPoint(x: CGFloat(by[0]) / scale, y: CGFloat(by[1]) / scale)
   }
 }

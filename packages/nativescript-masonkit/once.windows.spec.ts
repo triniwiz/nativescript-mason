@@ -1,0 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent } from './forms';
+import { Input } from './input';
+import { native_ } from './symbols';
+import { Div } from './web';
+
+const listeners = new Map<number, (event: any) => void>();
+let nextId = 1;
+const engine = {
+  AddEventListener: (_el: any, _type: string, fn: (event: any) => void) => {
+    listeners.set(nextId, fn);
+    return nextId++;
+  },
+  RemoveEventListener: (_el: any, _type: string, id: number) => listeners.delete(id),
+};
+(globalThis as any).NativeScript = { Mason: { Mason: { Instance: () => engine }, EventListener: class {} } };
+(globalThis as any).NSWinRT = { asDelegate: (_name: string, fn: any) => fn };
+
+function div(): any {
+  const view = new Div() as any;
+  view[native_] = {};
+  Object.defineProperty(view, '_view', { value: view[native_], configurable: true });
+  return view;
+}
+
+const click = () => [...listeners.values()].forEach((fn) => fn({ Type: 'click' }));
+
+beforeEach(() => listeners.clear());
+
+describe('listeners that run once', () => {
+  it.each([
+    ['once()', (view: any, fn: any) => view.once('click', fn)],
+    ['{ once: true }', (view: any, fn: any) => view.addEventListener('click', fn, { once: true })],
+  ])('%s hears one native event, then lets go', (_name, listen) => {
+    const view = div();
+    const fn = vi.fn();
+    listen(view, fn);
+    click();
+    click();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(0);
+    expect(view.hasListeners('click')).toBeFalsy();
+  });
+
+  it('also when code fires the event', () => {
+    const view = div();
+    const fn = vi.fn();
+    view.once('click', fn);
+    fireEvent(view, 'click');
+    click();
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('can be removed before it runs', () => {
+    const view = div();
+    const fn = vi.fn();
+    view.once('click', fn);
+    view.off('click', fn);
+    click();
+    expect(fn).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('works for textChange, which stands on input', () => {
+    const input = new Input() as any;
+    const fn = vi.fn();
+    input.once('textChange', fn);
+    input.notify({ eventName: 'input', object: input });
+    input.notify({ eventName: 'input', object: input });
+    expect(fn).toHaveBeenCalledTimes(1);
+    input.on('textChange', fn);
+    input.notify({ eventName: 'input', object: input });
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+});

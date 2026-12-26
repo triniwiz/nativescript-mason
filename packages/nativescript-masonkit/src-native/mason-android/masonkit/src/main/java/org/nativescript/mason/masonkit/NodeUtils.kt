@@ -36,11 +36,23 @@ internal object NodeUtils {
   }
 
   fun collectAuthorChildren(out: MutableList<Node>, nodes: List<Node>) {
-    for (child in nodes) {
-      if (child.isAnonymous) {
+    var index = 0
+    while (index < nodes.size) {
+      val child = nodes[index++]
+      val gaps = child.runGaps
+      if (!child.isAnonymous) {
+        out.add(child)
+      } else if (gaps == null) {
         collectAuthorChildren(out, child.children)
       } else {
-        out.add(child)
+        var gap = 0
+        for (i in child.children.indices) {
+          while (gap < gaps.size && gaps[gap] == i && index < nodes.size) {
+            out.add(nodes[index++])
+            gap++
+          }
+          out.add(child.children[i])
+        }
       }
     }
   }

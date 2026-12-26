@@ -836,6 +836,18 @@ declare class MasonInput extends UIView {
 
 	cssAppearance: MasonInputAppearance;
 
+	maxLength: number;
+
+	options: string;
+
+	readOnly: boolean;
+
+	selectedIndex: number;
+
+	activateControl(): void;
+
+	setBoundsMaxStep(min: string, max: string, step: string): void;
+
 	readonly mason: NSCMason;
 
 	multiple: boolean;
@@ -927,7 +939,9 @@ declare const enum MasonInputType {
 
 	Reset = 19,
 
-	Hidden = 20
+	Hidden = 20,
+
+	Select = 21
 }
 
 declare const enum MasonJustifyContent {
@@ -2720,6 +2734,8 @@ declare class MasonTextArea extends MasonTextInput implements MasonElementObjc {
 	 * @since 16.0
 	 */
 	static textViewUsingTextLayoutManager(usingTextLayoutManager: boolean): MasonTextArea; // inherited from UITextView
+
+	readOnly: boolean;
 
 	cols: number;
 

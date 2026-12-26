@@ -45,7 +45,7 @@ public enum LoadingState: Int, RawRepresentable {
 }
 
 
-public class MasonImageLayer: CALayer {
+public class MasonImageLayer: MasonElementLayer {
   weak var view: Img?
   
   var image: UIImage? {

@@ -342,3 +342,53 @@ fn blocks_beside_a_button_keep_their_border() {
         }
     });
 }
+
+#[test]
+fn a_box_in_a_text_is_as_wide_as_its_content() {
+    on_gtk(|| {
+        let host = element(Kind::View, BLOCK);
+        let icon = element(Kind::View, INLINE_BLOCK);
+        append(&icon, &run("box"));
+        append(&host, &run("a "));
+        append(&host, &icon);
+        append(&host, &run(" end"));
+        flush();
+        let space = |v| AvailableSpace::Definite(v);
+        host.compute(space(600.0), space(300.0));
+        let (width, height) = icon.layout_size();
+        assert!(width > 0.0 && width < 100.0, "{width}");
+        assert_eq!(host.layout_size().1, height);
+    });
+}
+
+#[test]
+fn margins_of_inline_text_make_room_in_the_line() {
+    on_gtk(|| {
+        let size = |css: &std::ffi::CStr| {
+            let host = element(Kind::View, INLINE_BLOCK);
+            let widget = gtk::glib::translate::ToGlibPtr::to_glib_none(host.upcast_ref::<gtk::Widget>()).0;
+            unsafe { crate::ffi::mason_gtk_css_apply_declarations(widget, c"line-height:20px".as_ptr(), 10.0, 20.0) };
+            let word = span("two");
+            append(&host, &run("one "));
+            append(&host, &word);
+            append(&host, &run(" three"));
+            let widget = gtk::glib::translate::ToGlibPtr::to_glib_none(word.upcast_ref::<gtk::Widget>()).0;
+            unsafe { crate::ffi::mason_gtk_css_apply_declarations(widget, css.as_ptr(), 10.0, 20.0) };
+            host.compute(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+            assert_eq!(shape(&host).len(), 1);
+            host.layout_size()
+        };
+        let plain = size(c"");
+        for (css, room) in [
+            (c"margin-left:10px", 10.0),
+            (c"margin-right:calc(5% + 10px)", 10.0),
+            (c"margin:5px 20px 5px 10px", 30.0),
+            (c"margin-left:-4px", -4.0),
+        ] {
+            let (width, height) = size(css);
+            let grown = width - plain.0;
+            assert_eq!(height, plain.1);
+            assert!((grown - room).abs() <= 1.0, "{css:?} adds {grown}");
+        }
+    });
+}

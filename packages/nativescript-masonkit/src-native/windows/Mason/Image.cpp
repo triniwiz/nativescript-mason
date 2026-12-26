@@ -368,6 +368,7 @@ namespace winrt::NativeScript::Mason::implementation
             }
             m_clipped = overflows || radii.Any();
         }
+        m_visual.borderOnTop = true;
         mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, w, h, m_visual);
         return finalSize;
     }

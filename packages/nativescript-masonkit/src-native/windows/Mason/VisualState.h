@@ -18,7 +18,7 @@ namespace mason_visual
     // replaced the brush or clip.
     struct AppliedState
     {
-        static constexpr size_t kInputs = 16;
+        static constexpr size_t kInputs = 20;
         std::array<uint32_t, kInputs> inputs{};
         winrt::xaml::Media::Brush background{ nullptr };
         // The brush Apply itself painted, to tell it apart from a gradient set through Css.
@@ -28,6 +28,8 @@ namespace mason_visual
         winrt::xaml_composition::CompositionClip clip{ nullptr };
         winrt::xaml_composition::Visual visual{ nullptr };
         bool border{ false };
+        // The element's native content fills its border box, so the border has to paint over it.
+        bool borderOnTop{ false };
         winrt::xaml_composition::ShapeVisual borderVisual{ nullptr };
         winrt::xaml_composition::CompositionRoundedRectangleGeometry borderGeometry{ nullptr };
         float borderStroke{ 0.0f };
@@ -35,6 +37,7 @@ namespace mason_visual
         float borderRadius{ 0.0f };
         winrt::xaml_composition::SpriteVisual borderSprite{ nullptr };
         std::string borderKey;
+        winrt::xaml_composition::SpriteVisual outlineSprite{ nullptr };
         std::shared_ptr<mason_shadow::State> shadow;
         uint64_t shadowVersion{ 0 };
         uint64_t filterVersion{ 0 };

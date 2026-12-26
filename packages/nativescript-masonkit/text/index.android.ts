@@ -142,6 +142,7 @@ export class Text extends TextBase {
     const nativeView = this._view as org.nativescript.mason.masonkit.TextView;
     if (nativeView) {
       nativeView.setTextContent(value);
+      this._restoreGenerated();
     }
   }
 

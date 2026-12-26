@@ -7,7 +7,10 @@
 use crate::style::WritingMode;
 use crate::tree::{Id, Tree};
 use std::cell::{Cell, RefCell};
-use taffy::{Layout, LayoutInput, LayoutOutput, Line, NodeId, OofCandidates, Point, Rect, Size};
+use taffy::{
+    CoreStyle, Layout, LayoutInput, LayoutOutput, Line, NodeId, OofCandidates, Point, Rect,
+    ResolveOrZero, ScrollableOverflow, Size,
+};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) enum LayoutFrame {
@@ -295,6 +298,69 @@ fn left_overflow(
     }
     // The frame's block axis (y) is the physical width.
     (output.scrollable_overflow_rect.bottom() - width).max(0.0)
+}
+
+/// As [`left_overflow`], for a horizontal right-to-left box: a scroll container's content moves
+/// right by its left overflow. `waiting` are the out-of-flow boxes it was asked to place.
+pub(crate) fn reach_left_overflow(
+    tree: &mut Tree,
+    id: Id,
+    waiting: &OofCandidates,
+    output: &mut LayoutOutput,
+) {
+    let mut inner = tree.inner_mut();
+    let Some(node) = inner.nodes.get(id) else {
+        return;
+    };
+    let style = node.style();
+    let border = style
+        .border()
+        .resolve_or_zero(Some(output.size.width), crate::style::utils::resolve_calc);
+    let width = (output.size.width - border.left - border.right).max(0.0);
+    let scrolls = matches!(
+        style.get_overflow().x,
+        crate::style::Overflow::Scroll | crate::style::Overflow::Auto
+    );
+    let mut rect = output.scrollable_overflow_rect.rect();
+    if node.is_text_container() || node.has_measure {
+        // Its measured text runs out of the left side.
+        if !scrolls && rect.right > width {
+            rect.left = rect.left.min(width - rect.right);
+            rect.right = width;
+            output.scrollable_overflow_rect =
+                ScrollableOverflow::new(rect, output.scrollable_overflow_rect.is_reversed());
+        }
+        return;
+    }
+    let shift = -rect.left;
+    if !scrolls || shift <= 0.0 {
+        return;
+    }
+    rect.left = 0.0;
+    rect.right = rect.right.max(width) + shift;
+    output.scrollable_overflow_rect =
+        ScrollableOverflow::new(rect, Point { x: false, y: false });
+    for candidate in output.oof_candidates.as_mut_slice() {
+        let area = &mut candidate.static_position.x.area;
+        area.start += shift;
+        area.end += shift;
+    }
+    let placed_here = |child: Id| {
+        !output
+            .oof_candidates
+            .as_slice()
+            .iter()
+            .any(|c| c.node == child.into())
+    };
+    let out_of_flow = waiting.as_slice().iter().map(|c| Id::from(c.node));
+    let mut moved: Vec<Id> = out_of_flow.filter(|&child| placed_here(child)).collect();
+    let in_flow = inner.boxes(id).into_iter().flatten().copied();
+    moved.extend(in_flow.filter(|&child| {
+        !inner.nodes[child].style().get_position().is_out_of_flow()
+    }));
+    for child in moved {
+        inner.nodes[child].unrounded_layout.location.x += shift;
+    }
 }
 
 /// Frame a vertical container runs its own algorithm in, or `Physical` for every other node.

@@ -97,10 +97,10 @@ class MasonGestureRecognizer: MasonGestureRecognizerBase {
         $0.pageY = Float(location.y)
       }
     )
-    click.target = view
-
     if let owner = owner {
-      owner.node.mason.dispatch(click, owner.node)
+      let node = innermostNode(touch, in: owner.node)
+      click.target = node.view ?? view
+      owner.node.mason.dispatch(click, node)
     }
 
     if click.defaultPrevented {
@@ -110,6 +110,15 @@ class MasonGestureRecognizer: MasonGestureRecognizerBase {
     }
 
     eventDispatched = true
+  }
+
+  /// The element under the finger, or `owner` when what's there isn't inside it.
+  private func innermostNode(_ touch: UITouch, in owner: MasonNode) -> MasonNode {
+    guard let hit = touch.view,
+          let target = MasonPointerDispatch.target(hitView: hit, point: touch.location(in: hit)) else { return owner }
+    var current: MasonNode? = target
+    while let node = current, node !== owner { current = node.parent }
+    return current == nil ? owner : target
   }
 
   /// Whether an element between the touched view and `view` handles this click: one with its own

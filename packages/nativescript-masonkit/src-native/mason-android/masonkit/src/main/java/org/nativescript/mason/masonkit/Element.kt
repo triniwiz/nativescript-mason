@@ -8,7 +8,6 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.core.view.isGone
-import org.nativescript.mason.masonkit.enums.BoxSizing
 import org.nativescript.mason.masonkit.enums.Overflow
 import org.nativescript.mason.masonkit.enums.Position
 import org.nativescript.mason.masonkit.events.Event
@@ -55,10 +54,11 @@ interface Element : EventTarget {
     view.setOnClickListener {
       dispatch(
         Event(type = "click").apply {
-          target = this@Element
+          target = HitTesting.clickTarget(this@Element)
         }
       )
     }
+    MasonPositioning.clickListenerAdded(node)
   }
 
   /** <details>/<summary>: 0 none, 1 details, 2 summary. */
@@ -853,9 +853,7 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
         return
       }
       var overflow: Point<Overflow> = Point(Overflow.Visible, Overflow.Visible)
-      var boxing = BoxSizing.BorderBox
       if (node.style.isValueInitialized) {
-        boxing = node.style.boxSizing
         overflow = node.style.overflow
       }
 
@@ -872,17 +870,8 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
       }
 
       // Calculate content size (what's inside the box)
-      val contentWidth = if (boxing == BoxSizing.BorderBox) {
-        layout.width.toInt()
-      } else {
-        layout.contentSize.width.toInt()
-      }
-
-      val contentHeight = if (boxing == BoxSizing.BorderBox) {
-        layout.height.toInt()
-      } else {
-        layout.contentSize.height.toInt()
-      }
+      val contentWidth = layout.contentSize.width.toInt()
+      val contentHeight = layout.contentSize.height.toInt()
 
       // Store overflow dimensions for scrolling
       node.overflowWidth = contentWidth
@@ -982,6 +971,9 @@ internal fun Element.applyLayoutRecursive(node: Node, layout: Layout) {
 // Preallocated stack frame to avoid Pair allocations in DFS
 private class LayoutStackFrame {
   var treeIdx = 0
+  // Where the flattened elements around this box put it in the text that draws them.
+  var offsetX = 0f
+  var offsetY = 0f
   var node: Node? = null
 }
 
@@ -1021,7 +1013,27 @@ private fun releaseDfsState() {
   dfsDepth--
 }
 
-private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node) {
+// A flattened element has no view: its out-of-flow boxes are children of the text that draws it.
+private fun pushOutOfFlow(state: LayoutDfsState, tree: MasonLayoutTree, treeIdx: Int, node: Node, offsetX: Float, offsetY: Float) {
+  val children = node.children.filter { it.nativePtr != 0L }
+  if (children.isEmpty()) return
+  val x = offsetX + tree.frames.atOrZero(treeIdx * 4).orZero()
+  val y = offsetY + tree.frames.atOrZero(treeIdx * 4 + 1).orZero()
+  val start = tree.childStart[treeIdx]
+  for (i in minOf(children.size, tree.childCount[treeIdx]) - 1 downTo 0) {
+    val child = children[i]
+    if (child.type == NodeType.Text) continue
+    val childIdx = tree.childIndices[start + i]
+    if (child.isOutOfFlowBox) {
+      // Fixed boxes are laid out in the root's frame.
+      if (child.style.position == Position.Fixed) pushFrame(state, childIdx, child) else pushFrame(state, childIdx, child, x, y)
+    } else if (child.view is TextContainer && node.textHost?.engine?.shouldFlattenTextContainer(child.view as TextContainer) == true) {
+      pushOutOfFlow(state, tree, childIdx, child, x, y)
+    }
+  }
+}
+
+private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node, offsetX: Float = 0f, offsetY: Float = 0f) {
   state.top++
   val frame: LayoutStackFrame
   if (state.top < state.stack.size) {
@@ -1032,6 +1044,8 @@ private fun pushFrame(state: LayoutDfsState, treeIdx: Int, node: Node) {
   }
   frame.treeIdx = treeIdx
   frame.node = node
+  frame.offsetX = offsetX
+  frame.offsetY = offsetY
 }
 
 private fun popFrame(state: LayoutDfsState): LayoutStackFrame {
@@ -1133,11 +1147,10 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
 
           val nodeStyle = node.style
           val styleReady = nodeStyle.isValueInitialized
-          val boxing = if (styleReady) nodeStyle.values.get(StyleKeys.BOX_SIZING) else BoxSizing.BorderBox.value
 
           // Content-sized text snaps outward so it keeps the width it was measured at; other boxes round both edges.
-          val fx = nv.x.orZero()
-          val fy = nv.y.orZero()
+          val fx = nv.x.orZero() + frame.offsetX
+          val fy = nv.y.orZero() + frame.offsetY
           val fw = nv.width.orZero()
           val fh = nv.height.orZero()
           val isText = node.isTextHost
@@ -1189,17 +1202,8 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
             }
           }
 
-          val contentWidth = if (boxing == BoxSizing.BorderBox.value) {
-            nv.width.toInt()
-          } else {
-            nv.contentWidth.toInt()
-          }
-
-          val contentHeight = if (boxing == BoxSizing.BorderBox.value) {
-            nv.height.toInt()
-          } else {
-            nv.contentHeight.toInt()
-          }
+          val contentWidth = nv.contentWidth.toInt()
+          val contentHeight = nv.contentHeight.toInt()
 
           node.overflowWidth = contentWidth
           node.overflowHeight = contentHeight
@@ -1219,12 +1223,20 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
             }
 
             Position.Sticky -> {
-              val (sx, sy) = MasonPositioning.captureSticky(node, view, x, y, layoutWidth, layoutHeight)
+              val (sx, sy) = MasonPositioning.captureSticky(node, view, x, y)
               x = sx; y = sy
             }
 
-            else -> MasonPositioning.clearPositioning(node, view)
+            else -> if (node.isLifted) {
+              node.liftedX = x
+              node.liftedY = y
+              x = view.left
+              y = view.top
+            } else {
+              MasonPositioning.clearPositioning(node, view)
+            }
           }
+          MasonStacking.syncOrder(node, view)
 
           val right = x + layoutWidth
           val bottom = y + layoutHeight
@@ -1307,6 +1319,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
               )
               view.layout(x, y, right, bottom)
             }
+            view.snapAfterLayout()
 
           } else if (view is Input) {
             if (!skipMeasureAndLayout) {
@@ -1381,6 +1394,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)
               )
+              pushOutOfFlow(dfs, tree, tree.childIndices[childStart + i], child, 0f, 0f)
               continue
             }
           }
@@ -1394,6 +1408,8 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
     tree.reading = wasReading
     releaseDfsState()
   }
+  MasonStacking.settle(rootNode)
+  MasonSpace.settle()
 }
 
 // Dimension types 1 (points) and 2 (percent) are definite; 0 is auto, the rest are keywords.

@@ -102,6 +102,14 @@ describe('list-style is inherited', () => {
   });
 });
 
+describe('counter types', () => {
+  it.each(['decimal-leading-zero', 'lower-alpha', 'upper-alpha', 'lower-roman', 'upper-roman', 'lower-greek'])('stores %s', (type) => {
+    const item = new Li();
+    (item.style as any)['css:list-style-type'] = type;
+    expect((item.style as any).listStyleType).toBe(type);
+  });
+});
+
 describe('a <ul> under preflight', () => {
   it('has no marker type, matching the native fallback', () => {
     const preflight = vi.spyOn(View, 'preflight', 'get').mockReturnValue(true);

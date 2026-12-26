@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.nativescript.mason.masonkit.enums.Position
 
 /**
  * `View.rebuildZOrder` only enables custom child drawing order when a child
@@ -52,6 +53,7 @@ class ZOrderInstrumentedTest {
       parent.addView(b)
       parent.addView(c)
       // set after insertion: the parent must be told, not the child itself
+      a.style.position = Position.Relative
       a.style.zIndex = 1
 
       assertTrue(childrenDrawingOrderEnabled(parent))

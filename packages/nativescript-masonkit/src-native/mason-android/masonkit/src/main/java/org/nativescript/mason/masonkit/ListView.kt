@@ -18,6 +18,11 @@ class ListView @JvmOverloads constructor(
   context: Context, attrs: AttributeSet? = null, override: Boolean = false
 ) : FrameLayout(context, attrs), Element, StyleChangeListener {
   override lateinit var node: Node
+
+  override fun getAlpha(): Float = (if (::node.isInitialized) node.fade else null) ?: super.getAlpha()
+
+  override fun setAlpha(alpha: Float) =
+    if (::node.isInitialized) Opacity.set(node, this, alpha) { super.setAlpha(it) } else super.setAlpha(alpha)
 //
 //  override fun generateDefaultLayoutParams(): LayoutParams {
 //    return LayoutParams(
@@ -56,6 +61,9 @@ class ListView @JvmOverloads constructor(
     ViewUtils.repaintIfTextClipped(this, style)
   }
 
+  override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean =
+    drawChildAndOutline(style, canvas, child) { super.drawChild(canvas, child, drawingTime) }
+
   override fun dispatchDraw(canvas: Canvas) {
     // Draw children's outset box shadows at parent level, after this view's own
     // background/border so an opaque parent background can't paint over them.
@@ -63,6 +71,7 @@ class ListView @JvmOverloads constructor(
       ViewUtils.drawChildrenOutsetShadows(this, c)
     }) {
       super.dispatchDraw(it)
+      Outline.flush(style, it)
     }
   }
 

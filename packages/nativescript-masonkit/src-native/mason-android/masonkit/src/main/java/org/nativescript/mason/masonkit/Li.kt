@@ -108,14 +108,11 @@ class Li @JvmOverloads constructor(
         canvas.drawRect(0f, cy - half, markerSize, cy + half, style.paint)
       }
 
-      ListStyleType.Decimal.value -> {
+      else -> {
         if (position > -1) {
-          val text = "${position + 1}."
-          canvas.drawText(text, 0f, baseline.toFloat(), style.paint)
+          canvas.drawText(ListMarkers.text(listType, position + 1), 0f, baseline.toFloat(), style.paint)
         }
       }
-
-      else -> {}
     }
 
     style.paint.style = oldPaintStyle
@@ -255,15 +252,7 @@ class Li @JvmOverloads constructor(
         markerSize
       }
 
-      ListStyleType.Decimal.value -> {
-        if (position > -1) {
-          paint.measureText("${position + 1}.")
-        } else {
-          paint.measureText("0.")
-        }
-      }
-
-      else -> 0f
+      else -> paint.measureText(ListMarkers.text(listStyleType, position + 1))
     }
 
     val gap = paint.textSize * 0.5f
@@ -340,15 +329,7 @@ class Li @JvmOverloads constructor(
         markerSize
       }
 
-      ListStyleType.Decimal.value -> {
-        if (position > -1) {
-          paint.measureText("${position + 1}.")
-        } else {
-          paint.measureText("0.")
-        }
-      }
-
-      else -> 0f
+      else -> paint.measureText(ListMarkers.text(listStyleType, position + 1))
     }
 
     val gap = paint.textSize * 0.5f

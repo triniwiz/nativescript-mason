@@ -612,6 +612,109 @@ export function splitFlexFlow(value: string): LonghandValue[] {
   return [direction[0] ?? unsetValue, wrap[0] ?? unsetValue];
 }
 
+/** Tokens with each `[line names]` group kept whole. */
+function gridTokens(value: string): string[] {
+  const out: string[] = [];
+  let names: string[] | undefined;
+  for (const token of tokenizeCss(value)) {
+    if (names) names.push(token);
+    else if (token.startsWith('[')) names = [token];
+    else out.push(token);
+    if (names && token.endsWith(']')) {
+      out.push(names.join(' '));
+      names = undefined;
+    }
+  }
+  if (names) {
+    throw new Error(`Unterminated "[" in "${value}"`);
+  }
+  return out;
+}
+
+/** The tokens before and after the one `/` a grid shorthand may have. */
+function gridSides(value: string): [string[], string[] | undefined] {
+  const tokens = gridTokens(value);
+  const slash = tokens.indexOf('/');
+  if (slash === -1) {
+    return [tokens, undefined];
+  }
+  const after = tokens.slice(slash + 1);
+  if (slash === 0 || after.length === 0 || after.includes('/')) {
+    throw new Error(`Expected "<rows> / <columns>" in "${value}"`);
+  }
+  return [tokens.slice(0, slash), after];
+}
+
+/** `grid-template`: rows, columns, areas. */
+export function splitGridTemplate(value: string): string[] {
+  const [before, columns] = gridSides(value);
+  if (before.length === 1 && before[0] === 'none' && !columns) {
+    return ['none', 'none', 'none'];
+  }
+  const isArea = (token: string) => token[0] === '"' || token[0] === "'";
+  if (!before.some(isArea)) {
+    if (!columns) {
+      throw new Error(`Expected "<rows> / <columns>" in "${value}"`);
+    }
+    return [before.join(' '), columns.join(' '), 'none'];
+  }
+  const areas: string[] = [];
+  const rows: string[] = [];
+  // `[names] "areas" size [names]`: a row without a size is auto.
+  let sized = true;
+  for (const token of before) {
+    if (isArea(token)) {
+      if (!sized) rows.push('auto');
+      areas.push(token);
+      sized = false;
+    } else if (token.startsWith('[')) {
+      if (!sized) rows.push('auto');
+      sized = true;
+      rows.push(token);
+    } else {
+      if (sized) {
+        throw new Error(`Expected a row's areas before "${token}" in "${value}"`);
+      }
+      rows.push(token);
+      sized = true;
+    }
+  }
+  if (!sized) rows.push('auto');
+  // Two names lists in a row belong to the same line.
+  return [rows.join(' ').replace(/\]\s+\[/g, ' '), columns?.join(' ') ?? 'none', areas.join(' ')];
+}
+
+/** `grid`: rows, columns, areas, auto-flow, auto-rows, auto-columns. */
+export function splitGrid(value: string): string[] {
+  const [before, after] = gridSides(value);
+  const flowIn = (tokens: string[] | undefined) => tokens?.includes('auto-flow') ?? false;
+  if (!flowIn(before) && !flowIn(after)) {
+    return [...splitGridTemplate(value), 'row', 'auto', 'auto'];
+  }
+  if (!after || (flowIn(before) && flowIn(after))) {
+    throw new Error(`Expected "auto-flow" on one side of "/" in "${value}"`);
+  }
+  const rowFlow = flowIn(before);
+  const [flowing, fixed] = rowFlow ? [before, after] : [after, before];
+  const dense = flowing.includes('dense') ? ' dense' : '';
+  const size = flowing.filter((token) => token !== 'auto-flow' && token !== 'dense').join(' ') || 'auto';
+  return rowFlow ? ['none', fixed.join(' '), 'none', `row${dense}`, size, 'auto'] : [fixed.join(' '), 'none', 'none', `column${dense}`, 'auto', size];
+}
+
+const LINE_WIDTH = /^(thin|medium|thick|[+-]?[\d.].*|(calc|min|max|clamp)\(.*)$/i;
+
+/** `outline`: width, style and color in any order. */
+export function splitOutline(value: string): string[] {
+  const parts: (string | undefined)[] = [undefined, undefined, undefined];
+  for (const token of tokenizeCss(value)) {
+    const lower = token.toLowerCase();
+    const at = LINE_WIDTH.test(token) ? 0 : lower === 'auto' || (lower !== 'hidden' && BORDER_STYLES.has(lower)) ? 1 : 2;
+    if (parts[at] !== undefined) throw new Error(`Invalid outline "${value}"`);
+    parts[at] = token;
+  }
+  return [parts[0] ?? 'medium', parts[1] ?? 'none', parts[2] ?? 'currentcolor'];
+}
+
 const FLEX_FACTOR = /^\+?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const FLEX_BASIS_KEYWORD = new Set(['auto', 'content', 'min-content', 'max-content', 'fit-content']);
 

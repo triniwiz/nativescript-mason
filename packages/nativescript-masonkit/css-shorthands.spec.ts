@@ -4,7 +4,7 @@ import { borderTopLeftRadiusProperty, borderTopRightRadiusProperty, borderBottom
 import { PercentLength as CorePercentLength } from '@nativescript/core/ui/styling/length-shared';
 import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { coreHost, masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
-import { toCamelCase, borderRadiusCorners, composeBorderRadius, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitMargin, splitOverflow, splitPadding, tokenizeCss, splitPlace, splitMarginPair, splitPaddingPair, splitSize, splitListStyle } from './css-shorthands';
+import { toCamelCase, borderRadiusCorners, composeBorderRadius, splitBackground, splitMask, splitMaskBorder, splitWebkitMask, webkitMaskBox, webkitMaskComposite, splitBorderColor, splitBorderRadius, splitBorderWidth, splitFlex, splitFlexFlow, splitGap, splitGrid, splitGridTemplate, splitMargin, splitOutline, splitOverflow, splitPadding, tokenizeCss, splitPlace, splitMarginPair, splitPaddingPair, splitSize, splitListStyle } from './css-shorthands';
 import { backgroundAttachmentProperty, backgroundClipProperty, backgroundOriginProperty, backgroundImageProperty, backgroundPositionProperty, backgroundRepeatProperty, backgroundSizeProperty, masonShorthands, placeShorthands, shorthandConverter } from './properties';
 
 function entry(cssName: string) {
@@ -164,7 +164,7 @@ describe('margin, padding, border-width and border-color', () => {
     const mason = setNativeSpies(margins);
     applyAsCore91Stylesheet(masonHost(mason.members).style, 'margin', '10% 2rem');
     expect(mason.spies['margin-top']).toHaveBeenLastCalledWith({ value: 0.1, unit: '%', css: '10%' });
-    expect(mason.spies['margin-right']).toHaveBeenLastCalledWith({ value: 2, unit: 'dip', css: '2rem' });
+    expect(mason.spies['margin-right']).toHaveBeenLastCalledWith({ value: 32, unit: 'dip', css: '2rem' });
 
     const core = setNativeSpies(margins);
     applyAsCore91Stylesheet(coreHost(core.members).style, 'margin', '10% 20');
@@ -177,7 +177,7 @@ describe('margin, padding, border-width and border-color', () => {
     const { style } = masonHost();
     applyAsCore91Stylesheet(style, 'margin', '10% 2rem');
     expect(CorePercentLength.toDevicePixels((style as any).marginTop, 0, 400)).toBe(40);
-    expect(CorePercentLength.toDevicePixels((style as any).marginLeft, 0, 400)).toBe(2);
+    expect(CorePercentLength.toDevicePixels((style as any).marginLeft, 0, 400)).toBe(32);
   });
 
   it("padding reaches a Mason view carrying the CSS text, through core's valueChanged", () => {
@@ -188,7 +188,7 @@ describe('margin, padding, border-width and border-color', () => {
     expect(mason.spies['padding-top'].mock.lastCall?.[0].css).toBe('5%');
     expect(mason.spies['padding-left'].mock.lastCall?.[0].css).toBe('2rem');
     expect(view.effectivePaddingTop).toBe(10);
-    expect(view.effectivePaddingLeft).toBe(4);
+    expect(view.effectivePaddingLeft).toBe(64);
   });
 
   it("padding reaches a core view parsed, with core's effective padding", () => {
@@ -421,6 +421,30 @@ describe('MasonKit-owned shorthands', () => {
     expect(splitFlexFlow(value)).toEqual(parts);
   });
 
+  it.each([
+    ['none', ['none', 'none', 'none']],
+    ['100px 1fr / repeat(2, minmax(0, 1fr))', ['100px 1fr', 'repeat(2, minmax(0, 1fr))', 'none']],
+    ['"a a" 40px "b c" / 1fr 2fr', ['40px auto', '1fr 2fr', '"a a" "b c"']],
+    ['[top] "a" 1fr [mid end] [start] "b" auto [bottom] / auto', ['[top] 1fr [mid end start] auto [bottom]', 'auto', '"a" "b"']],
+    ['"a" [x] "b"', ['auto [x] auto', 'none', '"a" "b"']],
+    ['subgrid [a] repeat(auto-fill, [b c]) / subgrid', ['subgrid [a] repeat(auto-fill, [b c])', 'subgrid', 'none']],
+  ])('grid-template: %s', (value, parts) => {
+    expect(splitGridTemplate(value)).toEqual(parts);
+  });
+
+  it.each([
+    ['100px / auto', ['100px', 'auto', 'none', 'row', 'auto', 'auto']],
+    ['auto-flow dense 40px / 1fr 1fr', ['none', '1fr 1fr', 'none', 'row dense', '40px', 'auto']],
+    ['repeat(3, 80px) / auto-flow', ['repeat(3, 80px)', 'none', 'none', 'column', 'auto', 'auto']],
+    ['none', ['none', 'none', 'none', 'row', 'auto', 'auto']],
+  ])('grid: %s', (value, parts) => {
+    expect(splitGrid(value)).toEqual(parts);
+  });
+
+  it.each(['100px', '/ 1fr', '1fr /', 'auto-flow', 'auto-flow / auto-flow', '10px "a" / 1fr', '[a 10px / 1fr'])('grid rejects "%s"', (value) => {
+    expect(() => splitGrid(value)).toThrow();
+  });
+
   it.each(['row column', 'wrap nowrap', 'diagonal', 'row wrap column'])('flex-flow rejects "%s"', (value) => {
     expect(() => splitFlexFlow(value)).toThrow();
   });
@@ -443,6 +467,20 @@ describe('MasonKit-owned shorthands', () => {
 
   it.each(['1 2 3 4', '10px 20px', 'grow', '-1', '1 10px 2', '1 auto auto'])('flex rejects "%s"', (value) => {
     expect(() => splitFlex(value)).toThrow();
+  });
+
+  it.each([
+    ['none', ['medium', 'none', 'currentcolor']],
+    ['2px solid #3b82f6', ['2px', 'solid', '#3b82f6']],
+    ['rgb(1, 2, 3) auto thick', ['thick', 'auto', 'rgb(1, 2, 3)']],
+    ['0', ['0', 'none', 'currentcolor']],
+    ['calc(1px + 0.1em) dotted', ['calc(1px + 0.1em)', 'dotted', 'currentcolor']],
+  ])('outline: %s', (value, parts) => {
+    expect(splitOutline(value)).toEqual(parts);
+  });
+
+  it.each(['1px 2px', 'solid dashed', 'red blue'])('outline rejects "%s"', (value) => {
+    expect(() => splitOutline(value)).toThrow();
   });
 
   it('flex with only a basis sets the basis on a Mason view', () => {

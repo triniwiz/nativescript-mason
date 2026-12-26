@@ -31,6 +31,9 @@ namespace winrt::NativeScript::Mason::implementation
         void Cols(int32_t value);
         int32_t MaxLength() const;
         void MaxLength(int32_t value);
+        bool ReadOnly() const { return m_box.IsReadOnly(); }
+        void ReadOnly(bool value) { m_box.IsReadOnly(value); }
+        void Enable(bool value) { m_box.IsEnabled(value); }
 
         int64_t AddEventListener(hstring const& type, winrt::NativeScript::Mason::EventListener const& listener);
         bool RemoveEventListener(hstring const& type, int64_t id);
@@ -40,13 +43,12 @@ namespace winrt::NativeScript::Mason::implementation
 
     private:
         void SyncTextStyle(bool force);
-        void SyncSize();
 
         winrt::NativeScript::Mason::Node m_node{ nullptr };
         mason_visual::AppliedState m_visual;
         winrt::xaml::Controls::TextBox m_box{ nullptr };
-        int32_t m_rows{ 0 };
-        int32_t m_cols{ 0 };
+        int32_t m_rows{ 2 };
+        int32_t m_cols{ 20 };
         hstring m_fontFamily;
         std::optional<uint32_t> m_placeholderColor;
         std::shared_ptr<mason_form::Events> m_events;

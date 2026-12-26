@@ -1,12 +1,18 @@
-import { booleanConverter, CoercibleProperty, CssProperty, Property, Style } from '@nativescript/core';
+import { booleanConverter, CoercibleProperty, CssProperty, Property, PseudoClassHandler, Style } from '@nativescript/core';
 import { ViewBase } from '../common';
 import { InputType } from '..';
-import { native_ } from '../symbols';
+import { uaText_, native_ } from '../symbols';
+import { applyAria } from '../aria';
+import { CONTROL_STATES, controlLoaded, controlUnloaded, defineAttribute, defineControl, flag, formOf, labelText, syncStates, watchStates, wireControl } from '../forms';
+import type { ValidityState } from '../form-validity';
 
 export const defaultValueProperty = Symbol('input:default:value');
 export const getValueProperty = Symbol('input:get:value');
 export const setValueProperty = Symbol('input:set:value');
 const defaultValueState = Symbol('input:default:state');
+const initialValue = Symbol('input:initial:value');
+const initialChecked = Symbol('input:initial:checked');
+const wasLoaded = Symbol('input:loaded');
 export const pendingValue = Symbol('input:pending:value');
 export const getCheckedProperty = Symbol('input:get:checked');
 export const setCheckedProperty = Symbol('input:set:checked');
@@ -39,29 +45,47 @@ function asTextChange(event: any, owner: InputBase) {
 }
 
 export class InputBase extends ViewBase {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   _defaultTabIndex(): number {
     return 0;
   }
 
   declare type: InputType;
+  declare disabled: boolean;
+  declare readOnly: boolean;
+  declare required: boolean;
+  declare autofocus: boolean;
+  declare minLength: number;
+  declare maxLength: number;
+  declare form: any;
+  declare readonly willValidate: boolean;
+  declare readonly validity: ValidityState;
+  declare readonly validationMessage: string;
+  declare setCustomValidity: (message: string) => void;
+  declare checkValidity: () => boolean;
+  declare reportValidity: () => boolean;
   [pendingValue]: any = null;
   /** The `input` listener standing in for each `textChange` listener. */
   private _textChangeListeners: Map<any, (event: any) => void> | undefined;
 
   /** `textChange`, core's TextField event, fires with every `input`, carrying its `value`. */
-  public addEventListener(arg: string, callback: any, thisArg?: any) {
+  public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
     if (arg !== 'textChange' || typeof callback !== 'function') {
-      super.addEventListener(arg, callback, thisArg);
+      super.addEventListener(arg, callback, thisArg, once);
       return;
     }
     const listeners = (this._textChangeListeners ??= new Map());
     if (listeners.has(callback)) return;
     const owner = this;
     const listener = function (this: unknown, event: any) {
+      if (once) listeners.delete(callback);
       callback.call(this, asTextChange(event, owner));
     };
     listeners.set(callback, listener);
-    super.addEventListener('input', listener, thisArg);
+    super.addEventListener('input', listener, thisArg, once);
   }
 
   public removeEventListener(arg: string, callback?: any, thisArg?: any) {
@@ -105,6 +129,8 @@ export class InputBase extends ViewBase {
   // As on the web, value is always a string, and null clears it.
   set value(value: string) {
     const text = value == null ? '' : String(value);
+    // What markup gives the control is what a form reset puts back.
+    if (!this[wasLoaded]) this[initialValue] = text;
     if (!this[native_]) {
       this[pendingValue] = text;
       return;
@@ -116,10 +142,13 @@ export class InputBase extends ViewBase {
       return;
     }
     this[setValueProperty](text);
+    syncStates(this);
   }
 
   // `any`: core types setNative keys as plain `symbol`, so ViewBase has a symbol index signature without `string`.
   [defaultValueState]: any = null;
+  [initialValue]: any = null;
+  [wasLoaded]: any = false;
 
   /**
    * As on the web: the initial value. It sets `value` while the field still
@@ -127,7 +156,7 @@ export class InputBase extends ViewBase {
    * changes it.
    */
   get defaultValue(): string {
-    return this[defaultValueState] ?? '';
+    return this[defaultValueState] ?? this[initialValue] ?? '';
   }
 
   set defaultValue(value: string) {
@@ -142,12 +171,83 @@ export class InputBase extends ViewBase {
 
   initNativeView() {
     super.initNativeView();
+    // The limits first: they decide which values a range takes.
+    for (const name in NATIVE_ATTRIBUTES) if (!UNSET.has(this[name])) this._attributeChanged(name);
     if (this[pendingValue] !== null) {
       this[setValueProperty](this[pendingValue]);
       this[pendingValue] = null;
     }
   }
+
+  /** Hands an attribute the native control reads to it. */
+  _attributeChanged(name: string) {
+    const native = this[native_] as any;
+    const setter = NATIVE_ATTRIBUTES[name];
+    if (!native || !setter) return;
+    if (setter === 'Bounds') {
+      const { min, max, step } = this as any;
+      if (__ANDROID__) native.setBounds(min, max, step);
+      else if (__APPLE__) native.setBoundsMaxStep(min, max, step);
+      else native.SetBounds?.(min, max, step);
+    } else if (__ANDROID__) native[`set${setter}`](this[name]);
+    else if (__APPLE__) native[name] = this[name];
+    else native[setter] = this[name];
+  }
+
+  onLoaded() {
+    super.onLoaded();
+    controlLoaded(this);
+    if (!this[wasLoaded] && this.autofocus) setTimeout(() => this.isLoaded && this.focus(), 0);
+    this[wasLoaded] = true;
+  }
+
+  onUnloaded() {
+    controlUnloaded(this);
+    super.onUnloaded();
+  }
+
+  /** What a form reset does to the control. */
+  _resetValue() {
+    this.value = this.defaultValue;
+  }
+
+  _ariaDefault(attribute: string): string | undefined {
+    return attribute === 'aria-label' ? labelText(this) || undefined : undefined;
+  }
+
+  _labelsChanged() {
+    this._hasAriaDefaults = true;
+    applyAria(this, 'aria-label');
+  }
+
+  @PseudoClassHandler(...CONTROL_STATES)
+  _stateHandler(subscribe: boolean) {
+    watchStates(this, subscribe);
+  }
 }
+Object.defineProperty(InputBase.prototype, uaText_, { value: true });
+
+/** The attributes the native control reads, with the name of what sets each. */
+const NATIVE_ATTRIBUTES: Record<string, string> = {
+  readOnly: 'ReadOnly',
+  maxLength: 'MaxLength',
+  min: 'Bounds',
+  max: 'Bounds',
+  step: 'Bounds',
+};
+
+const UNSET = new Set<unknown>([undefined, '', false, -1]);
+
+const toLength = (value: any) => (value === '' || !(Number(value) >= 0) ? -1 : Math.trunc(Number(value)));
+
+defineControl(InputBase, 'input');
+defineAttribute(InputBase, 'readOnly', false, flag);
+defineAttribute(InputBase, 'required', false, flag);
+defineAttribute(InputBase, 'autofocus', false, flag);
+// React's spelling.
+Object.defineProperty(InputBase.prototype, 'autoFocus', Object.getOwnPropertyDescriptor(InputBase.prototype, 'autofocus'));
+defineAttribute(InputBase, 'minLength', -1, toLength);
+defineAttribute(InputBase, 'maxLength', -1, toLength);
 
 const inputValueDescriptor = Object.getOwnPropertyDescriptor(InputBase.prototype, 'value')!;
 
@@ -168,10 +268,25 @@ function radioGroup(name: string): Set<InputElementBase> {
   return group;
 }
 
+/** Types a click acts on by itself: it toggles them or opens their picker. */
+const CLICKED = new Set<string>(['checkbox', 'radio', 'file', 'color']);
+/** Types a form reset leaves alone. */
+const KEEPS_VALUE = new Set<string>(['hidden', 'button', 'submit', 'reset']);
+
+function activateNative(control: any) {
+  const native = control[native_];
+  if (__WINDOWS__ || __LINUX__) native?.ActivateControl?.();
+  else native?.activateControl?.();
+}
+
 /** HTMLInputElement's state beyond `value`; `<textarea>` has none of it. */
 export class InputElementBase extends InputBase {
   /** A radio's group: checking it unchecks the other loaded radios with this name. */
   declare name: string;
+  declare min: string;
+  declare max: string;
+  declare step: string;
+  declare pattern: string;
   //@ts-ignore
   [pendingChecked]: boolean | null = null;
   [checkedState]: boolean = false;
@@ -193,13 +308,51 @@ export class InputElementBase extends InputBase {
   }
 
   set checked(checked: boolean) {
-    const value = !!checked;
+    const value = flag(checked);
+    if (!this[wasLoaded]) this[initialChecked] = value;
     if (!this[native_]) {
       this[pendingChecked] = value;
     } else {
       this[setCheckedProperty](value);
     }
     this[syncCheckedPseudoClass]();
+    syncStates(this);
+  }
+
+  [initialChecked]: any = false;
+
+  /** The checked state a form reset puts back; it sets `checked` until the user or code changes it. */
+  get defaultChecked(): boolean {
+    return this[initialChecked];
+  }
+
+  set defaultChecked(value: boolean) {
+    const untouched = this.checked === this[initialChecked];
+    this[initialChecked] = flag(value);
+    if (untouched) this.checked = this[initialChecked];
+  }
+
+  _resetValue() {
+    if (isCheckable(this.type)) this.checked = this[initialChecked];
+    else if (!KEEPS_VALUE.has(this.type)) super._resetValue();
+  }
+
+  /** Opens the control's picker: `file`, `color`, `date` and `<select>` have one. */
+  showPicker() {
+    if (!this.isEnabled || (this.readOnly && !CLICKED.has(this.type))) return;
+    activateNative(this);
+  }
+
+  _clickAction() {
+    if (CLICKED.has(this.type)) activateNative(this);
+  }
+
+  /** Whether any radio of the group is checked. */
+  _groupChecked(): boolean {
+    if (this.checked || !this.name) return this.checked;
+    const form = formOf(this);
+    for (const other of radioGroup(this.name)) if (other.type === 'radio' && other.checked && formOf(other) === form) return true;
+    return false;
   }
 
   /**
@@ -218,11 +371,12 @@ export class InputElementBase extends InputBase {
     }
   }
 
-  /** Unchecks the other radios with this name, without firing `change` on them. */
+  /** Unchecks the other radios with this name in the same form, without firing `change` on them. */
   _uncheckOtherRadios() {
     if (!this.name) return;
+    const form = formOf(this);
     for (const other of radioGroup(this.name)) {
-      if (other !== this && other.type === 'radio' && other.checked) other.checked = false;
+      if (other !== this && other.type === 'radio' && other.checked && formOf(other) === form) other.checked = false;
     }
   }
 
@@ -260,12 +414,17 @@ export class InputElementBase extends InputBase {
   }
 }
 
+for (const name of ['min', 'max', 'step', 'pattern']) defineAttribute(InputElementBase, name, '', String);
+defineAttribute(InputElementBase, 'formNoValidate', false, flag);
+
 export const typeProperty = new Property<InputBase, InputType>({
   name: 'type',
   defaultValue: 'text',
   // `:checked` only matches a checkbox or radio.
   valueChanged(target) {
     (target as InputElementBase)[syncCheckedPseudoClass]?.();
+    if (target.isLoaded) wireControl(target);
+    syncStates(target);
   },
 });
 

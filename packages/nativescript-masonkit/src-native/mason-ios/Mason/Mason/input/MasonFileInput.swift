@@ -114,11 +114,11 @@ class MasonFileInput: MasonViewBase, UIDocumentPickerDelegate, UIImagePickerCont
       return
     }
     
-    guard let pick = onPickFile else {
-      pickFile()
-      return
-    }
-    pick()
+    open()
+  }
+
+  func open() {
+    if let pick = onPickFile { pick() } else { pickFile() }
   }
   
   func configure(attributes: [NSAttributedString.Key: Any]) {

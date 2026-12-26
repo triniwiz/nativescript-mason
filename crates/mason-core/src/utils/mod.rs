@@ -373,7 +373,7 @@ pub const fn boxing_size_to_enum(value: BoxSizing) -> i8 {
 
 pub const fn display_mode_from_enum(value: i8) -> Option<DisplayMode> {
     match value {
-        0 => Some(DisplayMode::None),
+        0 | crate::style::utils::DISPLAY_MODE_CONTENTS => Some(DisplayMode::None),
         1 => Some(DisplayMode::Inline),
         2 => Some(DisplayMode::Box),
         3 => Some(DisplayMode::ListItem),

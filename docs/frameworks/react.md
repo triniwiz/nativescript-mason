@@ -39,7 +39,7 @@ startReactApp({ Application, root: App });
 
 ## Build setup
 
-`@nativescript/webpack`'s TypeScript rule only matches `.ts`. Point `ts-loader` at `.tsx` too, and set `"jsx": "react-jsx"` in `tsconfig.json`:
+`@nativescript/webpack`'s TypeScript rule only matches `.ts`. Point `ts-loader` at `.tsx` too, and set `"jsx": "react-jsx"` in `tsconfig.json` (see [TypeScript](#typescript) for the types):
 
 ```js
 // webpack.config.js
@@ -96,38 +96,46 @@ export function App() {
 
 - Tags are the lowercase keys you registered: `<div>`, `<span>`, `<scroll>`, `<view>`, `<input>`.
 - `className` takes CSS classes; `style` takes an object with camelCase properties.
-- Event props add a listener on the element itself (no delegation): `onClick` and `onTap` both listen for `tap`, and any other `on<Event>` listens for the lowercased name (`onLoaded` for `loaded`). On MasonKit elements `tap` and `click` are the same native event.
+- Event props add a listener on the element itself. `onClick` and `onTap` are the same event, and every DOM event MasonKit raises has its React name: `onPointerDown`, `onKeyDown`, `onFocusIn`, `onScrollEnd`, `onTransitionEnd`. Any other `on<Event>` listens for a NativeScript event: `onLoaded` for `loaded`, `onLayoutChanged` for `layoutChanged`.
+- `onChange` on an `<input>`, `<textarea>` or `<select>` runs with every edit, as in React on the web, and `event.value` is the new value. `onSubmit` on a `<form>` runs when the form is submitted.
 
 ## TypeScript
 
-MasonKit does not ship JSX typings. This repository generates them from the element registry with `npm run gen:jsx-types`, into `apps/demo-react/src/jsx.d.ts`. Copy that file into your app's `src/` so every MasonKit tag typechecks. It declares each tag loosely as `any`, both globally and for React's JSX namespace:
+MasonKit ships typings for JSX. Point `jsxImportSource` at them:
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@triniwiz/nativescript-masonkit/react"
+  }
+}
+```
+
+Every MasonKit tag then has its own props, events and `ref` type, `style` knows the CSS properties MasonKit supports, and event handlers receive MasonKit's events rather than the browser's. NativeScript's own tags (`<gridlayout>`, `<page>`) keep the types `@nativescript-community/react` gives them from version 19.1.
+
+At run time the entry only passes on React's `jsx-runtime`. The types can also be imported:
+
+```tsx
+import type { Div } from '@triniwiz/nativescript-masonkit';
+import type { MasonProps, MasonStyle } from '@triniwiz/nativescript-masonkit/react/jsx';
+
+const card: MasonStyle = { display: 'grid', gap: 12, padding: '8px 12px' };
+
+export function Card(props: MasonProps<Div>) {
+  return <div style={card} {...props} />;
+}
+```
+
+To type a tag of your own, add it to MasonKit's list:
 
 ```ts
-// src/jsx.d.ts (generated, excerpt)
-declare global {
-  namespace JSX {
-    interface IntrinsicElements {
-      a: any;
-      div: any;
-      scroll: any;
-      span: any;
-      view: any;
-      // ...one entry per registered tag
-    }
+declare module '@triniwiz/nativescript-masonkit/react/jsx' {
+  interface MasonIntrinsicElements {
+    chart: MasonProps<Chart>;
   }
 }
-
-declare module 'react' {
-  namespace JSX {
-    interface IntrinsicElements {
-      a: any;
-      div: any;
-      // ...same list
-    }
-  }
-}
-
-export {};
 ```
 
 ## Preflight

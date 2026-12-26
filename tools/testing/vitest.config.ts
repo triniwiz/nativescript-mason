@@ -77,7 +77,7 @@ export default defineConfig({
         test: {
           name: 'masonkit',
           include: ['packages/**/*.spec.ts', 'tools/testing/**/*.spec.ts'],
-          exclude: ['**/node_modules/**', 'packages/**/*.windows.spec.ts', 'packages/**/*.android.spec.ts', 'packages/**/style-native-sync.spec.ts', 'packages/**/removal-layout.ios.spec.ts'],
+          exclude: ['**/node_modules/**', 'packages/**/*.windows.spec.ts', 'packages/**/*.android.spec.ts', 'packages/**/style-native-sync.spec.ts', 'packages/**/removal-layout.ios.spec.ts', 'packages/**/focus.ios.spec.ts', 'packages/**/text-scale.ios.spec.ts'],
         },
       },
       {
@@ -88,7 +88,7 @@ export default defineConfig({
       {
         extends: true,
         define: { __APPLE__: 'true' },
-        test: { name: 'apple-sync', include: ['packages/**/style-native-sync.spec.ts', 'packages/**/removal-layout.ios.spec.ts'] },
+        test: { name: 'apple-sync', include: ['packages/**/style-native-sync.spec.ts', 'packages/**/removal-layout.ios.spec.ts', 'packages/**/focus.ios.spec.ts', 'packages/**/text-scale.ios.spec.ts'] },
       },
       {
         extends: true,

@@ -40,9 +40,39 @@ private func getLengthPercentage(_ value: Float,_ type: Int) -> MasonLengthPerce
 
 public struct StyleKeys {
   // <style-keys:offsets> generated from tools/scripts/style-keys/style-keys.schema, run `npm run gen:style-keys`
-  public static let STYLE_BUFFER_SIZE = 832
+  public static let STYLE_BUFFER_SIZE = 920
 
   public static let CALC_TYPE: Int8 = 10 // calc() mixing % with a length: VALUE is the percent (a fraction), *_CALC_LENGTH the length
+  public static let DISPLAY_MODE_CONTENTS: Int8 = 4 // display: contents
+  public static let TABLE_PART_TABLE: Int8 = 1
+  public static let TABLE_PART_HEADER_GROUP: Int8 = 2
+  public static let TABLE_PART_ROW_GROUP: Int8 = 3
+  public static let TABLE_PART_FOOTER_GROUP: Int8 = 4
+  public static let TABLE_PART_ROW: Int8 = 5
+  public static let TABLE_PART_CELL: Int8 = 6
+  public static let TABLE_PART_CAPTION: Int8 = 7
+  public static let TABLE_PART_COLUMN: Int8 = 8
+  public static let TABLE_PART_COLUMN_GROUP: Int8 = 9
+  public static let TABLE_COLLAPSE: Int8 = 1 // border-collapse: collapse
+  public static let TABLE_CAPTION_BOTTOM: Int8 = 2 // caption-side: bottom
+  public static let TABLE_FIXED: Int8 = 4 // table-layout: fixed
+  public static let TABLE_CELLS_MIDDLE: Int8 = 8 // cells without a vertical-align are centred, as in an HTML table
+  public static let OUTLINE_STYLE_AUTO: Int8 = 1
+  public static let OUTLINE_STYLE_NONE: Int8 = 10 // written by the author; 0 is unset and keeps the focus ring
+  public static let SCROLL_SNAP_X: Int8 = 1
+  public static let SCROLL_SNAP_Y: Int8 = 2
+  public static let SCROLL_SNAP_BOTH: Int8 = 3
+  public static let SCROLL_SNAP_BLOCK: Int8 = 4
+  public static let SCROLL_SNAP_INLINE: Int8 = 5
+  public static let SCROLL_SNAP_MANDATORY: Int8 = 16
+  public static let STACKING_Z_INDEX: Int8 = 1 // a z-index other than auto
+  public static let STACKING_ISOLATE: Int8 = 2 // isolation: isolate
+  public static let CONTAIN_INLINE_SIZE: Int8 = 1 // its content doesn't set its width
+  public static let CONTAIN_BLOCK_SIZE: Int8 = 2 // nor its height
+  public static let SPACE_PRESERVE: Int8 = 1 // transform-style: preserve-3d
+  public static let SPACE_HIDDEN_BACK: Int8 = 2 // backface-visibility: hidden
+  public static let SPACE_ORIGIN: Int8 = 4 // perspective-origin is set
+  public static let SPACE_TRANSFORMED: Int8 = 8 // has a transform, set by the platform
 
   public static let DISPLAY = 0
   public static let POSITION = 1
@@ -137,7 +167,7 @@ public struct StyleKeys {
   public static let ALIGN = 175
   public static let BOX_SIZING = 176
   public static let OVERFLOW = 177
-  public static let ITEM_IS_TABLE = 178
+  public static let TABLE_PART = 178 // TABLE_PART_*, with a display of block
   public static let ITEM_IS_REPLACED = 179
   public static let DISPLAY_MODE = 180
   public static let FORCE_INLINE = 181
@@ -189,7 +219,8 @@ public struct StyleKeys {
   public static let FONT_METRICS_CAP_HEIGHT_OFFSET = 293 // f32 (293-296)
   public static let VERTICAL_ALIGN_OFFSET_OFFSET = 297 // f32 (297-300)
   public static let VERTICAL_ALIGN_IS_PERCENT_OFFSET = 301
-  public static let VERTICAL_ALIGN_ENUM_OFFSET = 302 // f32 (302-305)
+  public static let VERTICAL_ALIGN_ENUM_OFFSET = 302
+  public static let VERTICAL_ALIGN_SET = 303 // written by the author
   public static let FIRST_BASELINE_OFFSET = 306 // f32 (306-309)
   public static let Z_INDEX = 310 // i32 (310-313)
   public static let ITEM_IS_LIST = 314
@@ -252,7 +283,9 @@ public struct StyleKeys {
 
   public static let GRID_LANES_DIRECTION = 414 // 0 normal, 1 row, 2 column
   public static let FIT_TOLERANCE_TYPE = 415 // 0 normal (1em), 1 length, 2 percent, 3 infinite
-  // 416-418 free.
+  public static let STACKING = 416 // STACKING_* bits
+  public static let CONTAIN = 417 // CONTAIN_* bits
+  public static let MIX_BLEND_MODE = 418 // index into the CSS blend mode list
   public static let FONT_VARIANT_NUMERIC = 419 // bitmask
   public static let FONT_VARIANT_NUMERIC_STATE = 420
 
@@ -371,6 +404,35 @@ public struct StyleKeys {
   public static let GAP_ROW_CALC_LENGTH = 820 // f32 (820-823)
   public static let GAP_COLUMN_CALC_LENGTH = 824 // f32 (824-827)
   public static let FIT_TOLERANCE_VALUE = 828 // f32 (828-831)
+  public static let ORDER = 832 // i32 (832-835)
+  public static let OUTLINE_WIDTH = 836 // f32 (836-839)
+  public static let OUTLINE_COLOR = 840 // u32 (840-843), the unset color follows the text
+  public static let OUTLINE_OFFSET = 844 // f32 (844-847)
+  public static let OUTLINE_STYLE = 848 // as BORDER_*_STYLE and OUTLINE_STYLE_*
+  public static let SCROLL_SNAP_TYPE = 849 // SCROLL_SNAP_* axis codes, | SCROLL_SNAP_MANDATORY
+  public static let SCROLL_SNAP_ALIGN = 850 // block in bits 0-1, inline in 2-3 (0 none, 1 start, 2 center, 3 end), 0x10 scroll-snap-stop: always
+  public static let SCROLL_PADDING_PERCENT = 851 // bit per side (top, right, bottom, left): its value is a fraction
+  public static let SCROLL_PADDING_TOP = 852 // f32 (852-855)
+  public static let SCROLL_PADDING_RIGHT = 856 // f32 (856-859)
+  public static let SCROLL_PADDING_BOTTOM = 860 // f32 (860-863)
+  public static let SCROLL_PADDING_LEFT = 864 // f32 (864-867)
+  public static let SCROLL_MARGIN_TOP = 868 // f32 (868-871)
+  public static let SCROLL_MARGIN_RIGHT = 872 // f32 (872-875)
+  public static let SCROLL_MARGIN_BOTTOM = 876 // f32 (876-879)
+  public static let SCROLL_MARGIN_LEFT = 880 // f32 (880-883)
+  public static let TABLE_FLAGS = 884 // TABLE_* bits
+  public static let COL_SPAN = 885 // 0 is 1
+  public static let ROW_SPAN = 886 // 0 is 1, 255 to the end of the row group
+  public static let BORDER_SPACING_X = 887 // f32 (887-890)
+  public static let BORDER_SPACING_Y = 891 // f32 (891-894)
+
+  public static let SPACE_3D = 895 // SPACE_* bits
+  public static let PERSPECTIVE = 896 // f32 (896-899), 0 none
+  public static let PERSPECTIVE_ORIGIN_X_TYPE = 900 // as TRANSFORM_ORIGIN, when SPACE_ORIGIN is set
+  public static let PERSPECTIVE_ORIGIN_Y_TYPE = 901
+  public static let PERSPECTIVE_ORIGIN_X_VALUE = 902 // f32 (902-905)
+  public static let PERSPECTIVE_ORIGIN_Y_VALUE = 906 // f32 (906-909)
+  public static let TRANSFORM_ORIGIN_Z = 910 // f32 (910-913)
   // </style-keys:offsets>
   public static let TRANSFORM_OP_SIZE = 12
   public static let MAX_INLINE_TRANSFORM_OPS = 6
@@ -459,7 +521,7 @@ public struct StateKeys: Equatable {
   public static let align = StateKeys(29)
   public static let boxSizing = StateKeys(30)
   public static let overflow = StateKeys(31)
-  public static let itemIsTable = StateKeys(32)
+  public static let tablePart = StateKeys(32)
   public static let itemIsReplaced = StateKeys(33)
   public static let displayMode = StateKeys(34)
   public static let forceInline = StateKeys(35)
@@ -515,6 +577,10 @@ public struct StateKeys: Equatable {
   public static let visibility = StateKeys(85)
   public static let gridLanesDirection = StateKeys(86)
   public static let fitTolerance = StateKeys(87)
+  public static let order = StateKeys(88)
+  public static let outline = StateKeys(89)
+  public static let scrollSnap = StateKeys(90)
+  public static let space3d = StateKeys(91)
   // </style-keys:state>
 
   /// Union of all text-relevant keys that may differ in a pseudo buffer.
@@ -571,7 +637,8 @@ protocol StyleChangeListener: AnyObject {
 internal struct StyleState {
   static let INHERIT: UInt8 = 0
   static let SET: UInt8 = 1
-  static let INITIAL: UInt8 = 2
+  /// A value the element's surroundings gave it, not its own CSS.
+  static let INHERITED: UInt8 = 2
 }
 
 
@@ -663,7 +730,7 @@ public class MasonStyle: NSObject {
 
     // `font.uiFont` is built at a fixed size; size it to the actual fontSize so
     // metrics feed the correct line-box height (else font-size doesn't relayout).
-    let size = CGFloat(resolvedFontSize)
+    let size = CGFloat(textSize)
     let font = size > 0 ? baseFont.withSize(size) : baseFont
 
     let scale = NSCMason.scale
@@ -1003,10 +1070,16 @@ public class MasonStyle: NSObject {
     }
     if changed.contains(StateKeys.display.union(.displayMode).union(.position).union(.float).union(.visibility)) {
       node.onFlowTypeChanged()
+      (node.view as? MasonUIView)?.invalidateDrawFlags()
+    }
+    // These decide whether an inline element is a box of its own and the room it takes.
+    if changed.contains(MasonStyle.inlineBoxStates), !node.isAnonymous, let host = node.layoutParent?.textHost {
+      host.engine.invalidateInlineSegments()
     }
   }
-  
-  
+
+  private static let inlineBoxStates = StateKeys.margin.union(.padding).union(.border).union(.size)
+
   private struct InvalidationState {
       let rawValue: UInt64
      
@@ -1040,7 +1113,7 @@ public class MasonStyle: NSObject {
     .backgroundColor, .decorationColor, .decorationLine, .decorationStyle,
     .letterSpacing, .lineHeight, .textAlign, .textJustify,
     .verticalAlign, .textShadow, .fontVariantNumeric,
-    .hyphens, .wordSpacing, .writingMode, .textOrientation, .textCombineUpright, .textSpacingTrim, .unicodeBidi, .fontStretch,
+    .hyphens, .wordSpacing, .direction, .writingMode, .textOrientation, .textCombineUpright, .textSpacingTrim, .unicodeBidi, .fontStretch,
     .decorationThinkness, .listStylePosition, .listStyleType,
     .textIndent, .lineClamp
   ].reduce(StateKeys.none) { $0.union($1) }
@@ -1086,13 +1159,24 @@ public class MasonStyle: NSObject {
       setUInt8(StyleKeys.TRANSFORM_COUNT, 0)
       setUInt8(StyleKeys.TRANSFORM_FLAGS, 0)
     }
+    // Such a box holds the absolutely positioned ones in it.
+    let bit = UInt8(StyleKeys.SPACE_TRANSFORMED)
+    let bits = getUInt8(StyleKeys.SPACE_3D) & ~bit
+    let isTransformed = getUInt8(StyleKeys.TRANSFORM_COUNT) != 0 || getUInt8(StyleKeys.TRANSFORM_FLAGS) & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX != 0
+    setUInt8(StyleKeys.SPACE_3D, isTransformed ? bits | bit : bits)
   }
+
+  // A transform is applied a turn late, unless another came since.
+  private var transformChange = 0
 
   internal func applyTransformFromBuffer() {
     guard let view = node.view else { return }
+    transformChange &+= 1
+    MasonStacking.syncOrder(node, view)
     let count = Int(getUInt8(StyleKeys.TRANSFORM_COUNT))
     let flags = getUInt8(StyleKeys.TRANSFORM_FLAGS)
 
+    if MasonSpace.transformChanged(node) { return }
     let turn = node.inlineTurn
     if count == 0 && (flags & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX) == 0 {
       if turn != 0 {
@@ -1115,35 +1199,12 @@ public class MasonStyle: NSObject {
       return
     }
 
+    let compose: (CGSize) -> CGAffineTransform
     if (flags & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX) != 0 {
-      let base = StyleKeys.TRANSFORM_MATRIX
-      if (flags & StyleKeys.TRANSFORM_FLAG_IS_3D) != 0 {
-        // Full 4x4 matrix
-        var t = CATransform3DIdentity
-        t.m11 = CGFloat(getFloat(base));      t.m12 = CGFloat(getFloat(base + 4))
-        t.m13 = CGFloat(getFloat(base + 8));  t.m14 = CGFloat(getFloat(base + 12))
-        t.m21 = CGFloat(getFloat(base + 16)); t.m22 = CGFloat(getFloat(base + 20))
-        t.m23 = CGFloat(getFloat(base + 24)); t.m24 = CGFloat(getFloat(base + 28))
-        t.m31 = CGFloat(getFloat(base + 32)); t.m32 = CGFloat(getFloat(base + 36))
-        t.m33 = CGFloat(getFloat(base + 40)); t.m34 = CGFloat(getFloat(base + 44))
-        t.m41 = CGFloat(getFloat(base + 48)); t.m42 = CGFloat(getFloat(base + 52))
-        t.m43 = CGFloat(getFloat(base + 56)); t.m44 = CGFloat(getFloat(base + 60))
-        DispatchQueue.main.async { [weak self] in
-          let about = self?.layerTransformAboutOrigin(t, view.bounds.size) ?? t
-          view.backingLayer.transform = turn == 0 ? about : CATransform3DConcat(CATransform3DMakeRotation(turn, 0, 0, 1), about)
-          self?.updateShadowLayer(for: view.bounds)
-        }
-      } else {
-        // 2D affine embedded in 4x4
-        let a = CGFloat(getFloat(base)); let b = CGFloat(getFloat(base + 4))
-        let c = CGFloat(getFloat(base + 16)); let d = CGFloat(getFloat(base + 20))
-        let tx = CGFloat(getFloat(base + 48)); let ty = CGFloat(getFloat(base + 52))
-        let affine = CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
-        DispatchQueue.main.async { [weak self] in
-          view.transform = (self?.aboutTransformOrigin(affine, view.bounds.size) ?? affine).rotated(by: turn)
-          self?.updateShadowLayer(for: view.bounds)
-        }
-      }
+      // 2D affine embedded in 4x4
+      func at(_ index: Int) -> CGFloat { CGFloat(getFloat(StyleKeys.TRANSFORM_MATRIX + index * 4)) }
+      let affine = CGAffineTransform(a: at(0), b: at(1), c: at(4), d: at(5), tx: at(12), ty: at(13))
+      compose = { _ in affine }
     } else {
       // Compose inline ops; percentages resolve against the size on the main thread.
       let ops: [(type: TransformOpType, percent: UInt8, a: CGFloat, b: CGFloat)] = (0..<count).map { i in
@@ -1151,12 +1212,13 @@ public class MasonStyle: NSObject {
         return (TransformOpType(rawValue: getUInt8(opBase)) ?? .none, getUInt8(opBase + 1),
                 CGFloat(getFloat(opBase + 4)), CGFloat(getFloat(opBase + 8)))
       }
-      DispatchQueue.main.async { [weak self] in
-        let size = view.bounds.size
-        let composed = MasonStyle.composeTransformOps(ops, size: size)
-        view.transform = (self?.aboutTransformOrigin(composed, size) ?? composed).rotated(by: turn)
-        self?.updateShadowLayer(for: view.bounds)
-      }
+      compose = { MasonStyle.composeTransformOps(ops, size: $0) }
+    }
+    let change = transformChange
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, change == self.transformChange else { return }
+      view.transform = self.aboutTransformOrigin(compose(view.bounds.size), view.bounds.size).rotated(by: turn)
+      self.updateShadowLayer(for: view.bounds)
     }
   }
 
@@ -1178,10 +1240,10 @@ public class MasonStyle: NSObject {
         case .rotate: affine = affine.rotated(by: a * .pi / 180.0)
         case .skewX:
           let t = tan(a * .pi / 180.0)
-          affine = affine.concatenating(CGAffineTransform(a: 1, b: 0, c: t, d: 1, tx: 0, ty: 0))
+          affine = CGAffineTransform(a: 1, b: 0, c: t, d: 1, tx: 0, ty: 0).concatenating(affine)
         case .skewY:
           let t = tan(a * .pi / 180.0)
-          affine = affine.concatenating(CGAffineTransform(a: 1, b: t, c: 0, d: 1, tx: 0, ty: 0))
+          affine = CGAffineTransform(a: 1, b: t, c: 0, d: 1, tx: 0, ty: 0).concatenating(affine)
         case .none: break
         }
       }
@@ -1204,12 +1266,6 @@ public class MasonStyle: NSObject {
     let d = transformOriginOffset(size)
     if d == .zero { return t }
     return CGAffineTransform(translationX: -d.x, y: -d.y).concatenating(t).concatenating(CGAffineTransform(translationX: d.x, y: d.y))
-  }
-
-  internal func layerTransformAboutOrigin(_ t: CATransform3D, _ size: CGSize) -> CATransform3D {
-    let d = transformOriginOffset(size)
-    if d == .zero { return t }
-    return CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-d.x, -d.y, 0), t), CATransform3DMakeTranslation(d.x, d.y, 0))
   }
 
   /// A translate length in CSS px, or a percentage of the border box (`percent`).
@@ -1386,6 +1442,16 @@ public class MasonStyle: NSObject {
   }
   
   
+  /// CSS `order`: where a flex or grid item goes among its siblings.
+  public var order: Int32 {
+    get { getInt32(StyleKeys.ORDER) }
+    set {
+      prepareMut()
+      setInt32(StyleKeys.ORDER, newValue)
+      setOrAppendState(.order)
+    }
+  }
+
   // MARK: - zIndex
   
   public var zIndex: Int32 {
@@ -1395,6 +1461,7 @@ public class MasonStyle: NSObject {
     set {
       prepareMut()
       setInt32(StyleKeys.Z_INDEX, newValue)
+      setUInt8(StyleKeys.STACKING, getUInt8(StyleKeys.STACKING) | UInt8(StyleKeys.STACKING_Z_INDEX))
       setOrAppendState(.zIndex)
     }
   }
@@ -1895,6 +1962,12 @@ public class MasonStyle: NSObject {
     case "circle": type = .Circle
     case "square": type = .Square
     case "decimal": type = .Decimal
+    case "decimal-leading-zero": type = .DecimalLeadingZero
+    case "lower-alpha", "lower-latin": type = .LowerAlpha
+    case "upper-alpha", "upper-latin": type = .UpperAlpha
+    case "lower-roman": type = .LowerRoman
+    case "upper-roman": type = .UpperRoman
+    case "lower-greek": type = .LowerGreek
     default: return
     }
     listStyleType = type
@@ -2053,7 +2126,7 @@ public class MasonStyle: NSObject {
     set {
       prepareMut()
       let previous = fontStyle
-      if(previous != newValue){
+      if previous != newValue || getUInt8(StyleKeys.FONT_STYLE_STATE) != StyleState.SET {
         setInt8(StyleKeys.FONT_STYLE_TYPE, newValue.rawValue)
         setUInt8(StyleKeys.FONT_STYLE_STATE, StyleState.SET)
         // reset to slant 0
@@ -2145,11 +2218,11 @@ public class MasonStyle: NSObject {
         newWeightName = "700"
       case 800..<900:
         self.weight = .heavy
-        font.weight = .extraBold
+        newWeight = .extraBold
         newWeightName = "800"
       case 900..<1000:
         self.weight = .black
-        font.weight = .black
+        newWeight = .black
         newWeightName = "900"
       default:
         break
@@ -2246,7 +2319,7 @@ public class MasonStyle: NSObject {
           setFontWeight(weight, nil)
         }
       }
-      if previous != weightName {
+      if previous != weightName || getUInt8(StyleKeys.FONT_WEIGHT_STATE) != StyleState.SET {
         setInt32(StyleKeys.FONT_WEIGHT, Int32(font.weight.rawValue))
         setUInt8(StyleKeys.FONT_WEIGHT_STATE, StyleState.SET)
         invalidateResolvedFontCache()
@@ -2362,6 +2435,8 @@ public class MasonStyle: NSObject {
         return Display(rawValue: getInt8(StyleKeys.DISPLAY))!
       case .Inline:
         return .Inline
+      case .Contents:
+        return .Contents
       case .Box:
         switch Display(rawValue: getInt8(StyleKeys.DISPLAY))! {
         case .Flex:
@@ -2401,10 +2476,15 @@ public class MasonStyle: NSObject {
       case .InlineGridLanes:
         displayMode = .Box
         value = Display.GridLanes.rawValue
+      case .Contents:
+        // Text draws in its own element: without a box it lays out as inline.
+        displayMode = MasonViewKind.isTextContainer(node.view) ? .Inline : .Contents
+        value = Display.Block.rawValue
       }
       prepareMut()
       setInt8(StyleKeys.DISPLAY, value)
       setInt8(StyleKeys.DISPLAY_MODE, displayMode.rawValue)
+      setInt8(StyleKeys.TABLE_PART, 0)
       setOrAppendState(StateKeys.display.union(StateKeys.displayMode))
 
       // `display: none` gives the subtree a zero-sized layout, but a
@@ -2412,6 +2492,11 @@ public class MasonStyle: NSObject {
       // tree to match.
       node.view?.isHidden = display == .None || hidesView || MasonDetails.isHidden(node)
     }
+  }
+
+  /// `display: contents`: no box, so nothing of its own is drawn, clipped or hit.
+  internal var isContents: Bool {
+    getInt8(StyleKeys.DISPLAY_MODE) == StyleKeys.DISPLAY_MODE_CONTENTS
   }
 
   /// `visibility: hidden` or `collapse`: the view isn't drawn, though a hidden one keeps its box.
@@ -3042,7 +3127,7 @@ public class MasonStyle: NSObject {
       prepareMut()
       textShadows = ShadowParser.parseTextShadow(style: self, value: textShadow)
       
-      if(textShadows.isEmpty){
+      if(textShadows.isEmpty && textShadow.trimmingCharacters(in: .whitespaces) != "none"){
         setUInt8(StyleKeys.TEXT_SHADOW_STATE, StyleState.INHERIT)
       }else {
         setUInt8(StyleKeys.TEXT_SHADOW_STATE, StyleState.SET)
@@ -3050,6 +3135,11 @@ public class MasonStyle: NSObject {
       
       notifyTextStyleChanged(StateKeys.textShadow)
     }
+  }
+
+  internal var resolvedTextShadows: [TextShadow] {
+    guard getUInt8(StyleKeys.TEXT_SHADOW_STATE) == StyleState.INHERIT else { return textShadows }
+    return parentStyleWithTextValues?.resolvedTextShadows ?? textShadows
   }
 
   internal var boxShadows: [BoxShadow] = []
@@ -3073,6 +3163,31 @@ public class MasonStyle: NSObject {
   /// Background or opacity changed without a relayout: re-decide how the shadow is drawn.
   internal func refreshShadowMode(_ viewLayer: CALayer) {
     if shadowLayerAdded && !mShadowLayer.isHidden { mShadowLayer.updateMode(viewLayer: viewLayer) }
+  }
+
+  /// The element's opacity or transform changed: the shadow and outline beside it follow.
+  internal func followLayer(_ layer: CALayer) {
+    if shadowLayerAdded {
+      mShadowLayer.opacity = layer.opacity
+      mShadowLayer.transform = layer.transform
+      if !mShadowLayer.isHidden { mShadowLayer.updateMode(viewLayer: layer) }
+    }
+    outlineLayer?.opacity = layer.opacity
+    outlineLayer?.transform = layer.transform
+  }
+
+  internal func followAnimation(_ animation: CAAnimation, forKey key: String?) {
+    guard shadowLayerAdded || outlineLayer != nil, let path = (animation as? CAPropertyAnimation)?.keyPath,
+          path == "opacity" || path == "position" || path.hasPrefix("transform"),
+          let copy = animation.copy() as? CAAnimation else { return }
+    copy.delegate = nil
+    if shadowLayerAdded { mShadowLayer.add(copy, forKey: key) }
+    outlineLayer?.add(copy, forKey: key)
+  }
+
+  internal func followRemoval(ofAnimation key: String) {
+    if shadowLayerAdded { mShadowLayer.removeAnimation(forKey: key) }
+    outlineLayer?.removeAnimation(forKey: key)
   }
   
   public var boxShadow: String = "" {
@@ -3100,7 +3215,7 @@ public class MasonStyle: NSObject {
     let hasOutsetShadows = boxShadows.contains { !$0.inset }
     // A mask clips everything outside the element's box, and the shadow lies wholly outside
     // it; hosted in the superview it would escape the mask, so it is hidden instead.
-    guard hasOutsetShadows, !isMasked else {
+    guard hasOutsetShadows, !isMasked, !isContents else {
       if shadowLayerAdded { mShadowLayer.isHidden = true }
       return
     }
@@ -3120,6 +3235,8 @@ public class MasonStyle: NSObject {
       shadowLayerParent = host
     }
 
+    mShadowLayer.zPosition = view.backingLayer.zPosition
+    if node.blendMode != 0 { mShadowLayer.compositingFilter = view.backingLayer.compositingFilter }
     mShadowLayer.updateBounds(viewBounds: viewBounds, viewLayer: view.backingLayer)
   }
   
@@ -3131,8 +3248,13 @@ public class MasonStyle: NSObject {
       shadowLayerAdded = false
       shadowLayerParent = nil
     }
+    outlineLayer?.removeFromSuperlayer()
     mFilterStorage?.layer.removeFromSuperlayer()
   }
+
+  /// Set once the element or one of its pseudo-classes has an `outline`.
+  internal var usesOutline = false
+  internal var outlineLayer: MasonOutlineLayer?
 
   /// Reset shadow-layer bookkeeping when the layer was pulled externally.
   /// Idempotent; does NOT touch the layer (the caller already removed it).
@@ -3141,10 +3263,25 @@ public class MasonStyle: NSObject {
     shadowLayerParent = nil
   }
 
+  /// Layers beside the element that paint with it.
+  internal func syncSiblingLayers(_ zPosition: CGFloat) {
+    if shadowLayerAdded { mShadowLayer.zPosition = zPosition }
+    outlineLayer?.zPosition = zPosition
+  }
+
+  internal func syncSiblingBlend(_ layer: CALayer) {
+    if shadowLayerAdded {
+      mShadowLayer.compositingFilter = layer.compositingFilter
+      mShadowLayer.updateMode(viewLayer: layer)
+    }
+    outlineLayer?.compositingFilter = layer.compositingFilter
+  }
+
   /// Call this from layoutSubviews to update shadow layer bounds
   internal func updateShadowLayer(for bounds: CGRect) {
     guard let view = node.view else { return }
     syncShadowLayer(view, viewBounds: bounds)
+    syncOutline(view)
     mFilterStorage?.syncOutputGeometry()
   }
   
@@ -3191,12 +3328,24 @@ public class MasonStyle: NSObject {
     case StyleWrite.Property.TRANSFORM_ORIGIN:
       if inBatch { setOrAppendState(.transformOrigin) } else if transformDependsOnOrigin { applyTransformFromBuffer() }
       return true
+    case StyleWrite.Property.PERSPECTIVE...StyleWrite.Property.BACKFACE_VISIBILITY: setOrAppendState(.space3d); return true
     case StyleWrite.Property.OBJECT_POSITION: setOrAppendState(.objectPosition); return true
     case StyleWrite.Property.TEXT_INDENT: decorationChanged(.textIndent); return true
     case StyleWrite.Property.WORD_SPACING: decorationChanged(.wordSpacing); return true
     case StyleWrite.Property.FONT_STRETCH: decorationChanged(.fontStretch); return true
     case StyleWrite.Property.FONT_VARIANT_NUMERIC: decorationChanged(.fontVariantNumeric); return true
     case StyleWrite.Property.FIT_TOLERANCE: setOrAppendState(.fitTolerance); return true
+    case StyleWrite.Property.WIDTH, StyleWrite.Property.HEIGHT: setOrAppendState(.size); return true
+    case StyleWrite.Property.MIN_WIDTH, StyleWrite.Property.MIN_HEIGHT: setOrAppendState(.minSize); return true
+    case StyleWrite.Property.MAX_WIDTH, StyleWrite.Property.MAX_HEIGHT: setOrAppendState(.maxSize); return true
+    case StyleWrite.Property.TOP...StyleWrite.Property.LEFT: setOrAppendState(.inset); return true
+    case StyleWrite.Property.MARGIN_TOP...StyleWrite.Property.MARGIN_LEFT: setOrAppendState(.margin); return true
+    case StyleWrite.Property.PADDING_TOP...StyleWrite.Property.PADDING_LEFT: setOrAppendState(.padding); return true
+    case StyleWrite.Property.ROW_GAP, StyleWrite.Property.COLUMN_GAP: setOrAppendState(.gap); return true
+    case StyleWrite.Property.FLEX_BASIS: setOrAppendState(.flexBasis); return true
+    case StyleWrite.Property.OUTLINE...StyleWrite.Property.OUTLINE_OFFSET: outlineChanged(); return true
+    case StyleWrite.Property.SCROLL_SNAP_TYPE...StyleWrite.Property.SCROLL_MARGIN_LEFT: setOrAppendState(.scrollSnap); return true
+    case StyleWrite.Property.BORDER_COLLAPSE...StyleWrite.Property.TABLE_LAYOUT: setOrAppendState(.tablePart); return true
     default:
       // corner-shape writes only the exponents.
       var radius = mBorderRender.radius
@@ -3244,6 +3393,7 @@ public class MasonStyle: NSObject {
     let state = StateKeys(low: halves[0], high: halves[1])
     if state != .none {
       if state.contains(.borderRadius) { CSSBorderRenderer.syncBorderRadiusFromBuffer(self) }
+      if state.contains(.outline) { outlineChanged() }
       let border = MasonStyle.borderStates.union(.borderRadius)
       if (state.low & border.low) != 0 || (state.high & border.high) != 0 {
         mBorderRender.invalidateCache()
@@ -3906,6 +4056,11 @@ public class MasonStyle: NSObject {
     maxSize = MasonSize(wh, wh)
   }
   
+  /// 0 is `normal`, which a subgrid takes from its parent; a gap of zero is stored as -0.
+  private func authoredGap(_ value: Float) -> Float {
+    return value == 0 ? -0.0 : value
+  }
+  
   public var gap: MasonSize<MasonLengthPercentage>{
     get{
       var type = getInt8(StyleKeys.GAP_ROW_TYPE)
@@ -3925,11 +4080,11 @@ public class MasonStyle: NSObject {
       
       setInt8(StyleKeys.GAP_ROW_TYPE, newValue.width.type)
       
-      setFloat(StyleKeys.GAP_ROW_VALUE, newValue.width.value)
+      setFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(newValue.width.value))
       
       setInt8(StyleKeys.GAP_COLUMN_TYPE, newValue.height.type)
       
-      setFloat(StyleKeys.GAP_COLUMN_VALUE,newValue.height.value)
+      setFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(newValue.height.value))
       
       setOrAppendState(.gap)
     }
@@ -4069,6 +4224,7 @@ public class MasonStyle: NSObject {
       }
       side(newValue.x, StyleKeys.TRANSFORM_ORIGIN_X_TYPE, StyleKeys.TRANSFORM_ORIGIN_X_VALUE)
       side(newValue.y, StyleKeys.TRANSFORM_ORIGIN_Y_TYPE, StyleKeys.TRANSFORM_ORIGIN_Y_VALUE)
+      setFloat(StyleKeys.TRANSFORM_ORIGIN_Z, 0)
       setUInt8(StyleKeys.TRANSFORM_ORIGIN_STATE, StyleState.SET)
 
       if(inBatch){
@@ -4091,6 +4247,12 @@ public class MasonStyle: NSObject {
     return hasTransformOrigin && (getUInt8(StyleKeys.TRANSFORM_COUNT) != 0
       || (flags & StyleKeys.TRANSFORM_FLAG_HAS_MATRIX) != 0)
   }
+
+  /// CSS `perspective`, `perspective-origin`, `transform-style` and `backface-visibility`.
+  @discardableResult public func setPerspective(_ value: String) -> Bool { applyStyle(StyleWrite.Property.PERSPECTIVE, value) }
+  @discardableResult public func setPerspectiveOrigin(_ value: String) -> Bool { applyStyle(StyleWrite.Property.PERSPECTIVE_ORIGIN, value) }
+  @discardableResult public func setTransformStyle(_ value: String) -> Bool { applyStyle(StyleWrite.Property.TRANSFORM_STYLE, value) }
+  @discardableResult public func setBackfaceVisibility(_ value: String) -> Bool { applyStyle(StyleWrite.Property.BACKFACE_VISIBILITY, value) }
 
   private var _transformRaw: String?
   public var transform: String {
@@ -4630,8 +4792,7 @@ public class MasonStyle: NSObject {
       if(isDirty > 0 || isDirtyHigh > 0){
         let state = StateKeys(low: isDirty, high: isDirtyHigh)
         if(state.contains(.zIndex)){
-          element?.uiView.backingLayer.zPosition = CGFloat(zIndex)
-          if zIndex < 0 { element?.uiView.superview?.backingLayer.setNeedsDisplay() }
+          MasonStacking.zIndexChanged(node)
         }
         if state.contains(.caretColor) {
           notifyTextStyleChanged(.caretColor)
@@ -4642,6 +4803,7 @@ public class MasonStyle: NSObject {
         if state.contains(.transformOrigin) && transformDependsOnOrigin {
           applyTransformFromBuffer()
         }
+        if state.contains(.space3d) { MasonSpace.changed(node) }
       }
       
       isSlowDirty = false
@@ -4662,11 +4824,8 @@ public class MasonStyle: NSObject {
       styleVersion &+= 1
       updateTextStyle()
       
-      if(isDirty > 0){
-        if(state.contains(.zIndex)){
-          element?.uiView.backingLayer.zPosition = CGFloat(zIndex)
-          if zIndex < 0 { element?.uiView.superview?.backingLayer.setNeedsDisplay() }
-        }
+      if state.contains(.zIndex) {
+        MasonStacking.zIndexChanged(node)
       }
 
       // Dispatch caret-color to input views
@@ -4682,6 +4841,7 @@ public class MasonStyle: NSObject {
       if state.contains(.transformOrigin) && transformDependsOnOrigin {
         applyTransformFromBuffer()
       }
+      if state.contains(.space3d) { MasonSpace.changed(node) }
       
       isDirty = 0
       isDirtyHigh = 0
@@ -4920,10 +5080,14 @@ extension MasonStyle {
   // Resolved properties that handle inheritance
   internal var resolvedColor: UInt32 {
     let state = getUInt8(StyleKeys.FONT_COLOR_STATE)
-    let base: UInt32 = if (state == StyleState.INHERIT) {
-      parentStyleWithTextValues?.resolvedColor ?? getUInt32(StyleKeys.FONT_COLOR)
-    } else {
+    let base: UInt32 = if state == StyleState.SET {
       getUInt32(StyleKeys.FONT_COLOR)
+    } else if node.isButton {
+      node.dimmed(0xFF000000)
+    } else if state == StyleState.INHERITED {
+      node.dimmed(getUInt32(StyleKeys.FONT_COLOR))
+    } else {
+      node.dimmed(parentStyleWithTextValues?.resolvedColor ?? getUInt32(StyleKeys.FONT_COLOR))
     }
     return resolvePseudoUInt32(StyleKeys.FONT_COLOR, StyleKeys.FONT_COLOR_STATE, base, .color)
   }
@@ -4937,6 +5101,17 @@ extension MasonStyle {
     let value = resolvedFontSizeUncached
     resolvedMemo.fontSize = value
     return value
+  }
+
+  /// The font size text is drawn at: the CSS one times the user's text size.
+  internal var textSize: Float { resolvedFontSize * node.resolvedTextScale }
+
+  /// The element's font at the size its text is drawn at.
+  internal var textFont: UIFont {
+    if font.uiFont == nil { font.loadSync(nil) }
+    let size = CGFloat(textSize)
+    let face = resolvedFontFace.uiFont ?? font.uiFont ?? UIFont.systemFont(ofSize: CGFloat(Constants.DEFAULT_FONT_SIZE))
+    return size > 0 ? face.withSize(size) : face
   }
 
   private var resolvedFontSizeUncached: Float {
@@ -5377,6 +5552,57 @@ extension MasonStyle {
     return 0
   }
 
+  /// The element's direction: its own, else the nearest ancestor's. Inherit when none sets one.
+  internal var resolvedDirection: Direction {
+    if resolvedMemo.epoch != MasonStyle.resolveEpoch {
+      resolvedMemo = ResolvedMemo(epoch: MasonStyle.resolveEpoch)
+    } else if let value = resolvedMemo.direction {
+      return value
+    }
+    let own = direction
+    let value = own == .Inherit ? (parentStyleWithTextValues?.resolvedDirection ?? .Inherit) : own
+    resolvedMemo.direction = value
+    return value
+  }
+
+  internal var isRightToLeft: Bool { resolvedDirection == .RTL }
+
+  internal var writingDirection: NSWritingDirection {
+    switch resolvedDirection {
+    case .RTL: return .rightToLeft
+    case .LTR: return .leftToRight
+    default: return .natural
+    }
+  }
+
+  /// The alignment of a control's text, which has no lines of ours.
+  internal var controlTextAlignment: NSTextAlignment {
+    switch resolvedTextAlign {
+    case .Auto: return resolvedDirection == .Inherit ? .natural : startsAtLeft ? .left : .right
+    case .Left: return .left
+    case .Right: return .right
+    case .Center: return .center
+    case .Justify: return .justified
+    case .Start: return startsAtLeft ? .left : .right
+    case .End: return startsAtLeft ? .right : .left
+    }
+  }
+
+  /// Whether the box's content starts at its right and scrolls to the left.
+  internal var scrollsFromRight: Bool {
+    let mode = resolvedWritingMode
+    return mode == 0 ? isRightToLeft : mode == 1
+  }
+
+  /// Whether text-align's start is the left side; the app's own direction decides when no element sets one.
+  internal var startsAtLeft: Bool {
+    switch resolvedDirection {
+    case .LTR: return true
+    case .RTL: return false
+    default: return masonLayoutIsLeftToRight()
+    }
+  }
+
   internal var resolvedWritingMode: UInt8 {
     if resolvedMemo.epoch != MasonStyle.resolveEpoch {
       resolvedMemo = ResolvedMemo(epoch: MasonStyle.resolveEpoch)
@@ -5570,6 +5796,7 @@ internal struct ResolvedMemo {
   var lineHeightType: UInt8?
   var wordSpacingValue: (value: Float, isPercent: Bool)??
   var writingMode: UInt8?
+  var direction: Direction?
   var textSpacingTrim: UInt8?
   var textCombineUpright: UInt8?
   var textOrientation: UInt8?

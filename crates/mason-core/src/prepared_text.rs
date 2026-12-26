@@ -1,4 +1,4 @@
-use crate::node::BASELINE_QUERY;
+use crate::node::{BASELINE_QUERY, FIRST_BASELINE};
 use taffy::{AvailableSpace, Size};
 
 const UNBOUNDED: f32 = 1_000_000.0;
@@ -122,7 +122,7 @@ fn ceil_fine(v: f32) -> f32 {
 }
 
 fn ceil_constraint(v: f32) -> f32 {
-    (v - 1.0 / 64.0).ceil()
+    (v - crate::tree::WRAP_WIDTH_TOLERANCE).ceil()
 }
 
 /// TextLine.isLineEndSpace: whitespace that hangs past the end of a line.
@@ -495,8 +495,8 @@ impl PreparedText {
         }
     }
 
-    /// TextView.baselineFromTop: the last line's baseline in a content box `content` big.
-    fn baseline_from_top(&self, content: Size<Option<f32>>) -> f32 {
+    /// TextView.baselineFromTop: the first or last line's baseline in a content box `content` big.
+    fn baseline_from_top(&self, content: Size<Option<f32>>, first: bool) -> f32 {
         let width = content
             .width
             .filter(|&w| ceil_constraint(w) > 0.0)
@@ -504,23 +504,32 @@ impl PreparedText {
         let lines = self.line_boxes(width);
         let content_height = content.height.unwrap_or(0.0) as i32;
         let text_height = lines.last().map_or(0, |line| line.baseline + line.descent);
-        let centring = match lines.as_slice() {
-            [line] if content_height > 0 => {
-                content_height as f32 / 2.0
-                    - (line.baseline as f32 + (line.ascent + line.descent) as f32 / 2.0)
-            }
-            _ if self.paragraph.centers_vertically && content_height > text_height => {
-                (content_height - text_height) as f32 / 2.0
-            }
-            _ => 0.0,
+        let free = (content_height - text_height).max(0) as f32;
+        let shift = if self.paragraph.centers_vertically {
+            free / 2.0
+        } else {
+            0.0
         };
-        centring + lines.last().map_or(0, |line| line.baseline) as f32
+        let offset = match lines.as_slice() {
+            // One line's glyphs are centred in its line box.
+            [line] if content_height > 0 => {
+                content_height.min(text_height) as f32 / 2.0
+                    - (line.baseline as f32 + (line.ascent + line.descent) as f32 / 2.0)
+                    + shift
+            }
+            _ => shift,
+        };
+        let line = if first { lines.first() } else { lines.last() };
+        offset + line.map_or(0, |line| line.baseline) as f32
     }
 
     pub fn measure(&self, known: Size<Option<f32>>, available: Size<AvailableSpace>) -> Size<f32> {
         if available.width == AvailableSpace::Definite(BASELINE_QUERY) {
             return Size {
-                width: self.baseline_from_top(known),
+                width: self.baseline_from_top(
+                    known,
+                    available.height == AvailableSpace::Definite(FIRST_BASELINE),
+                ),
                 height: BASELINE_QUERY,
             };
         }

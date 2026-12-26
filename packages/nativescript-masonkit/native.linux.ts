@@ -146,6 +146,10 @@ function initGtk() {
 }
 
 export class Element extends PointerBase {
+  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
+    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
+  }
+
   private _style?: Style;
   private _values?: ArrayBuffer;
 
@@ -344,10 +348,6 @@ export class Text extends Element {
     mason_gtk_text_remove_inline_box(this, child);
   }
 
-  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
-    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
-  }
-
   SetFontFeatureSettings(value: string) {
     mason_gtk_text_set_feature_settings(this, value ?? '');
   }
@@ -408,16 +408,28 @@ class EditableElement extends Element {
     mason_gtk_input_set_value(this, value ?? '');
   }
 
-  SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
-    mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
-  }
-
   get Placeholder(): string {
     return mason_gtk_input_placeholder(this) ?? '';
   }
 
   set Placeholder(value: string) {
     mason_gtk_input_set_placeholder(this, value ?? '');
+  }
+
+  get ReadOnly(): boolean {
+    return mason_gtk_input_flag(this, 3);
+  }
+
+  set ReadOnly(value: boolean) {
+    mason_gtk_input_set_flag(this, 3, !!value);
+  }
+
+  get MaxLength(): number {
+    return mason_gtk_input_int(this, 2);
+  }
+
+  set MaxLength(value: number) {
+    mason_gtk_input_set_int(this, 2, value | 0);
   }
 
   SetFontFamily(families: string) {
@@ -485,6 +497,26 @@ export class Input extends EditableElement {
   set Accept(value: string) {
     mason_gtk_input_set_accept(this, value ?? '');
   }
+
+  SetBounds(min: string, max: string, step: string) {
+    mason_gtk_input_set_bounds(this, min, max, step);
+  }
+
+  set Options(value: string) {
+    mason_gtk_input_set_options(this, value);
+  }
+
+  get SelectedIndex(): number {
+    return mason_gtk_input_int(this, 3);
+  }
+
+  set SelectedIndex(value: number) {
+    mason_gtk_input_set_int(this, 3, value | 0);
+  }
+
+  ActivateControl() {
+    mason_gtk_input_activate(this);
+  }
 }
 
 export class TextArea extends EditableElement {
@@ -506,14 +538,6 @@ export class TextArea extends EditableElement {
 
   set Cols(value: number) {
     mason_gtk_input_set_int(this, 1, value | 0);
-  }
-
-  get MaxLength(): number {
-    return mason_gtk_input_int(this, 2);
-  }
-
-  set MaxLength(value: number) {
-    mason_gtk_input_set_int(this, 2, value | 0);
   }
 }
 
@@ -718,6 +742,22 @@ export class Mason {
     if (isElement(element)) mason_gtk_set_pointer_events(element, value | 0);
   }
 
+  SetUserSelect(element: Element, value: number) {
+    if (isElement(element)) mason_gtk_set_user_select(element, value | 0);
+  }
+
+  SelectionText(): string {
+    return mason_gtk_selection_text() ?? '';
+  }
+
+  SelectionRects(): string {
+    return mason_gtk_selection_rects() ?? '';
+  }
+
+  Select(element: any) {
+    mason_gtk_select(element ?? null);
+  }
+
   SetTabIndex(element: Element, value: number) {
     if (isElement(element)) mason_gtk_set_tab_index(element, value);
   }
@@ -774,6 +814,14 @@ export class Mason {
     return isElement(element) ? elementOf(mason_gtk_element_from_point(element, x, y)) : null;
   }
 
+  ClientRects(element: any): string {
+    return mason_gtk_client_rects(element) ?? '';
+  }
+
+  OffsetBox(element: any, ancestor: any): string {
+    return mason_gtk_offset_box(element, ancestor ?? null) ?? '';
+  }
+
   ScrollLeft(element: Element) {
     return isElement(element) ? mason_gtk_scroll_metric(element, 0) : 0;
   }
@@ -800,6 +848,10 @@ export class Mason {
 
   ScrollTo(element: Element, left: number, top: number, smooth: boolean) {
     if (isElement(element)) mason_gtk_scroll_to(element, left, top, !!smooth);
+  }
+
+  ScrollRelative(element: Element, left: number, top: number, smooth: boolean) {
+    if (isElement(element)) mason_gtk_scroll_relative(element, left, top, !!smooth);
   }
 
   ScrollIntoView(element: Element, block: number, inline: number, smooth: boolean) {

@@ -1,5 +1,9 @@
+import { applyUaCss } from './ua-styles';
 import { CSSType, Property, Utils, ViewBase, unsetValue } from '@nativescript/core';
 import { applyAria } from './aria';
+import { contentProperty, generatedScope, generatedText, setGeneratedElement, type GeneratedSlot } from './generated-content';
+import { generated_ } from './symbols';
+import { connectLabel, controlsOf, defaultAction, defineAttribute, disconnectLabel, entriesOf, fieldsetDisabled, fireEvent, flag, formPart_, labelledControl, resetControl, textOf, validateForm } from './forms';
 import { masonDelegate, masonEngine } from './panel-helpers';
 // Not from '.': the index re-exports this module, so that import is a cycle.
 import { Scroll } from './scroll';
@@ -37,33 +41,6 @@ const enum TextType {
   Em = 15,
   I = 16,
   A = 17,
-}
-
-/**
- * Apply user-agent default styles.
- *
- * Written to the `css:` tier rather than as local style values: a local value
- * outranks every stylesheet rule in NativeScript's cascade, so a UA default set
- * as `view.style.x` is impossible for an app to override — `ul { margin: 0 }`
- * and Tailwind's `list-none` both silently lost. On the `css:` tier an app rule
- * for the same property replaces it, which is what a UA default should do.
- */
-/** Browser-spacing UA declarations that `View.preflight` resets to zero. */
-const PREFLIGHT_RESET = /^(margin|padding)(-|$)/;
-
-function applyUaCss(view: Scroll | Text, declarations: Record<string, string | number>): void {
-  const style = view.style as unknown as Record<string, unknown>;
-  // Preflight (Tailwind-style) zeroes UA margins/padding on every element. The
-  // native text types already do this through `ua_default_for_tag`, so the
-  // block elements here must follow suit or `<figure>`/`<ul>` keep their
-  // browser gutters while `<p>` loses them.
-  const preflight = View.preflight;
-  for (const property in declarations) {
-    if (preflight && PREFLIGHT_RESET.test(property)) {
-      continue;
-    }
-    style[`css:${property}`] = declarations[property];
-  }
 }
 
 /**
@@ -311,7 +288,11 @@ export class A extends Text {
     this._applyCursor();
   }
 
-  private followHref = (): void => {
+  private followHref = (event: any): void => {
+    defaultAction(event, () => this._follow());
+  };
+
+  private _follow(): void {
     const href = this._href;
     // An in-page fragment has nothing to open; leave it to the app, which is the
     // only thing that knows what its own anchors mean.
@@ -324,7 +305,7 @@ export class A extends Text {
       // openUrl throws on a scheme the platform cannot handle; a dead link
       // should not take the app down.
     }
-  };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -537,6 +518,10 @@ export class Summary extends BlockElement {
     const details: unknown = this.parent;
     if (details instanceof Details && details.summary === this) details.open = details.open ? undefined : true;
   }
+
+  _clickAction() {
+    if (NATIVE_DETAILS) this._activate();
+  }
 }
 
 const hiddenByDetails = new WeakSet<ViewBase>();
@@ -602,13 +587,188 @@ export class Dd extends BlockElement {
 }
 
 @CSSType('form')
-export class Form extends BlockElement {}
+export class Form extends BlockElement {
+  /** Submits without checking the controls first. */
+  declare noValidate: boolean;
+  private _submitting = false;
+
+  // `returnPress` is what the React renderer listens for with `onSubmit`.
+  public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
+    super.addEventListener(arg === 'returnPress' ? 'submit' : arg, callback, thisArg, once);
+  }
+
+  public removeEventListener(arg: string, callback?: any, thisArg?: any) {
+    super.removeEventListener(arg === 'returnPress' ? 'submit' : arg, callback, thisArg);
+  }
+
+  /** The form's inputs, text areas, selects and buttons, in document order. */
+  get elements(): any[] {
+    return controlsOf(this);
+  }
+
+  /** Checks the controls and raises `submit`, as a click on `submitter` does. */
+  requestSubmit(submitter?: any): void {
+    if (this._submitting) return;
+    this._submitting = true;
+    try {
+      if (!this.noValidate && !submitter?.formNoValidate && !this.reportValidity()) return;
+      fireEvent(this, 'submit', { submitter: submitter ?? null }, { cancelable: true });
+    } finally {
+      this._submitting = false;
+    }
+  }
+
+  /** Raises `reset`, then puts every control back to its initial value. */
+  reset(): void {
+    if (fireEvent(this, 'reset', {}, { cancelable: true }).defaultPrevented) return;
+    controlsOf(this).forEach(resetControl);
+  }
+
+  checkValidity(): boolean {
+    return validateForm(this, false);
+  }
+
+  /** Also focuses the first control that fails. */
+  reportValidity(): boolean {
+    return validateForm(this, true);
+  }
+
+  /** The `[name, value]` pairs a submission sends: named controls that are enabled and, for check boxes and radios, checked. */
+  entries(submitter?: any): [string, string][] {
+    return entriesOf(this, submitter);
+  }
+}
+Form.prototype[formPart_] = 'form';
+defineAttribute(Form, 'noValidate', false, flag);
 
 @CSSType('fieldset')
-export class Fieldset extends BlockElement {}
+export class Fieldset extends BlockElement {
+  /** Disables the controls inside, except those in its `<legend>`. */
+  declare disabled: boolean;
+
+  _attributeChanged() {
+    fieldsetDisabled(this);
+  }
+}
+Fieldset.prototype[formPart_] = 'fieldset';
+defineAttribute(Fieldset, 'disabled', false, flag);
 
 @CSSType('legend')
 export class Legend extends BlockElement {}
+Legend.prototype[formPart_] = 'legend';
+
+const spanOf = (value: any): number => Math.max(1, parseInt(value, 10) || 1);
+
+/** `<table>`: `display: table`, with 2px between its cells and their content centred in them. */
+@CSSType('table')
+export class Table extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table', 'border-spacing': 2 });
+    (this as any)._styleHelper?.centerCells();
+  }
+}
+
+@CSSType('caption')
+export class Caption extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-caption', 'text-align': 'center' });
+  }
+}
+
+@CSSType('thead')
+export class Thead extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-header-group' });
+  }
+}
+
+@CSSType('tbody')
+export class Tbody extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-row-group' });
+  }
+}
+
+@CSSType('tfoot')
+export class Tfoot extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-footer-group' });
+  }
+}
+
+@CSSType('tr')
+export class Tr extends BlockElement {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-row' });
+  }
+}
+
+const CELL_STYLE = { display: 'table-cell', 'padding-top': 1, 'padding-right': 1, 'padding-bottom': 1, 'padding-left': 1 };
+
+class TableCell extends BlockElement {
+  /** How many columns the cell takes. */
+  declare colSpan: number;
+  /** How many rows the cell takes; 0 is all that are left in its `<tbody>`. */
+  declare rowSpan: number;
+
+  constructor(style: Record<string, string | number>) {
+    super();
+    applyUaCss(this, style);
+  }
+
+  _attributeChanged() {
+    (this as any)._styleHelper?.setCellSpan(this.colSpan, this.rowSpan);
+  }
+}
+defineAttribute(TableCell, 'colSpan', 1, spanOf);
+defineAttribute(TableCell, 'rowSpan', 1, (value) => (parseInt(value, 10) === 0 ? 0 : spanOf(value)));
+
+@CSSType('td')
+export class Td extends TableCell {
+  constructor() {
+    super(CELL_STYLE);
+  }
+}
+
+@CSSType('th')
+export class Th extends TableCell {
+  constructor() {
+    super({ ...CELL_STYLE, 'text-align': 'center', 'font-weight': 'bold' });
+  }
+}
+
+class TableColumns extends BlockElement {
+  /** How many columns it stands for. */
+  declare span: number;
+
+  _attributeChanged() {
+    (this as any)._styleHelper?.setCellSpan(this.span, 1);
+  }
+}
+defineAttribute(TableColumns, 'span', 1, spanOf);
+
+/** `<col>`: gives its columns a width and a background. */
+@CSSType('col')
+export class Col extends TableColumns {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-column' });
+  }
+}
+
+@CSSType('colgroup')
+export class Colgroup extends TableColumns {
+  constructor() {
+    super();
+    applyUaCss(this, { display: 'table-column-group' });
+  }
+}
 
 @CSSType('picture')
 export class Picture extends BlockElement {}
@@ -640,6 +800,42 @@ class PhrasingElement extends Text {
     super(TextType.Span);
   }
 }
+
+/** A `::before` or `::after`. */
+class GeneratedElement extends PhrasingElement {
+  private _text: string | null = null;
+  private _outerScope: any;
+
+  constructor(private _slot: GeneratedSlot) {
+    super();
+    (this as any)[generated_] = true;
+    this.cssType = _slot;
+    (this.style as any).userSelect = 'none';
+  }
+
+  [contentProperty.setNative](value: string) {
+    const text = generatedText(value, this.parent);
+    this._text = text;
+    if (text !== null) this.textContent = text;
+    (this.parent as any)?._placeGenerated(this, text !== null);
+  }
+
+  _inheritStyleScope(scope: any) {
+    if (this._outerScope === scope) return;
+    this._outerScope = scope;
+    super._inheritStyleScope(generatedScope(scope, this._slot));
+  }
+
+  // Without content it stays out of the native tree, which core only does for a root.
+  _setupUI(context?: any, atIndex?: number, parentIsLoaded?: boolean) {
+    const self = this as any;
+    const hidden = this._text === null;
+    if (hidden) self._isRootView = true;
+    super._setupUI(context, atIndex, parentIsLoaded);
+    if (hidden) self._isRootView = false;
+  }
+}
+setGeneratedElement((slot) => new GeneratedElement(slot));
 
 @CSSType('small')
 export class Small extends PhrasingElement {
@@ -756,10 +952,43 @@ export class Var extends PhrasingElement {
 export class Time extends PhrasingElement {}
 
 @CSSType('label')
-export class Label extends PhrasingElement {}
+export class Label extends PhrasingElement {
+  /** The id of the control the label is for; without it, the first one inside the label. */
+  declare htmlFor: string;
+
+  /** The control the label is for. */
+  get control(): any {
+    return labelledControl(this);
+  }
+
+  _attributeChanged() {
+    if (this.isLoaded) connectLabel(this);
+  }
+
+  onLoaded() {
+    super.onLoaded();
+    connectLabel(this);
+  }
+
+  onUnloaded() {
+    disconnectLabel(this);
+    super.onUnloaded();
+  }
+}
+(Label.prototype as any)[formPart_] = 'label';
+defineAttribute(Label, 'htmlFor', '', String);
+Object.defineProperty(Label.prototype, 'for', Object.getOwnPropertyDescriptor(Label.prototype, 'htmlFor'));
 
 @CSSType('output')
-export class Output extends PhrasingElement {}
+export class Output extends PhrasingElement {
+  get value(): string {
+    return textOf(this);
+  }
+
+  set value(value: string) {
+    this.textContent = value;
+  }
+}
 
 @CSSType('bdi')
 export class Bdi extends PhrasingElement {}
@@ -806,7 +1035,15 @@ giveRole(Ul, 'list');
 giveRole(Ol, 'list');
 giveRole(Figure, 'figure');
 giveRole(Blockquote, 'blockquote');
+giveRole(Table, 'table');
+giveRole(Caption, 'caption');
+[Thead, Tbody, Tfoot].forEach((Group) => giveRole(Group, 'rowgroup'));
+giveRole(Tr, 'row');
+giveRole(Td, 'cell');
+giveRole(Th, 'columnheader');
 // These two are landmarks only for the page, and a section only when it has a name.
 giveRole(Header, (view) => (insideSection(view) ? undefined : 'banner'));
 giveRole(Footer, (view) => (insideSection(view) ? undefined : 'contentinfo'));
 giveRole(Section, (view) => (view.ariaLabel ? 'region' : undefined));
+
+export { OptGroup, Option, Select } from './select';

@@ -42,6 +42,27 @@ describe('the .css stylesheet path reaches the mason style buffer', () => {
   });
 });
 
+describe('a gap of zero is not the initial `normal`', () => {
+  const GAP_ROW_VALUE = styleKey('GAP_ROW_VALUE');
+  const GAP_COLUMN_VALUE = styleKey('GAP_COLUMN_VALUE');
+
+  it.each(['0', '0px', 0])('gap: %s', (value) => {
+    const { under, style } = masonHost();
+    (style as any)['gap'] = value;
+    expect(under.getFloat32(GAP_ROW_VALUE)).toBe(-0);
+    expect(under.getFloat32(GAP_COLUMN_VALUE)).toBe(-0);
+  });
+
+  it('gap: normal after a length', () => {
+    const { under, style } = masonHost();
+    (style as any)['gap'] = '4px 0';
+    expect(under.getFloat32(GAP_COLUMN_VALUE)).toBe(-0);
+    (style as any)['gap'] = 'normal';
+    expect(under.getFloat32(GAP_ROW_VALUE)).toBe(0);
+    expect(under.getFloat32(GAP_COLUMN_VALUE)).toBe(0);
+  });
+});
+
 describe('an inherited keyword reaches the buffer even when it is the initial value', () => {
   // These inherit, so `writing-mode: horizontal-tb` inside a vertical-rl parent is a real
   // change. A CssProperty skips a value equal to its default, which dropped it.
@@ -101,6 +122,28 @@ describe('display', () => {
     expect(under.getInt8(styleKey('DISPLAY'))).toBe(0);
     (style as any).display = undefined;
     expect(under.style.display).toBe('inline');
+  });
+});
+
+describe('order and display: contents', () => {
+  it("order reaches the buffer, 1 included, and core's own is left to other views", () => {
+    const { under, style } = masonHost();
+    for (const value of ['1', '-2', 3]) {
+      (style as any).order = value;
+      expect(under.getInt32(styleKey('ORDER'))).toBe(Number(value));
+    }
+    (style as any).order = undefined;
+    expect(under.getInt32(styleKey('ORDER'))).toBe(0);
+    expect((coreHost().style as any).order).toBe(1);
+  });
+
+  it('contents round-trips', () => {
+    const { under, style } = masonHost();
+    (style as any).display = 'contents';
+    expect([under.getInt8(styleKey('DISPLAY')), under.getInt8(styleKey('DISPLAY_MODE'))]).toEqual([3, 4]);
+    expect(under.style.display).toBe('contents');
+    (style as any).display = 'flex';
+    expect([under.getInt8(styleKey('DISPLAY')), under.getInt8(styleKey('DISPLAY_MODE'))]).toEqual([1, 0]);
   });
 });
 
@@ -204,6 +247,38 @@ describe('width/height resolve the units core cannot', () => {
     (style as any)['width'] = '100vh';
     // core's parseFloat reading: the bare number, in dips. Unchanged by mason.
     expect((style as any).width).toBe(100);
+  });
+});
+
+describe('min and max sizes take the sizing keywords', () => {
+  const CASES: Array<[string, number]> = [
+    ['min-content', 3],
+    ['max-content', 4],
+    ['fit-content', 5],
+    ['fit-content(40px)', 6],
+    ['stretch', 8],
+  ];
+
+  it.each(['min-width', 'min-height', 'max-width', 'max-height'].flatMap((name) => CASES.map((c) => [name, ...c] as const)))('%s: %s', (name, value, type) => {
+    const key = name.replace('-', '_').toUpperCase();
+    const { under, style } = masonHost();
+    const property = toCamelCase(name);
+    (style as any)[name] = value;
+    // min-* are core properties: their setNative hands the converted value on.
+    (under.style as any)[property] = (style as any)[property];
+    expect(under.getInt8(styleKey(`${key}_TYPE`))).toBe(type);
+    expect((under.style as any)[property]).toBe(value);
+    (under.style as any)[property] = '30px';
+    expect(under.getInt8(styleKey(`${key}_TYPE`))).toBe(1);
+    (under.style as any)[property] = value;
+    expect(under.getInt8(styleKey(`${key}_TYPE`))).toBe(type);
+  });
+
+  it('max-width: none lifts the limit', () => {
+    const { under } = masonHost();
+    under.style.maxWidth = '30px';
+    under.style.maxWidth = 'none' as never;
+    expect(under.style.maxWidth).toBe('auto');
   });
 });
 
@@ -344,6 +419,7 @@ describe('every CSS name mason claims is actually registered', () => {
     'max-width',
     'max-height',
     'padding',
+    'order',
     'margin',
     'border',
     'border-radius',
@@ -387,10 +463,26 @@ describe('every CSS name mason claims is actually registered', () => {
     'line-clamp',
     '-webkit-line-clamp',
     'transform-origin',
+    'perspective',
+    'perspective-origin',
+    'transform-style',
+    'backface-visibility',
     'place-items',
     'place-content',
     'place-self',
     'list-style',
+    'outline',
+    'outline-width',
+    'outline-style',
+    'outline-color',
+    'outline-offset',
+    'scroll-snap-type',
+    'scroll-snap-align',
+    'scroll-snap-stop',
+    'scroll-padding',
+    'scroll-padding-inline',
+    'scroll-margin-top',
+    'scroll-margin-block-end',
   ];
 
   it.each(EXPECTED)('%s', (cssName) => {
@@ -407,7 +499,7 @@ describe('every CSS name mason claims is actually registered', () => {
   // core-view-unaffected.spec.ts.) The list is here so a *new* name colliding
   // with core has to be routed deliberately rather than shadowing it. Grid
   // placement also keeps separate Mason scalar and foreign shorthand accessors.
-  const KNOWN_DOUBLE_REGISTERED = ['margin', 'padding', 'vertical-align', 'transform', 'background', 'background-image', 'background-repeat', 'background-size', 'background-position', 'border-color', 'border-radius', 'box-shadow', 'text-overflow', 'align-content', 'flex-flow', 'flex', 'white-space', 'max-width', 'max-height', 'gap', 'row-gap', 'column-gap', 'corner-shape', 'clip-path', 'grid-row', 'grid-column', 'grid-area'];
+  const KNOWN_DOUBLE_REGISTERED = ['margin', 'padding', 'order', 'vertical-align', 'transform', 'background', 'background-image', 'background-repeat', 'background-size', 'background-position', 'border-color', 'border-radius', 'box-shadow', 'text-overflow', 'align-content', 'flex-flow', 'flex', 'white-space', 'max-width', 'max-height', 'gap', 'row-gap', 'column-gap', 'corner-shape', 'clip-path', 'grid-row', 'grid-column', 'grid-area'];
 
   it('registers no unexpected duplicate CSS name', () => {
     const seen = new Map<string, number>();

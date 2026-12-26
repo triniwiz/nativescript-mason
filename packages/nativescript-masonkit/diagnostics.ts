@@ -100,3 +100,15 @@ export function reportCssDiagnostic(diagnostic: CssDiagnostic): void {
 export function formatCssDiagnostics(): string {
   return collected.map((d) => `${d.kind} ${d.name}${d.value === undefined ? '' : `: ${d.value}`}${d.detail ? ` — ${d.detail}` : ''}`).join('\n');
 }
+
+/** Reports the declarations that no property of `view` or its style takes. */
+export function reportUnknownProperties(view: object & { style?: object }, declarations: Iterable<[string, unknown]>): void {
+  if (!enabled || !view.style) return;
+  const own = Object.getPrototypeOf(view);
+  for (const [name, value] of declarations) {
+    // Core runs animations itself, and a custom property is only ever read through var().
+    if (name.startsWith('--') || name.startsWith('animation') || name in view.style) continue;
+    if (name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()) in own) continue;
+    reportCssDiagnostic({ kind: 'unknown-property', name, value: String(value), detail: 'no such property, so it has no effect' });
+  }
+}

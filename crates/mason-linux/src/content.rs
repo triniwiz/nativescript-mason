@@ -1,7 +1,7 @@
 //! A container's children in author order, and the anonymous texts its inline ones are drawn in.
 
-use crate::element::{is_internal, scroll_content, Element, Kind};
-use crate::engine;
+use crate::element::{element_of, is_internal, Element, Kind};
+use crate::{engine, order, positioning, stacking};
 use crate::text::{self, Entry};
 use crate::textnode::TextNode;
 use gtk::glib;
@@ -60,16 +60,17 @@ impl Item {
         }
     }
 
+    /// What is among the container's GTK children for it.
+    fn placed(&self) -> Option<gtk::Widget> {
+        self.widget().map(positioning::placed)
+    }
+
     fn element(&self) -> Option<Element> {
         match self {
             Item::Widget(widget) => element_of(widget),
             _ => None,
         }
     }
-}
-
-fn element_of(widget: &gtk::Widget) -> Option<Element> {
-    Element::from_widget(widget).or_else(|| scroll_content(widget))
 }
 
 fn container_of(object: &glib::Object) -> Option<Element> {
@@ -108,9 +109,30 @@ fn is_plain_text(el: &Element) -> bool {
     el.kind() == Kind::Text
 }
 
-fn signature(el: &Element) -> u8 {
+pub fn is_out_of_flow(widget: &gtk::Widget) -> bool {
+    widget.is::<positioning::StandIn>()
+        || Element::from_widget(widget).is_some_and(|el| runs::flow_of(el.style().0) == Flow::OutOfFlow)
+}
+
+/// An inline element its out-of-flow children are placed in is laid out as a box.
+fn joins_text(el: &Element) -> bool {
     let style = el.style().0;
-    runs::flow_of(style) as u8 | (u8::from(is_plain_text(el) && runs::joins_text(style)) << 4)
+    is_plain_text(el)
+        && runs::joins_text(style)
+        && stacking::blend_mode(el) == 0
+        && !(runs::is_positioned(style)
+            && el
+                .imp()
+                .content
+                .borrow()
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Widget(w) if is_out_of_flow(w))))
+}
+
+fn signature(el: &Element) -> u8 {
+    let fixed = positioning::is_fixed(el.upcast_ref());
+    runs::flow_of(el.style().0) as u8 | (u8::from(joins_text(el)) << 4) | (u8::from(fixed) << 5)
 }
 
 fn layout_of(el: &Element) -> (bool, Grouping) {
@@ -180,8 +202,11 @@ pub fn clear(el: &Element) {
     }
     for item in &items {
         set_container(item.object(), None);
+        if let Some(widget) = item.placed() {
+            el.remove_child(&widget);
+        }
         if let Some(widget) = item.widget() {
-            el.remove_child(widget);
+            positioning::release(widget);
         }
     }
     queue(el);
@@ -193,8 +218,8 @@ fn detach(el: &Element, item: &Item) {
             text::remove_run(&text, run);
         }
     }
-    let Some(widget) = item.widget() else { return };
-    if let Some(child) = Element::from_widget(widget) {
+    let Some(widget) = item.placed() else { return };
+    if let Some(child) = Element::from_widget(&widget) {
         let host = child.text_state().as_ref().and_then(|t| t.host.upgrade());
         if let Some(host) = host {
             text::remove_inline_text(&host, &child);
@@ -205,12 +230,15 @@ fn detach(el: &Element, item: &Item) {
         let content = el.imp().content.borrow();
         std::iter::once(el)
             .chain(&content.anonymous)
-            .find(|text| text::has_inline_box(text, widget))
+            .find(|text| text::has_inline_box(text, &widget))
             .cloned()
     };
     match host {
-        Some(host) => text::remove_inline_box(&host, widget),
-        None => el.remove_child(widget),
+        Some(host) => text::remove_inline_box(&host, &widget),
+        None => el.remove_child(&widget),
+    }
+    if let Some(widget) = item.widget() {
+        positioning::release(widget);
     }
 }
 
@@ -233,6 +261,12 @@ pub fn style_synced(el: &Element, dirty: u128) {
     if let Some(container) = el.imp().container.upgrade() {
         if el.imp().signature.get() != signature(el) {
             queue(&container);
+            if let Some(host) = positioning::parent_of(el.upcast_ref()).and_downcast::<Element>() {
+                if !host.lays_out_children() {
+                    text::request_rebuild(&host);
+                    host.mark_children_dirty();
+                }
+            }
         }
     }
     let anonymous = {
@@ -255,11 +289,22 @@ pub fn style_synced(el: &Element, dirty: u128) {
     }
 }
 
+/// Places `el` again in the element it was written in.
+pub fn requeue(el: &Element) {
+    if let Some(container) = el.imp().container.upgrade() {
+        queue(&container);
+    }
+}
+
 fn queue(el: &Element) {
     if std::mem::replace(&mut el.imp().content.borrow_mut().queued, true) {
         return;
     }
     PENDING.with(|p| p.borrow_mut().push(el.downgrade()));
+    schedule();
+}
+
+pub fn schedule() {
     if !SCHEDULED.with(|s| s.replace(true)) {
         // ahead of GTK's own layout
         glib::idle_add_local_full(glib::Priority::HIGH_IDLE, || {
@@ -273,11 +318,12 @@ fn queue(el: &Element) {
 pub fn flush() {
     loop {
         let pending = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
-        if pending.is_empty() {
-            return;
-        }
         for el in pending.iter().filter_map(glib::WeakRef::upgrade) {
             apply(&el);
+        }
+        let restacked = stacking::flush();
+        if !positioning::flush() && !restacked && pending.is_empty() {
+            return;
         }
     }
 }
@@ -301,10 +347,14 @@ fn entry_of(item: &Item, in_button: bool) -> Entry {
     match item {
         Item::Run(run) | Item::Break(_, run) => Entry::Run(run.clone()),
         Item::Widget(widget) => match Element::from_widget(widget) {
-            Some(el) if is_plain_text(&el) && (in_button || runs::joins_text(el.style().0)) => {
+            Some(el)
+                if is_plain_text(&el)
+                    && !is_out_of_flow(widget)
+                    && (in_button || joins_text(&el)) =>
+            {
                 Entry::Text(el)
             }
-            _ => Entry::Box(widget.clone()),
+            _ => Entry::Box(positioning::placed(widget)),
         },
     }
 }
@@ -315,6 +365,7 @@ fn new_anonymous(el: &Element) -> Element {
         state.is_anonymous = true;
         state.font_family = el.imp().content.borrow().font_family.clone();
     }
+    engine::mason().set_anonymous(text.node().id(), true);
     runs::copy_text_style(el.style().0, engine::style_mut(&text.node()));
     text
 }
@@ -326,6 +377,7 @@ fn apply(el: &Element) {
         content.layout = layout_of(el);
         (content.items.clone(), std::mem::take(&mut content.anonymous))
     };
+    items.iter().filter_map(Item::widget).for_each(positioning::sync);
     let is_text = el.kind().is_text();
     let (lays_out_items, grouping) = layout_of(el);
     let itemized = is_text && lays_out_items && items.iter().any(|i| matches!(i, Item::Widget(_)));
@@ -396,6 +448,11 @@ fn apply(el: &Element) {
     if removed {
         crate::aria::content_changed(el);
     }
+    if let Some(container) = el.imp().container.upgrade() {
+        if el.imp().signature.get() != signature(el) {
+            queue(&container);
+        }
+    }
 }
 
 /// An anonymous text per group: the one that already holds a member where there is one.
@@ -425,6 +482,7 @@ fn previous(widget: &gtk::Widget) -> Option<gtk::Widget> {
 }
 
 fn place(el: &Element, items: &[Item], groups: &[i32], texts: &[Element]) {
+    order::restore(el);
     let parent = el.upcast_ref::<gtk::Widget>();
     let mut after: Option<gtk::Widget> = None;
     let mut last_group = -1;
@@ -435,27 +493,36 @@ fn place(el: &Element, items: &[Item], groups: &[i32], texts: &[Element]) {
                 continue;
             }
             last_group = group;
-            texts[group as usize].upcast_ref()
-        } else if let Some(widget) = item.widget() {
+            texts[group as usize].clone().upcast()
+        } else if let Some(widget) = item.placed() {
             widget
         } else {
             continue;
         };
         let here = widget.parent().as_ref() == Some(parent);
-        if !here || previous(widget) != after {
+        if !here || previous(&widget) != after {
             if !here {
-                Element::release_widget(widget);
+                Element::release_widget(&widget);
             }
             widget.insert_after(el, after.as_ref());
-            if let Some(child) = element_of(widget) {
+            if let Some(child) = element_of(&widget) {
                 child.invalidate_layout();
             }
             moved = true;
         }
-        after = Some(widget.clone());
+        after = Some(widget);
     }
     if moved {
         el.mark_children_dirty();
         crate::details::child_added(el);
+    }
+}
+
+/// Regroups when a NativeScript or GTK widget became fixed, or no longer is.
+pub fn foreign_synced(widget: &gtk::Widget) {
+    if positioning::is_fixed(widget) != positioning::stand_in(widget).is_some() {
+        if let Some(container) = container_of(widget.upcast_ref()) {
+            queue(&container);
+        }
     }
 }

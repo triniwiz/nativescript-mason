@@ -20,8 +20,16 @@
             "input": "packages/nativescript-masonkit",
             "output": "."
           },
+          {
+            "glob": "*",
+            "input": "packages/nativescript-masonkit/react/",
+            "output": "./react/"
+          },
           "packages/nativescript-masonkit/nativescript.webpack.js",
           "packages/nativescript-masonkit/postcss-guard.js",
+          "packages/nativescript-masonkit/container-rules.js",
+          "packages/nativescript-masonkit/container-rules.d.ts",
+          "packages/nativescript-masonkit/container-loader.js",
           "LICENSE",
           {
             "glob": "**/*",

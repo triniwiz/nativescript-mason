@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Event } from './common';
 import { native_ } from './symbols';
+import { TextArea } from './textarea';
 
 describe('Event.isComposing on Android', () => {
   it('calls native.isComposing() instead of getIsComposing()', () => {
@@ -20,5 +21,25 @@ describe('Event.isComposing on Android', () => {
     expect(event.isComposing).toBe(false);
     expect(isComposing).toHaveBeenCalledTimes(2);
     expect(getIsComposing).not.toHaveBeenCalled();
+  });
+});
+
+describe('text inside a <textarea>', () => {
+  it('follows a later edit of the text node', () => {
+    class CharacterData {
+      nodeType = 3;
+      _data = 'a';
+      get data() {
+        return this._data;
+      }
+      set data(value) {
+        this._data = value;
+      }
+    }
+    const textarea = new TextArea() as any;
+    const node = new CharacterData();
+    textarea.insertBefore(node, null);
+    node.data = 'b';
+    expect(textarea.value).toBe('b');
   });
 });

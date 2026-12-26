@@ -5,6 +5,7 @@
 #include <limits>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <winrt/Windows.UI.Xaml.Interop.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -13,14 +14,17 @@
 #include "Decoration.h"
 #include "RoundedMask.h"
 #include "BoxShadow.h"
+#include "Outline.h"
 #include "FilterEffects.h"
 #include "RootScale.h"
 #include "VisualState.h"
 #include "Node.h"
+#include "StyleKeys.h"
 
 namespace mason_events
 {
     bool IsPointerNone(winrt::Windows::Foundation::IInspectable const& element);
+    void SyncHitBrush(winrt::xaml::UIElement const& element);
 }
 
 namespace mason_visual
@@ -151,6 +155,38 @@ namespace mason_visual
         rcb.SetCompositionBrush(mask);
         if (brushes->size() > 512) brushes->clear();
         return brushes->emplace(key, rcb).first->second;
+    }
+
+    inline std::unordered_set<void*>& BorderOnlyBrushes()
+    {
+        thread_local auto* brushes = new std::unordered_set<void*>();
+        return *brushes;
+    }
+
+    // Whether the brush paints a border and no background colour.
+    inline bool IsBorderOnly(muxm::Brush const& brush) { return brush && BorderOnlyBrushes().contains(winrt::get_abi(brush)); }
+
+    // A background colour with the border on it. A border in a layer of its own costs time in
+    // proportion to the number of layers in the window: XAML copies its table of them on each use.
+    inline muxm::Brush SharedBordered(mucomp::Compositor const& comp, uint32_t argb, mason_mask::Border const& border, float scale)
+    {
+        thread_local auto* brushes = new std::unordered_map<std::string, muxm::Brush>();
+        struct Key { mason_mask::Border border; uint32_t argb; float scale; } k{ border, argb, scale };
+        const std::string key = mason_mask::KeyOf('e', k);
+        auto it = brushes->find(key);
+        if (it != brushes->end()) return it->second;
+        auto painted = mason_mask::BorderBrush(comp, border, 0.0f, 0.0f, scale, argb);
+        if (!painted) return nullptr;
+        nsm::RoundedColorBrush rcb;
+        rcb.SetCompositionBrush(painted);
+        muxm::Brush brush = rcb;
+        if (brushes->size() > 512)
+        {
+            brushes->clear();
+            BorderOnlyBrushes().clear();
+        }
+        if (AlphaOf(argb) == 0) BorderOnlyBrushes().insert(winrt::get_abi(brush));
+        return brushes->emplace(key, brush).first->second;
     }
 
     inline mux::DependencyProperty const& GradientAngleProperty()
@@ -419,6 +455,13 @@ namespace mason_visual
         uint32_t size = 0;
         const uint8_t* data = StyleBytes(node, size);
         if (!data) return;
+        // display: contents has no box: every style below reads as unset.
+        const bool contents = size > mason_style_keys::kDisplayMode && data[mason_style_keys::kDisplayMode] == mason_style_keys::kDisplayModeContents;
+        if (contents)
+        {
+            size = 0;
+            mason_events::SyncHitBrush(element);
+        }
 
         auto readU32 = [&](uint32_t off) -> uint32_t {
             uint32_t v = 0;
@@ -469,7 +512,7 @@ namespace mason_visual
         const bool roundGradient = round && gradient && state.gradient;
         const bool roundSolid = round && !gradient && AlphaOf(bg) > 0;
         // url() backgrounds are painted with their colour underneath (CssMask.h).
-        const bool imageBackground = panel && comp != nullptr && sized && mason_cssmask::HasBackground(element);
+        const bool imageBackground = !contents && panel && comp != nullptr && sized && mason_cssmask::HasBackground(element);
         const bool hasBackground = panel && (gradient || imageBackground || AlphaOf(bg) > 0);
         // Masked backgrounds are already rounded; anything else rounds with a clip.
         const bool needsClip = hasBackground && rounded && sized && !roundGradient && !roundSolid && !imageBackground;
@@ -510,15 +553,19 @@ namespace mason_visual
         const float scale = RasterScale(element);
         // An SVG drawn with currentColor repaints when the colour changes (a theme switch).
         const uint32_t textColor = mason_cssmask::UsesCurrentColor(element) ? CurrentColor(element) : 0;
+        const auto outline = mason_outline::Read(data, size, width, height, [&] { return CurrentColor(element); });
+        // Input reaches what's beneath a pointer-events: none box unless it has a background.
+        const bool hitThrough = AlphaOf(bg) == 0 && mason_events::IsPointerNone(element);
         const std::array<uint32_t, AppliedState::kInputs> inputs{
             bg, RadiiBits(radii), Bits(width), Bits(height), Bits(scale),
             static_cast<uint32_t>(static_cast<uint8_t>(ovX)) | (static_cast<uint32_t>(static_cast<uint8_t>(ovY)) << 8)
-                | (childOverflows ? 1u << 16 : 0u),
+                | (childOverflows ? 1u << 16 : 0u) | (hitThrough ? 1u << 17 : 0u),
             Bits(bLW), Bits(bRW), Bits(bTW), Bits(bBW),
             bLC, bRC, bTC, bBC,
             static_cast<uint32_t>(static_cast<uint8_t>(bLS)) | (static_cast<uint32_t>(static_cast<uint8_t>(bRS)) << 8)
                 | (static_cast<uint32_t>(static_cast<uint8_t>(bTS)) << 16) | (static_cast<uint32_t>(static_cast<uint8_t>(bBS)) << 24),
             textColor,
+            Bits(outline.width), Bits(outline.reach), outline.color, static_cast<uint32_t>(outline.style),
         };
         auto remember = [&]()
         {
@@ -537,10 +584,31 @@ namespace mason_visual
             return;
         }
 
+        // border-image is drawn in place of the border.
+        const bool borderImage = mason_cssmask::HasBorderImage(element);
+        mason_mask::Border border;
+        border.width = { bLW, bTW, bRW, bBW };
+        border.color = { bLC, bTC, bRC, bBC };
+        border.style = { bLS, bTS, bRS, bBS };
+        border.radii = radii;
+        if (borderImage) border = mason_mask::Border{};
+
         if (gradient && state.gradient && sized) PlaceLinearGradient(state.gradient, width, height);
         auto* filters = mason_filter::Find(element);
         const bool backdrop = panel && comp && sized && filters && !filters->backdrop.empty();
-        if (imageBackground && !backdrop)
+        // Where the overflow is clipped the border has to cover the children, so it keeps its layer.
+        muxm::Brush bordered{ nullptr };
+        if (panel && comp && sized && visibleX && visibleY && !gradient && !imageBackground && !backdrop && !hitThrough && !state.borderOnTop
+            && border.Any() && !border.Patterned())
+        {
+            bordered = SharedBordered(comp, bg, border, scale);
+        }
+        if (bordered)
+        {
+            if (current != bordered) panel.Background(bordered);
+            state.installed = bordered;
+        }
+        else if (imageBackground && !backdrop)
         {
             if (auto brush = mason_cssmask::BackgroundBrush(element, node, width, height, bg, textColor, scale))
             {
@@ -635,7 +703,18 @@ namespace mason_visual
             else if (overflowClip && comp)
             {
                 mucomp::CompositionGeometry geo{ nullptr };
-                if (!visibleX && !visibleY)
+                if (outline.Drawn())
+                {
+                    const auto rect = D2D1::RectF(visibleX ? -kOpen : 0.0f, visibleY ? -kOpen : 0.0f,
+                        visibleX ? width + kOpen : width, visibleY ? height + kOpen : height);
+                    if (auto box = mason_shape::Path(mason_shape::Factory(), rect, !visibleX && !visibleY ? radii : mason_shape::Radii{}))
+                    {
+                        auto source = winrt::make<mason_shape::GeometrySource>(
+                            mason_outline::Unclipped(box.as<ID2D1Geometry>(), outline, width, height, radii));
+                        geo = comp.CreatePathGeometry(mucomp::CompositionPath(source));
+                    }
+                }
+                else if (!visibleX && !visibleY)
                 {
                     geo = mason_shape::Geometry(comp, width, height, radii);
                 }
@@ -659,20 +738,14 @@ namespace mason_visual
             }
         }
 
-        // border-image is drawn in place of the border.
-        const bool borderImage = mason_cssmask::HasBorderImage(element);
-        mason_mask::Border border;
-        border.width = { bLW, bTW, bRW, bBW };
-        border.color = { bLC, bTC, bRC, bBC };
-        border.style = { bLS, bTS, bRS, bBS };
-        border.radii = radii;
-        if (borderImage) border = mason_mask::Border{};
-        const bool anyBorder = sized && border.Any();
+        const bool anyBorder = sized && !bordered && border.Any();
         if (anyBorder || state.border)
         {
             DrawBorder(element, border, width, height, scale, state);
         }
         state.border = anyBorder;
+
+        if (outline.Drawn() || state.outlineSprite) mason_outline::Draw(element, outline, width, height, radii, scale, state);
 
         if (shadowVersion || state.shadow)
         {

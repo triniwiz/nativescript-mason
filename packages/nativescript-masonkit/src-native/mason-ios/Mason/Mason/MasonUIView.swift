@@ -45,12 +45,16 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     let opaqueBackground = style.mBackground.map { bg in
       (style.resolvedBackgroundColor >> 24) == 0xFF && bg.layers.isEmpty
     } ?? false
-    isOpaque = opaqueBackground && !style.mBorderRender.hasRadii() && style.boxShadows.isEmpty
+    isOpaque = opaqueBackground && !style.isContents && !style.mBorderRender.hasRadii() && style.boxShadows.isEmpty
   }
   
   private func updateDrawFlagsIfNeeded() {
     guard _drawFlagsDirty else { return }
     _drawFlagsDirty = false
+    guard !style.isContents else {
+      (_cachedHasBackground, _cachedHasBoxShadow, _cachedHasBorder, _cachedHasFilter) = (false, false, false, false)
+      return
+    }
     _cachedHasBackground = !style.mBackground.layers.isEmpty || style.resolvedBackgroundColor != 0
     _cachedHasBoxShadow = !style.boxShadows.isEmpty
     _cachedHasBorder = style.hasBorderImage || style.mBorderRender.hasVisibleBorder
@@ -268,6 +272,18 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   }
 
   private func layerPaint() -> LayerPaint? {
+    if let cells = style.tableBackdrop() {
+      // Gradients and images are drawn, clipped to the cells.
+      guard style.mBackground.layers.isEmpty else { return nil }
+      var paint = LayerPaint()
+      let color = style.resolvedBackgroundColor
+      if color != 0, !cells.isEmpty {
+        let path = CGMutablePath()
+        path.addRects(cells)
+        paint.sides = [(UIColor.cgColorFromARGB(color), path)]
+      }
+      return paint
+    }
     if _cachedHasFilter || hasListMarkers || style.hasBorderImage { return nil }
     if _cachedHasBoxShadow && style.boxShadows.contains(where: { $0.inset }) { return nil }
     var paint = LayerPaint()
@@ -423,6 +439,8 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     guard let context = UIGraphicsGetCurrentContext() else {
       return
     }
+
+    if style.drawTableBackdrop(on: self, in: context) { return }
 
     style.mBorderRender.resolve(for: bounds)
     let hasRadii = style.mBorderRender.hasRadii()
@@ -586,12 +604,13 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
       if view === item { break }
       if view.type == .Li { index += 1 }
     }
-    switch listStyleType(list: list.style, item: item, preflight: list.mason.preflight) {
+    let type = listStyleType(list: list.style, item: item, preflight: list.mason.preflight)
+    switch type {
     case .Disc, .Custom: return "\u{2022} "
     case .Circle: return "\u{25E6} "
     case .Square: return "\u{25AA} "
-    case .Decimal: return "\(index). "
     case .None: return ""
+    default: return type.markerText(index) + " "
     }
   }
 
@@ -601,16 +620,19 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 
   // Through CoreText at an explicit baseline, as the item's text is drawn; UIKit string
   // drawing puts SF's baseline higher.
-  private func drawMarkerText(_ text: String, font: UIFont, color: UIColor, right: CGFloat, baseline: CGFloat, in context: CGContext) {
+  private func drawMarkerText(_ text: String, font: UIFont, color: UIColor, right: CGFloat, rtl: Bool, baseline: CGFloat, in context: CGContext) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     let attributed = NSAttributedString(string: text, attributes: [
       .font: font,
+      .paragraphStyle: paragraph,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
     ])
     let line = CTLineCreateWithAttributedString(attributed)
     let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
     context.saveGState()
     context.textMatrix = .identity
-    context.translateBy(x: right - width, y: baseline)
+    context.translateBy(x: rtl ? right : right - width, y: baseline)
     context.scaleBy(x: 1, y: -1)
     context.textPosition = .zero
     CTLineDraw(line, context)
@@ -621,7 +643,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     let listType = resolveListStyleTypeFor(child)
     guard listType != .None else { return }
 
-    let uiFont = child.style.resolvedFontFace.uiFont ?? UIFont.systemFont(ofSize: CGFloat(Constants.DEFAULT_FONT_SIZE))
+    let uiFont = child.style.textFont
     let fontSize = uiFont.pointSize
     let ascent = uiFont.ascender   // positive: distance from baseline to top
     let descent = uiFont.descender // negative: distance from baseline to bottom
@@ -650,7 +672,9 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 
     // Marker zone: child.frame.minX - gap - markerContentWidth .. child.frame.minX - gap
     // (gap separates the marker from the text content)
-    let markerRight = childFrame.minX - gap
+    let rtl = child.style.isRightToLeft
+    let shapeWidth = listType == .Disc || listType == .Circle || listType == .Square ? markerSize : 0
+    let markerRight = rtl ? childFrame.maxX + gap + shapeWidth : childFrame.minX - gap
 
     let textColor = UIColor.colorFromARGB(child.style.resolvedColor)
 
@@ -681,14 +705,14 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
       let cx = markerRight - half
       context.fill(CGRect(x: cx - half, y: cy - half, width: half * 2, height: half * 2))
 
-    case .Decimal:
-      drawMarkerText("\(position + 1).", font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
-
     case .Custom:
-      drawMarkerText("\u{2022}", font: uiFont, color: textColor, right: markerRight, baseline: baseline, in: context)
+      drawMarkerText("\u{2022}", font: uiFont, color: textColor, right: markerRight, rtl: rtl, baseline: baseline, in: context)
 
     case .None:
       break
+
+    default:
+      drawMarkerText(listType.markerText(position + 1), font: uiFont, color: textColor, right: markerRight, rtl: rtl, baseline: baseline, in: context)
     }
 
     context.restoreGState()
@@ -745,7 +769,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 #endif
   // True while a scroll gesture/deceleration is active; layoutSubviews skips
   // autoComputeIfRoot so scroll-step bounds changes don't retrigger layout.
-  private var _isScrolling = false
+  var _isScrolling = false
   internal var isScrollingNow: Bool { _isScrolling }
   // Scroll event state, used once the node has a scroll listener.
   private var _panActive = false
@@ -757,9 +781,11 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   private var _scrollAnimationFrom: CGPoint = .zero
   private var _scrollAnimationTo: CGPoint = .zero
   private var _scrollAnimationStart: CFTimeInterval = 0
+  private var _scrollAnimationSpring: SnapSpring?
   // scrollTo made before layout; NaN keeps an axis.
   private var _pendingScroll = CGPoint(x: CGFloat.nan, y: CGFloat.nan)
   private var _pendingScrollSmooth = false
+  private var _pendingScrollRelative = false
 
   public var contentOffset: CGPoint {
     get { bounds.origin }
@@ -767,14 +793,16 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   }
 
   // position: sticky descendants of this scroll container — see MasonPositioning.swift.
-  fileprivate lazy var stickyDescendants = NSHashTable<UIView>.weakObjects()
+  private var stickyDescendants: NSHashTable<UIView>?
 
   func registerSticky(_ view: UIView) {
-    stickyDescendants.add(view)
+    let views = stickyDescendants ?? .weakObjects()
+    views.add(view)
+    stickyDescendants = views
   }
 
   // Set the scroll origin without clamping, so pan/deceleration can hold an overscrolled position.
-  private func _setScrollOrigin(_ c: CGPoint) {
+  func _setScrollOrigin(_ c: CGPoint) {
     guard bounds.origin != c else { return }
     // Disable implicit CA animations so scroll bounds changes don't lag.
     CATransaction.begin()
@@ -785,7 +813,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     // Fixed-attachment backgrounds are positioned against the window, so they repaint on scroll.
     if style.mBackground.needsRedrawOnScroll { setNeedsDisplay() }
     Background.invalidateFixedDescendants(self)
-    if isScrollContainer {
+    if let stickyDescendants {
       MasonPositioning.recomputeSticky(scrollHost: self, descendants: stickyDescendants)
     }
 #if os(macOS)
@@ -873,6 +901,9 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
 
   public override func willMove(toWindow newWindow: UIWindow?) {
     super.willMove(toWindow: newWindow)
+#if canImport(UIKit)
+    if newWindow != nil, !(superview is MasonElement) { MasonFocus.shared.settle() }
+#endif
     if newWindow == nil {
       _stopScrollDeceleration()
       _stopScrollAnimation()
@@ -896,7 +927,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   // resolvedColor/etc. can walk up through a plain element ancestor.
   public override func didMoveToSuperview() {
     super.didMoveToSuperview()
-    guard let sv = superview as? MasonElement else { return }
+    guard !MasonStacking.isMoving, let sv = superview as? MasonElement else { return }
     // A fixed box moved into its containing block keeps its tree parent.
     if node.layoutParent !== sv.node && node.fixedOriginalSuperview == nil {
       node.parent = sv.node
@@ -1793,7 +1824,7 @@ extension MasonUIView {
     }
   }
 
-  private func _clampScrollOffset(_ offset: CGPoint) -> CGPoint {
+  func _clampScrollOffset(_ offset: CGPoint) -> CGPoint {
     CGPoint(
       x: _canScrollH ? max(0, min(offset.x, max(0, contentSize.width  - bounds.width))) : 0,
       y: _canScrollV ? max(0, min(offset.y, max(0, contentSize.height - bounds.height))) : 0
@@ -1931,6 +1962,7 @@ extension MasonUIView {
   private func _wheelScrollEnded() {
     _wheelIdleWork = nil
     _isScrolling = false
+    if snapRelease(.zero) { return }
     _scrollMotionEnded()
   }
 
@@ -1978,6 +2010,7 @@ extension MasonUIView {
   // MARK: Deceleration
 
   private func _startScrollDeceleration(_ velocity: CGPoint) {
+    if snapRelease(velocity) { return }
     // Start when there's momentum to decay or we're overscrolled and must spring back.
     let overscrolled = contentOffset != _clampScrollOffset(contentOffset)
     guard hypot(velocity.x, velocity.y) > 1 || overscrolled else {
@@ -2003,7 +2036,7 @@ extension MasonUIView {
 
   /// UIScrollView keeps the offset on whole device pixels: content at a fractional offset is
   /// resampled, and its text shimmers as the fraction changes from frame to frame.
-  fileprivate func _pixelAligned(_ o: CGPoint) -> CGPoint {
+  func _pixelAligned(_ o: CGPoint) -> CGPoint {
     let scale = CGFloat(NSCMason.scale)
     let range = webScrollRange
     func snap(_ v: CGFloat, _ hi: CGFloat) -> CGFloat {
@@ -2024,9 +2057,9 @@ extension MasonUIView {
 
   // UIScrollView.DecelerationRate.normal: the velocity kept per millisecond.
 #if canImport(UIKit)
-  private static let decelerationPerMs = UIScrollView.DecelerationRate.normal.rawValue
+  static let decelerationPerMs = UIScrollView.DecelerationRate.normal.rawValue
 #else
-  private static let decelerationPerMs: CGFloat = 0.998
+  static let decelerationPerMs: CGFloat = 0.998
 #endif
 
   // Advance one axis by `dt` seconds: momentum decay in-bounds, spring-back when overscrolled.
@@ -2093,7 +2126,7 @@ extension MasonUIView {
 extension MasonUIView {
   private static let smoothScrollDuration: CFTimeInterval = 0.3
 
-  private var _scrollInMotion: Bool {
+  var _scrollInMotion: Bool {
 #if canImport(UIKit)
     _panActive || _scrollDecelerationLink != nil || _scrollAnimationLink != nil
 #else
@@ -2108,7 +2141,7 @@ extension MasonUIView {
   }
 
   // A drag, momentum or smooth scroll stopped; "scrollend" follows if it moved.
-  private func _scrollMotionEnded() {
+  func _scrollMotionEnded() {
     if node.listensForScroll && _scrolledSinceEnd { _queueScrollEvents() }
   }
 
@@ -2144,9 +2177,11 @@ extension MasonUIView {
   }
 
   /// Scrolls to `x`/`y` (points, NaN keeps that axis), clamped to the scroll range.
-  func webScrollTo(_ x: CGFloat, _ y: CGFloat, smooth: Bool) {
+  /// A `relative` scroll snaps in its own direction.
+  func webScrollTo(_ x: CGFloat, _ y: CGFloat, smooth: Bool, relative: Bool = false) {
     let current = contentOffset
-    let target = _clampScrollOffset(CGPoint(x: x.isNaN ? current.x : x, y: y.isNaN ? current.y : y))
+    let wanted = CGPoint(x: x.isNaN ? current.x : x, y: y.isNaN ? current.y : y)
+    let target = snapPosition(from: current, to: wanted, directional: relative) ?? _clampScrollOffset(wanted)
     _stopScrollAnimation()
     if _scrollDecelerationLink != nil { _stopScrollDeceleration() }
     guard target != current else { return }
@@ -2162,18 +2197,24 @@ extension MasonUIView {
       _setScrollOrigin(target)
       return
     }
-    _scrollAnimationFrom = current
+    _animateScroll(to: target, spring: nil)
+  }
+
+  func _animateScroll(to target: CGPoint, spring: SnapSpring?) {
+    _scrollAnimationFrom = contentOffset
     _scrollAnimationTo = target
     _scrollAnimationStart = CACurrentMediaTime()
+    _scrollAnimationSpring = spring
     _isScrolling = true
     _scrollAnimationLink = MasonUIView.scrollDisplayLink(self, #selector(_scrollAnimationStep))
   }
 
   /// Keeps a scrollTo made before layout for the next layout pass; a later one replaces it per axis.
-  func setPendingScroll(_ x: CGFloat, _ y: CGFloat, smooth: Bool) {
+  func setPendingScroll(_ x: CGFloat, _ y: CGFloat, smooth: Bool, relative: Bool = false) {
     if !x.isNaN { _pendingScroll.x = x }
     if !y.isNaN { _pendingScroll.y = y }
     _pendingScrollSmooth = smooth
+    _pendingScrollRelative = relative
     guard !node.hasPendingScroll else { return }
     node.hasPendingScroll = true
     // In case no layout pass comes: retry once layout is current.
@@ -2191,12 +2232,12 @@ extension MasonUIView {
   func applyPendingScroll() {
     let target = _pendingScroll
     clearPendingScroll()
-    webScrollTo(fromWebScrollLeft(target.x), target.y, smooth: _pendingScrollSmooth)
+    webScrollTo(fromWebScrollLeft(target.x), target.y, smooth: _pendingScrollSmooth, relative: _pendingScrollRelative)
   }
 
-  /// vertical-rl scrolls from the right: the web's scrollLeft is 0 there and negative to the
+  /// vertical-rl and right-to-left boxes scroll from the right: the web's scrollLeft is 0 there and negative to the
   /// left, while the content offset counts from the left edge.
-  private var scrollsFromRight: Bool { style.resolvedWritingMode == 1 }
+  private var scrollsFromRight: Bool { style.scrollsFromRight }
 
   func fromWebScrollLeft(_ x: CGFloat) -> CGFloat {
     scrollsFromRight && !x.isNaN ? x + webScrollRange.x : x
@@ -2208,12 +2249,15 @@ extension MasonUIView {
 
   @objc func _scrollAnimationStep() {
     let now = _scrollAnimationLink?.targetTimestamp ?? CACurrentMediaTime()
-    let t = min(1, (now - _scrollAnimationStart) / MasonUIView.smoothScrollDuration)
-    let e = CGFloat(1 - pow(1 - t, 3))
+    let spring = _scrollAnimationSpring
+    let t = min(1, (now - _scrollAnimationStart) / (spring?.duration ?? MasonUIView.smoothScrollDuration))
+    let e = spring?.progress(t) ?? CGFloat(1 - pow(1 - t, 3))
     let from = _scrollAnimationFrom
     let to = _scrollAnimationTo
     // Clamped each step: a relayout mid-animation can shrink the range. The end is exact.
-    let o = _clampScrollOffset(CGPoint(x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e))
+    let next = CGPoint(x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e)
+    let overscrolled = from != _clampScrollOffset(from) && t < 1
+    let o = overscrolled ? next : _clampScrollOffset(next)
     _setScrollOrigin(t >= 1 ? o : _pixelAligned(o))
     if t >= 1 { _stopScrollAnimation() }
   }
@@ -2243,6 +2287,7 @@ enum MasonWebScroll {
 
   static func offset(_ element: MasonElement) -> CGPoint {
     guard let view = element.uiView as? MasonUIView else { return .zero }
+    element.flushPendingLayout()
     let offset = view.contentOffset
     return CGPoint(x: view.toWebScrollLeft(offset.x), y: offset.y)
   }
@@ -2277,17 +2322,17 @@ enum MasonWebScroll {
   }
 
   /// Before the element is laid out, the request waits for its next layout pass.
-  static func scrollTo(_ element: MasonElement, _ x: CGFloat, _ y: CGFloat, smooth: Bool) {
+  static func scrollTo(_ element: MasonElement, _ x: CGFloat, _ y: CGFloat, smooth: Bool, relative: Bool = false) {
     guard let view = element.uiView as? MasonUIView else { return }
     guard element.flushPendingLayout(), element.node.isLayoutValid else {
-      view.setPendingScroll(x, y, smooth: smooth)
+      view.setPendingScroll(x, y, smooth: smooth, relative: relative)
       return
     }
     if view.node.hasPendingScroll {
-      view.setPendingScroll(x, y, smooth: smooth)
+      view.setPendingScroll(x, y, smooth: smooth, relative: relative)
       view.applyPendingScroll()
     } else {
-      view.webScrollTo(view.fromWebScrollLeft(x), y, smooth: smooth)
+      view.webScrollTo(view.fromWebScrollLeft(x), y, smooth: smooth, relative: relative)
     }
   }
 
@@ -2304,17 +2349,21 @@ enum MasonWebScroll {
     while let host = current, MasonViewKind.isElement(host) {
       outermost = host
       if let scroller = host as? MasonUIView, scroller._canScrollH || scroller._canScrollV {
-        let rect = target.convert(target.bounds, to: scroller).offsetBy(dx: -shift.x, dy: -shift.y)
+        let margin = element.node.scrollEdges(margin: true)
+        let padding = scroller.node.scrollEdges(margin: false)
+        var rect = target.convert(target.bounds, to: scroller).offsetBy(dx: -shift.x, dy: -shift.y)
+        rect = CGRect(x: rect.minX - margin.left, y: rect.minY - margin.top,
+                      width: rect.width + margin.left + margin.right, height: rect.height + margin.top + margin.bottom)
         let l = scroller.node.computedLayout
         let offset = scroller.contentOffset
         let b = scroller.bounds
-        let portX = offset.x + px(l.borderLeft)
-        let portY = offset.y + px(l.borderTop)
-        let portW = b.width - px(l.borderLeft) - px(l.borderRight)
-        let portH = b.height - px(l.borderTop) - px(l.borderBottom)
+        let portX = offset.x + px(l.borderLeft) + padding.left
+        let portY = offset.y + px(l.borderTop) + padding.top
+        let portW = b.width - px(l.borderLeft) - px(l.borderRight) - padding.left - padding.right
+        let portH = b.height - px(l.borderTop) - px(l.borderBottom) - padding.top - padding.bottom
         let range = scroller.webScrollRange
         let style = scroller.node.style
-        let modes = physicalModes(block, inline, writingMode: style.resolvedWritingMode, rtl: style.direction == .RTL)
+        let modes = physicalModes(block, inline, writingMode: style.resolvedWritingMode, rtl: style.isRightToLeft)
         let to = CGPoint(
           x: min(max(0, align(rect.minX, rect.width, portX, portW, offset.x, modes.x)), range.x),
           y: min(max(0, align(rect.minY, rect.height, portY, portH, offset.y, modes.y)), range.y)
@@ -2410,19 +2459,12 @@ private final class _MasonScrollPanDelegate: NSObject, UIGestureRecognizerDelega
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-  ) -> Bool { true }
+  ) -> Bool { !(other is MasonSelectionPress) }
 }
 #endif
 
 // Skips the backing store (and draw(_:)) while the owning view paints nothing.
-final class MasonViewLayer: CALayer {
-  // How the shadow is drawn depends on whether this box is see-through.
-  override var opacity: Float {
-    didSet {
-      if (oldValue < 1) != (opacity < 1) { (delegate as? MasonUIView)?.style.refreshShadowMode(self) }
-    }
-  }
-
+final class MasonViewLayer: MasonElementLayer {
   override func display() {
     (delegate as? MasonUIView)?.style.refreshShadowMode(self)
     // The layer paint leaves an unchanged background or contents unset, which the backdrop's

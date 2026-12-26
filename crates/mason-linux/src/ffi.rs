@@ -152,6 +152,12 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
     scrolled.vadjustment().connect_value_changed(move |_| {
         if let Some(content) = weak.upgrade() {
             content.queue_draw();
+            if let Some(el) = content.downcast_ref::<Element>() {
+                crate::positioning::window_scrolled(el);
+            }
+            if let Some(el) = content.downcast_ref::<Element>().filter(|el| !el.motion().1) {
+                crate::scroll::settle_when_idle(el);
+            }
         }
     });
     scrolled.upcast::<gtk::Widget>().into_glib_ptr()
@@ -194,6 +200,7 @@ pub unsafe extern "C" fn mason_gtk_sync_foreign_style(w: W, d0: i32, d1: i32, d2
     }
     let leaf = foreign_leaf(&w);
     mason().mark_dirty(leaf.id());
+    content::foreign_synced(&w);
     if let Some(parent) = Element::mason_parent(&w) {
         parent.invalidate_layout();
     }
@@ -352,6 +359,34 @@ pub unsafe extern "C" fn mason_gtk_remove_event_listener(
 pub unsafe extern "C" fn mason_gtk_set_pointer_events(el: W, value: i32) {
     if let Some(el) = element(el) {
         el.set_pointer_events(value);
+    }
+}
+
+/// CSS `user-select`: 0 auto, 1 none, 2 text, 3 all.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_set_user_select(el: W, value: i32) {
+    if let Some(el) = element(el) {
+        crate::selection::set_user_select(&el, value);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn mason_gtk_selection_text() -> *const c_char {
+    ret(crate::selection::selected_text())
+}
+
+/// x, y, width and height of each box of the selection in its window, space separated.
+#[no_mangle]
+pub extern "C" fn mason_gtk_selection_rects() -> *const c_char {
+    joined(crate::selection::rects().iter().flat_map(|r| [r.x(), r.y(), r.width(), r.height()]))
+}
+
+/// Selects everything in an element; null drops the selection.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_select(el: W) {
+    match widget(el) {
+        Some(el) => crate::selection::select_element(&el),
+        None => crate::selection::clear(),
     }
 }
 
@@ -567,16 +602,36 @@ fn scroller_of(el: &Element) -> Option<gtk::ScrolledWindow> {
     None
 }
 
+fn joined(values: impl IntoIterator<Item = f32>) -> *const c_char {
+    let values: Vec<String> = values.into_iter().map(|v| v.to_string()).collect();
+    ret(values.join(" "))
+}
+
+/// x, y, width and height of each box of an element in its window, space separated.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_client_rects(el: W) -> *const c_char {
+    let rects = widget(el).map_or_else(Vec::new, |w| crate::geometry::client_rects(&w));
+    joined(rects.iter().flat_map(|r| [r.x(), r.y(), r.width(), r.height()]))
+}
+
+/// left, top, width, height, borders and paddings; see `geometry::offset_box`.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_offset_box(el: W, ancestor: W) -> *const c_char {
+    let ancestor = widget(ancestor);
+    widget(el).map_or(ret(String::new()), |w| joined(crate::geometry::offset_box(&w, ancestor.as_ref())))
+}
+
 /// 0 scrollLeft, 1 scrollTop, 2 scrollWidth, 3 scrollHeight, 4 clientWidth, 5 clientHeight.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let Some(el) = element(el) else { return 0.0 };
+    el.flush_layout();
     if crate::scroll::active(&el) {
         let (x, y) = crate::scroll::offset(&el);
         let (cw, ch) = crate::scroll::client_size(&el);
         let (mx, my) = crate::scroll::max_offset(&el);
         return match which {
-            0 => x as f64,
+            0 => crate::scroll::web_left(&el, x as f64, false),
             1 => y as f64,
             2 => cw + mx,
             3 => ch + my,
@@ -591,7 +646,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let (ew, eh) = el.scroll_extent();
     let (bw, bh) = el.layout_size();
     match which {
-        0 => h.map_or(0.0, |a| a.value()),
+        0 => h.map_or(0.0, |a| crate::scroll::web_left(&el, a.value(), false)),
         1 => v.map_or(0.0, |a| a.value()),
         2 => ew as f64,
         3 => eh as f64,
@@ -602,26 +657,32 @@ pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
 
 /// NaN keeps an axis.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_scroll_to(el: W, left: f64, top: f64, _smooth: bool) {
+pub unsafe extern "C" fn mason_gtk_scroll_to(el: W, left: f64, top: f64, smooth: bool) {
     let Some(el) = element(el) else { return };
-    if crate::scroll::active(&el) {
-        crate::scroll::scroll_to(&el, left, top);
-        return;
-    }
-    let Some(s) = scroller_of(&el) else { return };
-    if !left.is_nan() {
-        s.hadjustment().set_value(left);
-    }
-    if !top.is_nan() {
-        s.vadjustment().set_value(top);
+    scroll_element(&el, left, top, smooth, false);
+}
+
+/// A `scrollBy`, given where it ends: it snaps in its own direction.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_scroll_relative(el: W, left: f64, top: f64, smooth: bool) {
+    let Some(el) = element(el) else { return };
+    scroll_element(&el, left, top, smooth, true);
+}
+
+fn scroll_element(el: &Element, left: f64, top: f64, smooth: bool, relative: bool) {
+    if crate::scroll::active(el) || crate::scroll::window_of(el).is_some() {
+        el.flush_layout();
+        let left = crate::scroll::web_left(el, left, true);
+        crate::scroll::web_scroll_to(el, left, top, smooth, relative);
     }
 }
 
 /// block / inline: 0 start, 1 center, 2 end, 3 nearest.
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_scroll_into_view(el: W, block: i32, inline: i32, _smooth: bool) {
+pub unsafe extern "C" fn mason_gtk_scroll_into_view(el: W, block: i32, inline: i32, smooth: bool) {
     let Some(el) = element(el) else { return };
-    crate::scroll::into_view(&el, block, inline);
+    el.flush_layout();
+    crate::scroll::into_view(&el, block, inline, smooth);
 }
 
 #[no_mangle]
@@ -886,9 +947,10 @@ unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, curre
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     if let Some(el) = element(el) {
-        el.css().text_shadows = resolved_shadows(&el, value, true, current_color, em, rem);
-        crate::input::text_shadow_changed(&el);
-        el.queue_draw();
+        let shadows = resolved_shadows(&el, value, true, current_color, em, rem);
+        let own = !shadows.is_empty() || string(value).trim() == "none";
+        el.css().text_shadows = own.then_some(shadows);
+        crate::text::text_shadow_changed(&el);
     }
 }
 
@@ -993,13 +1055,14 @@ pub unsafe extern "C" fn mason_gtk_input_placeholder(el: W) -> *const c_char {
         .unwrap_or_default())
 }
 
-/// 0 checked, 1 appearance none, 2 multiple.
+/// 0 checked, 1 appearance none, 2 multiple, 3 read only.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_flag(el: W, which: i32, value: bool) {
     let Some(el) = element(el) else { return };
     match which {
         0 => crate::input::set_checked(&el, value),
         1 => crate::input::set_appearance_none(&el, value),
+        3 => crate::input::set_read_only(&el, value),
         _ => {
             if let Some(s) = el.input_state().as_ref() {
                 s.multiple.set(value);
@@ -1018,6 +1081,7 @@ pub unsafe extern "C" fn mason_gtk_input_flag(el: W, which: i32) -> bool {
     match which {
         0 => s.checked.get(),
         1 => s.appearance_none.get(),
+        3 => s.read_only.get(),
         _ => s.multiple.get(),
     }
 }
@@ -1031,10 +1095,41 @@ pub unsafe extern "C" fn mason_gtk_input_set_accept(el: W, value: *const c_char)
     }
 }
 
-/// 0 rows, 1 cols, 2 maxLength.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_set_bounds(
+    el: W,
+    min: *const c_char,
+    max: *const c_char,
+    step: *const c_char,
+) {
+    if let Some(el) = element(el) {
+        crate::input::set_bounds(&el, &string(min), &string(max), &string(step));
+    }
+}
+
+/// The lines of a `<select>`, split by U+001E: flags (`g` title, `i` in a group, `d` disabled), U+001F, label.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_set_options(el: W, value: *const c_char) {
+    if let Some(el) = element(el) {
+        crate::input::set_options(&el, &string(value));
+    }
+}
+
+/// Toggles a check box or opens a picker, as a click does.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_activate(el: W) {
+    if let Some(el) = element(el) {
+        crate::input::activate(&el);
+    }
+}
+
+/// 0 rows, 1 cols, 2 maxLength, 3 selected index.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_set_int(el: W, which: i32, value: i32) {
     if let Some(el) = element(el) {
+        if which == 3 {
+            return crate::input::set_selected(&el, value);
+        }
         crate::input::set_int(
             &el,
             ["rows", "cols", "max"][which.clamp(0, 2) as usize],
@@ -1051,6 +1146,7 @@ pub unsafe extern "C" fn mason_gtk_input_int(el: W, which: i32) -> i32 {
     match which {
         0 => s.rows.get(),
         1 => s.cols.get(),
+        3 => s.selected.get(),
         _ => s.max_length.get(),
     }
 }
@@ -1322,7 +1418,11 @@ pub unsafe extern "C" fn mason_gtk_css_apply_transform(
     dy: f64,
 ) {
     let Some(el) = element(el) else { return };
-    el.css().matrix = Some([m11, m12, m21, m22, dx, dy]);
+    {
+        let mut css = el.css();
+        css.matrix = Some([m11, m12, m21, m22, dx, dy]);
+        css.basis = None;
+    }
     css_changed(&el, true);
 }
 
@@ -1334,9 +1434,15 @@ pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char
     let Some(el) = element(el) else { return };
     let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
     let basis = LengthBasis { em, rem, viewport };
-    el.css().matrix = parse_transform(&string(value))
-        .filter(|fns| !fns.is_empty())
-        .map(|fns| affine(&fns, &basis, (width as f32, height as f32)).map(f64::from));
+    let functions = parse_transform(&string(value)).unwrap_or_default();
+    {
+        let mut css = el.css();
+        css.matrix = (!functions.is_empty())
+            .then(|| affine(&functions, &basis, (width as f32, height as f32)).map(f64::from));
+        css.functions = functions;
+        css.basis = Some(basis);
+    }
+    crate::space::set_transform(&el, &string(value), basis);
     css_changed(&el, true);
 }
 
@@ -1344,6 +1450,8 @@ pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char
 pub unsafe extern "C" fn mason_gtk_css_clear_transform(el: W) {
     let Some(el) = element(el) else { return };
     el.css().matrix = None;
+    let none = mason_core::css::filter::LengthBasis { em: 0.0, rem: 0.0, viewport: (0.0, 0.0) };
+    crate::space::set_transform(&el, "", none);
     css_changed(&el, true);
 }
 

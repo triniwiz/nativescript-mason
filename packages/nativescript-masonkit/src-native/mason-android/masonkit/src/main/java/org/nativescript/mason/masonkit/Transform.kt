@@ -19,6 +19,22 @@ internal sealed class TransformFn {
   class Matrix(val m: FloatArray) : TransformFn()
   /** `perspective()`: kept so a list round-trips, but a flat element ignores it (see [projectAffine]). */
   data class Perspective(val length: CssLength?) : TransformFn()
+
+  /** Whether it leaves the plane of the box. */
+  val is3d: Boolean
+    get() = when (this) {
+      is Translate -> z.value != 0f
+      is Scale -> z != 1f
+      is Rotate -> x != 0f || y != 0f
+      is Skew -> false
+      is Matrix -> FLAT.any { m[it] != 0f } || m[10] != 1f || m[15] != 1f
+      is Perspective -> length != null
+    }
+
+  private companion object {
+    // What is zero in a matrix that keeps to the plane.
+    val FLAT = intArrayOf(2, 3, 6, 7, 8, 9, 11, 14)
+  }
 }
 
 private val TRANSFORM_UNITS = arrayOf<String?>("px", "%", "em", "rem", "vw", "vh", "vmin", "vmax", "dppx")

@@ -2246,6 +2246,7 @@ declare module org {
 						public static Week: org.nativescript.mason.masonkit.Input.Type;
 						public static Reset: org.nativescript.mason.masonkit.Input.Type;
 						public static Hidden: org.nativescript.mason.masonkit.Input.Type;
+						public static Select: org.nativescript.mason.masonkit.Input.Type;
 						public static getEntries(): any;
 						public static values(): androidNative.Array<org.nativescript.mason.masonkit.Input.Type>;
 						public static valueOf(value: string): org.nativescript.mason.masonkit.Input.Type;
@@ -7420,6 +7421,19 @@ declare module org {
 	export module nativescript {
 		export module mason {
 			export module masonkit {
+				export class Geometry {
+					public static class: java.lang.Class<org.nativescript.mason.masonkit.Geometry>;
+					public static INSTANCE: org.nativescript.mason.masonkit.Geometry;
+					public static clientRects(view: globalAndroid.view.View): string;
+					public static offsetBox(view: globalAndroid.view.View, ancestor: globalAndroid.view.View | null): string;
+				}
+				export class TextSelection {
+					public static class: java.lang.Class<org.nativescript.mason.masonkit.TextSelection>;
+					public static INSTANCE: org.nativescript.mason.masonkit.TextSelection;
+					public static text(): string;
+					public static rects(): string;
+					public static select(view: globalAndroid.view.View | null): void;
+				}
 				export class WebScroll {
 					public static class: java.lang.Class<org.nativescript.mason.masonkit.WebScroll>;
 					public static INSTANCE: org.nativescript.mason.masonkit.WebScroll;
@@ -7430,6 +7444,7 @@ declare module org {
 					public static clientWidth(view: globalAndroid.view.View): number;
 					public static clientHeight(view: globalAndroid.view.View): number;
 					public static scrollTo(view: globalAndroid.view.View, x: number, y: number, smooth: boolean): void;
+					public static scrollRelative(view: globalAndroid.view.View, x: number, y: number, smooth: boolean): void;
 					public static scrollIntoView(view: globalAndroid.view.View, block: number, inline: number, smooth: boolean): void;
 				}
 			}

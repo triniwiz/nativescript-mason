@@ -28,10 +28,10 @@ impl CMasonMinMax {
 
 impl From<TrackSizingFunction> for CMasonMinMax {
     fn from(value: TrackSizingFunction) -> Self {
-        let min_type;
+        let mut min_type = 0;
         let mut min_value: f32 = 0.;
 
-        let max_type;
+        let mut max_type = 0;
         let mut max_value: f32 = 0.;
 
         if value.min.is_auto() {
@@ -49,8 +49,6 @@ impl From<TrackSizingFunction> for CMasonMinMax {
                     min_type = 3;
                 }
                 min_value = raw.value();
-            } else {
-                unreachable!()
             }
         }
 
@@ -83,7 +81,8 @@ impl From<TrackSizingFunction> for CMasonMinMax {
                     max_type = 7;
                     max_value = raw.value();
                 }
-                _ => unreachable!(),
+                // A calc() has no code here.
+                _ => {}
             }
         }
 

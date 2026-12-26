@@ -262,7 +262,7 @@ public enum InlineSegmentPayload {
   case inline(id: OpaquePointer, width: Float, height: Float, baseline: Float)
 }
 
-public class MasonTextLayer: CALayer {
+public class MasonTextLayer: MasonElementLayer {
   weak var textView: MasonText? = nil
   
   public override init() {
@@ -363,10 +363,10 @@ public class MasonTextLayer: CALayer {
 
     // Draw text. `background-clip: text` layers go behind it, inside the glyphs only. Glyph ink
     // overflowing a tight line-height is drawn in the ink layer, which reaches past the box.
-    let ink = (clipsToText || hasRadii) ? 0 : textView.engine.inkOverflow()
-    textView.updateInkLayer(ink)
+    let ink = (clipsToText || (hasRadii && textView.style.overflowX != .Visible)) ? (.zero, .zero) : textView.engine.inkOverflow()
+    textView.updateInkLayer(ink.total, lines: ink.lines)
     if clipsToText { context.beginTransparencyLayer(auxiliaryInfo: nil) }
-    if ink == 0 { textView.engine.drawText(context: context, rect: bounds) }
+    if ink.total == .zero { textView.engine.drawText(context: context, rect: bounds) }
     if clipsToText {
       context.saveGState()
       context.addPath(Background.textGlyphPath(of: textView))
@@ -403,10 +403,11 @@ public class MasonTextLayer: CALayer {
 
 
 /// Draws text whose glyph ink overflows its box (a line-height tighter than the font): a layer
-/// reaching past the text view's own by `inset` on the block axis, which it can't draw past.
+/// reaching past the text view's own by `inset`, which it can't draw past. So do text shadows.
 final class MasonInkLayer: CALayer {
   weak var textView: MasonText?
   var inset = CGSize.zero
+  var lines = CGSize.zero
 
   override init() {
     super.init()
@@ -428,7 +429,7 @@ final class MasonInkLayer: CALayer {
     guard let textView else { return }
     // In the text view's coordinates, from the ink layer's corner.
     context.translateBy(x: inset.width, y: inset.height)
-    textView.engine.drawText(context: context, rect: bounds.offsetBy(dx: -inset.width, dy: -inset.height))
+    textView.engine.drawText(context: context, rect: textView.bounds.insetBy(dx: -lines.width, dy: -lines.height))
   }
 }
 
@@ -458,10 +459,40 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
 
   private var inkLayer: MasonInkLayer?
 
-  /// Shows the ink layer for glyph ink overflowing the box by `overflow` across its lines, or
-  /// hides it at 0.
-  func updateInkLayer(_ overflow: CGFloat) {
-    guard overflow > 0 else {
+  internal private(set) var selectedRange = NSRange()
+
+  @discardableResult
+  internal func setSelected(_ range: NSRange) -> Bool {
+    guard range != selectedRange else { return false }
+    selectedRange = range
+    textLayer.setNeedsDisplay()
+    return true
+  }
+
+  internal var selectionColor: UIColor {
+#if canImport(UIKit)
+    return tintColor.withAlphaComponent(0.25)
+#else
+    var color = NSColor.selectedTextBackgroundColor
+    effectiveAppearance.performAsCurrentDrawingAppearance { color = NSColor(cgColor: color.cgColor) ?? color }
+    return color
+#endif
+  }
+
+  /// The lines are known once drawn.
+  internal func displayTextIfNeeded() {
+#if canImport(UIKit)
+    textLayer.displayIfNeeded()
+#else
+    displayIfNeeded()
+#endif
+    if let inkLayer, !inkLayer.isHidden { inkLayer.displayIfNeeded() }
+  }
+
+  /// Shows the ink layer for glyph and shadow ink reaching `inset` past the box, or hides it at zero.
+  /// `lines` is the part the lines themselves overflow by.
+  func updateInkLayer(_ inset: CGSize, lines: CGSize) {
+    guard inset != .zero else {
       if let inkLayer, !inkLayer.isHidden {
         inkLayer.isHidden = true
         inkLayer.contents = nil
@@ -476,13 +507,12 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
       inkLayer = created
       return created
     }()
-    let vertical = engine.verticalWritingMode != 0
-    let inset = vertical ? CGSize(width: overflow / 2, height: 0) : CGSize(width: 0, height: overflow / 2)
     let frame = bounds.insetBy(dx: -inset.width, dy: -inset.height)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     ink.isHidden = false
     ink.inset = inset
+    ink.lines = lines
     if ink.frame != frame { ink.frame = frame }
     CATransaction.commit()
     ink.setNeedsDisplay()
@@ -551,7 +581,8 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
     // backing store; CoreAnimation does not replay the last draw. Ask for one
     // explicitly, and clear any stale `.pending` left by a display that never
     // ran, so the text cannot come back blank.
-    guard window != nil else { return }
+    guard window != nil else { return MasonTextSelection.removed(self) }
+    if MasonTextSelection.used { MasonTextSelection.shown(self) }
     engine.drawState = .idle
     textLayer.setNeedsDisplay()
   }
@@ -624,6 +655,8 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
   private var inlineBoxes: [ObjectIdentifier: UIView] = [:]
 
   internal func syncInlineBoxViews() {
+    // The text that draws this one holds its boxes.
+    if let host = node.layoutParent?.textHost, host.engine.shouldFlattenTextContainer(self) { return }
     let wanted = engine.inlineBoxViews()
     if wanted.isEmpty && inlineBoxes.isEmpty { return }
     let wantedIds = Set(wanted.map { ObjectIdentifier($0) })
@@ -782,7 +815,7 @@ public class MasonText: MasonViewBase, MasonEventTarget, MasonElement, MasonElem
 
   private var accessibilityText: String {
     if node.itemizesChildren { return type == .A ? node.descendantText : "" }
-    var text = engine.buildAttributedString().string.replacingOccurrences(of: "\u{FFFC}", with: "")
+    var text = TextEngine.plainText(engine.buildAttributedString())
     // A marker (list bullet, summary triangle) isn't part of the accessible name.
     let marker = engine.insideMarker
     if !marker.isEmpty, text.hasPrefix(marker) { text.removeFirst(marker.count) }
