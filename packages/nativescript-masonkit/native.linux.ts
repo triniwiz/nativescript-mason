@@ -700,6 +700,10 @@ export class Mason {
     if (isElement(element)) mason_gtk_set_tab_index(element, value);
   }
 
+  SetAria(element: Element, name: string, value: string) {
+    if (isElement(element)) mason_gtk_set_aria(element, name, value);
+  }
+
   Focus(element: Element): boolean {
     return isElement(element) && mason_gtk_focus(element);
   }

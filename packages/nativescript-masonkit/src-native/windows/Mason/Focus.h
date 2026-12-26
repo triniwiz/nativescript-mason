@@ -12,6 +12,8 @@ namespace mason_focus
     void SetTabIndex(winrt::xaml::UIElement const& element, int32_t value);
     bool Focus(winrt::xaml::UIElement const& element);
     void Blur(winrt::xaml::UIElement const& element);
+    // Clicks an element as a key does, a summary's toggle included.
+    void Click(winrt::xaml::UIElement const& element);
     bool IsVisible(winrt::xaml::UIElement const& element);
     void SetRing(winrt::xaml::UIElement const& element, bool on);
 

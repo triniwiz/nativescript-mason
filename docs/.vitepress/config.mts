@@ -32,6 +32,7 @@ export default defineConfig({
           { text: 'Mixing with NativeScript views', link: '/guide/mixing-views' },
           { text: 'Scrolling', link: '/guide/scrolling' },
           { text: 'Events', link: '/guide/events' },
+          { text: 'Accessibility', link: '/guide/accessibility' },
           { text: 'innerHTML', link: '/guide/inner-html' },
           { text: 'CSS diagnostics', link: '/guide/diagnostics' },
         ],

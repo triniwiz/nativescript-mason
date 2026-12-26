@@ -3,6 +3,7 @@
 #include "TextAutomationPeer.g.cpp"
 #include "Text.h"
 #include "InlineAutomationPeer.h"
+#include "Aria.h"
 namespace winrt::NativeScript::Mason::implementation
 {
     namespace peers = winrt::xaml::Automation::Peers;
@@ -22,45 +23,48 @@ namespace winrt::NativeScript::Mason::implementation
 
     peers::AutomationControlType TextAutomationPeer::GetAutomationControlTypeCore() const
     {
-        return IsButton() ? peers::AutomationControlType::Button : peers::AutomationControlType::Text;
+        auto owner = m_owner.get();
+        return owner ? mason_aria::ControlType(owner) : peers::AutomationControlType::Text;
     }
 
     winrt::hstring TextAutomationPeer::GetNameCore() const
     {
         auto owner = m_owner.get();
-        if (!owner) return {};
-        // An explicit accessible name wins, as it does for a TextBlock.
-        auto name = winrt::xaml::Automation::AutomationProperties::GetName(owner);
-        if (!name.empty()) return name;
-        // Markup whitespace around the text isn't part of the name.
-        std::wstring_view text = winrt::get_self<implementation::Text>(owner)->AccessibleText();
-        const auto first = text.find_first_not_of(L" \t\r\n");
-        if (first == std::wstring_view::npos) return {};
-        return winrt::hstring{ text.substr(first, text.find_last_not_of(L" \t\r\n") - first + 1) };
+        return owner ? mason_aria::Name(owner) : winrt::hstring{};
     }
 
-    bool TextAutomationPeer::IsControlElementCore() const { return true; }
+    winrt::hstring TextAutomationPeer::GetHelpTextCore() const
+    {
+        auto owner = m_owner.get();
+        return owner ? mason_aria::Description(owner) : winrt::hstring{};
+    }
 
-    bool TextAutomationPeer::IsContentElementCore() const { return true; }
+    bool TextAutomationPeer::IsControlElementCore() const
+    {
+        auto owner = m_owner.get();
+        return owner && mason_aria::IsControl(owner);
+    }
+
+    bool TextAutomationPeer::IsContentElementCore() const { return IsControlElementCore(); }
+
+    bool TextAutomationPeer::IsEnabledCore() const
+    {
+        auto owner = m_owner.get();
+        return owner && !mason_aria::IsDisabled(owner) && TextAutomationPeerT<TextAutomationPeer>::IsEnabledCore();
+    }
 
     winrt::Windows::Foundation::IInspectable TextAutomationPeer::GetPatternCore(peers::PatternInterface const& pattern) const
     {
-        if (pattern == peers::PatternInterface::Invoke && IsButton()) return *this;
-        return TextAutomationPeerT<TextAutomationPeer>::GetPatternCore(pattern);
-    }
-
-    void TextAutomationPeer::Invoke()
-    {
-        if (auto owner = m_owner.get(); owner && IsButton())
-        {
-            winrt::get_self<implementation::Text>(owner)->RaiseInvoked();
-        }
+        auto owner = m_owner.get();
+        auto provider = owner ? mason_aria::Pattern(owner, pattern) : nullptr;
+        return provider ? provider : TextAutomationPeerT<TextAutomationPeer>::GetPatternCore(pattern);
     }
 
     winrt::Windows::Foundation::Collections::IVector<peers::AutomationPeer> TextAutomationPeer::GetChildrenCore() const
     {
         auto owner = m_owner.get();
         if (!owner) return TextAutomationPeerT<TextAutomationPeer>::GetChildrenCore();
+        if (mason_aria::IsHidden(owner)) return winrt::single_threaded_vector<peers::AutomationPeer>();
         auto items = winrt::get_self<implementation::Text>(owner)->InlineItems();
         if (items.empty())
         {

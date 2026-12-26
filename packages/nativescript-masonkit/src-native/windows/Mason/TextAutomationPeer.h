@@ -11,12 +11,12 @@ namespace winrt::NativeScript::Mason::implementation
         winrt::hstring GetClassNameCore() const;
         winrt::xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
         winrt::hstring GetNameCore() const;
+        winrt::hstring GetHelpTextCore() const;
         bool IsControlElementCore() const;
         bool IsContentElementCore() const;
+        bool IsEnabledCore() const;
         winrt::Windows::Foundation::IInspectable GetPatternCore(winrt::xaml::Automation::Peers::PatternInterface const& pattern) const;
         winrt::Windows::Foundation::Collections::IVector<winrt::xaml::Automation::Peers::AutomationPeer> GetChildrenCore() const;
-
-        void Invoke();
 
     private:
         bool IsButton() const;

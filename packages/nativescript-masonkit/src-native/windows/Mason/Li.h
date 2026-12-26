@@ -20,6 +20,7 @@ namespace winrt::NativeScript::Mason::implementation
 
         void Invalidate();
 
+        winrt::xaml::Automation::Peers::AutomationPeer OnCreateAutomationPeer();
         winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& available);
         winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& finalSize);
 

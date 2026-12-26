@@ -153,9 +153,10 @@
     <ClInclude Include="SpacingTrim.h" />
     <ClInclude Include="VerticalText.h" />
     <ClInclude Include="TextAutomationPeer.h" />
-    <ClInclude Include="SummaryAutomationPeer.h" />
+    <ClInclude Include="ElementAutomationPeer.h" />
     <ClInclude Include="Events.h" />
     <ClInclude Include="Focus.h" />
+    <ClInclude Include="Aria.h" />
     <ClInclude Include="InlineAutomationPeer.h" />
     <ClInclude Include="InlineStop.h" />
   </ItemGroup>
@@ -186,9 +187,10 @@
     <ClCompile Include="FixedLayer.cpp" />
     <ClCompile Include="FixedSlot.cpp" />
     <ClCompile Include="TextAutomationPeer.cpp" />
-    <ClCompile Include="SummaryAutomationPeer.cpp" />
+    <ClCompile Include="ElementAutomationPeer.cpp" />
     <ClCompile Include="Events.cpp" />
     <ClCompile Include="Focus.cpp" />
+    <ClCompile Include="Aria.cpp" />
     <ClCompile Include="InlineAutomationPeer.cpp" />
     <ClCompile Include="InlineStop.cpp" />
     <ClCompile Include="exports.cpp" />
@@ -224,7 +226,7 @@
     <Midl Include="FixedLayer.idl" />
     <Midl Include="FixedSlot.idl" />
     <Midl Include="TextAutomationPeer.idl" />
-    <Midl Include="SummaryAutomationPeer.idl" />
+    <Midl Include="ElementAutomationPeer.idl" />
     <Midl Include="InlineAutomationPeer.idl" />
     <Midl Include="InlineStop.idl" />
   </ItemGroup>

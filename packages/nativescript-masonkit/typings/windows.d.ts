@@ -198,6 +198,8 @@ declare namespace NativeScript.Mason {
     SetPointerEvents(element: any, value: number): void;
     // INT32_MIN for an element without a tabindex.
     SetTabIndex(element: any, value: number): void;
+    // `role` or an `aria-*` attribute; an empty value clears it.
+    SetAria(element: any, name: string, value: string): void;
     Focus(element: any): boolean;
     Blur(element: any): void;
     IsFocusVisible(element: any): boolean;

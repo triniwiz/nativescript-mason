@@ -354,6 +354,13 @@ pub unsafe extern "C" fn mason_gtk_set_tab_index(el: W, value: i32) {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn mason_gtk_set_aria(el: W, name: *const c_char, value: *const c_char) {
+    if let Some(el) = element(el) {
+        crate::aria::set(&el, &string(name), &string(value));
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn mason_gtk_focus(el: W) -> bool {
     element(el).is_some_and(|el| crate::focus::focus(&el))
 }
@@ -799,6 +806,9 @@ pub unsafe extern "C" fn mason_gtk_text_set_flag(el: W, which: i32, value: bool)
     };
     if link {
         el.set_cursor_from_name(Some("pointer"));
+    }
+    if which == 2 {
+        crate::aria::apply_role(&el);
     }
     el.queue_draw();
 }

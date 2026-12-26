@@ -25,6 +25,7 @@
 #include "BufferUtil.h"
 #include "TextAtlas.h"
 #include "PanelCore.h"
+#include "Aria.h"
 #include "TextAutomationPeer.h"
 #include "Hyphenation.h"
 #include "ChildContent.h"
@@ -1901,7 +1902,9 @@ namespace winrt::NativeScript::Mason::implementation
     {
         if (!m_inlinesDirty) return;
         m_inlinesDirty = false;
-        RebuildInlines();
+        const bool watched = mason_aria::HasLiveRegions() && !m_inlineOwner;
+        const auto before = watched ? AccessibleText() : winrt::hstring{};
+        if (RebuildInlines() && watched && AccessibleText() != before) mason_aria::TextChanged(get_strong().as<mux::UIElement>());
         SyncStops();
     }
 
@@ -2305,43 +2308,18 @@ namespace winrt::NativeScript::Mason::implementation
     winrt::xaml::Automation::Peers::AutomationPeer Text::OnCreateAutomationPeer()
     {
         // A TextBlock child speaks for itself, but not as a button.
-        if (!m_direct && !m_isButton) return base_type::OnCreateAutomationPeer();
+        if (!m_direct && !m_isButton && !mason_aria::IsExposed(get_strong().as<mux::UIElement>())) return base_type::OnCreateAutomationPeer();
         return winrt::make<implementation::TextAutomationPeer>(get_strong().as<nsm::Text>());
-    }
-
-    static void CollectName(mux::UIElement const& element, std::wstring& out)
-    {
-        winrt::hstring name = winrt::xaml::Automation::AutomationProperties::GetName(element);
-        if (name.empty())
-        {
-            if (auto text = element.try_as<nsm::Text>()) name = winrt::get_self<Text>(text)->AccessibleText();
-        }
-        if (!name.empty())
-        {
-            if (!out.empty()) out += L' ';
-            out += name;
-        }
-        else if (auto panel = element.try_as<muxc::Panel>())
-        {
-            for (auto const& child : panel.Children()) CollectName(child, out);
-        }
     }
 
     winrt::hstring Text::AccessibleText() const
     {
-        if (m_itemsSynced)
+        std::wstring text;
+        for (auto const& run : m_builtRuns)
         {
-            std::wstring name;
-            if (m_isButton || m_isLink)
-            {
-                for (auto const& child : const_cast<Text*>(this)->Children())
-                {
-                    if (!IsOwnChild(child)) CollectName(child, name);
-                }
-            }
-            return winrt::hstring{ name };
+            if (run.isBreak) text += L' ';
+            else text += run.text;
         }
-        std::wstring text = m_measureCache->paragraph.text;
         // A marker (list bullet, summary triangle) isn't part of the accessible name.
         if (!m_insideMarker.empty() && text.starts_with(m_insideMarker)) text.erase(0, m_insideMarker.size());
         std::erase_if(text, [](wchar_t ch) { return ch == L'\uFFFC' || ch == mason_hyphen::kSoftHyphen || ch == mason_hyphen::kWordJoiner; });
@@ -3127,7 +3105,7 @@ namespace winrt::NativeScript::Mason::implementation
             {
                 auto* impl = winrt::get_self<implementation::Text>(text);
                 if (impl == this) break;
-                if (impl->m_isLink || impl->m_stop || mason_events::HasListener(text, L"click"))
+                if (impl->m_isLink || impl->m_stop || mason_events::HasListener(text, L"click") || mason_aria::IsExposed(text))
                 {
                     target = text;
                     isLink = impl->m_isLink;

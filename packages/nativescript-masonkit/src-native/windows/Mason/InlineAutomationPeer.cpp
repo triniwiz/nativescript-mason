@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "InlineAutomationPeer.h"
 #include "InlineAutomationPeer.g.cpp"
-#include "Events.h"
+#include "Aria.h"
 #include "Focus.h"
 namespace winrt::NativeScript::Mason::implementation
 {
@@ -23,10 +23,34 @@ namespace winrt::NativeScript::Mason::implementation
 
     peers::AutomationControlType InlineAutomationPeer::GetAutomationControlTypeCore() const
     {
-        return m_isLink ? peers::AutomationControlType::Hyperlink : peers::AutomationControlType::Text;
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        return element ? mason_aria::ControlType(element) : m_isLink ? peers::AutomationControlType::Hyperlink : peers::AutomationControlType::Text;
     }
 
-    winrt::hstring InlineAutomationPeer::GetNameCore() const { return m_label; }
+    winrt::hstring InlineAutomationPeer::GetNameCore() const
+    {
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        const auto label = element ? winrt::xaml::Automation::AutomationProperties::GetName(element) : winrt::hstring{};
+        return label.empty() ? m_label : label;
+    }
+
+    winrt::hstring InlineAutomationPeer::GetHelpTextCore() const
+    {
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        return element ? mason_aria::Description(element) : winrt::hstring{};
+    }
+
+    bool InlineAutomationPeer::IsControlElementCore() const
+    {
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        return !element || mason_aria::IsControl(element);
+    }
+
+    bool InlineAutomationPeer::IsEnabledCore() const
+    {
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        return !element || !mason_aria::IsDisabled(element);
+    }
 
     bool InlineAutomationPeer::IsKeyboardFocusableCore() const
     {
@@ -59,12 +83,8 @@ namespace winrt::NativeScript::Mason::implementation
 
     winrt::Windows::Foundation::IInspectable InlineAutomationPeer::GetPatternCore(peers::PatternInterface const& pattern) const
     {
-        if (pattern == peers::PatternInterface::Invoke) return *this;
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        if (auto provider = element ? mason_aria::Pattern(element, pattern) : nullptr) return provider;
         return InlineAutomationPeerT<InlineAutomationPeer>::GetPatternCore(pattern);
-    }
-
-    void InlineAutomationPeer::Invoke()
-    {
-        mason_events::Dispatch(m_element, L"click", true);
     }
 }

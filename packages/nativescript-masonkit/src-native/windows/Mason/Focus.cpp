@@ -265,13 +265,6 @@ namespace
         });
     }
 
-    void Click(mux::UIElement const& element)
-    {
-        auto event = winrt::make_self<nsm::implementation::Event>(L"click", true);
-        if (!mason_events::DispatchEvent(element, event, true)) return;
-        if (IsSummary(element)) winrt::get_self<nsm::implementation::View>(element.as<nsm::View>())->Activate();
-    }
-
     // Buttons activate themselves. A tabindex alone makes neither key do so.
     bool ActivateByKey(mux::UIElement const& target, IInspectable const& focused, winrt::Windows::System::VirtualKey key, bool down)
     {
@@ -282,14 +275,14 @@ namespace
             auto armed = space ? g_armed.get() : nullptr;
             if (!armed) return false;
             g_armed = {};
-            if (armed == target) Click(target);
+            if (armed == target) mason_focus::Click(target);
             return true;
         }
         if (IInspectable(StopOf(target)) != focused) return false;
         const bool summary = IsSummary(target);
         if (key == VirtualKey::Enter && (summary || IsLink(target)))
         {
-            Click(target);
+            mason_focus::Click(target);
             return true;
         }
         if (!space || !summary) return false;
@@ -391,6 +384,13 @@ namespace mason_focus
             fe.Loaded(*token);
             HookContent(fe);
         });
+    }
+
+    void Click(mux::UIElement const& element)
+    {
+        auto event = winrt::make_self<nsm::implementation::Event>(L"click", true);
+        if (!mason_events::DispatchEvent(element, event, true)) return;
+        if (IsSummary(element)) winrt::get_self<nsm::implementation::View>(element.as<nsm::View>())->Activate();
     }
 
     bool IsFocusable(mux::UIElement const& element) { return CanFocus(element); }
