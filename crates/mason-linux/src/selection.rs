@@ -138,10 +138,8 @@ fn collect(widget: &gtk::Widget, out: &mut Vec<Element>) {
             out.push(el);
         }
     }
-    let mut child = widget.first_child();
-    while let Some(c) = child {
+    for c in crate::order::children(widget) {
         collect(&c, out);
-        child = c.next_sibling();
     }
 }
 

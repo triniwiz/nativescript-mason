@@ -51,6 +51,7 @@ extension MasonEventTarget {
       let recognizer = MasonGestureRecognizer(targetView: view)
       recognizer.owner = element
       view.addGestureRecognizer(recognizer)
+      MasonPositioning.clickListenerAdded(node)
     }
 
 

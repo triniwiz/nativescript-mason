@@ -1304,7 +1304,7 @@ open class TextView @JvmOverloads constructor(
               Event(
                 type = "click",
               ).apply {
-                target = this@TextView
+                target = HitTesting.clickTarget(this@TextView)
               }
             )
           }

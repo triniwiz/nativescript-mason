@@ -727,7 +727,14 @@ internal inline fun Element.dispatchMasonTouch(ev: MotionEvent, dispatch: (Motio
   // The selection takes the gesture over from the views that had it.
   if (selecting == TextSelection.TAKE_OVER) ev.action = MotionEvent.ACTION_CANCEL
   val wantsStream = PointerDispatch.onTouch(this, ev)
+  val lifted = ev.actionMasked == MotionEvent.ACTION_UP && node.hasNativeClickDispatch
+  if (lifted) {
+    node.tapX = ev.x
+    node.tapY = ev.y
+  }
   val handled = dispatch(ev) || wantsStream || selecting != TextSelection.PASS
+  // Runs after the click, which the view posts while it handles the touch.
+  if (lifted) view.post { node.tapX = Float.NaN }
   if (selecting == TextSelection.TAKE_OVER) ev.action = action
   return handled
 }

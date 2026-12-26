@@ -241,4 +241,26 @@ class PointerEventsInstrumentedTest {
     send(tree.root, MotionEvent.ACTION_CANCEL, 75f, 75f, 1)
     assertTrue(abs(tree.root.node.mason.pointerListenerCount) == 0)
   }
+
+  @Test
+  fun aClickStartsAtTheInnermostElement() = withTree { tree ->
+    val clicks = mutableListOf<String>()
+    instr.runOnMainSync { tree.root.addEventListener("click") { clicks.add(name(tree, it.target)) } }
+    fun tap(x: Float, y: Float) {
+      instr.runOnMainSync {
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+          val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+          tree.root.dispatchTouchEvent(event)
+          event.recycle()
+        }
+      }
+      instr.waitForIdleSync()
+    }
+    tap(20f, 20f)
+    tap(120f, 120f)
+    tap(20f, 300f)
+    instr.runOnMainSync { tree.root.performClick() }
+    assertEquals(listOf("a", "b", "root", "root"), clicks)
+  }
 }

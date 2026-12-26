@@ -1,6 +1,6 @@
 //! Element geometry for `getBoundingClientRect` and `offset*`, in CSS pixels.
 
-use crate::element::Element;
+use crate::element::{element_of, Element};
 use crate::engine;
 use crate::events::anchor;
 use gtk::graphene::{Point, Rect};
@@ -77,7 +77,8 @@ pub fn offset_box(widget: &gtk::Widget, ancestor: Option<&gtk::Widget>) -> [f32;
     out
 }
 
-fn position(widget: &gtk::Widget, parent: &gtk::Widget) -> (f32, f32) {
+/// A widget's place in its parent, without the parent's scrolling.
+pub fn position(widget: &gtk::Widget, parent: &gtk::Widget) -> (f32, f32) {
     let Some(host) = parent.downcast_ref::<Element>() else {
         let at = widget.compute_point(parent, &Point::zero());
         return at.map_or((0.0, 0.0), |p| (p.x(), p.y()));
@@ -87,5 +88,6 @@ fn position(widget: &gtk::Widget, parent: &gtk::Widget) -> (f32, f32) {
         return at.map_or((0.0, 0.0), |p| (p.x(), p.y()));
     }
     let l = engine::layout(Element::child_node(widget).id());
-    (l.location.x, l.location.y)
+    let (dx, dy) = element_of(widget).map_or((0.0, 0.0), |el| crate::positioning::shift(&el));
+    (l.location.x + dx, l.location.y + dy)
 }

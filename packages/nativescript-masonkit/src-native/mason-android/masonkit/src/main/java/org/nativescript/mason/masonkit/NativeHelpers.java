@@ -121,6 +121,11 @@ public class NativeHelpers {
   @CriticalNative
   static native float nativeNodeScrollEdge(long mason, long node, int edge);
 
+  // How far a sticky box laid out at (x, y) in the scroller is held, packed as the scroll offsets are.
+  @CriticalNative
+  static native long nativeNodeStickyShift(
+    long mason, long node, long scroller, float x, float y, float offsetX, float offsetY);
+
   @CriticalNative
   static native void nativeNodeSetStretchRoot(long mason, long node, boolean value);
 

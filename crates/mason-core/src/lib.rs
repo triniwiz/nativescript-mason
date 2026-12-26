@@ -40,6 +40,8 @@ pub mod css;
 pub mod runs;
 mod scroll_snap;
 pub use scroll_snap::SnapScroll;
+mod sticky;
+pub use sticky::StickyScroll;
 pub mod svg;
 pub mod style;
 mod tree;

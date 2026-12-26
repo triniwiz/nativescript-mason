@@ -155,6 +155,11 @@ open class View @JvmOverloads constructor(
     super.dispatchTouchEvent(event)
   }
 
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    ViewUtils.focusBeforeClick(this, event)
+    return super.onTouchEvent(event)
+  }
+
   override fun dispatchHoverEvent(event: MotionEvent): Boolean =
     dispatchMasonHover(event) { super.dispatchHoverEvent(it) }
 

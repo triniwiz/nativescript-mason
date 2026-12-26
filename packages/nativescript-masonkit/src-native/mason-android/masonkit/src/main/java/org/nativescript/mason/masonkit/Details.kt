@@ -75,6 +75,7 @@ internal object Details {
     } else {
       view.visibility = if (displayNone) View.INVISIBLE else node.visibilityBeforeDetails
     }
+    MasonPositioning.displayChanged(node)
   }
 
   /** Toggles the details [summary] heads and dispatches "toggle" on it. */

@@ -24,7 +24,7 @@
 | `static` (default) | In normal flow. Insets are ignored, and the box isn't a containing block for absolute descendants. |
 | `relative` | In normal flow, then shifted by its insets without affecting other boxes. A containing block for absolute descendants. |
 | `absolute` | Out of flow, placed against its nearest positioned ancestor (any `position` other than `static`), or the Mason root if there is none. |
-| `fixed` | Out of flow, placed against the Mason root, and stays in place when content scrolls. |
+| `fixed` | Out of flow, placed against the space the Mason root is given, and stays in place when content scrolls. |
 | `sticky` | In normal flow until scrolling would move it past its inset, then held at the inset within its parent. A containing block for absolute descendants. |
 
 As on the web, `static` is the default, so an absolutely positioned box looks past its parent for a positioned ancestor. Give the intended container `position: relative`.
@@ -59,7 +59,7 @@ With both `left` and `right` (or `top` and `bottom`) set and the size `auto`, an
 
 ## `fixed`
 
-A fixed box is placed relative to the Mason root, the outermost Mason element in the page, and is drawn above the rest of the tree. Scrolling any container inside the root, including the root itself, doesn't move it.
+A fixed box is placed against the space the page gives the Mason root (the outermost Mason element), and is drawn above the rest of the tree. Scrolling any container inside the root, including the root itself, doesn't move it.
 
 ```css
 .fab {
@@ -73,8 +73,10 @@ A fixed box is placed relative to the Mason root, the outermost Mason element in
 ```
 
 ::: info
-The "viewport" for `fixed` is the Mason root's box, not the device screen. When the root sits inside other NativeScript layouts (below an `ActionBar`, inside a tab), fixed boxes are positioned within the root's area.
+The "viewport" for `fixed` is not the device screen. When the root sits inside other NativeScript layouts (below an `ActionBar`, inside a tab), fixed boxes are positioned within the area those leave it. A root shorter than that area doesn't move them, as on the web.
 :::
+
+A fixed box stays where it was written in the document: its events bubble to its ancestors there, and a `display: none` ancestor hides it. It isn't clipped or faded by them, and a transformed ancestor doesn't become its containing block.
 
 ## `sticky`
 
@@ -107,7 +109,9 @@ A sticky box lays out in normal flow. When its nearest scrolling ancestor scroll
 }
 ```
 
-Each header sticks to the top while its section scrolls through, then is pushed away by the next one, because it can't leave its own `<section>`. `top`, `bottom`, `left` and `right` thresholds are all supported. A sticky box with no scrolling ancestor just stays in flow.
+Each header sticks to the top while its section scrolls through, then is pushed away by the next one, because it can't leave its own `<section>`. `top`, `bottom`, `left` and `right` thresholds are all supported, alone or together, and percentages resolve against the scroller. A box is held inside the scroller's padding.
+
+A sticky box with no scrolling ancestor just stays in flow. An ancestor with `overflow: hidden` counts as the scroller, as on the web, so a sticky box inside it doesn't follow a scroller further out.
 
 ## Stacking with `z-index`
 

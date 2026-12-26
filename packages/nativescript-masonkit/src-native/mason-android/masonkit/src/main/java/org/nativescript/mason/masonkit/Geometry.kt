@@ -56,6 +56,11 @@ object Geometry {
     var at = host
     while (at !== ancestor) {
       val parent = at.parent as? ViewGroup ?: break
+      val lifted = (at as? Element)?.node?.let { MasonPositioning.placeInRoot(it, at) }
+      if (lifted != null) {
+        box.offset(lifted.first.toFloat(), lifted.second.toFloat())
+        break
+      }
       if (ancestor == null && parent !is Element) break
       box.offset(at.left.toFloat(), at.top.toFloat())
       at = parent

@@ -16,80 +16,58 @@ final class PositioningTests: XCTestCase {
 
   // MARK: - Sticky
 
-  func testStickyDirectChildOfScrollerStaysPutAtZeroOffset() {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    let outer = UIView(frame: CGRect(x: 0, y: 120, width: 390, height: 600))
-    window.addSubview(outer)
+  private var window: UIWindow!
 
-    let scroll = MasonUIView(mason: mason)
-    scroll.isScrollContainer = true
-    scroll.configure { $0.overflow = MasonPoint(.Visible, .Auto) }
-    scroll.frame = CGRect(x: 0, y: 50, width: 390, height: 500)
-    scroll.contentSize = CGSize(width: 390, height: 2000)
-    outer.addSubview(scroll)
-
-    let sticky = MasonUIView(mason: mason)
-    sticky.configure {
-      $0.position = .Sticky
-      $0.inset = MasonRect(.Zero, .Auto, .Auto, .Auto)
-    }
-    scroll.addSubview(sticky)
-
-    var frame = CGRect(x: 0, y: 0, width: 390, height: 48)
-    MasonPositioning.captureSticky(node: sticky.node, view: sticky, frame: &frame)
-    XCTAssertEqual(frame.origin.y, 0, accuracy: 0.5)
-
-    // Held at the top through the whole scrollable area, not just the first viewport.
-    scroll.contentOffset = CGPoint(x: 0, y: 1200)
-    let registered = NSHashTable<UIView>.weakObjects()
-    registered.add(sticky)
-    MasonPositioning.recomputeSticky(scrollHost: scroll, descendants: registered)
-    XCTAssertEqual(sticky.frame.origin.y, 1200, accuracy: 0.5)
+  private func box(_ css: String, _ children: [UIView] = []) -> MasonUIView {
+    let view = MasonUIView(mason: mason)
+    XCTAssertEqual(view.style.applyDeclarations(css).count, 0, css)
+    children.forEach { view.addView($0) }
+    return view
   }
 
-  /// A sticky direct child of a 500pt scroller (2000pt of content) with `top` set by `configure`.
-  private func stickyTop(at offset: CGFloat, _ configure: (MasonStyle) -> Void) -> CGFloat {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    let scroll = MasonUIView(mason: mason)
-    scroll.isScrollContainer = true
-    scroll.configure { $0.overflow = MasonPoint(.Visible, .Auto) }
-    scroll.frame = CGRect(x: 0, y: 0, width: 390, height: 500)
-    scroll.contentSize = CGSize(width: 390, height: 2000)
+  /// Where `sticky` is seen in a 200pt scroller at each offset.
+  private func seen(_ sticky: UIView, in scroller: String = "", _ children: [UIView], at offsets: [CGFloat]) -> [CGFloat] {
+    let scroll = box("width: 200px; height: 200px; box-sizing: content-box; overflow: auto; \(scroller)", children)
+    window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
     window.addSubview(scroll)
-
-    let sticky = MasonUIView(mason: mason)
-    sticky.configure {
-      $0.position = .Sticky
-      $0.inset = MasonRect(.Auto, .Auto, .Auto, .Auto)
+    scroll.computeWithSize(400 * NSCMason.scale, 800 * NSCMason.scale)
+    return offsets.map {
+      scroll.contentOffset = CGPoint(x: 0, y: $0)
+      return (sticky.convert(sticky.bounds, to: scroll).minY - scroll.bounds.minY).rounded()
     }
-    configure(sticky.node.style)
-    scroll.addSubview(sticky)
-
-    var frame = CGRect(x: 0, y: 0, width: 390, height: 48)
-    MasonPositioning.captureSticky(node: sticky.node, view: sticky, frame: &frame)
-    scroll.contentOffset = CGPoint(x: 0, y: offset)
-    let registered = NSHashTable<UIView>.weakObjects()
-    registered.add(sticky)
-    MasonPositioning.recomputeSticky(scrollHost: scroll, descendants: registered)
-    return sticky.frame.origin.y
   }
 
-  func testStickyInsetResolvesLengthsPercentagesAndCalc() {
-    // Lengths are device pixels in the buffer.
-    XCTAssertEqual(stickyTop(at: 1200) { $0.inset = MasonRect(.Points(self.px(10)), .Auto, .Auto, .Auto) }, 1210, accuracy: 0.5)
-    // A percentage is a fraction of the containing block, here the 2000pt scroll area.
-    XCTAssertEqual(stickyTop(at: 1200) { $0.inset = MasonRect(.Percent(0.1), .Auto, .Auto, .Auto) }, 1400, accuracy: 0.5)
-    // calc(10% + 4px): the percentage in the value slot, the length in its CALC_LENGTH.
-    XCTAssertEqual(stickyTop(at: 1200) {
-      $0.setInt8(StyleKeys.INSET_TOP_TYPE, StyleKeys.CALC_TYPE)
-      $0.setFloat(StyleKeys.INSET_TOP_VALUE, 0.1)
-      $0.setFloat(StyleKeys.INSET_TOP_CALC_LENGTH, self.px(4))
-    }, 1404, accuracy: 0.5)
+  private func direct(_ css: String, in scroller: String = "") -> [CGFloat] {
+    let sticky = box("position: sticky; height: 30px; \(css)")
+    return seen(sticky, in: scroller, [box("height: 100px"), sticky, box("height: 600px")], at: [0, 50, 150, 400])
+  }
+
+  private func inParent(_ css: String, _ parent: String = "") -> [CGFloat] {
+    let sticky = box("position: sticky; height: 30px; \(css)")
+    let section = box(parent, [box("height: 40px"), sticky, box("height: 150px")])
+    return seen(sticky, [box("height: 100px"), section, box("height: 600px")], at: [0, 50, 150, 400])
+  }
+
+  // The positions are Chrome's for the same boxes.
+  func testStickyIsHeldInTheScrollersContentBox() {
+    XCTAssertEqual(direct("top: 0"), [100, 50, 0, 0])
+    XCTAssertEqual(direct("top: 0", in: "padding: 10px; border: 5px solid black"), [115, 65, 15, 15])
+    XCTAssertEqual(direct("top: 10%", in: "padding: 10px"), [110, 60, 30, 30])
+    XCTAssertEqual(direct("top: 100px; bottom: 100px"), [100, 100, 100, 100])
+    XCTAssertEqual(direct(""), [100, 50, -50, -300])
+  }
+
+  func testStickyStaysInItsParentsContentBox() {
+    XCTAssertEqual(inParent("top: 0"), [140, 90, 0, -110])
+    XCTAssertEqual(inParent("top: 0", "padding: 20px; border: 3px solid black"), [163, 113, 13, -87])
+    XCTAssertEqual(inParent("top: 0; margin: 7px 0 9px", "display: flow-root"), [147, 97, 0, -103])
+    XCTAssertEqual(inParent("top: 0", "overflow: hidden"), [140, 90, -10, -260])
   }
 
   func testMathFunctionsMixPercentagesAndLengths() {
-    XCTAssertEqual(stickyTop(at: 1200) { $0.applyStyle(StyleWrite.Property.TOP, "min(10%, 30px)") }, 1230, accuracy: 0.5)
-    XCTAssertEqual(stickyTop(at: 1200) { $0.applyStyle(StyleWrite.Property.TOP, "max(10%, 30px)") }, 1400, accuracy: 0.5)
+    XCTAssertEqual(direct("top: calc(10% + 4px)"), [100, 50, 24, 24])
+    XCTAssertEqual(direct("top: min(10%, 30px)"), [100, 50, 20, 20])
+    XCTAssertEqual(direct("top: max(10%, 30px)"), [100, 50, 30, 30])
 
     let root = MasonUIView(mason: mason)
     let box = MasonUIView(mason: mason)
@@ -147,6 +125,25 @@ final class PositioningTests: XCTestCase {
     XCTAssertTrue(fixed.node.parent === container.node)
     XCTAssertEqual(fixed.frame.origin.y, 0, accuracy: 0.5)
     XCTAssertEqual(fixed.convert(CGPoint.zero, to: window).y, 116, accuracy: 0.5)
+  }
+
+  func testAFixedBoxHidesWithItsContainerAndGoesBackBetweenItsSiblings() {
+    let (window, root, container, fixed) = fixedTree()
+    container.addView(MasonUIView(mason: mason))
+    container.prepend(MasonUIView(mason: mason) as MasonElement)
+    let parts = container.node.children.compactMap(\.view)
+    root.computeWithSize(-2, -2)
+    XCTAssertFalse(fixed.superview === container)
+    container.style.display = .None
+    root.computeWithSize(-2, -2)
+    XCTAssertTrue(fixed.isHidden)
+    container.style.display = .Block
+    root.computeWithSize(-2, -2)
+    XCTAssertFalse(fixed.isHidden)
+    fixed.style.position = .Static
+    root.computeWithSize(-2, -2)
+    XCTAssertEqual(container.subviews, parts)
+    _ = window
   }
 
   func testRemovingContainerTakesFixedBoxOutOfHost() {

@@ -1,8 +1,9 @@
 //! Keyboard focus as on the web: tabindex, Tab order, focus and key events, keyboard activation.
 
 use crate::details;
-use crate::element::{is_internal, Element, Kind, ROLE_SUMMARY};
+use crate::element::{is_chrome, Element, Kind, ROLE_SUMMARY};
 use crate::events::{self, anchor, EventInit};
+use crate::positioning;
 use crate::scroll;
 use crate::selection;
 use crate::text::{self, Entry};
@@ -202,10 +203,8 @@ fn tab_children(el: &Element) -> Vec<Stop> {
         inline_stops(el, &mut out);
         return out;
     }
-    let mut child = el.first_child();
-    while let Some(c) = child {
-        child = c.next_sibling();
-        if is_input(el) || !is_internal(&c) {
+    for c in crate::order::children(el.upcast_ref()) {
+        if is_input(el) || !is_chrome(&c) {
             out.push(Stop::Widget(c));
         }
     }
@@ -233,6 +232,17 @@ fn inline_stops(el: &Element, out: &mut Vec<Stop>) {
     }
 }
 
+/// The child that holds the focus, in the document.
+fn focused_child(el: &Element) -> Option<gtk::Widget> {
+    if !positioning::any_fixed() {
+        return el.focus_child();
+    }
+    let focused = el.root().and_then(|r| r.focus());
+    let up = std::iter::successors(focused, |w| positioning::parent_of(w));
+    let me = el.upcast_ref::<gtk::Widget>();
+    up.into_iter().find(|w| positioning::parent_of(w).as_ref() == Some(me))
+}
+
 pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
     let forward = match direction {
         gtk::DirectionType::TabForward => true,
@@ -242,7 +252,7 @@ pub fn move_focus(el: &Element, direction: gtk::DirectionType) -> bool {
     if el.style().u8(StyleKeys::DISPLAY) == 0 {
         return false;
     }
-    let inside = el.focus_child();
+    let inside = focused_child(el);
     if is_input(el) && skips_tab(el) && inside.is_none() {
         return false;
     }

@@ -77,8 +77,11 @@ internal object HitTesting {
     return false
   }
 
-  /** The node a pointer at (x, y) in [root] targets: the element under it, or the inline element a text view draws there. */
-  fun pointerTarget(root: View, x: Float, y: Float): Node? {
+  /**
+   * The node a pointer at (x, y) in [root] targets: the element under it, or the inline element a text
+   * view draws there. The boxes made for loose text count as their parent unless [anonymous] is set.
+   */
+  fun pointerTarget(root: View, x: Float, y: Float, anonymous: Boolean = false): Node? {
     val point = FloatArray(2)
     val hit = hitTest(root, x, y, point) ?: return null
     var view: View? = hit
@@ -88,8 +91,16 @@ internal object HitTesting {
     }
     val element = view as? Element ?: return null
     var node: Node? = (if (view === hit && view is TextView) view.inlineNodeAt(point[0], point[1]) else null) ?: element.node
-    while (node != null && !node.takesPointer) node = node.parent
+    while (node != null && (!node.takesPointer || node.isAnonymous && !anonymous)) node = node.parent
     return node
+  }
+
+  /** The element a click on [element] starts at: the innermost one under the finger, or itself without a touch. */
+  fun clickTarget(element: Element): EventTarget {
+    val node = element.node
+    if (node.tapX.isNaN()) return element
+    val target = pointerTarget(element.view, node.tapX, node.tapY)
+    return if (generateSequence(target) { it.parent }.any { it === node }) target?.view as? EventTarget ?: element else element
   }
 
   private fun takesPointer(view: View): Boolean =

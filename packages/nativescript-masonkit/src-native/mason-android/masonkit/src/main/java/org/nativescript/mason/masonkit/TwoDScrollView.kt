@@ -412,7 +412,10 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
 
   override fun onTouchEvent(ev: MotionEvent): Boolean {
     if (ev.action == MotionEvent.ACTION_DOWN && ev.edgeFlags != 0) return false
-    if (!canScroll()) return super.onTouchEvent(ev)
+    if (!canScroll()) {
+      ViewUtils.focusBeforeClick(this, ev)
+      return super.onTouchEvent(ev)
+    }
 
     if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
     if (ev.actionMasked != MotionEvent.ACTION_DOWN) velocityTracker!!.addMovement(ev)
@@ -500,6 +503,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
         vt!!.computeCurrentVelocity(1000, maximumVelocity.toFloat())
         val initialXVelocity = if ((dragAxes and TouchAction.PAN_X) != 0) vt.xVelocity.toInt() else 0
         val initialYVelocity = if ((dragAxes and TouchAction.PAN_Y) != 0) vt.yVelocity.toInt() else 0
+        val dragged = dragAxes != 0
         dragAxes = 0
         if ((abs(initialXVelocity) + abs(initialYVelocity) > minimumVelocity) && childCount > 0) {
           fling(-initialXVelocity, -initialYVelocity)
@@ -512,6 +516,7 @@ open class TwoDScrollView : FrameLayout, NestedScrollingChild3, NestedScrollingP
         releaseEdgeEffects()
         postInvalidateOnAnimation()
         // Let the view handle the up event (e.g. for tap/click listeners)
+        if (!dragged) ViewUtils.focusBeforeClick(this, ev)
         super.onTouchEvent(ev)
       }
 

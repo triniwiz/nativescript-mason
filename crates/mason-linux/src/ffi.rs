@@ -152,6 +152,9 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
     scrolled.vadjustment().connect_value_changed(move |_| {
         if let Some(content) = weak.upgrade() {
             content.queue_draw();
+            if let Some(el) = content.downcast_ref::<Element>() {
+                crate::positioning::window_scrolled(el);
+            }
             if let Some(el) = content.downcast_ref::<Element>().filter(|el| !el.motion().1) {
                 crate::scroll::settle_when_idle(el);
             }
@@ -197,6 +200,7 @@ pub unsafe extern "C" fn mason_gtk_sync_foreign_style(w: W, d0: i32, d1: i32, d2
     }
     let leaf = foreign_leaf(&w);
     mason().mark_dirty(leaf.id());
+    content::foreign_synced(&w);
     if let Some(parent) = Element::mason_parent(&w) {
         parent.invalidate_layout();
     }

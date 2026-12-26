@@ -774,10 +774,12 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
   }
 
   // position: sticky descendants of this scroll container — see MasonPositioning.swift.
-  fileprivate lazy var stickyDescendants = NSHashTable<UIView>.weakObjects()
+  private var stickyDescendants: NSHashTable<UIView>?
 
   func registerSticky(_ view: UIView) {
-    stickyDescendants.add(view)
+    let views = stickyDescendants ?? .weakObjects()
+    views.add(view)
+    stickyDescendants = views
   }
 
   // Set the scroll origin without clamping, so pan/deceleration can hold an overscrolled position.
@@ -792,7 +794,7 @@ public class MasonUIView: MasonViewBase, MasonEventTarget, MasonElement, MasonEl
     // Fixed-attachment backgrounds are positioned against the window, so they repaint on scroll.
     if style.mBackground.needsRedrawOnScroll { setNeedsDisplay() }
     Background.invalidateFixedDescendants(self)
-    if isScrollContainer {
+    if let stickyDescendants {
       MasonPositioning.recomputeSticky(scrollHost: self, descendants: stickyDescendants)
     }
 #if os(macOS)
