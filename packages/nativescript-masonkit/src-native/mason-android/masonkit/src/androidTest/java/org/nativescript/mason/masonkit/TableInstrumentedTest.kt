@@ -1,9 +1,11 @@
 package org.nativescript.mason.masonkit
 
+import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -59,6 +61,35 @@ class TableInstrumentedTest {
     }
     assertEquals(8, cells.size)
     assertNull(root.style.tableBackdrop())
+  }
+
+  @Test
+  fun aRowIsNeverHit() = instrumentation.runOnMainSync {
+    val size = "style=\"width: 20px; height: 20px\""
+    val root = show("<table><tr><td rowspan=\"2\" $size></td><td $size></td></tr><tr style=\"background-color: red\"><td $size></td></tr></table>")
+    val table = root.node.getChildren()[0]
+    val (first, second) = table.getChildren()
+    fun hit(x: Float) = HitTesting.elementFromPoint(root, x * mason.scale, 35f * mason.scale)
+    // The second row's box covers the lower half of the spanning cell.
+    assertSame(first.getChildren()[0].view, hit(12f))
+    assertSame(second.getChildren()[0].view, hit(34f))
+    assertSame(table.view, hit(23f))
+  }
+
+  @Test
+  fun aSpanningCellTakesTapsBelowItsRow() = instrumentation.runOnMainSync {
+    val size = "style=\"width: 20px; height: 20px\""
+    val root = show("<table><tr><td rowspan=\"2\" $size></td><td $size></td></tr><tr><td $size></td></tr></table>")
+    val spanning = root.node.getChildren()[0].getChildren()[0].getChildren()[0].view as android.view.View
+    var taps = 0
+    spanning.setOnTouchListener { _, ev -> if (ev.actionMasked == MotionEvent.ACTION_DOWN) taps++; true }
+    val at = android.os.SystemClock.uptimeMillis()
+    for (y in listOf(10f, 35f)) {
+      val down = MotionEvent.obtain(at, at, MotionEvent.ACTION_DOWN, 12f * mason.scale, y * mason.scale, 0)
+      root.dispatchTouchEvent(down)
+      down.recycle()
+    }
+    assertEquals(2, taps)
   }
 
   @Test

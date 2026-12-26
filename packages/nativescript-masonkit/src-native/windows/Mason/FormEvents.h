@@ -116,6 +116,8 @@ namespace mason_form
         std::function<winrt::hstring()> value;
         // Puts an edit to a read-only control back; false when it takes edits.
         std::function<bool()> refuse;
+        // Holds a number field to its limits while a key or the wheel steps it.
+        std::function<void()> limitStep;
         winrt::weak_ref<mux::FrameworkElement> control;
         bool applying{ false };
         winrt::hstring reported;
@@ -182,7 +184,7 @@ namespace mason_form
                 auto self = weak.lock();
                 if (!self) return;
                 auto old = args.OldFocusedElement();
-                if (old && !mux::Media::VisualTreeHelper::GetParent(old) && args.Direction() == mux::Input::FocusNavigationDirection::None && !PointerOver(sender))
+                if (!mason_focus::IsAsked() && old && !mux::Media::VisualTreeHelper::GetParent(old) && args.Direction() == mux::Input::FocusNavigationDirection::None && !PointerOver(sender))
                 {
                     args.TryCancel();
                     return;
@@ -206,11 +208,13 @@ namespace mason_form
                     args.Handled(true);
                     return;
                 }
+                using winrt::Windows::System::VirtualKey;
+                const auto key = args.Key();
+                if (self->limitStep && (key == VirtualKey::Up || key == VirtualKey::Down || key == VirtualKey::PageUp || key == VirtualKey::PageDown)) self->limitStep();
                 self->hint = {};
                 if (e->ctrlKey && !e->altKey)
                 {
-                    using winrt::Windows::System::VirtualKey;
-                    switch (args.Key())
+                    switch (key)
                     {
                     case VirtualKey::Z: self->hint = e->shiftKey ? L"historyRedo" : L"historyUndo"; break;
                     case VirtualKey::Y: self->hint = L"historyRedo"; break;
@@ -218,7 +222,7 @@ namespace mason_form
                     default: break;
                     }
                 }
-                if (!multiline && args.Key() == winrt::Windows::System::VirtualKey::Enter) self->Commit();
+                if (!multiline && key == VirtualKey::Enter) self->Commit();
             });
             hosted.PreviewKeyUp([weak](auto&&, mux::Input::KeyRoutedEventArgs const& args)
             {

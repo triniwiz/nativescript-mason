@@ -72,6 +72,24 @@ fn an_element_rests_on_its_snap_positions() {
         wait(&scroller);
         assert_eq!(y(), 200.0);
 
+        scroll::wheel_turned(&scroller);
+        scroll::settle_when_idle(&scroller);
+        scroll::scroll_by(&scroller, 0.0, 34.0);
+        spin(200);
+        wait(&scroller);
+        assert_eq!(y(), 400.0, "a notch goes to the next page");
+        scroll::settle_when_idle(&scroller);
+        scroll::scroll_by(&scroller, 0.0, -34.0);
+        spin(200);
+        wait(&scroller);
+        assert_eq!(y(), 400.0, "a short drag goes back");
+        scroll::wheel_turned(&scroller);
+        scroll::settle_when_idle(&scroller);
+        scroll::scroll_by(&scroller, 0.0, -34.0);
+        spin(200);
+        wait(&scroller);
+        assert_eq!(y(), 200.0, "and back a page");
+
         css(&pages[0], property::HEIGHT, "250px");
         spin(100);
         assert_eq!(y(), 250.0, "what it snapped to stays snapped");

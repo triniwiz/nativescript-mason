@@ -1178,6 +1178,8 @@ class MasonElementHelpers: NSObject {
   internal static func overflowMayHit(_ view: UIView, _ point: CGPoint) -> Bool {
     guard let element = view as? MasonElement, !view.isHidden, view.alpha > 0.01,
           view.isUserInteractionEnabled, !view.clipsToBounds, !view.subviews.isEmpty else { return false }
+    // A row's own content doesn't count the cells that span the rows after it.
+    if element.style.isTableTrack { return MasonStyle.clipPathAllows(view, point) }
     let layout = element.node.computedLayout
     let contentWidth = CGFloat(layout.contentWidth.isNaN ? 0 : layout.contentWidth / NSCMason.scale)
     let contentHeight = CGFloat(layout.contentHeight.isNaN ? 0 : layout.contentHeight / NSCMason.scale)

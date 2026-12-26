@@ -62,6 +62,7 @@ namespace winrt::NativeScript::Mason::implementation
         void ApplyChecked();
         void ApplyAppearance();
         void ApplyLimits();
+        void LimitStep();
         void FillMenu();
         void ShowSelected();
         void PressAround(winrt::xaml::Input::PointerRoutedEventArgs const& args);

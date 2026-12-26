@@ -224,7 +224,7 @@ pub(crate) fn element_at(widget: &gtk::Widget, x: f64, y: f64) -> Option<Element
             target = crate::text::hit_text(&target, p.x() as f64, p.y() as f64);
         }
     }
-    while target.pointer_events() == 1 || target.is_contents() || target.is_anonymous() {
+    while target.pointer_events() == 1 || target.is_contents() || target.is_table_track() || target.is_anonymous() {
         target = parent(&target)?;
     }
     Some(target)

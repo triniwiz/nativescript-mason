@@ -53,6 +53,20 @@ final class TableTests: XCTestCase {
     XCTAssertNil(root.style.tableBackdrop())
   }
 
+  func testARowIsNeverHit() {
+    let size = "style=\"width: 20px; height: 20px\""
+    let root = show("""
+      <table><tr><td rowspan="2" \(size)></td><td \(size)></td></tr><tr style="background-color: red"><td \(size)></td></tr></table>
+      """)
+    let table = root.node.getChildren()[0]
+    let rows = table.getChildren()
+    // The second row's box covers the lower half of the spanning cell.
+    for (x, expected) in [(12, rows[0].getChildren()[0]), (34, rows[1].getChildren()[0]), (23, table)] {
+      XCTAssertTrue(MasonElementHelpers.elementFromPoint(root, x: CGFloat(x), y: 35) === expected.view, "at \(x)")
+      XCTAssertTrue(root.hitTest(CGPoint(x: x, y: 35), with: nil) === expected.view, "tapped at \(x)")
+    }
+  }
+
   func testMixedTextInAShrunkBoxStaysOnOneLine() {
     let root = show("""
       <div style="display: flex"><div>text <b>bold</b> and <i>more</i></div></div><div style="display: flex"><div>text</div></div>

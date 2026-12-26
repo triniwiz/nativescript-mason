@@ -324,8 +324,9 @@ public class MasonNode: NSObject {
     didSet { if userSelect != oldValue { MasonTextSelection.userSelectChanged(self) } }
   }
 
+  /// A click on a table row or column is the cell's, or the table's between the cells.
   internal var takesPointer: Bool {
-    pointerEvents != MasonPointerEventsValue.none && !style.isContents
+    pointerEvents != MasonPointerEventsValue.none && !style.isContents && !style.isTableTrack
   }
   /// `Int32.min` without a `tabindex`.
   internal var tabIndex = Int(Int32.min)

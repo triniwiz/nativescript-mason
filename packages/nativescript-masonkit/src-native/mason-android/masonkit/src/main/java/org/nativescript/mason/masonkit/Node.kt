@@ -112,8 +112,9 @@ open class Node internal constructor(
       TextSelection.userSelectChanged()
     }
 
+  /** A click on a table row or column is the cell's, or the table's between the cells. */
   internal val takesPointer: Boolean
-    get() = pointerEvents != PointerEvents.NONE && !style.isContents
+    get() = pointerEvents != PointerEvents.NONE && !style.isContents && !style.isTableTrack
 
   /** The nearest ancestor with a box: `display: contents` elements have none. */
   internal val boxParent: Node?

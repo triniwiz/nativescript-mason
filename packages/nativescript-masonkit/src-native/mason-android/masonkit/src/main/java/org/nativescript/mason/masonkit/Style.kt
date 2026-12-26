@@ -2208,16 +2208,20 @@ class Style internal constructor(@Transient internal var node: Node) {
     }
   }
 
+  /** A row, a row group or a column of a table. */
+  internal val isTableTrack: Boolean
+    get() = isValueInitialized && when (values.get(StyleKeys.TABLE_PART)) {
+      0.toByte(), StyleKeys.TABLE_PART_TABLE, StyleKeys.TABLE_PART_CELL, StyleKeys.TABLE_PART_CAPTION -> false
+      else -> true
+    }
+
   /**
    * Where a row, a row group or a column paints its background when its table has space between the
    * cells: x, y, width and height for each. Null when it paints all of its box.
    */
   internal fun tableBackdrop(): FloatArray? {
-    if (!isValueInitialized || node.nativePtr == 0L) return null
-    return when (values.get(StyleKeys.TABLE_PART)) {
-      0.toByte(), StyleKeys.TABLE_PART_TABLE, StyleKeys.TABLE_PART_CELL, StyleKeys.TABLE_PART_CAPTION -> null
-      else -> NativeHelpers.nativeNodeTableBackdrop(node.mason.nativePtr, node.nativePtr)
-    }
+    if (!isTableTrack || node.nativePtr == 0L) return null
+    return NativeHelpers.nativeNodeTableBackdrop(node.mason.nativePtr, node.nativePtr)
   }
 
   /** The columns and rows a cell takes; 255 rows are all that are left in its group. */

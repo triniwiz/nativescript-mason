@@ -216,6 +216,19 @@ namespace
         return false;
     }
 
+    // A click never lands on a table's row, row group or column: it's the cell's, or the table's between them.
+    bool IsPassed(IInspectable const& element)
+    {
+        if (IsNone(element)) return true;
+        auto view = element ? element.try_as<nsm::IMasonElement>() : nullptr;
+        if (!view) return false;
+        uint32_t size = 0;
+        const uint8_t* data = mason_visual::StyleBytes(view.Node(), size);
+        if (!data || size <= mason_style_keys::kTablePart) return false;
+        const auto part = static_cast<int8_t>(data[mason_style_keys::kTablePart]);
+        return part > mason_style_keys::kTablePartTable && part != mason_style_keys::kTablePartCell && part != mason_style_keys::kTablePartCaption;
+    }
+
     // The topmost Mason element under a point in window coordinates, within `scope`.
     IInspectable ElementAtHost(mux::UIElement const& scope, winrt::Windows::Foundation::Point point)
     {
@@ -233,7 +246,7 @@ namespace
                 continue;
             }
             // pointer-events: none: what's beneath takes it (its children came first).
-            if (IsNone(hit)) continue;
+            if (IsPassed(hit)) continue;
             return hit;
         }
         return nullptr;
@@ -254,7 +267,7 @@ namespace
         // A tap outside an element's clip-path, or on a pointer-events: none element, goes to what's under it.
         const auto point = e.GetPosition(nullptr);
         auto element = origin.try_as<mux::UIElement>();
-        if (IsNone(origin) || (element && ClippedOut(element, point)))
+        if (IsPassed(origin) || (element && ClippedOut(element, point)))
         {
             auto source = element ? element : e.OriginalSource().try_as<mux::UIElement>();
             auto root = source ? source.XamlRoot() : nullptr;
@@ -401,7 +414,7 @@ namespace
         if (!origin) return nullptr;
         const auto point = e.GetCurrentPoint(nullptr).Position();
         auto element = origin.try_as<mux::UIElement>();
-        if (IsNone(origin) || (element && ClippedOut(element, point)))
+        if (IsPassed(origin) || (element && ClippedOut(element, point)))
         {
             auto content = ContentOf(element ? IInspectable(element) : e.OriginalSource());
             return content ? ElementAtHost(content, point) : nullptr;

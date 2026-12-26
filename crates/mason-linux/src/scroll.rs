@@ -274,10 +274,14 @@ fn snaps(el: &Element) -> bool {
 
 /// Where a scroll to `to` comes to rest; none when the element doesn't snap.
 fn rest(el: &Element, to: (f64, f64), directional: bool) -> Option<(f64, f64)> {
+    rest_from(el, range(el).0, to, directional)
+}
+
+fn rest_from(el: &Element, from: (f64, f64), to: (f64, f64), directional: bool) -> Option<(f64, f64)> {
     if !snaps(el) {
         return None;
     }
-    let (from, max, port) = range(el);
+    let (_, max, port) = range(el);
     let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
     let scroll = SnapScroll {
         from: f(from),
@@ -316,13 +320,24 @@ fn held(el: &Element) -> bool {
         .is_some_and(|s| s.gesture.get() || s.velocity.get() != (0.0, 0.0))
 }
 
+/// A wheel starts to move the element, or goes on to. A notch is often less than half an item, so it
+/// snaps the way the wheel turned, not to the nearest item.
+pub fn wheel_turned(el: &Element) {
+    if snaps(el) && el.wheel_start().is_none() {
+        el.set_wheel_start(Some(range(el).0));
+    }
+}
+
 /// Goes to the snap position the user's scroll ended near.
 pub fn settle(el: &Element) {
     let (at, _, _) = range(el);
+    let start = el.wheel_start();
+    el.set_wheel_start(None);
     if el.motion().1 {
         return;
     }
-    if let Some(to) = rest(el, at, false) {
+    let turned = start.filter(|s| (s.0 - at.0).hypot(s.1 - at.1) > 0.5);
+    if let Some(to) = rest_from(el, turned.unwrap_or(at), at, turned.is_some()) {
         spring_to(el, to, (0.0, 0.0));
     }
 }
@@ -609,6 +624,24 @@ fn step(el: &Element) -> (f64, f64) {
     (w.max(1.0).powf(2.0 / 3.0), h.max(1.0).powf(2.0 / 3.0))
 }
 
+/// Notes the wheel's turns for an element a GtkScrolledWindow scrolls.
+pub fn watch_wheel(window: &gtk::ScrolledWindow, el: &Element) {
+    let c = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+    c.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let gesture = std::rc::Rc::new(Cell::new(false));
+    let (begins, ends) = (gesture.clone(), gesture.clone());
+    c.connect_scroll_begin(move |_| begins.set(true));
+    c.connect_scroll_end(move |_| ends.set(false));
+    let weak = el.downgrade();
+    c.connect_scroll(move |_, _, _| {
+        if let Some(el) = weak.upgrade().filter(|_| !gesture.get()) {
+            wheel_turned(&el);
+        }
+        glib::Propagation::Proceed
+    });
+    window.add_controller(c);
+}
+
 fn wheel(el: &Element) -> gtk::EventController {
     let c = gtk::EventControllerScroll::new(
         gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::KINETIC,
@@ -618,6 +651,9 @@ fn wheel(el: &Element) -> gtk::EventController {
         let Some(el) = weak.upgrade() else {
             return glib::Propagation::Proceed;
         };
+        if !held(&el) {
+            wheel_turned(&el);
+        }
         stop_kinetic(&el);
         stop_motion(&el);
         let (sx, sy) = step(&el);
