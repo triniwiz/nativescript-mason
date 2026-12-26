@@ -68,8 +68,15 @@ double mason_gtk_event_number(void *event, int32_t which);
 void *mason_gtk_event_target(void *event, int32_t which);
 void mason_gtk_event_call(void *event, int32_t which);
 
+void mason_gtk_set_user_select(void *element, int32_t value);
+const char *mason_gtk_selection_text(void);
+const char *mason_gtk_selection_rects(void);
+void mason_gtk_select(void *element);
+const char *mason_gtk_client_rects(void *element);
+const char *mason_gtk_offset_box(void *element, void *ancestor);
 double mason_gtk_scroll_metric(void *element, int32_t which);
 void mason_gtk_scroll_to(void *element, double left, double top, bool smooth);
+void mason_gtk_scroll_relative(void *element, double left, double top, bool smooth);
 void mason_gtk_scroll_into_view(void *element, int32_t block, int32_t inline_mode, bool smooth);
 
 void mason_gtk_set_role(void *element, int32_t role);
@@ -119,6 +126,9 @@ const char *mason_gtk_input_placeholder(void *element);
 void mason_gtk_input_set_flag(void *element, int32_t which, bool value);
 bool mason_gtk_input_flag(void *element, int32_t which);
 void mason_gtk_input_set_accept(void *element, const char *value);
+void mason_gtk_input_set_bounds(void *element, const char *min, const char *max, const char *step);
+void mason_gtk_input_set_options(void *element, const char *value);
+void mason_gtk_input_activate(void *element);
 void mason_gtk_input_set_int(void *element, int32_t which, int32_t value);
 int32_t mason_gtk_input_int(void *element, int32_t which);
 void mason_gtk_input_set_placeholder_color(void *element, uint32_t argb, bool clear);

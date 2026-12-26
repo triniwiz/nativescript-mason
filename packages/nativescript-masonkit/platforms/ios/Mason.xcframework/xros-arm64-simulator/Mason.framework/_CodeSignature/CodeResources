@@ -6,7 +6,7 @@
 	<dict>
 		<key>Headers/Mason-Swift.h</key>
 		<data>
-		q2p8O4wYWsAiNtVWppg93ma9SYs=
+		YqhlNTQLa+auh362aaO/tva2wT4=
 		</data>
 		<key>Headers/Mason.h</key>
 		<data>
@@ -14,35 +14,31 @@
 		</data>
 		<key>Headers/mason_native.h</key>
 		<data>
-		CvVkZEh3igOYvWz4lzWTon0TX4Y=
+		pEe9JOPhG+dMA2Ya9y1zCXJlUxU=
 		</data>
 		<key>Info.plist</key>
 		<data>
 		QySd4sCmu57Rq3z+xOZkGBpvtms=
 		</data>
-		<key>Modules/Mason.swiftmodule/Project/arm64-apple-xros-simulator.swiftsourceinfo</key>
-		<data>
-		j9bVme56bA6rvbrQqRSB1CK9Yhg=
-		</data>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.abi.json</key>
 		<data>
-		qO3PF+LycqtfEoXBFT47wtoSgw8=
+		AT/+fh2dv7tLocVDicNTReGZpdA=
 		</data>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.private.swiftinterface</key>
 		<data>
-		t3qTt8sv36Ta37E2WcEP+Cj7i4Y=
+		jype4AqzVYv9RW3MfcwjCxyxctI=
 		</data>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.swiftdoc</key>
 		<data>
-		zPsjPImsmWc5oUDylJIkJEX4OnI=
+		B7kElcHso9AfMrrIoH4oLq/f7eg=
 		</data>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.swiftinterface</key>
 		<data>
-		t3qTt8sv36Ta37E2WcEP+Cj7i4Y=
+		jype4AqzVYv9RW3MfcwjCxyxctI=
 		</data>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.swiftmodule</key>
 		<data>
-		cG6ymiB72oG2UScImGYG57mvrPk=
+		yFM8l5Kk/87bXbz+Vx9mFxqF9aU=
 		</data>
 		<key>Modules/module.modulemap</key>
 		<data>
@@ -55,7 +51,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			5fl0hjKU6V/DrMiozXXrQt0LpheDLFPHqxQnir9WYgk=
+			JI1eC3Hy21yLsGgRrEWmMa9pciq1ckHMy2uiVTcvfEQ=
 			</data>
 		</dict>
 		<key>Headers/Mason.h</key>
@@ -69,49 +65,42 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			KTSxXjTUciX722WlOj4zUMw/X/WtUtbxWhIPEUU8qhA=
-			</data>
-		</dict>
-		<key>Modules/Mason.swiftmodule/Project/arm64-apple-xros-simulator.swiftsourceinfo</key>
-		<dict>
-			<key>hash2</key>
-			<data>
-			QwE7iuzu5jJ627mRMQkU3hbci0TZ3AeF2eKpvFgOEyc=
+			qO4yZRF+DhM2xyHZfrIh9Ulzu94lB4VXUv009KijgDs=
 			</data>
 		</dict>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.abi.json</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			bHkz3fp2b9qG+JI92GSnCTlmxFFSFCYOtv2MYE/cxHs=
+			H3sEUauvj4O3Cbbz5yJJV3AM1jolsHYk+JauBhHu6WU=
 			</data>
 		</dict>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.private.swiftinterface</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			nt2EhkNQxtA4revSsYGY/MJop+oqlZW0BCLwR+JGzoU=
+			eh0i4xQaJctfwvaf+tA29T8Yrn0+Avj2AWjiYZgKIAg=
 			</data>
 		</dict>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.swiftdoc</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			JdNFPzH91o0YdbVVNpqiikYNwJFLXugNDgwzCKpF9xE=
+			l0ao3Ls8evySzTHcw4/8OqiSnV9/EIyIO8pUJ5n+Qqg=
 			</data>
 		</dict>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.swiftinterface</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			nt2EhkNQxtA4revSsYGY/MJop+oqlZW0BCLwR+JGzoU=
+			eh0i4xQaJctfwvaf+tA29T8Yrn0+Avj2AWjiYZgKIAg=
 			</data>
 		</dict>
 		<key>Modules/Mason.swiftmodule/arm64-apple-xros-simulator.swiftmodule</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			gMV62AfiQtlik2TwL8/kZj9lLiLHhDslagx14QfiUz4=
+			IZmHP1VNmseG/UoHGj29Tf6V5bWCQlryCZtnncTy7Kw=
 			</data>
 		</dict>
 		<key>Modules/module.modulemap</key>
