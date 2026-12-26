@@ -785,7 +785,7 @@ public class TextEngine: NSObject {
       var measuredHeight = top - (lineOrigins[count - 1].y - lastDescent)
       // A line-height tighter than the glyphs: n lines are n line boxes, as in CSS, and the ink
       // overflows them (see inkOverflow). Fallback fonts' ascents aren't clamped to the box.
-      if floatRects.isEmpty, engine.inkOverflow() > 0,
+      if floatRects.isEmpty, engine.lineOverflow() > 0,
         let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
       {
         measuredHeight = lineOrigins[0].y - lineOrigins[count - 1].y + paragraph.maximumLineHeight
@@ -1524,12 +1524,21 @@ public class TextEngine: NSObject {
     return Self.coreTextSingleLineBaselineY(fromTop: topBaselineY, in: bounds)
   }
 
+  /// `rect` with room on every side for the text shadows.
+  private func withShadows(_ rect: CGRect) -> CGRect {
+    let shadows = style.resolvedTextShadows
+    if shadows.isEmpty { return rect }
+    let out = TextShadow.outsets(shadows)
+    let room = max(out.left, out.right, out.top, out.bottom)
+    return rect.insetBy(dx: -room, dy: -room)
+  }
+
   internal func drawSingleLine(text: NSAttributedString, in context: CGContext, bounds: CGRect) {
     var drawBounds = bounds
     if let padding = textFramePadding() {
       drawBounds = drawBounds.inset(by: padding)
       context.saveGState()
-      context.clip(to: drawBounds)
+      context.clip(to: withShadows(drawBounds))
     }
 
     let line = CTLineCreateWithAttributedString(text)
@@ -1589,10 +1598,11 @@ public class TextEngine: NSObject {
     drawnLines.append((drawLine, baselineOrigin))
 
     // Draw text shadows if any
-    if !style.textShadows.isEmpty {
-      for shadow in style.textShadows {
+    let textShadows = style.resolvedTextShadows
+    if !textShadows.isEmpty {
+      for shadow in textShadows {
         context.saveGState()
-        context.setShadow(offset: CGSize(width: shadow.offsetX, height: -shadow.offsetY), blur: shadow.blurRadius, color: shadow.color.cgColor)
+        context.setShadow(offset: shadow.cgOffset, blur: shadow.blurRadius, color: shadow.color.cgColor)
         context.textPosition = baselineOrigin
         let runs = CTLineGetGlyphRuns(drawLine) as? [CTRun] ?? []
         for run in runs {
@@ -2155,7 +2165,7 @@ public class TextEngine: NSObject {
     #endif
 
     context.saveGState()
-    context.clip(to: bounds)
+    context.clip(to: withShadows(bounds))
 
     // vertical-lr: glyphs still turn clockwise but lines stack from the left, so mirror
     // each line's block position within the content box (CoreText y-up).
@@ -2182,8 +2192,9 @@ public class TextEngine: NSObject {
     }
 
     // Draw text shadows if any
-    if !style.textShadows.isEmpty {
-      for shadow in style.textShadows {
+    let textShadows = style.resolvedTextShadows
+    if !textShadows.isEmpty {
+      for shadow in textShadows {
         for i in 0..<linesCount {
           let line = lineAt(i)
           let lineOrigin = origins[i]
@@ -2193,7 +2204,7 @@ public class TextEngine: NSObject {
           // second manual offset here double-applies the alignment.
           let textPos = CGPoint(x: layoutBounds.origin.x + lineOrigin.x, y: lineOrigin.y + textBaseY)
           context.saveGState()
-          context.setShadow(offset: CGSize(width: shadow.offsetX, height: -shadow.offsetY), blur: shadow.blurRadius, color: shadow.color.cgColor)
+          context.setShadow(offset: shadow.cgOffset, blur: shadow.blurRadius, color: shadow.color.cgColor)
           
           context.textPosition = textPos
           let runsCF = CTLineGetGlyphRuns(line)
@@ -2429,7 +2440,20 @@ public class TextEngine: NSObject {
   /// How far the glyph ink of wrapping text overflows its box when its line-height is tighter
   /// than the font's ascent plus descent: the first line's ascent and the last line's descent
   /// stick out by half of it each, as CSS's negative half-leading puts them.
-  func inkOverflow() -> CGFloat {
+  func inkOverflow() -> (lines: CGSize, total: CGSize) {
+    let overflow = lineOverflow() / 2
+    let lines = verticalWritingMode != 0 ? CGSize(width: overflow, height: 0) : CGSize(width: 0, height: overflow)
+    var size = lines
+    let shadows = style.resolvedTextShadows
+    if !shadows.isEmpty {
+      let out = TextShadow.outsets(shadows)
+      size.width += max(out.left, out.right)
+      size.height += max(out.top, out.bottom)
+    }
+    return (lines, size)
+  }
+
+  func lineOverflow() -> CGFloat {
     let text = buildAttributedString(forMeasurement: false)
     guard text.length > 0, !drawsSingleLine(text),
       let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,

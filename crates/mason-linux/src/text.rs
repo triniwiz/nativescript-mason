@@ -1465,7 +1465,7 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     if pressed {
         s.push_opacity(0.6);
     }
-    let shadows = el.css_ref().text_shadows.clone();
+    let shadows = text_shadows(el);
     for shadow in shadows.iter().rev() {
         s.save();
         s.translate(&graphene::Point::new(shadow.dx, shadow.dy));
@@ -1948,4 +1948,33 @@ mod tests {
             assert_eq!(width(10.0) - width(0.0), 20, "two separators, 10px each");
         });
     }
+}
+
+/// The element's text shadows, or those it inherits.
+pub fn text_shadows(el: &Element) -> Vec<crate::css::Shadow> {
+    let mut at = Some(el.clone());
+    while let Some(e) = at {
+        if let Some(shadows) = &e.css_ref().text_shadows {
+            return shadows.clone();
+        }
+        at = Element::mason_parent(e.upcast_ref());
+    }
+    Vec::new()
+}
+
+pub fn text_shadow_changed(el: &Element) {
+    crate::input::text_shadow_changed(el);
+    el.queue_draw();
+    fn inheriting(widget: &gtk::Widget) {
+        let mut child = widget.first_child();
+        while let Some(c) = child {
+            match c.downcast_ref::<Element>() {
+                Some(el) if el.css_ref().text_shadows.is_some() => {}
+                Some(el) => text_shadow_changed(el),
+                None => inheriting(&c),
+            }
+            child = c.next_sibling();
+        }
+    }
+    inheriting(el.upcast_ref());
 }

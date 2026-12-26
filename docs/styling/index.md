@@ -142,7 +142,38 @@ button:active {
 }
 ```
 
-CSS `transition` is not supported. Animate a change with `@keyframes`, or with core's `view.animate()` in code.
+## Transitions
+
+`transition` plays the change of a property from its old value to the new one, whatever caused it: a class, a state such as `:active`, or a style set in code.
+
+```css
+.card {
+  background-color: white;
+  transition: background-color 200ms, transform 200ms ease-out;
+}
+
+.card:active {
+  background-color: #e0f2fe;
+  transform: scale(0.97);
+}
+```
+
+- **Properties**: colors, `opacity`, `transform`, `transform-origin`, `filter`, `backdrop-filter`, `clip-path`, shadows, sizes and their limits, margins, paddings, insets, gaps, border widths and radii, outlines, `flex-grow`, `flex-shrink`, `flex-basis`, font size, line height, letter and word spacing, `text-indent`, background and mask position and size, `object-position` and `visibility`. A shorthand name such as `margin` or `border` covers its longhands, and `all` covers everything.
+- **Values with nothing in between** change at once, as on the web: `auto`, keyword sizes, and `background-image`, gradients included.
+- **Timing functions**: `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier()`, `steps()`, `step-start`, `step-end` and `linear()`.
+- A change made while a transition is running starts from the value on screen. Going back to the old value takes as long as it had taken to get there.
+- The styles an element starts with don't play, only changes after it is on screen.
+- An element whose color or font size is playing takes the children that inherit it along. A transition set on the child itself doesn't play for an inherited change.
+
+Animating a size, margin, padding or font size runs layout on every frame. `transform` and `opacity` don't.
+
+`transitionrun`, `transitionstart`, `transitionend` and `transitioncancel` are raised on the element and bubble to its parents. The event has `propertyName` and `elapsedTime` in seconds:
+
+```ts
+card.addEventListener('transitionend', (event) => {
+  if (event.propertyName === 'opacity') card.visibility = 'collapse';
+});
+```
 
 ## Using Tailwind
 

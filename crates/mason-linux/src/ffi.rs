@@ -886,9 +886,10 @@ unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, curre
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     if let Some(el) = element(el) {
-        el.css().text_shadows = resolved_shadows(&el, value, true, current_color, em, rem);
-        crate::input::text_shadow_changed(&el);
-        el.queue_draw();
+        let shadows = resolved_shadows(&el, value, true, current_color, em, rem);
+        let own = !shadows.is_empty() || string(value).trim() == "none";
+        el.css().text_shadows = own.then_some(shadows);
+        crate::text::text_shadow_changed(&el);
     }
 }
 

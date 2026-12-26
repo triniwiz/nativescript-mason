@@ -182,6 +182,12 @@ declare module '@nativescript/core/ui/styling/style' {
     outlineStyle: string;
     outlineColor: string | Color;
     outlineOffset: string | number;
+    /** `<property> <duration> <timing function> <delay>`, comma separated. */
+    transition: string;
+    transitionProperty: string;
+    transitionDuration: string;
+    transitionTimingFunction: string;
+    transitionDelay: string;
   }
 }
 
@@ -310,6 +316,12 @@ interface Style {
   outlineStyle: string;
   outlineColor: string | Color;
   outlineOffset: string | number;
+  /** `<property> <duration> <timing function> <delay>`, comma separated. */
+  transition: string;
+  transitionProperty: string;
+  transitionDuration: string;
+  transitionTimingFunction: string;
+  transitionDelay: string;
 }
 
 interface IViewBase {
@@ -425,6 +437,12 @@ interface IViewBase {
   outlineStyle: string;
   outlineColor: string | Color;
   outlineOffset: string | number;
+  /** `<property> <duration> <timing function> <delay>`, comma separated. */
+  transition: string;
+  transitionProperty: string;
+  transitionDuration: string;
+  transitionTimingFunction: string;
+  transitionDelay: string;
   /** `none` leaves the element itself out of hit testing; children set back to `auto` still take touches. Inherited. */
   pointerEvents: 'auto' | 'none';
   /** The mouse cursor over the element on Windows, Linux and Mac Catalyst. Inherited. */
@@ -567,6 +585,19 @@ export interface FocusEvent {
   readonly relatedTarget: ViewBase | null;
   stopPropagation(): void;
   stopImmediatePropagation(): void;
+}
+
+/** Raised for `transitionrun`, `transitionstart`, `transitionend` and `transitioncancel`. */
+export interface TransitionEvent {
+  readonly eventName: string;
+  /** The element whose property changes. */
+  readonly target: ViewBase;
+  /** The element the listener is on. */
+  readonly object: ViewBase;
+  /** The CSS name, such as `background-color`. */
+  readonly propertyName: string;
+  /** Seconds the transition had run for, without its delay. */
+  readonly elapsedTime: number;
 }
 
 /**

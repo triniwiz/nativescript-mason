@@ -109,9 +109,7 @@ impl InputState {
                 cls = self.class
             );
         }
-        let shadows: Vec<String> = el
-            .css_ref()
-            .text_shadows
+        let shadows: Vec<String> = crate::text::text_shadows(el)
             .iter()
             .map(|s| {
                 format!(

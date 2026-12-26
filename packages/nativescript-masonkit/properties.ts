@@ -1206,9 +1206,41 @@ function masonStyleProto(proto: object): object {
       },
     });
   }
+  defineBackgroundShorthand(masonProto, proto);
   Object.defineProperty(masonProto, MASON_SIZE_UNITS, { value: true, enumerable: false });
   masonStyleProtos.set(proto, masonProto);
   return masonProto;
+}
+
+// What a longhand the shorthand leaves out goes back to, over a value from a rule.
+const BACKGROUND_INITIAL: Record<string, string> = { backgroundImage: 'none', backgroundRepeat: 'repeat', backgroundPosition: '0% 0%', backgroundSize: 'auto', backgroundClip: 'border-box', backgroundOrigin: 'padding-box', backgroundAttachment: 'scroll' };
+
+/** `style.background` sets the longhands, as a rule's `background` does, so the later of the two wins whole. */
+function defineBackgroundShorthand(masonProto: object, proto: object): void {
+  const { get, set } = Object.getOwnPropertyDescriptor(proto, 'background') ?? {};
+  if (!set) return;
+  const written = new WeakMap<object, string>();
+  Object.defineProperty(masonProto, 'background', {
+    enumerable: false,
+    configurable: true,
+    get(this: Style) {
+      return written.get(this) ?? get.call(this);
+    },
+    set(this: Style, value: unknown) {
+      const longhands = splitLocalShorthand('background', value);
+      written.delete(this);
+      if (!longhands) return set.call(this, value);
+      const resets = !longhands.some(([, part]) => part !== unsetValue && part !== '');
+      if (!resets) written.set(this, String(value));
+      this.viewRef.get()?._batchUpdate(() => {
+        if (backgroundProperty.isSet(this)) set.call(this, unsetValue);
+        for (const [property, part] of longhands) {
+          const covers = !resets && part === unsetValue && (property.name === 'backgroundImage' || property.isSet(this));
+          this[property.name] = covers ? (BACKGROUND_INITIAL[property.name] ?? part) : part;
+        }
+      });
+    },
+  });
 }
 
 export function installMasonSizeUnits(style: Style): void {
@@ -2960,8 +2992,20 @@ const coreShorthands: MasonShorthand[] = [
   },
 ];
 
+const coreShorthandConverters = new Map<string, ReturnType<typeof shorthandConverter>>();
 for (const entry of coreShorthands) {
   masonShorthandProperty(entry);
+  coreShorthandConverters.set(toCamelCase(entry.cssName), shorthandConverter(entry));
+}
+
+/** The longhands a shorthand set on a style writes; undefined when it can't be read. */
+export function splitLocalShorthand(name: string, value: unknown): [ShorthandLonghand, unknown][] | undefined {
+  if (value != null && value !== unsetValue && typeof value !== 'string' && typeof value !== 'number') return undefined;
+  try {
+    return coreShorthandConverters.get(name)(value ?? unsetValue);
+  } catch (_) {
+    return undefined;
+  }
 }
 
 // `border`, `border-<side>` and `border-style` expand into the width, style and

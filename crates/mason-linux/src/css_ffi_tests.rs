@@ -70,9 +70,20 @@ fn shadows_resolve_lengths_and_colors() {
         assert!(el.css_ref().shadows.is_empty(), "an invalid value clears the shadows");
 
         unsafe { mason_gtk_text_set_shadow(ptr(&el), c("1px 2px 3px").as_ptr(), RED, 10.0, 20.0) };
-        assert!(matches!(el.css_ref().text_shadows[..], [s] if s.dy == 2.0 && s.blur == 3.0 && s.argb == RED));
+        assert!(matches!(el.css_ref().text_shadows.as_deref(), Some([s]) if s.dy == 2.0 && s.blur == 3.0 && s.argb == RED));
         unsafe { mason_gtk_text_set_shadow(ptr(&el), c("inset 1px 2px").as_ptr(), RED, 10.0, 20.0) };
-        assert!(el.css_ref().text_shadows.is_empty(), "text shadows take no inset");
+        assert!(el.css_ref().text_shadows.is_none(), "text shadows take no inset");
+
+        let child = element();
+        child.set_parent(&el);
+        let set = |el: &Element, css: &str| unsafe { mason_gtk_text_set_shadow(ptr(el), c(css).as_ptr(), RED, 10.0, 20.0) };
+        set(&el, "1px 2px 3px");
+        assert_eq!(crate::text::text_shadows(&child).len(), 1, "inherited");
+        set(&child, "none");
+        assert!(crate::text::text_shadows(&child).is_empty(), "none ends it");
+        set(&child, "");
+        assert_eq!(crate::text::text_shadows(&child).len(), 1, "inherited again");
+        child.unparent();
     });
 }
 

@@ -3080,7 +3080,7 @@ public class MasonStyle: NSObject {
       prepareMut()
       textShadows = ShadowParser.parseTextShadow(style: self, value: textShadow)
       
-      if(textShadows.isEmpty){
+      if(textShadows.isEmpty && textShadow.trimmingCharacters(in: .whitespaces) != "none"){
         setUInt8(StyleKeys.TEXT_SHADOW_STATE, StyleState.INHERIT)
       }else {
         setUInt8(StyleKeys.TEXT_SHADOW_STATE, StyleState.SET)
@@ -3088,6 +3088,11 @@ public class MasonStyle: NSObject {
       
       notifyTextStyleChanged(StateKeys.textShadow)
     }
+  }
+
+  internal var resolvedTextShadows: [TextShadow] {
+    guard getUInt8(StyleKeys.TEXT_SHADOW_STATE) == StyleState.INHERIT else { return textShadows }
+    return parentStyleWithTextValues?.resolvedTextShadows ?? textShadows
   }
 
   internal var boxShadows: [BoxShadow] = []

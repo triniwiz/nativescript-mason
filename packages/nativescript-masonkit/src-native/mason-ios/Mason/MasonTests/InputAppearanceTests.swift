@@ -114,8 +114,7 @@ final class InputAppearanceTests: XCTestCase {
     var inks = Array(repeating: Ink(), count: colors.count)
     for y in 0..<height {
       for x in 0..<width {
-        // CGContext rows run bottom-up; flip back to view space.
-        let i = ((height - 1 - y) * width + x) * 4
+        let i = (y * width + x) * 4
         guard pixels[i + 3] > 200 else { continue }
         for (n, c) in colors.enumerated()
         where abs(Int(pixels[i]) - c.r) < 40 && abs(Int(pixels[i + 1]) - c.g) < 40 && abs(Int(pixels[i + 2]) - c.b) < 40 {

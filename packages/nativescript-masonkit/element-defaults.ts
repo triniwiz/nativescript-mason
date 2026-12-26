@@ -21,6 +21,7 @@ type MasonElement = any;
 
 const cache = new WeakMap<object, CachedDefaults>();
 let creating = false;
+let bypassed = false;
 
 function typeOf(view: MasonElement): unknown {
   return view._type ?? view.type;
@@ -68,6 +69,16 @@ export function restoreDefault(view: MasonElement, name: string, source: number 
   if (defaults) (view._styleHelper as MasonStyle)?.restoreDefault(name, defaults, !!source);
 }
 
+/** Runs [show] with every value it sets kept, set by a rule or not. */
+export function withoutDefaults(show: () => void): void {
+  bypassed = true;
+  try {
+    show();
+  } finally {
+    bypassed = false;
+  }
+}
+
 /** Wraps a view's native setters so an unset property goes back to the element's default. */
 export function restoreDefaultsIn(proto: any, properties: ReadonlyArray<{ name: string; setNative: symbol; sourceKey?: symbol; isSet(style: unknown): boolean }>): void {
   for (const property of properties) {
@@ -77,7 +88,7 @@ export function restoreDefaultsIn(proto: any, properties: ReadonlyArray<{ name: 
     proto[property.setNative] = function (value: unknown) {
       setNative.call(this, value);
       const style = this.style;
-      if (!style) return;
+      if (!style || bypassed) return;
       // An animatable property keeps no source.
       const source = sourceKey ? style[sourceKey] : +property.isSet(style) * 2;
       if (!source || source === 1) restoreDefault(this, name, source);

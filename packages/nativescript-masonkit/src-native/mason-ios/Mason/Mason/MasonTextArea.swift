@@ -278,7 +278,7 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 
 #if canImport(UIKit)
 		if state.contains(.textShadow) {
-			textShadows = style.textShadows
+			textShadows = style.resolvedTextShadows
 		}
 #endif
 

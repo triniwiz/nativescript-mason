@@ -61,6 +61,7 @@ import { installLogicalBoxes } from './logical-boxes';
 import type { EventData, TouchGestureEventData } from '@nativescript/core';
 import { originXProperty, originYProperty } from '@nativescript/core/ui/core/view';
 import { animateTransforms } from './css-keyframes';
+import { declaresTransition, flushTransitions, transitionsLoaded, transitionsUnloaded } from './css-transitions';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
 import { cssDiagnosticsEnabled, reportUnknownProperties } from './diagnostics';
 import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, queueContentFlush, resolveCssMathIn } from './style';
@@ -454,6 +455,18 @@ function clearWindowsActive(view: any) {
   for (const state of WINDOWS_ACTIVE_STATES) view._removeVisualState(state);
 }
 
+const ACTIVE_EVENTS = ['pointerdown', 'pointerup', 'pointercancel'];
+const HOVER_EVENTS = ['pointerenter', 'pointerleave'];
+
+function onPointerActive(this: any, event: { type: string }) {
+  for (const state of WINDOWS_ACTIVE_STATES) event.type === 'pointerdown' ? this._addVisualState(state) : this._removeVisualState(state);
+}
+
+function onPointerHover(this: any, event: { type: string; pointerType?: string }) {
+  if (event.type !== 'pointerenter') this._removeVisualState('hover');
+  else if (event.pointerType !== 'touch') this._addVisualState('hover');
+}
+
 function onWindowsHoverEnter(args: EventData) {
   (args.object as any)._addVisualState('hover');
 }
@@ -471,7 +484,7 @@ function onWindowsBlur(this: any) {
 }
 
 function onWindowsFocusVisible(this: any) {
-  if (masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
+  if (!(__WINDOWS__ || __LINUX__) || masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
 }
 
 function onWindowsFocusVisibleEnd(this: any) {
@@ -1385,11 +1398,17 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super.removeEventListener(arg, callback, thisArg);
   }
 
+  // Views with a transition take their state styles from core's cascade, where the change can play.
+  private _followsStates() {
+    return __WINDOWS__ || __LINUX__ || declaresTransition(this);
+  }
+
   private _applyPseudoClassStyles(pseudoClass: string, view, styles: Record<string, any>) {
     // Core re-matches the stylesheet on each state change there; no per-state style buffers.
     if (__WINDOWS__ || __LINUX__) return;
     if (pseudoClass && styles && pseudoClass in styles) {
-      const current = styles[pseudoClass];
+      // An empty state style still turns off a button's own pressed look.
+      const current = declaresTransition(this) ? {} : styles[pseudoClass];
       //@ts-ignore
       const existing = this[pseudoStyles_]?.[pseudoClass];
 
@@ -1410,7 +1429,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const styles = compile(this);
     //@ts-ignore
     this._applyPseudoClassStyles('hover', this._view, styles);
-    if (__WINDOWS__ || __LINUX__) {
+    if (!(__WINDOWS__ || __LINUX__)) {
+      this._followPointer(subscribe, 'hover', HOVER_EVENTS, onPointerHover);
+    } else {
       if (subscribe) {
         this.on('mouseEnter', onWindowsHoverEnter);
         this.on('mouseLeave', onWindowsHoverLeave);
@@ -1428,7 +1449,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     //@ts-ignore
     this._applyPseudoClassStyles('active', this._view, styles);
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (!(__WINDOWS__ || __LINUX__)) {
+      this._followPointer(subscribe, 'active', ACTIVE_EVENTS, onPointerActive);
+    } else {
       if (subscribe) {
         this.on('touch', onWindowsActiveTouch);
         this.on('mouseLeave', onWindowsActiveLeave);
@@ -1442,6 +1465,21 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       // @ts-ignore
       const view = this._view;
       if (view?.IsButton) view.DimsWhenPressed = !subscribe;
+    }
+  }
+
+  private _followedStates: Set<string> | undefined;
+
+  private _followPointer(subscribe: boolean, state: string, events: string[], handler: (args: any) => void) {
+    const followed = (this._followedStates ??= new Set());
+    if (subscribe === followed.has(state) || (subscribe && !this._followsStates())) return;
+    if (subscribe) {
+      followed.add(state);
+      for (const event of events) this.addEventListener(event, handler, this);
+    } else {
+      followed.delete(state);
+      for (const event of events) this.removeEventListener(event, handler, this);
+      handler.call(this, { type: '' });
     }
   }
 
@@ -1498,11 +1536,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _watchFocus(state: string, start: string, end: string, onStart: any, onEnd: any, subscribe: boolean) {
     //@ts-ignore
     this._applyPseudoClassStyles(state, this._view, compile(this));
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    const followed = (this._followedStates ??= new Set());
+    if (subscribe === followed.has(state) || (subscribe && !this._followsStates())) return;
     if (subscribe) {
+      followed.add(state);
       this.on(start, onStart, this);
       this.on(end, onEnd, this);
     } else {
+      followed.delete(state);
       this.off(start, onStart, this);
       this.off(end, onEnd, this);
       (this as any)._removeVisualState(state);
@@ -2471,8 +2512,19 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     reportUnknownProperties(this as never, Object.entries((this as any)._cssState?._appliedPropertyValues ?? {}));
   }
 
+  onResumeNativeUpdates() {
+    super.onResumeNativeUpdates();
+    flushTransitions(this.style);
+  }
+
+  onUnloaded() {
+    transitionsUnloaded(this.style);
+    super.onUnloaded();
+  }
+
   onLoaded() {
     super.onLoaded();
+    transitionsLoaded(this.style);
     this._reportCssState();
     if (this._masonLayoutOnLoad) {
       this._masonLayoutOnLoad = false;

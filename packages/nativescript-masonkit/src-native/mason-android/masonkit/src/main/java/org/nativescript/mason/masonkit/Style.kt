@@ -2902,7 +2902,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       prepareMut()
       field = value
       textShadows = Shadow.parseTextShadow(this, value)
-      if (textShadows.isEmpty()) {
+      if (textShadows.isEmpty() && value.trim() != "none") {
         values.put(StyleKeys.TEXT_SHADOW_STATE, StyleState.INHERIT)
       } else {
         values.put(StyleKeys.TEXT_SHADOW_STATE, StyleState.SET)
