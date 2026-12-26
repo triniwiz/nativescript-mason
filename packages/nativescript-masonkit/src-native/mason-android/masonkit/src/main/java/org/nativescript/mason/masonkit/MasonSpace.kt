@@ -42,6 +42,9 @@ internal object MasonSpace {
   private val spatial: MutableSet<Node> = Collections.newSetFromMap(WeakHashMap())
   private val values = FloatArray(11)
   private val hosts = LinkedHashSet<View>()
+  private val drawn = Matrix()
+  private val inverse = Matrix()
+  private val drawnValues = FloatArray(9)
   private var delivering: Node? = null
 
   private fun bits(style: Style): Int =
@@ -155,13 +158,14 @@ internal object MasonSpace {
   }
 
   /** From (x, y) in [parent] to [child], NaN where the child has no such point. */
-  fun toChild(parent: ViewGroup, child: View, x: Float, y: Float): FloatArray {
-    val point = floatArrayOf(x + parent.scrollX - child.left, y + parent.scrollY - child.top)
-    val matrix = child.drawnMatrix
-    if (matrix.isIdentity) return point
-    val inverse = Matrix()
-    if (matrix.invert(inverse)) inverse.mapPoints(point) else point.fill(Float.NaN)
-    val m = FloatArray(9).also(matrix::getValues)
+  fun toChild(parent: ViewGroup, child: View, x: Float, y: Float, point: FloatArray = FloatArray(2)): FloatArray {
+    point[0] = x + parent.scrollX - child.left
+    point[1] = y + parent.scrollY - child.top
+    if (child.isDrawnInPlace) return point
+    drawn.reset()
+    child.postDrawnMatrix(drawn)
+    if (drawn.invert(inverse)) inverse.mapPoints(point) else point.fill(Float.NaN)
+    val m = drawnValues.also(drawn::getValues)
     // Behind the viewer.
     if (m[Matrix.MPERSP_0] * point[0] + m[Matrix.MPERSP_1] * point[1] + m[Matrix.MPERSP_2] <= 0f) point.fill(Float.NaN)
     return point
@@ -181,7 +185,8 @@ internal object MasonSpace {
       node.touchedInSpace = null
       if ((0 until parent.childCount).none { of(parent.getChildAt(it))?.matrix != null }) return false
       if (parent.onInterceptTouchEvent(ev)) return false
-      for (child in HitTesting.topDown(parent)) {
+      for (i in parent.childCount - 1 downTo 0) {
+        val child = HitTesting.painted(parent, i) ?: continue
         val point = toChild(parent, child, ev.x, ev.y)
         if (HitTesting.hits(child, point[0], point[1])) {
           if (of(child)?.matrix == null) return false
@@ -222,6 +227,18 @@ internal object MasonSpace {
       event.recycle()
     }
   }
+}
+
+/** Whether nothing but its left and top map the view in its parent. */
+internal val View.isDrawnInPlace: Boolean
+  get() = matrix.isIdentity && ((this as? Element)?.style?.transformShear ?: 0f) == 0f && MasonSpace.of(this)?.matrix == null
+
+/** Applies [drawnMatrix] after what [to] holds. */
+internal fun View.postDrawnMatrix(to: Matrix) {
+  val shear = (this as? Element)?.style?.transformShear ?: 0f
+  if (shear != 0f) to.postSkew(shear, 0f, pivotX, pivotY)
+  to.postConcat(matrix)
+  MasonSpace.of(this)?.matrix?.let(to::postConcat)
 }
 
 /** All that maps the view in its parent, about its top left corner. */

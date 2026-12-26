@@ -735,7 +735,7 @@ extension MasonUIView {
       guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
       let inside = self.point(inside: point, with: event)
       guard inside || MasonElementHelpers.overflowMayHit(self, point) else { return nil }
-      for child in MasonElementHelpers.zSortedSubviews(self).reversed() {
+      for child in MasonElementHelpers.paintOrder(self).reversed() {
         if let hit = child.hitTest(child.convert(point, from: self), with: event) { return hit }
       }
       return inside ? masonPointerHit(self) : nil

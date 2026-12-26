@@ -3,16 +3,60 @@ package org.nativescript.mason.masonkit
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.view.ViewGroup
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.view.View as AndroidView
 
 /** Element geometry for `getBoundingClientRect` and `offset*`, as space separated CSS px. */
 object Geometry {
+  private const val MAX_RECTS = 64
+
+  private val shared = ByteBuffer.allocateDirect(MAX_RECTS * 4 * 8).order(ByteOrder.nativeOrder())
+  private val values = shared.asDoubleBuffer()
+  private val matrix = Matrix()
+  private val box = RectF()
+
+  /** Where the `read` functions leave their results, as doubles. */
+  @JvmStatic
+  fun sharedBuffer(): ByteBuffer = shared
+
+  /** [clientRects] into [sharedBuffer]: how many boxes there are, or -1 when they don't fit. */
+  @JvmStatic
+  fun readClientRects(view: AndroidView): Int {
+    val host = shownHostOf(view) ?: return 0
+    values.clear()
+    if (host === view) {
+      box.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+      toRoot(host, matrix).mapRect(box)
+      put(host.resources.displayMetrics.density, box)
+      return 1
+    }
+    val rects = localRects(view, host)
+    if (rects.size > MAX_RECTS) return -1
+    if (rects.isEmpty()) return 0
+    toRoot(host, matrix)
+    for (rect in rects) {
+      matrix.mapRect(rect)
+      put(host.resources.displayMetrics.density, rect)
+    }
+    return rects.size
+  }
+
+  private fun put(scale: Float, rect: RectF) {
+    val to = scale.toDouble()
+    values.put(rect.left / to).put(rect.top / to).put(rect.width() / to).put(rect.height() / to)
+  }
+
+  private fun shownHostOf(view: AndroidView): AndroidView? {
+    WebScroll.flushPendingLayout(view)
+    val host = hostOf(view)
+    return if (!host.isShown || (view as? Element)?.node?.style?.isContents == true) null else host
+  }
+
   /** x, y, width and height in the window with transforms applied: one box, or one for each line of an inline element. */
   @JvmStatic
   fun clientRects(view: AndroidView): String {
-    WebScroll.flushPendingLayout(view)
-    val host = hostOf(view)
-    if (!host.isShown || (view as? Element)?.node?.style?.isContents == true) return ""
+    val host = shownHostOf(view) ?: return ""
     val rects = localRects(view, host)
     if (rects.isEmpty()) return ""
     return inWindow(host, rects)
@@ -29,16 +73,26 @@ object Geometry {
   }
 
   /** From a view's own coordinates to its root view's. */
-  internal fun toRoot(view: AndroidView): Matrix {
-    val matrix = Matrix()
+  internal fun toRoot(view: AndroidView, matrix: Matrix = Matrix()): Matrix {
+    matrix.reset()
+    var x = 0f
+    var y = 0f
     var at = view
     while (true) {
-      matrix.postConcat(at.drawnMatrix)
-      matrix.postTranslate(at.left.toFloat(), at.top.toFloat())
+      if (!at.isDrawnInPlace) {
+        matrix.postTranslate(x, y)
+        x = 0f
+        y = 0f
+        at.postDrawnMatrix(matrix)
+      }
+      x += at.left
+      y += at.top
       val parent = at.parent as? AndroidView ?: break
-      matrix.postTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
+      x -= parent.scrollX
+      y -= parent.scrollY
       at = parent
     }
+    matrix.postTranslate(x, y)
     return matrix
   }
 
@@ -48,11 +102,18 @@ object Geometry {
    */
   @JvmStatic
   fun offsetBox(view: AndroidView, ancestor: AndroidView?): String {
+    readOffsetBox(view, ancestor)
+    return (0 until 12).joinToString(" ") { values.get(it).toString() }
+  }
+
+  /** [offsetBox] into [sharedBuffer]. */
+  @JvmStatic
+  fun readOffsetBox(view: AndroidView, ancestor: AndroidView?) {
     WebScroll.flushPendingLayout(view)
     val host = hostOf(view)
-    val box = if (host === view) RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()) else RectF().apply {
-      localRects(view, host).forEach { if (isEmpty) set(it) else union(it) }
-    }
+    box.set(0f, 0f, 0f, 0f)
+    if (host === view) box.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+    else localRects(view, host).forEach { if (box.isEmpty) box.set(it) else box.union(it) }
     var at = host
     while (at !== ancestor) {
       val parent = at.parent as? ViewGroup ?: break
@@ -73,16 +134,18 @@ object Geometry {
     }
     if (at !== host) (at as? Element)?.node?.let { box.offset(-it.computedBorderLeft.known(), -it.computedBorderTop.known()) }
     val scale = view.resources.displayMetrics.density
+    values.clear()
+    put(scale, box)
     val node = (view as? Element)?.node
-    return join(scale, box.left, box.top, box.width(), box.height()) + " " + if (node == null) {
-      join(scale, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
-    } else {
-      join(
-        scale,
-        node.computedBorderTop, node.computedBorderRight, node.computedBorderBottom, node.computedBorderLeft,
-        node.computedPaddingTop, node.computedPaddingRight, node.computedPaddingBottom, node.computedPaddingLeft
-      )
-    }
+    fun side(value: Float?) = values.put((value?.known() ?: 0f) / scale.toDouble())
+    side(node?.computedBorderTop)
+    side(node?.computedBorderRight)
+    side(node?.computedBorderBottom)
+    side(node?.computedBorderLeft)
+    side(node?.computedPaddingTop)
+    side(node?.computedPaddingRight)
+    side(node?.computedPaddingBottom)
+    side(node?.computedPaddingLeft)
   }
 
   private fun Float.known(): Float = if (isNaN()) 0f else this

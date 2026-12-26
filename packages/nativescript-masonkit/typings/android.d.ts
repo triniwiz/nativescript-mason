@@ -7426,6 +7426,9 @@ declare module org {
 					public static INSTANCE: org.nativescript.mason.masonkit.Geometry;
 					public static clientRects(view: globalAndroid.view.View): string;
 					public static offsetBox(view: globalAndroid.view.View, ancestor: globalAndroid.view.View | null): string;
+					public static sharedBuffer(): java.nio.ByteBuffer;
+					public static readClientRects(view: globalAndroid.view.View): number;
+					public static readOffsetBox(view: globalAndroid.view.View, ancestor: globalAndroid.view.View | null): void;
 				}
 				export class TextSelection {
 					public static class: java.lang.Class<org.nativescript.mason.masonkit.TextSelection>;

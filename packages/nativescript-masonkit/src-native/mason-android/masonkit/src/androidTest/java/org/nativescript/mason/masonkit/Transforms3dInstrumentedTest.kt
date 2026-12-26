@@ -57,6 +57,9 @@ class Transforms3dInstrumentedTest {
     val from = IntArray(2).also { (scene as AndroidView).getLocationInWindow(it) }
     val scale = Mason.shared.scale
     val (x, y, w, h) = Geometry.clientRects(of as AndroidView).split(' ').map { it.toFloat() }
+    assertEquals(1, Geometry.readClientRects(of))
+    val read = Geometry.sharedBuffer().asDoubleBuffer()
+    listOf(x, y, w, h).forEachIndexed { i, value -> assertEquals(value.toDouble(), read[i], 0.001) }
     return listOf(x - from[0] / scale, y - from[1] / scale, w, h)
   }
 

@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.nativescript.mason.masonkit.enums.Position
 import org.nativescript.mason.masonkit.enums.TextType
 
 /** Mirrors `GeometryTests.swift`; keep the two in step. */
@@ -49,6 +50,25 @@ class GeometryInstrumentedTest {
     item.rotation = 90f
     assertEquals(box(item, outer)[3], 100f, 1f)
     assertEquals("", Geometry.clientRects(item))
+  }
+
+  @Test
+  fun aBoxWithoutASizeIsHitThroughWhatOverflowsIt() = onMain {
+    val root = mason.createView(context)
+    val empty = mason.createView(context).apply {
+      style.setSizeHeight(0f, 1)
+      style.position = Position.Relative
+      style.zIndex = 1
+    }
+    val under = mason.createView(context).apply { style.setSizeHeight(50 * density, 1) }
+    val item = mason.createView(context).apply { style.setSizeHeight(20 * density, 1) }
+    empty.append(item)
+    root.append(empty)
+    root.append(under)
+    show(root)
+    assertEquals(listOf(1, 0), listOf(root.paintedAt(0), root.paintedAt(1)))
+    assertEquals(item, root.elementFromPoint(5f, 10 * density))
+    assertEquals(under, root.elementFromPoint(5f, 30 * density))
   }
 
   @Test

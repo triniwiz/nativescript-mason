@@ -43,6 +43,9 @@ final class Transforms3dTests: XCTestCase {
 
   private func assertRect(_ expected: String, _ view: UIView, line: UInt = #line) {
     let rect = MasonGeometry.clientRects(view).first ?? .zero
+    XCTAssertEqual(view.mason_readClientRects(), 1, line: line)
+    let read = view.mason_geometryBuffer.bytes.assumingMemoryBound(to: Double.self)
+    XCTAssertEqual([rect.minX, rect.minY, rect.width, rect.height], (0..<4).map { CGFloat(read[$0]) }, line: line)
     let origin = scene.convert(CGPoint.zero, to: nil)
     let actual = [rect.minX - origin.x, rect.minY - origin.y, rect.width, rect.height]
     let matches = zip(expected.split(separator: " ").map { Double($0)! }, actual).allSatisfy { abs($0 - $1) < 0.4 }

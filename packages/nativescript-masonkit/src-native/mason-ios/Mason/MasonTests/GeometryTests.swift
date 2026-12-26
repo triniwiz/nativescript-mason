@@ -61,6 +61,18 @@ final class GeometryTests: XCTestCase {
     XCTAssertTrue(MasonGeometry.clientRects(item).isEmpty)
   }
 
+  func testABoxWithoutASizeIsHitThroughWhatOverflowsIt() {
+    let root = NSCMason.shared.createView()
+    let empty = box(0, in: root)
+    let under = box(50, in: root)
+    let item = box(20, in: empty)
+    empty.style.position = .Relative
+    empty.style.zIndex = 1
+    show(root)
+    XCTAssertTrue(root.elementFromPoint(5, 10) === item)
+    XCTAssertTrue(root.elementFromPoint(5, 30) === under)
+  }
+
   func testAnInlineElementHasABoxForEachLine() {
     let root = NSCMason.shared.createView()
     let text = NSCMason.shared.createTextView(type: .P)

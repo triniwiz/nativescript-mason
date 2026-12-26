@@ -18,36 +18,51 @@ private const val POSITIONED = 1L
 /** The order a parent draws its children in, when it isn't the one it holds them in. */
 internal class PaintOrder(private val host: ViewGroup) {
   private var order: IntArray? = null
+  // Whether a plain child added later belongs under another.
+  private var hasOrdered = false
+  private var isStale = false
 
-  /** Works the order out again; whether it differs from the children's own. */
-  fun update(): Boolean {
+  /** The order is worked out again when it is next asked for. */
+  fun invalidate() {
+    isStale = true
+  }
+
+  private fun update() {
+    isStale = false
     val count = host.childCount
     var last = Long.MIN_VALUE
     var lastDepth = Int.MIN_VALUE
     var reordered = false
+    hasOrdered = false
     for (i in 0 until count) {
       val child = host.getChildAt(i)
       val at = MasonStacking.orderOf(child)
       val depth = MasonSpace.of(child)?.depth ?: 0
+      if (at > 0 || depth > 0) hasOrdered = true
       if (depth < lastDepth) reordered = true
       lastDepth = depth
       if (at < last || (child as? Element)?.node?.isLifted == true) reordered = true
       last = at
     }
     order = if (reordered) MasonStacking.sorted(host).toIntArray() else null
-    return reordered
   }
 
-  val isActive get() = order != null
+  val isActive get() = isStale || order != null
 
-  fun childAt(position: Int): Int = order?.getOrNull(position) ?: position
+  fun childAt(position: Int): Int {
+    if (isStale) update()
+    return order?.getOrNull(position) ?: position
+  }
 
   /** Whether adding or removing [child] can change the order. */
-  fun affectedBy(child: View): Boolean = isActive || MasonSpace.of(child) != null || MasonStacking.orderOf(child) != 0L
+  fun affectedBy(child: View): Boolean = isActive || hasOrdered || MasonSpace.of(child) != null || MasonStacking.orderOf(child) != 0L
 }
 
 internal interface OrdersChildren {
   fun childOrderChanged()
+
+  /** The index of the child painted at [position]. */
+  fun paintedAt(position: Int): Int
 }
 
 /** What a weak collection holds now. `toList()` throws when its only item is collected meanwhile. */
