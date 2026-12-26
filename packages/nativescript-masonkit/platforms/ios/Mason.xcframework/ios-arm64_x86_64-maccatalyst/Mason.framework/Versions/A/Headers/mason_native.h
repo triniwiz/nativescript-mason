@@ -247,6 +247,11 @@ uint8_t mason_node_get_text_spacing_trim(struct CMason *mason, struct CMasonNode
 
 uint8_t mason_node_get_white_space(struct CMason *mason, struct CMasonNode *node);
 
+/**
+ * 1 when the box's content starts at its right and scrolls to the left.
+ */
+uint8_t mason_node_scrolls_from_right(struct CMason *mason, struct CMasonNode *node);
+
 uint8_t mason_node_get_direction(struct CMason *mason, struct CMasonNode *node);
 
 void mason_node_get_unrounded_size(struct CMason *mason,
@@ -381,6 +386,28 @@ void mason_node_set_pseudo_states(struct CMason *mason, struct CMasonNode *node,
  * `<details>`/`<summary>` role (0 none, 1 details, 2 summary) and whether a details is open.
  */
 void mason_node_set_details(struct CMason *mason, struct CMasonNode *node, uint8_t role, bool open);
+
+bool mason_node_snap_scroll(struct CMason *mason, struct CMasonNode *node, float from_x, float from_y, float to_x, float to_y,
+                            float max_x, float max_y, bool directional, const float *port, float *out);
+
+bool mason_node_resnap_scroll(struct CMason *mason, struct CMasonNode *node, float x, float y, float max_x, float max_y,
+                              const float *port, float *out);
+
+void mason_node_inline_margins(struct CMason *mason, struct CMasonNode *node, float basis, float *out);
+
+int32_t mason_node_table_backdrop(struct CMason *mason, struct CMasonNode *node, float *out, uintptr_t capacity);
+
+bool mason_node_sticky_shift(struct CMason *mason, struct CMasonNode *node, struct CMasonNode *scroller, float x, float y,
+                             float offset_x, float offset_y, const float *port, float *out);
+
+bool mason_node_set_transform(struct CMason *mason, struct CMasonNode *node, const char *value, float em, float rem,
+                              float viewport_width, float viewport_height, float scale);
+
+bool mason_node_placed_in_3d(struct CMason *mason, struct CMasonNode *node, float *out);
+
+bool mason_node_moves_children(struct CMason *mason, struct CMasonNode *node);
+
+void mason_node_scroll_edges(struct CMason *mason, struct CMasonNode *node, bool margin, const float *port, float *out);
 
 uint16_t mason_node_get_pseudo_states(struct CMason *mason, struct CMasonNode *node);
 
@@ -552,6 +579,11 @@ void mason_style_set_with_values(struct CMason *mason,
                                  const char *grid_template_areas);
 
 /**
+ * A calc slot's value and `*_CALC_LENGTH` against `basis`.
+ */
+float mason_css_resolve_calc(float value, float length, float basis);
+
+/**
  * Sets only a node's size, min/max size and margins; the rest of its style is left as is.
  * Types as in `mason_style_set_with_values`: 0 auto, 1 length, 2 percent (a 0-1 fraction).
  */
@@ -706,6 +738,8 @@ char *mason_style_get_grid_template_columns_css(struct CMason *mason, struct CMa
 
 struct CMasonMinMax mason_util_create_track_sizing_function_with_type_value(int32_t track_type,
                                                                             float track_value);
+
+char *mason_list_marker_text(uint8_t kind, int32_t index);
 
 void mason_util_destroy_string(char *string);
 

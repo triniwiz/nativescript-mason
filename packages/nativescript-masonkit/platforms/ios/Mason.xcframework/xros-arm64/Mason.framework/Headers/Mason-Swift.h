@@ -461,6 +461,7 @@ SWIFT_CLASS_NAMED("Button")
 - (void)layoutSubviews;
 - (void)drawRect:(CGRect)rect;
 @property (nonatomic, readonly, strong) NSMutableData * _Nonnull textValues;
+@property (nonatomic, getter=isEnabled) BOOL enabled;
 - (void)onStyleChange:(uint64_t)low :(uint64_t)high;
 - (nonnull instancetype)initWithFrame:(CGRect)frame OBJC_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
@@ -473,6 +474,16 @@ SWIFT_CLASS_NAMED("Button")
 
 @interface MasonButton (SWIFT_EXTENSION(Mason))
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
+@end
+
+@class UIPress;
+@class UIPressesEvent;
+@interface MasonButton (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
 @end
 
 @class UITouch;
@@ -535,6 +546,7 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonDisplay, "Display", open) {
   MasonDisplayInlineGrid = 7,
   MasonDisplayGridLanes = 8,
   MasonDisplayInlineGridLanes = 9,
+  MasonDisplayContents = 10,
 };
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonFlexDirection, "FlexDirection", open) {
@@ -644,6 +656,14 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly) Class _Nonnull layer
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
 @end
 
+@interface MasonImg (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+@end
+
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonJustifyContent, "JustifyContent", open) {
   MasonJustifyContentNormal = -1,
   MasonJustifyContentStart = 0,
@@ -706,6 +726,12 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonListStyleType, "ListStyleType", open) {
   MasonListStyleTypeCircle = 3,
   MasonListStyleTypeSquare = 4,
   MasonListStyleTypeDecimal = 5,
+  MasonListStyleTypeDecimalLeadingZero = 6,
+  MasonListStyleTypeLowerAlpha = 7,
+  MasonListStyleTypeUpperAlpha = 8,
+  MasonListStyleTypeLowerRoman = 9,
+  MasonListStyleTypeUpperRoman = 10,
+  MasonListStyleTypeLowerGreek = 11,
 };
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonLoadingState, "LoadingState", open) {
@@ -815,6 +841,19 @@ SWIFT_CLASS_NAMED("MasonDocument")
 + (nonnull instancetype)new SWIFT_UNAVAILABLE_MSG("-init is unavailable");
 @end
 
+@class CAAnimation;
+/// The layer of an element, whose shadow and outline are layers beside it.
+SWIFT_CLASS("_TtC5Mason17MasonElementLayer")
+@interface MasonElementLayer : CALayer
+@property (nonatomic) float opacity;
+@property (nonatomic) CATransform3D transform;
+- (void)addAnimation:(CAAnimation * _Nonnull)anim forKey:(NSString * _Nullable)key;
+- (void)removeAnimationForKey:(NSString * _Nonnull)key;
+- (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
+- (nonnull instancetype)initWithLayer:(id _Nonnull)layer OBJC_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder OBJC_DESIGNATED_INITIALIZER;
+@end
+
 @class MasonEventOptions;
 SWIFT_CLASS_NAMED("MasonEvent")
 @interface MasonEvent : NSObject
@@ -859,8 +898,15 @@ typedef SWIFT_ENUM_NAMED(NSInteger, MasonFloat, "MasonFloat", open) {
   MasonFloatRight = 2,
 };
 
+/// DOM FocusEvent: <code>relatedTarget</code> is the element the focus came from or goes to.
+SWIFT_CLASS_NAMED("MasonFocusEvent")
+@interface MasonFocusEvent : MasonEvent
+@property (nonatomic, readonly) id _Nullable relatedTarget;
+- (nonnull instancetype)initWithType:(NSString * _Nonnull)eventType bubbles:(BOOL)eventBubbles cancelable:(BOOL)eventCancelable options:(MasonEventOptions * _Nullable)options SWIFT_UNAVAILABLE;
+@end
+
 SWIFT_CLASS("_TtC5Mason15MasonImageLayer")
-@interface MasonImageLayer : CALayer
+@interface MasonImageLayer : MasonElementLayer
 - (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
 - (nonnull instancetype)initWithLayer:(id _Nonnull)layer OBJC_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
@@ -877,6 +923,18 @@ SWIFT_CLASS_NAMED("MasonInput")
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
 @property (nonatomic, readonly, strong) MasonNode * _Nonnull node;
 @property (nonatomic, readonly, strong) NSCMason * _Nonnull mason;
+/// The lines of a <code><select></code>; see <code>SelectLine.parse</code>.
+@property (nonatomic, copy) NSString * _Nonnull options;
+/// The chosen option of a <code><select></code>, counted without group titles; -1 for none.
+@property (nonatomic) NSInteger selectedIndex;
+/// The most UTF-16 units a user can enter; -1 for no limit.
+@property (nonatomic) NSInteger maxLength;
+/// The text can be selected and copied but not edited.
+@property (nonatomic) BOOL readOnly;
+/// <code>min</code>, <code>max</code> and <code>step</code> as written.
+- (void)setBounds:(NSString * _Nonnull)min max:(NSString * _Nonnull)max step:(NSString * _Nonnull)step;
+/// Does what a tap on the control does: toggles it, or opens its picker or menu.
+- (void)activateControl;
 @property (nonatomic) BOOL multiple;
 @property (nonatomic, copy) NSString * _Nonnull accept;
 /// <code>disabled</code>: the control takes no touches or focus, and native controls draw disabled.
@@ -909,6 +967,14 @@ SWIFT_CLASS_NAMED("MasonInput")
 
 @interface MasonInput (SWIFT_EXTENSION(Mason))
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
+@end
+
+@interface MasonInput (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
 @end
 
 /// CSS <code>appearance</code>.
@@ -947,11 +1013,14 @@ typedef SWIFT_ENUM_NAMED(int8_t, MasonInputType, "MasonInputType", open) {
   MasonInputTypeWeek = 18,
   MasonInputTypeReset = 19,
   MasonInputTypeHidden = 20,
+  MasonInputTypeSelect = 21,
 };
 
 SWIFT_CLASS_NAMED("MasonKeyboardEvent")
 @interface MasonKeyboardEvent : MasonEvent
 @property (nonatomic, readonly, copy) NSString * _Nonnull key;
+/// The physical key, whatever the layout.
+@property (nonatomic, readonly, copy) NSString * _Nonnull code;
 @property (nonatomic, readonly) BOOL repeat;
 @property (nonatomic, readonly) BOOL ctrlKey;
 @property (nonatomic, readonly) BOOL shiftKey;
@@ -1125,6 +1194,14 @@ SWIFT_CLASS_NAMED("MasonLi")
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
 @end
 
+@interface MasonLi (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+@end
+
 @protocol MasonListDelegate;
 @class MasonListCell;
 @class UICollectionView;
@@ -1207,6 +1284,14 @@ SWIFT_CLASS_NAMED("MasonListCell")
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
 @end
 
+@interface MasonList (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+@end
+
 @class MasonMouseEventOptions;
 SWIFT_CLASS_NAMED("MasonMouseEvent")
 @interface MasonMouseEvent : MasonEvent
@@ -1259,6 +1344,8 @@ SWIFT_CLASS_NAMED("MasonNode")
 @property (nonatomic) NSInteger touchAction;
 /// CSS <code>pointer-events</code>: 1 (<code>none</code>) leaves the element itself out of hit testing.
 @property (nonatomic) NSInteger pointerEvents;
+/// CSS <code>user-select</code>, one of <code>MasonUserSelect</code>.
+@property (nonatomic) NSInteger userSelect;
 @property (nonatomic, readonly, strong) MasonDocument * _Nullable document;
 - (void)setPseudoString:(uint16_t)pseudoState :(NSString * _Nonnull)key :(NSString * _Nonnull)value;
 - (NSString * _Nullable)getPseudoString:(uint16_t)pseudoState :(NSString * _Nonnull)key SWIFT_WARN_UNUSED_RESULT;
@@ -1417,6 +1504,8 @@ SWIFT_CLASS_NAMED("MasonStyle")
 - (nonnull instancetype)initWithNode:(MasonNode * _Nonnull)node OBJC_DESIGNATED_INITIALIZER;
 @property (nonatomic) enum MasonListStylePosition listStylePosition;
 @property (nonatomic) enum MasonListStyleType listStyleType;
+/// CSS <code>order</code>: where a flex or grid item goes among its siblings.
+@property (nonatomic) int32_t order;
 @property (nonatomic) int32_t zIndex;
 @property (nonatomic, strong) MasonVerticalAlignValue * _Nonnull verticalAlign;
 @property (nonatomic) enum MasonObjectFit objectFit;
@@ -1559,6 +1648,11 @@ SWIFT_CLASS_NAMED("MasonStyle")
 - (void)setColumnGap:(float)value :(NSInteger)type;
 @property (nonatomic, copy) NSString * _Nonnull gridArea;
 @property (nonatomic, copy) NSString * _Nonnull gridTemplateAreas;
+/// CSS <code>perspective</code>, <code>perspective-origin</code>, <code>transform-style</code> and <code>backface-visibility</code>.
+- (BOOL)setPerspective:(NSString * _Nonnull)value;
+- (BOOL)setPerspectiveOrigin:(NSString * _Nonnull)value;
+- (BOOL)setTransformStyle:(NSString * _Nonnull)value;
+- (BOOL)setBackfaceVisibility:(NSString * _Nonnull)value;
 @property (nonatomic, copy) NSString * _Nonnull transform;
 @property (nonatomic, copy) NSString * _Nonnull gridAutoRows;
 @property (nonatomic, copy) NSString * _Nonnull gridAutoColumns;
@@ -1669,6 +1763,14 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly) Class _Nonnull layer
 - (MasonNode * _Nullable)removeChild:(MasonNode * _Nonnull)child;
 @end
 
+@interface MasonText (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+@end
+
 @class NSTextContainer;
 @class NSAttributedString;
 @class UIFont;
@@ -1683,9 +1785,16 @@ SWIFT_CLASS_NAMED("MasonTextInput")
 @property (nonatomic, strong) UIFont * _Nullable font;
 @property (nonatomic) NSTextAlignment textAlignment;
 - (void)layoutSubviews;
+- (void)textViewDidChangeSelection:(UITextView * _Nonnull)textView;
 - (void)textViewDidChange:(UITextView * _Nonnull)textView;
 - (void)textViewDidBeginEditing:(UITextView * _Nonnull)textView;
 - (void)textViewDidEndEditing:(UITextView * _Nonnull)textView;
+/// The most UTF-16 units a user can enter; -1 for no limit.
+@property (nonatomic) NSInteger maxLength;
+/// The text can be selected and copied but not edited.
+@property (nonatomic) BOOL readOnly;
+- (BOOL)becomeFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
 - (void)paste:(id _Nullable)sender;
 - (void)cut:(id _Nullable)sender;
 - (BOOL)textView:(UITextView * _Nonnull)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString * _Nonnull)text SWIFT_WARN_UNUSED_RESULT;
@@ -1701,7 +1810,6 @@ SWIFT_CLASS_NAMED("MasonTextArea")
 @property (nonatomic) NSInteger rows;
 @property (nonatomic) NSInteger cols;
 @property (nonatomic, copy) NSString * _Nonnull name;
-@property (nonatomic) NSInteger maxLength;
 /// <code>disabled</code>: no editing, selection or focus; the content still scrolls.
 @property (nonatomic) BOOL disabled;
 @property (nonatomic, copy) NSString * _Nonnull value;
@@ -1711,11 +1819,16 @@ SWIFT_CLASS_NAMED("MasonTextArea")
 - (void)layoutSubviews;
 - (void)textViewDidChange:(UITextView * _Nonnull)textView;
 - (void)onStyleChange:(uint64_t)low :(uint64_t)high;
-- (BOOL)textView:(UITextView * _Nonnull)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString * _Nonnull)text SWIFT_WARN_UNUSED_RESULT;
+@end
+
+@interface MasonTextInput (SWIFT_EXTENSION(Mason))
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
 @end
 
 SWIFT_CLASS("_TtC5Mason14MasonTextLayer")
-@interface MasonTextLayer : CALayer
+@interface MasonTextLayer : MasonElementLayer
 - (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
 - (nonnull instancetype)initWithLayer:(id _Nonnull)layer OBJC_DESIGNATED_INITIALIZER;
@@ -1742,6 +1855,20 @@ SWIFT_CLASS_NAMED("MasonTextNode")
 @interface MasonTextNode (SWIFT_EXTENSION(Mason))
 /// Get attributed string representation of this text node
 - (NSAttributedString * _Nonnull)attributed SWIFT_WARN_UNUSED_RESULT;
+@end
+
+/// The app’s selected text. There is one selection at a time, as in a document.
+SWIFT_CLASS_NAMED("MasonTextSelection")
+@interface MasonTextSelection : NSObject
++ (void)clear;
+/// Selects everything selectable in an element; nil drops the selection.
++ (void)select:(UIView * _Nullable)view;
+SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly, copy) NSString * _Nonnull text;)
++ (NSString * _Nonnull)text SWIFT_WARN_UNUSED_RESULT;
+/// x, y, width and height of each box of the selection in the window, space separated.
+SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly, copy) NSString * _Nonnull rects;)
++ (NSString * _Nonnull)rects SWIFT_WARN_UNUSED_RESULT;
+- (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
 @end
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonTextType, "MasonTextType", open) {
@@ -1910,6 +2037,14 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly) Class _Nonnull layer
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
 @end
 
+@interface MasonUIView (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+@end
+
 SWIFT_CLASS_NAMED("MasonVerticalAlignValue")
 @interface MasonVerticalAlignValue : NSObject
 - (nonnull instancetype)init SWIFT_UNAVAILABLE;
@@ -2076,6 +2211,8 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly) float scale;)
 @property (nonatomic, readonly) double mason_clientWidth;
 @property (nonatomic, readonly) double mason_clientHeight;
 - (void)mason_scrollTo:(double)x :(double)y :(BOOL)smooth;
+/// A <code>scrollBy</code>, given where it ends: it snaps in its own direction.
+- (void)mason_scrollRelative:(double)x :(double)y :(BOOL)smooth;
 /// <code>block</code>/<code>inline</code>: 0 start, 1 center, 2 end, 3 nearest.
 - (void)mason_scrollIntoView:(NSInteger)block :(NSInteger)inline_ :(BOOL)smooth;
 - (void)mason_dispatch:(MasonEvent * _Nonnull)event;
@@ -2199,6 +2336,14 @@ SWIFT_CLASS_NAMED("Scroll")
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent * _Nullable)event SWIFT_WARN_UNUSED_RESULT;
 @end
 
+@interface MasonScroll (SWIFT_EXTENSION(Mason))
+@property (nonatomic, readonly) BOOL canBecomeFirstResponder;
+- (BOOL)resignFirstResponder SWIFT_WARN_UNUSED_RESULT;
+- (void)pressesBegan:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesEnded:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+- (void)pressesCancelled:(NSSet<UIPress *> * _Nonnull)presses withEvent:(UIPressesEvent * _Nullable)event;
+@end
+
 SWIFT_CLASS_NAMED("SwiftHelpers")
 @interface MasonSwiftHelpers : NSObject
 + (void)markNodeDirty:(id <MasonElementObjc> _Nonnull)element;
@@ -2318,6 +2463,29 @@ typedef SWIFT_ENUM(uint8_t, TransformOpType, open) {
 - (BOOL)mason_setPointerCapture:(NSInteger)pointerId SWIFT_WARN_UNUSED_RESULT;
 - (void)mason_releasePointerCapture:(NSInteger)pointerId;
 - (BOOL)mason_hasPointerCapture:(NSInteger)pointerId SWIFT_WARN_UNUSED_RESULT;
+@end
+
+@interface UIView (SWIFT_EXTENSION(Mason))
+/// x, y, width and height of each box, space separated.
+@property (nonatomic, readonly, copy) NSString * _Nonnull mason_clientRects;
+/// Where <code>mason_readClientRects</code> and <code>mason_readOffsetBox</code> leave their results, as doubles.
+@property (nonatomic, readonly, strong) NSMutableData * _Nonnull mason_geometryBuffer;
+/// <code>mason_clientRects</code> into the buffer: how many boxes there are, or -1 when they don’t fit.
+- (NSInteger)mason_readClientRects SWIFT_WARN_UNUSED_RESULT;
+/// <code>mason_offsetBox</code> into the buffer.
+- (void)mason_readOffsetBox:(UIView * _Nullable)ancestor;
+- (NSString * _Nonnull)mason_offsetBox:(UIView * _Nullable)ancestor SWIFT_WARN_UNUSED_RESULT;
+@end
+
+@interface UIView (SWIFT_EXTENSION(Mason))
+/// <code>Int32.min</code> for an element without a <code>tabindex</code>.
+- (void)mason_setTabIndex:(NSInteger)index;
+/// The user’s text size as a factor, for the element and what it holds; 0 takes the parent’s.
+- (void)mason_setTextScale:(float)scale;
+- (BOOL)mason_focus SWIFT_WARN_UNUSED_RESULT;
+- (void)mason_blur;
+- (BOOL)mason_isFocusVisible SWIFT_WARN_UNUSED_RESULT;
+- (void)mason_setFocusRing:(BOOL)on;
 @end
 
 typedef SWIFT_ENUM_NAMED(NSInteger, MasonWhiteSpace, "WhiteSpace", open) {
