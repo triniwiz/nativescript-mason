@@ -1,5 +1,5 @@
-import { DOMRect } from './dom-rect';
-import { boundingRect, clientRects, coalesced, nativeOf, offsetBox } from './geometry';
+import { DOMRect, unionOf } from './dom-rect';
+import { clientRects, coalesced, nativeOf, offsetBox } from './geometry';
 import type { Target } from './geometry';
 import { isMasonView_ } from './symbols';
 
@@ -34,7 +34,16 @@ interface Observation {
   intersecting: boolean;
 }
 
-const EVENTS = ['scroll', 'layoutChanged', 'loaded', 'unloaded'];
+interface Edges {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const MOVES = ['scroll', 'layoutChanged'];
+const ATTACHES = ['loaded', 'unloaded'];
+const EVERYWHERE: Edges = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
 
 function parseMargin(text: string): Side[] {
   const sides = (text.trim() || '0px').split(/\s+/).map((part) => {
@@ -53,13 +62,13 @@ function parseThresholds(threshold: number | number[] = 0): number[] {
   return list.length ? list.sort((a, b) => a - b) : [0];
 }
 
-/** What both show; undefined when they don't even touch. */
-function intersect(a: DOMRect, b: DOMRect): DOMRect | undefined {
-  const x = Math.max(a.left, b.left);
-  const y = Math.max(a.top, b.top);
+/** What both show; null when they don't even touch. */
+function intersect(a: Edges, b: Edges): Edges | null {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
   const right = Math.min(a.right, b.right);
   const bottom = Math.min(a.bottom, b.bottom);
-  return right < x || bottom < y ? undefined : new DOMRect(x, y, right - x, bottom - y);
+  return right < left || bottom < top ? null : { left, top, right, bottom };
 }
 
 function clips(view: any): boolean {
@@ -68,8 +77,7 @@ function clips(view: any): boolean {
   return !!style && [style.overflowX, style.overflowY].some((value) => value !== undefined && value !== 'visible');
 }
 
-function paddingRect(view: any): DOMRect {
-  const { x, y, width, height } = boundingRect(view);
+function paddingRect(view: any, { x, y, width, height }: DOMRect): DOMRect {
   const { border } = offsetBox(view);
   return new DOMRect(x + border[3], y + border[0], Math.max(0, width - border[1] - border[3]), Math.max(0, height - border[0] - border[2]));
 }
@@ -84,6 +92,8 @@ export class IntersectionObserver {
   private _watched = new Set<any>();
   private _queue: IntersectionObserverEntry[] = [];
   private _check: () => void;
+  private _attach: () => void;
+  private _stale = false;
 
   constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit = {}) {
     if (typeof callback !== 'function') throw new TypeError('IntersectionObserver needs a callback');
@@ -96,17 +106,20 @@ export class IntersectionObserver {
       const entries = this.takeRecords();
       if (entries.length) callback.call(this, entries, this);
     });
+    this._attach = () => {
+      this._stale = true;
+      this._check();
+    };
   }
 
   observe(target: Target): void {
     if (this._targets.has(target)) return;
     this._targets.set(target, { step: -1, intersecting: false });
-    this._watch();
-    this._check();
+    this._attach();
   }
 
   unobserve(target: Target): void {
-    if (this._targets.delete(target)) this._watch();
+    if (this._targets.delete(target)) this._attach();
   }
 
   disconnect(): void {
@@ -123,34 +136,45 @@ export class IntersectionObserver {
   private _watch() {
     const views = new Set<any>();
     for (const target of this._targets.keys()) for (let at: any = target; at && !views.has(at); at = at.parent) views.add(at);
-    for (const view of this._watched) if (!views.has(view)) for (const name of EVENTS) view.off(name, this._check);
-    for (const view of views) if (!this._watched.has(view)) for (const name of EVENTS) view.on(name, this._check);
+    for (const view of this._watched) if (!views.has(view)) this._listen(view, 'off');
+    for (const view of views) if (!this._watched.has(view)) this._listen(view, 'on');
     this._watched = views;
+    this._stale = false;
+  }
+
+  private _listen(view: any, how: 'on' | 'off') {
+    for (const name of MOVES) view[how](name, this._check);
+    for (const name of ATTACHES) view[how](name, this._attach);
   }
 
   private _rootBounds(target: any): DOMRect | null {
     let root: any = this.root;
     if (!root) for (let at = target; at; at = at.parent) if (nativeOf(at)) root = at;
-    if (!root || !clientRects(root).length) return null;
-    const rect = this.root && clips(root) ? paddingRect(root) : boundingRect(root);
+    const rects = root ? clientRects(root) : [];
+    if (!rects.length) return null;
+    const box = unionOf(rects);
+    const rect = this.root && clips(root) ? paddingRect(root, box) : box;
     const [top, right, bottom, left] = this._margin.map((side, i) => (side.percent ? ((i % 2 ? rect.width : rect.height) * side.value) / 100 : side.value));
     return new DOMRect(rect.x - left, rect.y - top, rect.width + left + right, rect.height + top + bottom);
   }
 
   private _update() {
-    this._watch();
+    if (this._stale) this._watch();
     const bounds = new Map<any, DOMRect | null>();
+    const clipped = new Map<any, Edges | null>();
     for (const [target, seen] of this._targets) {
       const page = this.root ?? (target as any).page ?? null;
       let rootBounds = bounds.get(page);
       if (rootBounds === undefined) bounds.set(page, (rootBounds = this._rootBounds(target)));
-      const shown = clientRects(target).length > 0;
-      const rect = boundingRect(target);
-      const visible = shown && rootBounds ? this._visible(target, rect, rootBounds) : undefined;
+      const rects = clientRects(target);
+      const rect = unionOf(rects);
+      const clip = rects.length && rootBounds ? this._clip((target as any).parent, clipped) : null;
+      const inside = clip && intersect(rect, clip);
+      const visible = inside && intersect(inside, rootBounds!);
       const area = rect.width * rect.height;
-      const ratio = !visible ? 0 : area ? Math.min(1, (visible.width * visible.height) / area) : 1;
-      const above = this.thresholds.findIndex((threshold) => threshold > ratio);
-      const step = !visible ? 0 : above < 0 ? this.thresholds.length : above;
+      const ratio = !visible ? 0 : area ? Math.min(1, ((visible.right - visible.left) * (visible.bottom - visible.top)) / area) : 1;
+      let step = 0;
+      if (visible) while (step < this.thresholds.length && this.thresholds[step] <= ratio) step++;
       const intersecting = !!visible;
       if (step === seen.step && intersecting === seen.intersecting) continue;
       seen.step = step;
@@ -160,21 +184,26 @@ export class IntersectionObserver {
         time: Date.now(),
         rootBounds,
         boundingClientRect: rect,
-        intersectionRect: visible ?? new DOMRect(),
+        intersectionRect: visible ? new DOMRect(visible.left, visible.top, visible.right - visible.left, visible.bottom - visible.top) : new DOMRect(),
         intersectionRatio: ratio,
         isIntersecting: intersecting,
       });
     }
   }
 
-  private _visible(target: any, rect: DOMRect, rootBounds: DOMRect): DOMRect | undefined {
-    let visible: DOMRect | undefined = rect;
-    let at = target.parent;
-    for (; at && at !== this.root && visible; at = at.parent) {
-      if (clips(at) && clientRects(at).length) visible = intersect(visible, paddingRect(at));
-    }
+  /** What `view` and the views around it leave visible, up to the root; `known` holds the answers of one check. */
+  private _clip(view: any, known: Map<any, Edges | null>): Edges | null {
     // A root the target isn't inside sees nothing of it.
-    if (this.root && at !== this.root) return undefined;
-    return visible && intersect(visible, rootBounds);
+    if (!view) return this.root ? null : EVERYWHERE;
+    if (view === this.root) return EVERYWHERE;
+    let clip = known.get(view);
+    if (clip !== undefined) return clip;
+    clip = this._clip(view.parent, known);
+    if (clip && clips(view)) {
+      const rects = clientRects(view);
+      if (rects.length) clip = intersect(clip, paddingRect(view, unionOf(rects)));
+    }
+    known.set(view, clip);
+    return clip;
   }
 }
