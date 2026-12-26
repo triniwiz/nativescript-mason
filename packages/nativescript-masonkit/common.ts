@@ -1173,15 +1173,16 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   _applyTabIndex() {
     const native = this[native_] as any;
-    if (native && (__WINDOWS__ || __LINUX__)) {
-      const index = this[tabIndex_] ?? (this._defaultTabIndex() < 0 ? NO_TAB_INDEX : 0);
-      masonEngine().SetTabIndex?.(native, index);
-    }
+    if (!native || __ANDROID__) return;
+    const index = this[tabIndex_] ?? (this._defaultTabIndex() < 0 ? NO_TAB_INDEX : 0);
+    if (__APPLE__) native.mason_setTabIndex?.(index);
+    else masonEngine().SetTabIndex?.(native, index);
   }
 
   focus(): boolean {
-    if (!(__WINDOWS__ || __LINUX__)) return super.focus();
     const native = this[native_] as any;
+    if (__APPLE__) return native?.mason_focus ? native.mason_focus() : super.focus();
+    if (!(__WINDOWS__ || __LINUX__)) return super.focus();
     return native ? !!masonEngine().Focus?.(native) : false;
   }
 
@@ -1189,7 +1190,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const native = this[native_] as any;
     if (!native) return;
     if (__ANDROID__) native.clearFocus();
-    else if (__APPLE__) native.endEditing?.(true);
+    else if (__APPLE__) native.mason_blur?.();
     else if (__WINDOWS__ || __LINUX__) masonEngine().Blur?.(native);
   }
 
@@ -1506,12 +1507,16 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   // The default ring gives way to an element's own :focus or :focus-visible style.
   private _syncFocusRing(state: string, styled: boolean) {
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    if (__ANDROID__) return;
     const styles = (this._focusStyles ??= new Set());
     if (styled) styles.add(state);
     else styles.delete(state);
     //@ts-ignore
-    if (this._view) masonEngine().SetFocusRing?.(this._view, styles.size === 0);
+    if (!this._view) return;
+    //@ts-ignore
+    if (__APPLE__) this._view.mason_setFocusRing?.(styles.size === 0);
+    //@ts-ignore
+    else masonEngine().SetFocusRing?.(this._view, styles.size === 0);
   }
 
   @PseudoClassHandler('blur')

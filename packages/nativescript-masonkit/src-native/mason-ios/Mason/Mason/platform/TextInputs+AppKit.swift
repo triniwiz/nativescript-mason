@@ -29,15 +29,20 @@ final class TextInputEvents {
     })
   }
 
-  func began() {
+  private var committed = MasonCommittedText()
+
+  func began(_ text: String) {
+    committed.began(text)
     _ = dispatch(simple("focus"))
   }
 
-  func ended() {
-    _ = dispatch(MasonEvent(type: "change", options: MasonEventOptions(isComposing: true)).apply {
-      $0.bubbles = true
-      $0.cancelable = false
-    })
+  func ended(_ text: String) {
+    if committed.commit(text) {
+      _ = dispatch(MasonEvent(type: "change", options: MasonEventOptions(isComposing: true)).apply {
+        $0.bubbles = true
+        $0.cancelable = false
+      })
+    }
     _ = dispatch(simple("blur"))
   }
 
@@ -100,7 +105,7 @@ final class MasonEditorTextView: NSTextView {
 
   override func becomeFirstResponder() -> Bool {
     let ok = super.becomeFirstResponder()
-    if ok, let input { input.events.began() }
+    if ok, let input { input.events.began(string) }
     return ok
   }
 
@@ -340,7 +345,7 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
   }
 
   public func textDidEndEditing(_ notification: Notification) {
-    events.ended()
+    events.ended(editor.string)
   }
 
   public func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
@@ -415,7 +420,7 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
     let ok = super.becomeFirstResponder()
     if ok {
       if let tint = tintColor, let editor = currentEditor() as? NSTextView { editor.insertionPointColor = tint }
-      events.began()
+      events.began(stringValue)
     }
     return ok
   }
@@ -425,7 +430,7 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
   }
 
   func controlTextDidEndEditing(_ obj: Notification) {
-    events.ended()
+    events.ended(stringValue)
   }
 
 }

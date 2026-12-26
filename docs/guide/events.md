@@ -57,11 +57,11 @@ In the Solid renderer, use the `on:` namespace (`on:click`, `on:input`, `on:scro
 | `click` (alias `tap`) | Any element with a listener, plus buttons and inputs | Yes |
 | `beforeinput`, `input` | `input`, `textarea` | Yes |
 | `change` | `input` (text, checkbox, radio, range, date and others) | Yes |
-| `focus`, `blur` | Text inputs; on Windows and Linux any [focusable element](#keyboard-and-focus) | No |
-| `focusin`, `focusout` | Focusable elements on Windows and Linux | Yes |
+| `focus`, `blur` | Text inputs; on Windows, Linux, Mac Catalyst and iOS any [focusable element](#keyboard-and-focus) | No |
+| `focusin`, `focusout` | Focusable elements on Windows, Linux, Mac Catalyst and iOS | Yes |
 | `cancel` | Pickers dismissed without a choice (Android color input, Windows) | Yes |
 | `scroll`, `scrollend` | Scroll containers | No |
-| `keydown`, `keyup` | The focused element on Windows and Linux | Yes |
+| `keydown`, `keyup` | The focused element on Windows, Linux, Mac Catalyst, and iOS with a hardware keyboard | Yes |
 | `compositionstart`, `compositionupdate`, `compositionend` | Text inputs on Windows | Yes |
 | `toggle` | `details`, see [details and summary](/elements/details) | No |
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerover`, `pointerout`, `gotpointercapture`, `lostpointercapture` | Any element, see [Pointer events](#pointer-events) | Yes |
@@ -114,7 +114,7 @@ On Windows, the composition events receive a `CompositionEvent` (`data`).
 
 ## Keyboard and focus
 
-On Windows and Linux, keyboard focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
+On Windows, Linux, Mac Catalyst, and iPhone and iPad with a hardware keyboard, focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
 
 | `tabindex` | Focus |
 |---|---|
@@ -145,6 +145,8 @@ On Windows and Linux, keyboard focus works as it does on the web. Buttons, input
 A focused element shows a ring when the focus came from the keyboard. Styling it with `:focus` or `:focus-visible` replaces the ring, see [Pseudo-classes](/styling/#pseudo-classes).
 
 Links and `tabindex` elements inside a paragraph are focused like any other, in reading order. On Xbox, only buttons, inputs and those inline elements can take focus.
+
+On Mac Catalyst and iOS, the arrow keys, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> and <kbd>Space</kbd> scroll the nearest scroll container around the focused element, or the one that fills the page. Tapping a button on a touch screen doesn't take the focus from a text input, so the on-screen keyboard stays up.
 
 ## Tooltips
 

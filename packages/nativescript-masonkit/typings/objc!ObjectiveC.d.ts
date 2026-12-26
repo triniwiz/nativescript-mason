@@ -681,6 +681,16 @@ declare class NSObject implements NSObjectProtocol {
 
 	mason_attachAndApply(): void;
 
+	mason_blur(): void;
+
+	mason_focus(): boolean;
+
+	mason_isFocusVisible(): boolean;
+
+	mason_setFocusRing(on: boolean): void;
+
+	mason_setTabIndex(index: number): void;
+
 	mason_compute(): void;
 
 	mason_computeMaxContent(): void;

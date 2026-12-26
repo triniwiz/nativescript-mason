@@ -50,6 +50,9 @@ public class NSCMason: NSObject {
     // (e.g. grid-template `px` tracks) resolve to points, not raw device pixels.
     mason_set_device_scale(nativePtr, NSCMason.scale)
     super.init()
+#if canImport(UIKit)
+    MasonFocus.shared.start()
+#endif
     if let ptr = mason_default_style_ptr(nativePtr) {
       let buffer = MasonSlotData(ptr, StyleKeys.STYLE_BUFFER_SIZE, owner: self)
       let instance = NSCFontFaceSet.instance()

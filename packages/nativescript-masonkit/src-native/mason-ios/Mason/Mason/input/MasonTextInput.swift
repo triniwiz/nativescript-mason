@@ -283,17 +283,19 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   }
   
   public func textViewDidBeginEditing(_ textView: UITextView) {
-    guard let owner = owner else { return }
-    let event = MasonEvent(type: "focus").apply { event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
+    committed.began(text ?? "")
+    MasonFocus.shared.fieldBegan(owner)
   }
   
   public func textViewDidEndEditing(_ textView: UITextView) {
-    guard let owner = owner else { return }
+    raiseChange()
+    MasonFocus.shared.resigned(self)
+  }
+
+  private var committed = MasonCommittedText()
+
+  private func raiseChange() {
+    guard let owner = owner, committed.commit(text ?? "") else { return }
     
     let event = MasonEvent(
       type: "change",
@@ -306,13 +308,6 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     }
     event.target = owner
     owner.node.mason.dispatch(event, owner.node)
-    
-    let blur = MasonEvent(type: "blur").apply { event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    blur.target = owner
-    owner.node.mason.dispatch(blur, owner.node)
   }
   
   private var didPaste = false
@@ -376,9 +371,14 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   
   
   public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    if text == "\t", !didPaste {
+      MasonFocus.shared.typedTab(in: self)
+      return false
+    }
     if singleLineBehavior && text == "\n" {
       if let owner = owner {
         MasonKeyboardEvent.dispatchEnter(owner)
+        raiseChange()
       }
       return false
     }

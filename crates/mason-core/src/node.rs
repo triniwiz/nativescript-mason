@@ -342,6 +342,8 @@ pub struct PseudoStyles {
     pub hover: Option<crate::style::Style>,
     pub active: Option<crate::style::Style>,
     pub focus: Option<crate::style::Style>,
+    pub focus_within: Option<crate::style::Style>,
+    pub focus_visible: Option<crate::style::Style>,
     pub disabled: Option<crate::style::Style>,
     pub checked: Option<crate::style::Style>,
 }
@@ -362,6 +364,16 @@ impl PseudoStyles {
         }
         if bits.contains(PseudoStates::FOCUS) {
             if let Some(s) = &self.focus {
+                return Some(s);
+            }
+        }
+        if bits.contains(PseudoStates::FOCUS_WITHIN) {
+            if let Some(s) = &self.focus_within {
+                return Some(s);
+            }
+        }
+        if bits.contains(PseudoStates::FOCUS_VISIBLE) {
+            if let Some(s) = &self.focus_visible {
                 return Some(s);
             }
         }
@@ -393,6 +405,10 @@ impl PseudoStyles {
             Some(&mut self.active)
         } else if bits.contains(PseudoStates::FOCUS) {
             Some(&mut self.focus)
+        } else if bits.contains(PseudoStates::FOCUS_WITHIN) {
+            Some(&mut self.focus_within)
+        } else if bits.contains(PseudoStates::FOCUS_VISIBLE) {
+            Some(&mut self.focus_visible)
         } else if bits.contains(PseudoStates::DISABLED) {
             Some(&mut self.disabled)
         } else if bits.contains(PseudoStates::CHECKED) {
@@ -696,6 +712,12 @@ impl Node {
             if state.contains(PseudoStates::FOCUS) {
                 p.focus = Some(style.clone());
             }
+            if state.contains(PseudoStates::FOCUS_WITHIN) {
+                p.focus_within = Some(style.clone());
+            }
+            if state.contains(PseudoStates::FOCUS_VISIBLE) {
+                p.focus_visible = Some(style.clone());
+            }
             if state.contains(PseudoStates::DISABLED) {
                 p.disabled = Some(style.clone());
             }
@@ -707,7 +729,8 @@ impl Node {
 
     /// Return the attached `Style` for the given pseudo `state`, if any.
     /// If `state` contains multiple flags, the first matching pseudo style
-    /// is returned in the priority order: HOVER, ACTIVE, FOCUS, DISABLED, CHECKED.
+    /// is returned in the priority order: HOVER, ACTIVE, FOCUS, FOCUS_WITHIN, FOCUS_VISIBLE,
+    /// DISABLED, CHECKED.
     pub fn get_pseudo_style(&self, state: PseudoStates) -> Option<Style> {
         if let Some(p) = &self.pseudo_styles {
             if state.contains(PseudoStates::HOVER) {
@@ -722,6 +745,16 @@ impl Node {
             }
             if state.contains(PseudoStates::FOCUS) {
                 if let Some(s) = &p.focus {
+                    return Some(s.clone());
+                }
+            }
+            if state.contains(PseudoStates::FOCUS_WITHIN) {
+                if let Some(s) = &p.focus_within {
+                    return Some(s.clone());
+                }
+            }
+            if state.contains(PseudoStates::FOCUS_VISIBLE) {
+                if let Some(s) = &p.focus_visible {
                     return Some(s.clone());
                 }
             }
@@ -1230,8 +1263,18 @@ impl Node {
                     merge_from(s, &mut result);
                 }
             }
+            if flags.contains(PseudoStates::FOCUS_WITHIN) {
+                if let Some(s) = &p.focus_within {
+                    merge_from(s, &mut result);
+                }
+            }
             if flags.contains(PseudoStates::FOCUS) {
                 if let Some(s) = &p.focus {
+                    merge_from(s, &mut result);
+                }
+            }
+            if flags.contains(PseudoStates::FOCUS_VISIBLE) {
+                if let Some(s) = &p.focus_visible {
                     merge_from(s, &mut result);
                 }
             }

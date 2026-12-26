@@ -88,7 +88,7 @@ A multi-line field with `value`, `defaultValue`, `placeholder`, `name`, `rows` (
 | --- | --- |
 | `input` | The value changed: every keystroke, slider move, toggle, ... |
 | `beforeinput` | Before an edit is applied (typing, paste, cut, a slider move). Call `preventDefault()` to reject it. |
-| `change` | The user committed a change: toggled a checkbox, picked a date, colour or file, released a slider. |
+| `change` | The user committed a change: toggled a checkbox, picked a date, colour or file, released a slider, or (on Windows, iOS and Mac) left a text field they had edited. |
 | `focus`, `blur` | A text field gained or lost focus. |
 | `textChange` | Fired with every `input`, with `value` on the event, for code written against core's `TextField`. |
 

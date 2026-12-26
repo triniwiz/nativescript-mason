@@ -118,6 +118,10 @@ class MasonRadioInput: MasonControlBase {
 
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    selectFromUser()
+  }
+
+  func selectFromUser() {
     guard let owner = owner else {
            setSelected(true)
            return

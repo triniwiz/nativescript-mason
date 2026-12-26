@@ -1152,6 +1152,10 @@ impl Mason {
             &mut p.active
         } else if bits.contains(PseudoStates::FOCUS) {
             &mut p.focus
+        } else if bits.contains(PseudoStates::FOCUS_WITHIN) {
+            &mut p.focus_within
+        } else if bits.contains(PseudoStates::FOCUS_VISIBLE) {
+            &mut p.focus_visible
         } else if bits.contains(PseudoStates::DISABLED) {
             &mut p.disabled
         } else if bits.contains(PseudoStates::CHECKED) {

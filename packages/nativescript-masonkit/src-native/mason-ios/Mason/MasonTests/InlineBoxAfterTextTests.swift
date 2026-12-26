@@ -112,4 +112,63 @@ final class InlineBoxAfterTextTests: XCTestCase {
     }
     XCTAssertGreaterThan(inkedPixels(p), 20, "\"omega\" is drawn")
   }
+
+  /// Each box's frame as drawn, for the paragraph `build` makes at `width`.
+  private func boxFrames(width: Float, lineHeight: Bool, _ build: (MasonText) -> [MasonNode]) throws -> (boxes: [CGRect], height: CGFloat) {
+    let root = mason.createView()
+    let p = mason.createTextView(type: .P)
+    kept.append(root)
+    root.addView(p)
+    p.style.fontSize = 16
+    if lineHeight { p.style.setLineHeight(1.5, true) }
+    let nodes = build(p)
+    let scale = CGFloat(NSCMason.scale)
+    root.compute(width * Float(scale), -1)
+    let layout = p.layout()
+    p.frame = CGRect(x: 0, y: 0, width: CGFloat(layout.width) / scale, height: CGFloat(layout.height) / scale)
+    _ = inkedPixels(p)
+    return (try nodes.map { try XCTUnwrap(p.engine.drawnBoxFrame(for: $0)) }, p.bounds.height)
+  }
+
+  private func block(_ width: CGFloat, _ height: CGFloat, in p: MasonText, at index: Int) -> MasonNode {
+    let view = mason.createView()
+    let scale = Float(NSCMason.scale)
+    view.style.display = .InlineBlock
+    view.style.size = MasonSize(.Points(Float(width) * scale), .Points(Float(height) * scale))
+    kept.append(view)
+    p.addView(view, at: index)
+    return view.node
+  }
+
+  func test_lines_of_boxes_only_dont_overlap() throws {
+    for lineHeight in [false, true] {
+      let (boxes, height) = try boxFrames(width: 100, lineHeight: lineHeight) { p in
+        [block(80, 24, in: p, at: 0), block(80, 60, in: p, at: 1), block(80, 40, in: p, at: 2)]
+      }
+      XCTAssertGreaterThanOrEqual(boxes[0].minY, -0.5)
+      XCTAssertGreaterThanOrEqual(boxes[1].minY, boxes[0].maxY - 0.5)
+      XCTAssertGreaterThanOrEqual(boxes[2].minY, boxes[1].maxY - 0.5)
+      XCTAssertLessThanOrEqual(boxes[2].maxY, height + 0.5)
+      XCTAssertLessThan(height, 24 + 60 + 40 + 30)
+    }
+  }
+
+  func test_a_tall_box_on_the_first_line_stays_inside() throws {
+    for lineHeight in [false, true] {
+      let (boxes, height) = try boxFrames(width: 120, lineHeight: lineHeight) { p in
+        let box = block(80, 60, in: p, at: 0)
+        p.mason_addChildAt(node: mason.createTextNode(" some words that wrap onto more lines"), 1)
+        return [box]
+      }
+      XCTAssertEqual(boxes[0].minY, 0, accuracy: 1)
+      XCTAssertGreaterThan(height, 60 + 19)
+    }
+  }
+
+  func test_a_lone_box_sits_at_the_top_of_its_line() throws {
+    for lineHeight in [false, true] {
+      let (boxes, _) = try boxFrames(width: 300, lineHeight: lineHeight) { p in [block(80, 60, in: p, at: 0)] }
+      XCTAssertEqual(boxes[0].minY, 0, accuracy: 0.5)
+    }
+  }
 }
