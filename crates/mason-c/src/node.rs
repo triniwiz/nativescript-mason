@@ -1673,6 +1673,15 @@ pub extern "C" fn mason_node_sticky_shift(
     }
 }
 
+/// Whether the node's children can move while its own layout stays the same and nothing in it is dirty.
+#[no_mangle]
+pub extern "C" fn mason_node_moves_children(mason: *mut CMason, node: *mut CMasonNode) -> bool {
+    if mason.is_null() || node.is_null() {
+        return false;
+    }
+    unsafe { (*mason).0.moves_children((*node).0.id()) }
+}
+
 unsafe fn port_of(port: *const f32) -> Option<(f32, f32)> {
     (!port.is_null()).then(|| (*port, *port.add(1)))
 }

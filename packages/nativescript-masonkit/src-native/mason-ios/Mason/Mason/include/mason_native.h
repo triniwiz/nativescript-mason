@@ -636,6 +636,12 @@ bool mason_node_sticky_shift(CMason *mason,
                              float *out);
 
 /**
+ * Whether the node's children can move while its own layout stays the same and nothing in it is dirty.
+ */
+bool mason_node_moves_children(CMason *mason,
+                               CMasonNode *node);
+
+/**
  * `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
  */
 void mason_node_scroll_edges(CMason *mason,

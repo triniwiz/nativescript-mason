@@ -43,7 +43,7 @@ export type FlexDirection = 'column' | 'row' | 'column-reverse' | 'row-reverse';
 
 export type GapTypeUnit = `px` | 'dip' | '%';
 
-export type Gap = Length | `${string}${GapTypeUnit} ${string}${GapTypeUnit}`;
+export type Gap = Length | 'normal' | `${string}${GapTypeUnit} ${string}${GapTypeUnit}`;
 
 export type AlignItems = 'normal' | 'flex-start' | 'flex-end' | 'start' | 'end' | 'center' | 'baseline' | 'stretch';
 
@@ -88,8 +88,8 @@ declare module '@nativescript/core/ui/styling/style' {
     bottom: LengthAuto;
     gridGap: Gap;
     gap: Gap;
-    rowGap: Length;
-    columnGap: Length;
+    rowGap: Length | 'normal';
+    columnGap: Length | 'normal';
     aspectRatio: number;
     flexBasis: LengthPercentage | DimensionKeyword | string | number;
     alignItems: AlignItems;
@@ -251,8 +251,8 @@ interface Style {
   listStyleType: ListStyleType;
   gridGap: Gap;
   gap: Gap;
-  rowGap: Length;
-  columnGap: Length;
+  rowGap: Length | 'normal';
+  columnGap: Length | 'normal';
   aspectRatio: number;
   flexBasis: LengthPercentage | DimensionKeyword | string | number;
   alignItems: AlignItems;
@@ -398,8 +398,8 @@ interface IViewBase {
   bottom: Length;
   gridGap: Gap;
   gap: Gap;
-  rowGap: Length;
-  columnGap: Length;
+  rowGap: Length | 'normal';
+  columnGap: Length | 'normal';
   aspectRatio: number;
   flexBasis: DimensionLength;
   alignItems: AlignItems;

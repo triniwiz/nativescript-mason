@@ -1,0 +1,542 @@
+# Grids with the position and size that Chrome 159 gives each box, relative to its parent.
+# rows subgrid cards
+display:grid; width:300px; grid-template-columns:1fr 1fr 1fr; gap:10px => 0 0 300 140
+ display:grid; grid-template-rows:subgrid; grid-row:span 3 => 0 0 93.33 140
+  height:20px => 0 0 93.33 20
+  height:50px => 0 50 93.33 50
+  height:10px => 0 110 93.33 10
+ display:grid; grid-template-rows:subgrid; grid-row:span 3 => 103.33 0 93.33 140
+  height:40px => 0 0 93.33 40
+  height:20px => 0 50 93.33 20
+  height:30px => 0 110 93.33 30
+ display:grid; grid-template-rows:subgrid; grid-row:span 3; gap:0px; padding:5px; border:2px solid red; margin:3px => 209.66 3 87.34 134
+  height:10px => 7 7 73.34 10
+  height:60px => 7 42 73.34 60
+  height:10px => 7 102 73.34 10
+# columns subgrid list
+display:grid; width:300px; grid-template-columns:auto 1fr auto; column-gap:8px => 0 0 300 30
+ display:grid; grid-template-columns:subgrid; grid-column:1 / -1; padding:0 6px => 0 0 300 10
+  width:30px; height:10px => 6 0 30 10
+  height:10px => 58 0 194 10
+  width:20px; height:10px => 260 0 20 10
+ display:grid; grid-template-columns:subgrid; grid-column:1 / -1 => 0 10 300 20
+  width:50px; height:10px => 0 0 50 10
+  height:20px => 58 0 194 20
+  width:40px; height:10px => 260 0 40 10
+# own bigger gap
+display:grid; width:400px; grid-template-columns:auto auto auto; gap:10px; justify-content:start => 0 0 400 18
+ display:grid; grid-template-columns:subgrid; grid-column:1 / -1; column-gap:30px; padding:4px => 0 0 178 18
+  width:30px; height:10px => 4 4 30 10
+  width:60px; height:10px => 64 4 60 10
+  width:20px; height:10px => 154 4 20 10
+# own smaller gap
+display:grid; width:400px; grid-template-columns:auto auto auto; gap:30px; justify-content:start => 0 0 400 10
+ display:grid; grid-template-columns:subgrid; grid-column:1 / -1; column-gap:10px => 0 0 130 10
+  width:30px; height:10px => 0 0 30 10
+  width:60px; height:10px => 40 0 60 10
+  width:20px; height:10px => 110 0 20 10
+# both axes, nested
+display:grid; width:300px; grid-template-columns:auto auto auto auto; grid-template-rows:auto auto auto; gap:6px; justify-content:start => 0 0 300 83
+ width:10px; height:10px => 0 0 10 10
+ display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:2 / 5; grid-row:1 / 4; padding:5px => 16 0 114 83
+  width:12px; height:14px => 5 5 12 14
+  display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:2 / 4; grid-row:1 / 4; margin:3px => 26 8 80 67
+   width:40px; height:9px => 0 0 40 9
+   width:22px; height:19px => 58 0 22 19
+   width:42px; height:29px => 0 25 42 29
+   width:12px; height:8px => 58 25 12 8
+   width:52px; height:7px => 0 60 52 7
+# space-between
+display:grid; width:300px; grid-template-columns:50px 50px 50px; justify-content:space-between => 0 0 300 20
+ display:grid; grid-template-columns:subgrid; grid-column:1 / 4 => 0 0 300 10
+  height:10px => 0 0 50 10
+  height:10px => 125 0 50 10
+  height:10px => 250 0 50 10
+ display:grid; grid-template-columns:subgrid; grid-column:2 / 4; gap:10px => 125 10 175 10
+  height:10px => 0 0 82.5 10
+  height:10px => 92.5 0 82.5 10
+# names and areas
+display:grid; width:300px; grid-template-columns:[a] 50px [b] 60px [c] 70px [d]; grid-template-areas:"x y y" "x z z" => 0 0 300 67
+ display:grid; grid-template-columns:subgrid; grid-column:b / d => 50 0 130 33
+  grid-column:c; height:10px => 60 0 70 10
+  grid-column:b / d; height:11px => 0 10 130 11
+  grid-column:y; height:12px => 0 21 130 12
+ display:grid; grid-template-columns:subgrid [p] [q] [r]; grid-column:1 / 3 => 0 33 110 34
+  grid-column:q; height:10px => 50 0 60 10
+  grid-column:p / r; height:11px => 0 10 110 11
+  grid-column:x; height:12px => 0 21 50 12
+  grid-column:y; height:13px => 50 21 60 13
+# auto-fill names
+display:grid; width:400px; grid-template-columns:repeat(6, 50px) => 0 0 400 21
+ display:grid; grid-template-columns:subgrid [s] repeat(auto-fill, [k]) [e]; grid-column:2 / 6 => 50 0 200 21
+  grid-column:k 2; height:10px => 100 0 50 10
+  grid-column:s / e; height:11px => 0 10 200 11
+# no implicit
+display:grid; width:400px; grid-template-columns:repeat(4, 50px); grid-template-rows:20px 20px 20px => 0 0 400 60
+ display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:1 / 3; grid-row:1 / 3 => 0 0 100 40
+  height:5px => 0 0 50 5
+  height:6px => 50 0 50 6
+  height:7px => 0 20 50 7
+  height:8px => 50 20 50 8
+  height:9px => 0 20 50 9
+  grid-column:4; height:3px => 50 20 50 3
+  grid-column:2 / span 5; height:2px => 50 20 50 2
+# rtl parent
+display:grid; width:300px; direction:rtl; grid-template-columns:50px 60px 70px; column-gap:10px => 0 0 300 20
+ display:grid; direction:rtl; grid-template-columns:subgrid; grid-column:1 / 3; padding:0 4px 0 9px => 180 0 120 10
+  height:10px => 70 0 46 10
+  height:10px => 9 0 51 10
+ display:grid; direction:ltr; grid-template-columns:subgrid; grid-column:1 / 4; padding:0 4px 0 9px => 100 10 200 10
+  height:10px => 9 0 61 10
+  height:10px => 80 0 60 10
+  height:10px => 150 0 46 10
+# not in grid
+display:block; width:300px => 0 0 300 22
+ display:grid; grid-template-columns:subgrid [a] [b] => 0 0 300 22
+  height:10px => 0 0 300 10
+  height:12px => 0 10 300 12
+# size ignored
+display:grid; width:300px; grid-template-columns:50px 60px; justify-items:center => 0 0 300 12
+ display:grid; grid-template-columns:subgrid; grid-column:1 / 3; width:20px; justify-self:end; min-width:200px => 0 0 110 12
+  height:10px => 0 0 50 10
+  height:12px => 50 0 60 12
+# fr rows
+display:grid; width:200px; height:300px; grid-template-rows:auto 1fr 2fr => 0 0 200 300
+ display:grid; grid-template-rows:subgrid; grid-row:1 / 4; row-gap:10px => 0 0 200 300
+  height:30px => 0 0 200 30
+  height:auto => 0 40 200 78.33
+  height:auto => 0 128.33 200 171.67
+# abspos in subgrid
+display:grid; width:300px; grid-template-columns:50px 60px 70px => 0 0 300 40
+ display:grid; position:relative; grid-template-columns:subgrid; grid-column:1 / 4; height:40px => 0 0 180 40
+  position:absolute; grid-column:2 / 3; left:0; right:0; top:0; bottom:0 => 50 0 60 40
+  height:10px => 0 0 50 10
+# spanning item
+display:grid; width:max-content; grid-template-columns:auto auto auto; column-gap:4px => 0 0 130 16
+ display:grid; grid-template-columns:subgrid; grid-column:1 / 4; padding:3px => 0 0 130 16
+  width:100px; height:5px; grid-column:1 / 3 => 3 3 100 5
+  width:20px; height:5px => 107 3 20 5
+  width:10px; height:5px => 3 8 10 5
+  width:30px; height:5px => 45 8 30 5
+# neg gap
+display:grid; width:300px; justify-content:start; grid-template-columns:73px 0px 28px 30px => 0 0 300 25
+ display:grid; grid-column:span 4; grid-template-columns:subgrid; column-gap:4px; padding:0 5px 0 8px => 0 0 131 25
+  height:5px; grid-column:1 / span 2 => 8 0 63 5
+  height:5px; grid-column:2 => 75 5 0 5
+  height:5px; grid-column:2 / span 2 => 75 10 24 5
+  height:5px; grid-column:3 => 75 15 24 5
+  height:5px; grid-column:1 / span 4 => 8 20 118 5
+# neg edge
+display:grid; width:300px; justify-content:start; grid-template-columns:10px 40px 30px => 0 0 300 15
+ display:grid; grid-column:span 3; grid-template-columns:subgrid; padding:0 5px 0 18px => 0 0 80 15
+  height:5px; grid-column:1 => 18 0 0 5
+  height:5px; grid-column:1 / span 2 => 18 5 32 5
+  height:5px; grid-column:2 => 10 10 40 5
+# neg all
+display:grid; width:300px; justify-content:start; grid-template-columns:2px 2px 2px => 0 0 300 30
+ display:grid; grid-column:span 3; grid-template-columns:subgrid; column-gap:10px => 0 0 6 30
+  height:5px; grid-column:1 => 0 0 0 5
+  height:5px; grid-column:1 / span 2 => 0 5 0 5
+  height:5px; grid-column:2 => 7 10 0 5
+  height:5px; grid-column:2 / span 2 => 7 15 0 5
+  height:5px; grid-column:3 => 9 20 0 5
+  height:5px; grid-column:1 / span 3 => 0 25 6 5
+# pad plain
+display:grid; width:300px; grid-template-columns:auto => 0 0 300 27
+ display:grid; grid-template-columns:80px; grid-template-rows:auto => 0 0 300 27
+  height:5px; width:63px; padding:6px 4px 1px 3px => 0 0 63 7
+  height:20px => 0 7 80 20
+# pad flat
+display:grid; width:300px; grid-template-columns:auto => 0 0 300 27
+ height:5px; width:63px; padding:6px 4px 1px 3px => 0 0 63 7
+ height:20px => 0 7 300 20
+# pad sub
+display:grid; width:300px; grid-template-columns:auto; grid-template-rows:32px => 0 0 300 32
+ display:grid; grid-template-columns:subgrid; grid-template-rows:auto => 0 0 300 32
+  height:5px; width:63px; padding:6px 4px 1px 3px => 0 0 63 7
+  height:20px => 0 9.5 300 20
+# page 1
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content auto; grid-template-rows:auto minmax(auto,40px) 52px auto; width:300px; align-content:center; column-gap:7px => 0 0 300 118
+  height:26px; width:14px; justify-self:center => 0 0 14 26
+# page 12
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:fit-content(40px) max-content 2fr; grid-template-rows:min-content 25px; width:300px; justify-content:end; padding:4px 3px 1px 3px; column-gap:8px => 0 0 300 324
+  height:47px; padding:7px 8px 4px 0px => 3 4 8 47
+  display:grid; grid-column:span 2; grid-row:span 2; grid-template-columns:subgrid; grid-template-rows:1fr minmax(auto,40px) 2fr; column-gap:11px => 19 4 278 319
+   display:grid; grid-column:1 / span 2; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; row-gap:0px => 0 0 278 93
+    grid-column:span 1; height:19px => 0 0 78 19
+    display:grid; grid-column:1 / span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; row-gap:0px; column-gap:9px => 0 0 78 93
+     grid-column:span 1; height:5px; width:78px => 0 0 78 5
+     height:7px; width:60px => 0 0 60 7
+    height:16px; width:59px => 89 0 59 16
+    display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:2fr => 0 0 78 93
+     grid-column:span 1; height:59px => 0 0 78 59
+     grid-column:1 / span 1; height:34px; width:12px; justify-self:start => 0 59 12 34
+# page 13
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(20px,1fr) minmax(auto,40px) 1fr; grid-template-rows:2fr max-content minmax(20px,1fr); width:300px; height:300px; row-gap:4px => 0 0 300 300
+  height:4px; width:52px => 0 0 52 4
+  grid-column:3 / span 1; height:12px; width:11px => 170 0 11 12
+  grid-column:3 / span 1; height:20px => 170 148 130 20
+  grid-column:span 2; height:21px => 0 172 170 21
+  display:grid; grid-column:1 / span 3; grid-row:span 2; grid-template-columns:subgrid; grid-template-rows:auto => 0 248 300 52
+   grid-column:2 / span 2; height:52px; width:75px => 130 0 75 52
+# page 16
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:auto; grid-template-rows:auto min-content auto; width:300px; padding:3px 2px 6px 5px; column-gap:14px => 0 0 300 37
+  grid-column:span 1; height:28px => 5 3 293 28
+# page 17
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:min-content auto 1fr; grid-template-rows:1fr auto; width:300px; border:1px solid red; row-gap:9px; column-gap:13px => 0 0 300 73
+  grid-column:span 1; height:12px; width:48px; justify-self:start => 1 1 48 12
+  display:grid; grid-column:1 / span 3; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:auto => 1 22 298 50
+   grid-column:1 / span 1; grid-row:span 1; height:19px => 0 0 48 19
+   grid-column:span 1; height:38px; padding:1px 2px 2px 3px; margin:3px 4px 9px 6px => 67 3 5 38
+# page 23
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content auto 1fr 1fr; grid-template-rows:max-content auto fit-content(40px) max-content; width:500px; height:300px; row-gap:11px => 0 0 500 300
+  grid-column:2 / span 2; grid-row:1 / span 1; height:11px => 63 0 218.5 11
+  height:14px; width:63px; padding:2px 5px 8px 5px => 0 0 63 14
+# page 31
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:33px minmax(20px,1fr) 37px; grid-template-rows:auto; width:500px; align-content:space-between; justify-items:end; column-gap:11px => 0 0 500 48
+  grid-row:span 1; height:42px; width:8px; justify-self:start => 0 0 8 42
+  height:48px; width:27px => 425 0 27 48
+# page 33
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(min-content,max-content) max-content 1fr auto; grid-template-rows:53px max-content; width:300px; padding:5px 1px 4px 0px; row-gap:8px; column-gap:6px => 0 0 300 115
+  grid-column:1 / span 2; height:44px; width:12px => 0 5 12 44
+  display:grid; grid-column:span 3; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; row-gap:8px => 0 66 293 45
+   grid-column:span 3; grid-row:span 1; height:45px; width:63px => 0 0 63 45
+# page 39
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(min-content,max-content); grid-template-rows:minmax(20px,1fr) 32px; width:300px; padding:3px 8px 7px 2px => 0 0 300 153
+  height:35px => 2 3 60 35
+  height:33px; width:60px => 2 38 60 33
+  grid-row:span 2; height:32px; justify-self:end; align-self:center => 62 70 0 32
+  grid-column:span 1; height:44px; width:55px => 2 102 55 44
+# page 43
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto 1fr minmax(20px,1fr); width:300px; justify-content:start; align-content:center; border:3px solid red; row-gap:3px; column-gap:0px => 0 0 300 172
+  grid-row:span 1; height:10px; width:8px => 3 3 8 10
+  grid-column:span 1; height:59px; width:14px => 283 3 14 59
+  display:grid; grid-column:span 2; grid-row:span 3; grid-template-columns:subgrid; grid-template-rows:subgrid => 3 65 294 64
+   grid-column:span 1; grid-row:span 1; height:18px => 0 0 280 18
+  grid-row:span 1; height:37px; width:22px => 3 132 22 37
+# page 44
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(20px,1fr) auto; grid-template-rows:max-content 36px 1fr; width:300px; justify-content:start; justify-items:start; padding:1px 8px 3px 8px => 0 0 300 72
+  grid-column:2 / span 1; grid-row:1 / span 1; height:24px; width:64px => 228 1 64 24
+  height:32px; width:73px; align-self:center => 8 1 73 32
+# page 50
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(20px,1fr); grid-template-rows:fit-content(40px); width:500px; padding:1px 9px 4px 2px; row-gap:10px; column-gap:4px => 0 0 500 37
+  grid-column:1 / span 1; grid-row:1 / span 1; height:32px; width:76px; justify-self:start => 2 1 76 32
+# page 55
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(auto,40px) 1fr 1fr; grid-template-rows:auto 28px max-content auto; width:max-content; height:300px; padding:9px 4px 9px 5px => 0 0 187 300
+  grid-row:span 4; height:37px; width:25px; justify-self:center => 12.5 105.31 25 37
+  display:grid; grid-column:1 / span 3; grid-row:1 / span 4; grid-template-columns:subgrid; grid-template-rows:1fr 49px minmax(min-content,max-content); row-gap:0px => 5 9 178 96.31
+   grid-column:3 / span 1; grid-row:span 2; height:6px; padding:9px 4px 2px 8px => 109 0 69 11
+  height:46px; width:49px => 45 105.31 49 46
+  height:37px; width:69px; justify-self:center => 114 105.31 69 37
+  grid-row:span 3; height:45px; width:55px; justify-self:end => 59 174.98 55 45
+# page 59
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:1fr 1fr; grid-template-rows:2fr; width:max-content; align-content:end; row-gap:13px => 0 0 18 83
+  grid-row:span 1; height:44px => 0 0 9 44
+  grid-column:2 / span 1; height:32px; width:5px => 9 0 5 32
+  height:26px; width:9px => 0 57 9 26
+# page 60
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content fit-content(40px) minmax(min-content,max-content); grid-template-rows:minmax(auto,40px) minmax(20px,1fr); width:300px; height:300px; justify-content:start; align-content:center; padding:2px 5px 0px 7px; row-gap:3px => 0 0 300 300
+  grid-row:span 1; height:41px; width:40px; justify-self:start => 7 2 40 41
+  display:grid; grid-column:1 / span 1; grid-row:span 2; grid-template-columns:1fr; grid-template-rows:subgrid; border:3px solid red; row-gap:10px; column-gap:13px => 7 46 81 254
+   grid-column:1 / span 1; height:42px; width:63px; margin:2px 5px 7px 7px => 10 5 63 42
+   display:grid; grid-column:1 / span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:max-content min-content auto; row-gap:4px => 3 224 75 27
+    display:grid; grid-column:span 1; grid-row:span 2; grid-template-columns:subgrid; grid-template-rows:minmax(min-content,max-content) min-content; row-gap:3px; column-gap:4px => 0 0 75 22
+     grid-column:span 1; height:19px; align-self:start => 0 0 75 19
+   grid-row:span 1; height:23px => 3 224 75 23
+   display:grid; grid-column:span 1; grid-row:span 2; grid-template-columns:subgrid; grid-template-rows:auto; column-gap:5px => 3 224 75 27
+    grid-row:span 1; height:27px; width:16px => 0 0 16 27
+# page 67
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:min-content; grid-template-rows:2fr 2fr auto; width:max-content; height:300px; padding:5px 7px 0px 1px; direction:rtl => 0 0 57 300
+  display:grid; grid-column:1 / span 1; grid-row:2 / span 2; grid-template-columns:subgrid; grid-template-rows:subgrid; direction:rtl; row-gap:12px => 1 141 49 159
+   height:14px; width:25px; justify-self:end => 0 0 25 14
+   grid-column:span 1; height:8px; width:49px; justify-self:center; align-self:center => 0 146.5 49 8
+   height:17px; width:7px; align-self:start => 42 142 7 17
+# page 69
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content; grid-template-rows:min-content min-content; width:500px; justify-content:space-around; justify-items:start; direction:rtl; column-gap:2px => 0 0 500 38
+  height:13px; width:21px => 239.5 0 21 13
+  grid-column:span 1; height:25px; width:6px; justify-self:center; align-self:end => 247 13 6 25
+# page 70
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:1fr 47px; grid-template-rows:1fr 1fr; width:500px; height:300px; border:1px solid red; direction:ltr; row-gap:1px; column-gap:14px => 0 0 500 300
+  height:13px; width:35px => 1 1 35 13
+# page 74
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:auto auto minmax(20px,1fr); grid-template-rows:auto 2fr; width:max-content; direction:rtl; row-gap:0px; column-gap:12px => 0 0 119 35
+  height:9px; width:67px; align-self:end => 52 26 67 9
+  display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; direction:ltr; column-gap:0px => 32 0 8 35
+   height:25px; width:4px; margin:7px 4px 3px 0px => 0 7 4 25
+# page 79
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:1fr 39px auto auto; grid-template-rows:min-content minmax(20px,1fr) 1fr; width:300px; height:300px; align-content:space-between; direction:rtl; row-gap:13px; column-gap:11px => 0 0 300 300
+  display:grid; grid-column:span 3; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:1fr minmax(20px,1fr) auto; direction:rtl => 11 0 289 179
+   display:grid; grid-column:1 / span 3; grid-row:span 3; grid-template-columns:subgrid; grid-template-rows:minmax(20px,1fr); direction:rtl; column-gap:2px => 0 0 289 63
+    height:51px; width:79px; align-self:start => 210 0 79 51
+    height:51px; margin:9px 1px 3px 1px => 32.5 9 46 51
+   grid-column:span 2; height:19px => 36 63 253 19
+   grid-column:span 2; height:59px; width:33px => 256 82 33 59
+   height:28px; width:25px => 0 82 25 28
+   grid-row:span 3; height:25px; width:9px; align-self:start => 280 141 9 25
+   display:grid; grid-column:span 2; grid-row:span 3; grid-template-columns:subgrid; grid-template-rows:max-content 1fr min-content; direction:rtl; column-gap:9px => 0 141 75 38
+    grid-column:span 1; height:38px; width:78px => -3 0 78 38
+# page 81
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:2fr 1fr; grid-template-rows:minmax(20px,1fr) 2fr max-content minmax(20px,1fr); width:500px; height:300px; align-content:end; direction:rtl; column-gap:2px => 0 0 500 300
+  display:grid; grid-column:2 / span 1; grid-row:span 1; grid-template-columns:auto; grid-template-rows:subgrid; margin:4px 9px 7px 3px; direction:rtl; row-gap:13px => 3 4 154 64
+   display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:2fr; grid-template-rows:subgrid; border:1px solid red; direction:ltr; column-gap:7px => 0 0 154 64
+    grid-column:1 / span 1; height:52px => 1 1 152 52
+    grid-column:1 / span 1; grid-row:1 / span 1; height:57px; width:67px; justify-self:center => 43.5 1 67 57
+    display:grid; grid-column:1 / span 1; grid-row:span 1; grid-template-columns:auto 40px auto; grid-template-rows:subgrid; direction:rtl; column-gap:2px => 1 1 152 62
+     grid-row:span 1; height:3px; width:79px => 73 0 79 3
+     grid-column:1 / span 2; grid-row:span 1; height:18px => 16.5 0 135.5 18
+     height:15px; align-self:center => 0 23.5 14.5 15
+  grid-column:2 / span 1; grid-row:span 3; height:22px; width:62px => 104 75 62 22
+# page 86
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:2fr 1fr 1fr; grid-template-rows:auto auto max-content max-content; width:300px; justify-content:start; padding:4px 3px 2px 1px; direction:rtl; column-gap:14px => 0 0 300 55
+  grid-column:2 / span 1; height:49px; width:19px => 130 4 19 49
+# page 87
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content max-content 2fr 2fr; grid-template-rows:auto; width:500px; justify-content:space-around; justify-items:center; direction:rtl; column-gap:1px => 0 0 500 128
+  display:grid; grid-column:span 3; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; direction:ltr; row-gap:8px => 214.25 0 285.75 128
+   display:grid; grid-column:span 3; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:2fr 2fr; direction:rtl; column-gap:4px => 0 0 285.75 128
+    grid-row:span 2; height:49px; width:23px; align-self:end => 262.75 0 23 49
+    grid-column:1 / span 3; height:21px; padding:7px 1px 3px 3px => 0 49 285.75 21
+    grid-row:span 1; height:58px; width:69px; justify-self:end => 216.75 70 69 58
+   display:grid; grid-column:1 / span 2; grid-row:span 1; grid-template-columns:auto; grid-template-rows:subgrid; margin:2px 6px 8px 8px; direction:ltr; column-gap:6px => 8 2 200.25 118
+    grid-column:1 / span 1; grid-row:1 / span 1; height:27px => 0 0 200.25 27
+    grid-column:1 / span 1; grid-row:span 1; height:47px; width:52px => 0 0 52 47
+    display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:auto minmax(20px,1fr) auto; direction:ltr; row-gap:0px; column-gap:1px => 0 0 200.25 118
+     height:16px; width:71px => 0 0 71 16
+    grid-column:1 / span 1; height:15px; width:68px => 0 0 68 15
+  grid-row:span 1; height:4px; width:8px => 102.63 0 8 4
+# page 88
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content max-content 25px 58px; grid-template-rows:min-content; width:300px; height:300px; justify-content:space-between; border:1px solid red; direction:ltr; row-gap:6px; column-gap:0px => 0 0 300 300
+  height:11px; justify-self:end => 1 1 0 11
+# page 89
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:auto; grid-template-rows:2fr; width:max-content; justify-content:space-between; direction:ltr; column-gap:6px => 0 0 77 52
+  height:23px; width:21px; margin:4px 0px 6px 2px => 2 4 21 23
+  display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; direction:ltr; row-gap:1px; column-gap:1px => 0 33 77 19
+   display:grid; grid-column:1 / span 1; grid-row:span 1; grid-template-columns:subgrid; grid-template-rows:subgrid; direction:ltr => 0 0 77 19
+    grid-column:1 / span 1; height:19px; width:77px; justify-self:end => 0 0 77 19
+# page 91
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:min-content minmax(20px,1fr) 44px; grid-template-rows:minmax(auto,40px); width:300px; height:300px; justify-content:end; justify-items:start; border:3px solid red; column-gap:0px => 0 0 300 300
+  height:50px; width:50px => 3 3 50 50
+  grid-column:span 2; height:31px; justify-self:center => 175 3 0 31
+# page 96
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:fit-content(40px) 2fr fit-content(40px); grid-template-rows:minmax(20px,1fr) 32px 2fr max-content; width:300px; column-gap:10px => 0 0 300 135.5
+  height:7px; justify-self:start => 0 0 0 7
+  display:grid; grid-column:1 / span 3; grid-row:span 2; grid-template-columns:fit-content(40px) 52px fit-content(40px); grid-template-rows:2fr auto; padding:8px 7px 4px 0px; row-gap:3px => 0 34.5 300 101
+   grid-column:2 / span 2; height:16px; width:26px; justify-self:center; align-self:end => 13 65 26 16
+   grid-row:span 1; height:13px; align-self:center => 0 84 0 13
+   grid-column:3 / span 1; grid-row:1 / span 2; height:54px => 52 8 0 54
+# page 98
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:max-content; grid-template-rows:min-content 59px; width:300px; justify-items:center; padding:0px 8px 9px 5px; row-gap:13px => 0 0 300 137
+  grid-column:1 / span 1; grid-row:1 / span 1; height:56px => 5 0 0 56
+# page 102
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:2fr; grid-template-rows:fit-content(40px) minmax(min-content,max-content); width:300px; justify-content:space-around; padding:1px 1px 0px 3px; row-gap:10px; column-gap:10px => 0 0 300 123
+  height:18px; width:63px; align-self:start => 3 1 63 18
+  grid-row:span 2; height:15px; width:41px => 3 108 41 15
+  display:grid; grid-column:1 / span 1; grid-row:2 / span 1; grid-template-columns:auto 34px minmax(20px,1fr); grid-template-rows:minmax(auto,40px) 1fr; padding:0px 1px 9px 9px; margin:2px 1px 8px 5px; row-gap:10px; column-gap:2px => 8 31 290 59
+   grid-column:2 / span 2; height:6px; width:57px; align-self:end => 11 34 57 6
+# page 109
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:auto minmax(20px,1fr) fit-content(40px) minmax(min-content,max-content); grid-template-rows:minmax(min-content,max-content) max-content max-content; width:300px; height:300px; row-gap:5px; column-gap:2px => 0 0 300 300
+  height:17px; width:45px => 0 0 45 17
+# page 112
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:minmax(auto,40px); grid-template-rows:minmax(auto,40px); width:300px; height:300px; justify-items:end; row-gap:0px => 0 0 300 300
+  display:grid; grid-column:1 / span 1; grid-row:1 / span 1; grid-template-columns:fit-content(40px) auto auto; grid-template-rows:minmax(min-content,max-content) => -42 0 82 40
+   grid-column:span 2; height:10px; width:60px => 0 0 60 10
+   height:53px; width:22px; align-self:center => 60 0 22 53
+   height:16px; width:7px => 0 53 7 16
+# page 113
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:min-content 2fr auto min-content; grid-template-rows:min-content; width:300px; column-gap:2px => 0 0 300 85
+  grid-column:4 / span 1; height:19px; width:35px => 265 0 35 19
+  grid-column:span 3; height:49px; width:63px; align-self:start; padding:7px 4px 2px 4px => 0 29 63 49
+  grid-column:3 / span 1; grid-row:1 / span 1; height:29px => 263 0 0 29
+  grid-column:1 / span 3; height:7px; width:52px => 0 78 52 7
+# page 121
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:min-content minmax(min-content,max-content) max-content auto; grid-template-rows:max-content; width:300px; height:300px; column-gap:3px => 0 0 300 300
+  height:37px => 0 0 0 37
+# page 122
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:26px auto minmax(auto,40px) fit-content(40px); grid-template-rows:minmax(20px,1fr) 36px max-content 59px; width:500px; height:300px; justify-content:start => 0 0 500 300
+  grid-column:2 / span 3; grid-row:2 / span 2; height:40px; width:25px => 26 201 25 40
+  height:29px; width:20px => 0 0 20 29
+# page 124
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:min-content minmax(min-content,max-content); grid-template-rows:2fr 38px auto auto; width:300px; padding:1px 6px 0px 5px => 0 0 300 97
+  height:58px; width:16px => 5 1 16 58
+# page 126
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:auto 2fr; grid-template-rows:minmax(auto,40px) 1fr minmax(auto,40px); width:300px; justify-items:center; row-gap:13px; column-gap:0px => 0 0 300 164
+  height:52px => 0 0 0 52
+  grid-column:2 / span 1; grid-row:2 / span 1; height:46px => 150 65 0 46
+# page 127
+display:block; width:600px; height:900px => 0 0 600 900
+ display:grid; grid-template-columns:33px; grid-template-rows:auto min-content auto; width:max-content; column-gap:14px => 0 0 33 270
+  display:grid; grid-column:1 / span 1; grid-row:span 2; grid-template-columns:min-content fit-content(40px); grid-template-rows:minmax(auto,40px) max-content 2fr; padding:1px 3px 7px 1px; border:2px solid red; row-gap:14px; column-gap:13px => 0 0 33 154
+   grid-column:2 / span 1; height:29px; width:79px => 44 3 79 29
+   display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:2fr minmax(20px,1fr); grid-template-rows:min-content minmax(auto,40px) minmax(min-content,max-content); column-gap:8px => 3 57 28 74
+    display:grid; grid-column:span 1; grid-row:span 1; grid-template-columns:2fr; grid-template-rows:2fr; padding:4px 0px 3px 3px; column-gap:6px => 8 0 20 26
+     grid-row:span 1; height:19px; width:63px; justify-self:start => 3 4 63 19
+    grid-row:span 1; height:41px; padding:0px 4px 4px 1px; margin:0px 1px 7px 7px; border:2px solid red => 15 26 12 41
+    grid-column:1 / span 1; grid-row:1 / span 3; height:38px; justify-self:start => 0 0 0 38
+  grid-column:1 / span 1; grid-row:3 / span 1; height:28px; width:18px => 0 154 18 28
+  grid-column:1 / span 1; grid-row:3 / span 1; height:56px; padding:5px 7px 0px 4px => 0 154 33 56
+  grid-row:span 3; height:31px; width:50px => 0 210 50 31
+  grid-column:1 / span 1; height:29px; width:6px; align-self:end => 0 241 6 29
+# rows subgrid cards vertical-rl
+display:block; width:600px; height:500px; writing-mode:vertical-rl => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:1fr 1fr 1fr; gap:10px; writing-mode:vertical-rl => 460 0 140 300
+  display:grid; grid-template-rows:subgrid; grid-row:span 3; writing-mode:vertical-rl => 0 0 140 93.33
+   width:20px; writing-mode:vertical-rl => 120 0 20 93.33
+   width:50px; writing-mode:vertical-rl => 40 0 50 93.33
+   width:10px; writing-mode:vertical-rl => 20 0 10 93.33
+  display:grid; grid-template-rows:subgrid; grid-row:span 3; writing-mode:vertical-rl => 0 103.33 140 93.33
+   width:40px; writing-mode:vertical-rl => 100 0 40 93.33
+   width:20px; writing-mode:vertical-rl => 70 0 20 93.33
+   width:30px; writing-mode:vertical-rl => 0 0 30 93.33
+  display:grid; grid-template-rows:subgrid; grid-row:span 3; gap:0px; padding:5px; border:2px solid red; margin:3px; writing-mode:vertical-rl => 3 209.66 134 87.34
+   width:10px; writing-mode:vertical-rl => 117 7 10 73.34
+   width:60px; writing-mode:vertical-rl => 32 7 60 73.34
+   width:10px; writing-mode:vertical-rl => 22 7 10 73.34
+# columns subgrid list vertical-rl
+display:block; width:600px; height:500px; writing-mode:vertical-rl => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:auto 1fr auto; column-gap:8px; writing-mode:vertical-rl => 558 0 42 300
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; padding:0 6px; writing-mode:vertical-rl => 20 0 22 300
+   height:30px; width:10px; writing-mode:vertical-rl => 6 0 10 30
+   width:10px; writing-mode:vertical-rl => 6 58 10 194
+   height:20px; width:10px; writing-mode:vertical-rl => 6 260 10 20
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; writing-mode:vertical-rl => 0 0 20 300
+   height:50px; width:10px; writing-mode:vertical-rl => 10 0 10 50
+   width:20px; writing-mode:vertical-rl => 0 58 20 194
+   height:40px; width:10px; writing-mode:vertical-rl => 10 260 10 40
+# own bigger gap vertical-rl
+display:block; width:600px; height:500px; writing-mode:vertical-rl => 0 0 600 500
+ display:grid; height:400px; grid-template-columns:auto auto auto; gap:10px; justify-content:start; writing-mode:vertical-rl => 582 0 18 400
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; column-gap:30px; padding:4px; writing-mode:vertical-rl => 0 0 18 178
+   height:30px; width:10px; writing-mode:vertical-rl => 4 4 10 30
+   height:60px; width:10px; writing-mode:vertical-rl => 4 64 10 60
+   height:20px; width:10px; writing-mode:vertical-rl => 4 154 10 20
+# own smaller gap vertical-rl
+display:block; width:600px; height:500px; writing-mode:vertical-rl => 0 0 600 500
+ display:grid; height:400px; grid-template-columns:auto auto auto; gap:30px; justify-content:start; writing-mode:vertical-rl => 590 0 10 400
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; column-gap:10px; writing-mode:vertical-rl => 0 0 10 130
+   height:30px; width:10px; writing-mode:vertical-rl => 0 0 10 30
+   height:60px; width:10px; writing-mode:vertical-rl => 0 40 10 60
+   height:20px; width:10px; writing-mode:vertical-rl => 0 110 10 20
+# both axes, nested vertical-rl
+display:block; width:600px; height:500px; writing-mode:vertical-rl => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:auto auto auto auto; grid-template-rows:auto auto auto; gap:6px; justify-content:start; writing-mode:vertical-rl => 517 0 83 300
+  height:10px; width:10px; writing-mode:vertical-rl => 73 0 10 10
+  display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:2 / 5; grid-row:1 / 4; padding:5px; writing-mode:vertical-rl => 0 16 83 114
+   height:12px; width:14px; writing-mode:vertical-rl => 64 5 14 12
+   display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:2 / 4; grid-row:1 / 4; margin:3px; writing-mode:vertical-rl => 8 26 67 80
+    height:40px; width:9px; writing-mode:vertical-rl => 58 0 9 40
+    height:22px; width:19px; writing-mode:vertical-rl => 48 58 19 22
+    height:42px; width:29px; writing-mode:vertical-rl => 13 0 29 42
+    height:12px; width:8px; writing-mode:vertical-rl => 34 58 8 12
+    height:52px; width:7px; writing-mode:vertical-rl => 0 0 7 52
+# space-between vertical-rl
+display:block; width:600px; height:500px; writing-mode:vertical-rl => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:50px 50px 50px; justify-content:space-between; writing-mode:vertical-rl => 580 0 20 300
+  display:grid; grid-template-columns:subgrid; grid-column:1 / 4; writing-mode:vertical-rl => 10 0 10 300
+   width:10px; writing-mode:vertical-rl => 0 0 10 50
+   width:10px; writing-mode:vertical-rl => 0 125 10 50
+   width:10px; writing-mode:vertical-rl => 0 250 10 50
+  display:grid; grid-template-columns:subgrid; grid-column:2 / 4; gap:10px; writing-mode:vertical-rl => 0 125 10 175
+   width:10px; writing-mode:vertical-rl => 0 0 10 82.5
+   width:10px; writing-mode:vertical-rl => 0 92.5 10 82.5
+# rows subgrid cards vertical-lr
+display:block; width:600px; height:500px; writing-mode:vertical-lr => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:1fr 1fr 1fr; gap:10px; writing-mode:vertical-lr => 0 0 140 300
+  display:grid; grid-template-rows:subgrid; grid-row:span 3; writing-mode:vertical-lr => 0 0 140 93.33
+   width:20px; writing-mode:vertical-lr => 0 0 20 93.33
+   width:50px; writing-mode:vertical-lr => 50 0 50 93.33
+   width:10px; writing-mode:vertical-lr => 110 0 10 93.33
+  display:grid; grid-template-rows:subgrid; grid-row:span 3; writing-mode:vertical-lr => 0 103.33 140 93.33
+   width:40px; writing-mode:vertical-lr => 0 0 40 93.33
+   width:20px; writing-mode:vertical-lr => 50 0 20 93.33
+   width:30px; writing-mode:vertical-lr => 110 0 30 93.33
+  display:grid; grid-template-rows:subgrid; grid-row:span 3; gap:0px; padding:5px; border:2px solid red; margin:3px; writing-mode:vertical-lr => 3 209.66 134 87.34
+   width:10px; writing-mode:vertical-lr => 7 7 10 73.34
+   width:60px; writing-mode:vertical-lr => 42 7 60 73.34
+   width:10px; writing-mode:vertical-lr => 102 7 10 73.34
+# columns subgrid list vertical-lr
+display:block; width:600px; height:500px; writing-mode:vertical-lr => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:auto 1fr auto; column-gap:8px; writing-mode:vertical-lr => 0 0 42 300
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; padding:0 6px; writing-mode:vertical-lr => 0 0 22 300
+   height:30px; width:10px; writing-mode:vertical-lr => 6 0 10 30
+   width:10px; writing-mode:vertical-lr => 6 58 10 194
+   height:20px; width:10px; writing-mode:vertical-lr => 6 260 10 20
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; writing-mode:vertical-lr => 22 0 20 300
+   height:50px; width:10px; writing-mode:vertical-lr => 0 0 10 50
+   width:20px; writing-mode:vertical-lr => 0 58 20 194
+   height:40px; width:10px; writing-mode:vertical-lr => 0 260 10 40
+# own bigger gap vertical-lr
+display:block; width:600px; height:500px; writing-mode:vertical-lr => 0 0 600 500
+ display:grid; height:400px; grid-template-columns:auto auto auto; gap:10px; justify-content:start; writing-mode:vertical-lr => 0 0 18 400
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; column-gap:30px; padding:4px; writing-mode:vertical-lr => 0 0 18 178
+   height:30px; width:10px; writing-mode:vertical-lr => 4 4 10 30
+   height:60px; width:10px; writing-mode:vertical-lr => 4 64 10 60
+   height:20px; width:10px; writing-mode:vertical-lr => 4 154 10 20
+# own smaller gap vertical-lr
+display:block; width:600px; height:500px; writing-mode:vertical-lr => 0 0 600 500
+ display:grid; height:400px; grid-template-columns:auto auto auto; gap:30px; justify-content:start; writing-mode:vertical-lr => 0 0 10 400
+  display:grid; grid-template-columns:subgrid; grid-column:1 / -1; column-gap:10px; writing-mode:vertical-lr => 0 0 10 130
+   height:30px; width:10px; writing-mode:vertical-lr => 0 0 10 30
+   height:60px; width:10px; writing-mode:vertical-lr => 0 40 10 60
+   height:20px; width:10px; writing-mode:vertical-lr => 0 110 10 20
+# both axes, nested vertical-lr
+display:block; width:600px; height:500px; writing-mode:vertical-lr => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:auto auto auto auto; grid-template-rows:auto auto auto; gap:6px; justify-content:start; writing-mode:vertical-lr => 0 0 83 300
+  height:10px; width:10px; writing-mode:vertical-lr => 0 0 10 10
+  display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:2 / 5; grid-row:1 / 4; padding:5px; writing-mode:vertical-lr => 0 16 83 114
+   height:12px; width:14px; writing-mode:vertical-lr => 5 5 14 12
+   display:grid; grid-template-columns:subgrid; grid-template-rows:subgrid; grid-column:2 / 4; grid-row:1 / 4; margin:3px; writing-mode:vertical-lr => 8 26 67 80
+    height:40px; width:9px; writing-mode:vertical-lr => 0 0 9 40
+    height:22px; width:19px; writing-mode:vertical-lr => 0 58 19 22
+    height:42px; width:29px; writing-mode:vertical-lr => 25 0 29 42
+    height:12px; width:8px; writing-mode:vertical-lr => 25 58 8 12
+    height:52px; width:7px; writing-mode:vertical-lr => 60 0 7 52
+# space-between vertical-lr
+display:block; width:600px; height:500px; writing-mode:vertical-lr => 0 0 600 500
+ display:grid; height:300px; grid-template-columns:50px 50px 50px; justify-content:space-between; writing-mode:vertical-lr => 0 0 20 300
+  display:grid; grid-template-columns:subgrid; grid-column:1 / 4; writing-mode:vertical-lr => 0 0 10 300
+   width:10px; writing-mode:vertical-lr => 0 0 10 50
+   width:10px; writing-mode:vertical-lr => 0 125 10 50
+   width:10px; writing-mode:vertical-lr => 0 250 10 50
+  display:grid; grid-template-columns:subgrid; grid-column:2 / 4; gap:10px; writing-mode:vertical-lr => 10 125 10 175
+   width:10px; writing-mode:vertical-lr => 0 0 10 82.5
+   width:10px; writing-mode:vertical-lr => 0 92.5 10 82.5
+# mixed modes
+display:grid; width:300px; height:200px; grid-template-columns:50px 60px 70px => 0 0 300 200
+ display:grid; writing-mode:vertical-rl; grid-template-columns:subgrid; grid-column:1 / 4 => 0 0 180 200
+  width:10px; height:20px; writing-mode:vertical-rl => 170 0 10 20
+  width:12px; height:20px; writing-mode:vertical-rl => 79 0 12 20

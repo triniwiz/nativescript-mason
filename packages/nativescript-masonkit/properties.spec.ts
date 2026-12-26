@@ -42,6 +42,27 @@ describe('the .css stylesheet path reaches the mason style buffer', () => {
   });
 });
 
+describe('a gap of zero is not the initial `normal`', () => {
+  const GAP_ROW_VALUE = styleKey('GAP_ROW_VALUE');
+  const GAP_COLUMN_VALUE = styleKey('GAP_COLUMN_VALUE');
+
+  it.each(['0', '0px', 0])('gap: %s', (value) => {
+    const { under, style } = masonHost();
+    (style as any)['gap'] = value;
+    expect(under.getFloat32(GAP_ROW_VALUE)).toBe(-0);
+    expect(under.getFloat32(GAP_COLUMN_VALUE)).toBe(-0);
+  });
+
+  it('gap: normal after a length', () => {
+    const { under, style } = masonHost();
+    (style as any)['gap'] = '4px 0';
+    expect(under.getFloat32(GAP_COLUMN_VALUE)).toBe(-0);
+    (style as any)['gap'] = 'normal';
+    expect(under.getFloat32(GAP_ROW_VALUE)).toBe(0);
+    expect(under.getFloat32(GAP_COLUMN_VALUE)).toBe(0);
+  });
+});
+
 describe('an inherited keyword reaches the buffer even when it is the initial value', () => {
   // These inherit, so `writing-mode: horizontal-tb` inside a vertical-rl parent is a real
   // change. A CssProperty skips a value equal to its default, which dropped it.

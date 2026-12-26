@@ -4006,6 +4006,11 @@ public class MasonStyle: NSObject {
     maxSize = MasonSize(wh, wh)
   }
   
+  /// 0 is `normal`, which a subgrid takes from its parent; a gap of zero is stored as -0.
+  private func authoredGap(_ value: Float) -> Float {
+    return value == 0 ? -0.0 : value
+  }
+  
   public var gap: MasonSize<MasonLengthPercentage>{
     get{
       var type = getInt8(StyleKeys.GAP_ROW_TYPE)
@@ -4025,11 +4030,11 @@ public class MasonStyle: NSObject {
       
       setInt8(StyleKeys.GAP_ROW_TYPE, newValue.width.type)
       
-      setFloat(StyleKeys.GAP_ROW_VALUE, newValue.width.value)
+      setFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(newValue.width.value))
       
       setInt8(StyleKeys.GAP_COLUMN_TYPE, newValue.height.type)
       
-      setFloat(StyleKeys.GAP_COLUMN_VALUE,newValue.height.value)
+      setFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(newValue.height.value))
       
       setOrAppendState(.gap)
     }

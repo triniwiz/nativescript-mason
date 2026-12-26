@@ -983,7 +983,7 @@ fontSizeProperty.overrideHandlers({
 export const rowGapProperty = new CssProperty<Style, Length>({
   name: 'rowGap',
   cssName: 'row-gap',
-  defaultValue: 0,
+  defaultValue: 'normal' as never,
   // @ts-ignore
   valueConverter: masonGapConverter,
   // @ts-ignore
@@ -1000,7 +1000,7 @@ export const rowGapProperty = new CssProperty<Style, Length>({
 export const columnGapProperty = new CssProperty<Style, Length>({
   name: 'columnGap',
   cssName: 'column-gap',
-  defaultValue: 0,
+  defaultValue: 'normal' as never,
   // @ts-ignore
   valueConverter: masonGapConverter,
   // @ts-ignore
@@ -1113,7 +1113,7 @@ function masonInsetConverter(value: unknown) {
   return (masonLengthText(value) ?? masonLengthPercentParse(value)) as never;
 }
 
-/** `row-gap`/`column-gap`: as the insets, but anything unparsable is 0. */
+/** `row-gap`/`column-gap`: as the insets, but anything unparsable is `normal`. */
 function masonGapConverter(value: unknown) {
   const text = masonLengthText(value);
   if (text !== undefined) {
@@ -1121,7 +1121,7 @@ function masonGapConverter(value: unknown) {
   }
   const parsed = masonLengthPercentParse(value);
   if (parsed === undefined || typeof parsed === 'string') {
-    return 0 as never;
+    return 'normal' as never;
   }
   return parsed as never;
 }

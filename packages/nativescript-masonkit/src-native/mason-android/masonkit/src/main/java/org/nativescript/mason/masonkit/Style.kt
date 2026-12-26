@@ -4038,6 +4038,8 @@ class Style internal constructor(@Transient internal var node: Node) {
       }
     }
 
+  /** 0 is `normal`, which a subgrid takes from its parent; a gap of zero is stored as -0. */
+  private fun authoredGap(value: Float) = if (value == 0f) -0f else value
 
   var gap: Size<LengthPercentage>
     get() {
@@ -4067,9 +4069,9 @@ class Style internal constructor(@Transient internal var node: Node) {
     set(value) {
       prepareMut()
       values.put(StyleKeys.GAP_ROW_TYPE, value.width.type)
-      values.putFloat(StyleKeys.GAP_ROW_VALUE, value.width.value)
+      values.putFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(value.width.value))
       values.put(StyleKeys.GAP_COLUMN_TYPE, value.height.type)
-      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, value.height.value)
+      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(value.height.value))
       setOrAppendState(StateKeys.GAP)
     }
 
@@ -4081,9 +4083,9 @@ class Style internal constructor(@Transient internal var node: Node) {
     ) {
       prepareMut()
       values.put(StyleKeys.GAP_ROW_TYPE, widthType)
-      values.putFloat(StyleKeys.GAP_ROW_VALUE, widthValue)
+      values.putFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(widthValue))
       values.put(StyleKeys.GAP_COLUMN_TYPE, heightType)
-      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, heightValue)
+      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(heightValue))
       setOrAppendState(StateKeys.GAP)
     }
   }
@@ -4092,7 +4094,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (LengthPercentage.isValid(type, value)) {
       prepareMut()
       values.put(StyleKeys.GAP_ROW_TYPE, type)
-      values.putFloat(StyleKeys.GAP_ROW_VALUE, value)
+      values.putFloat(StyleKeys.GAP_ROW_VALUE, authoredGap(value))
       setOrAppendState(StateKeys.GAP)
     }
   }
@@ -4101,7 +4103,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (LengthPercentage.isValid(type, value)) {
       prepareMut()
       values.put(StyleKeys.GAP_COLUMN_TYPE, type)
-      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, value)
+      values.putFloat(StyleKeys.GAP_COLUMN_VALUE, authoredGap(value))
       setOrAppendState(StateKeys.GAP)
     }
   }

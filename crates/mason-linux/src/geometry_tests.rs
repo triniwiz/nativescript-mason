@@ -3,6 +3,7 @@ use crate::css_ffi_tests::apply_style;
 use crate::element::{Element, Kind};
 use crate::geometry::{client_rects, offset_box};
 use crate::gtk_test::on_gtk;
+use crate::positioning_tests::spin;
 use crate::scroll;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
@@ -61,6 +62,39 @@ fn an_inline_element_has_a_box_for_each_line() {
         let last = rects.last().unwrap();
         let all = offset_box(inside.upcast_ref(), Some(root.upcast_ref()));
         assert_eq!((all[0], all[1] + all[3]), (0.0, last.y() + last.height()));
+        window.destroy();
+    });
+}
+
+#[test]
+fn items_of_a_subgrid_move_with_the_tracks_of_its_parent() {
+    on_gtk(|| {
+        let columns = |el: &Element, tracks: &str, span: &str| {
+            crate::engine::style_mut(&el.node())[StyleKeys::DISPLAY as usize] = 2;
+            crate::engine::mason().with_style_mut(el.node().id(), |s| {
+                s.set_grid_template_columns_css(tracks);
+                s.set_grid_column_css(span);
+            });
+            el.invalidate_layout();
+        };
+        let root = Element::new(Kind::View);
+        columns(&root, "auto 1fr", "auto");
+        let row = || {
+            let row = child(Kind::View, &root);
+            columns(&row, "subgrid", "1 / -1");
+            [0, 1].map(|_| {
+                let item = child(Kind::View, &row);
+                css(&item, property::HEIGHT, "20px");
+                item
+            })
+        };
+        let ([label, _], [_, field]) = (row(), row());
+        css(&label, property::WIDTH, "50px");
+        let window = show(&root);
+        assert_eq!(field.compute_bounds(&root).unwrap().x(), 50.0);
+        css(&label, property::WIDTH, "90px");
+        spin();
+        assert_eq!(field.compute_bounds(&root).unwrap().x(), 90.0);
         window.destroy();
     });
 }
