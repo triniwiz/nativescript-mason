@@ -798,6 +798,14 @@ export class Mason {
     return isElement(element) ? elementOf(mason_gtk_element_from_point(element, x, y)) : null;
   }
 
+  ClientRects(element: any): string {
+    return mason_gtk_client_rects(element) ?? '';
+  }
+
+  OffsetBox(element: any, ancestor: any): string {
+    return mason_gtk_offset_box(element, ancestor ?? null) ?? '';
+  }
+
   ScrollLeft(element: Element) {
     return isElement(element) ? mason_gtk_scroll_metric(element, 0) : 0;
   }

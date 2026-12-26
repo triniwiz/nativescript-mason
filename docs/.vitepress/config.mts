@@ -31,6 +31,7 @@ export default defineConfig({
           { text: 'How it works', link: '/guide/how-it-works' },
           { text: 'Mixing with NativeScript views', link: '/guide/mixing-views' },
           { text: 'Scrolling', link: '/guide/scrolling' },
+          { text: 'Measuring elements', link: '/guide/measuring' },
           { text: 'Events', link: '/guide/events' },
           { text: 'Accessibility', link: '/guide/accessibility' },
           { text: 'innerHTML', link: '/guide/inner-html' },

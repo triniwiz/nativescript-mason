@@ -536,6 +536,28 @@ impl Element {
         }
     }
 
+    /// Lays out and scrolls now what is pending above and in this element, as geometry reads do on the web.
+    pub fn flush_layout(&self) {
+        crate::content::flush();
+        let mut above: Vec<Element> = std::iter::successors(Some(self.clone()), |el| Element::mason_parent(el.upcast_ref())).collect();
+        above.reverse();
+        for el in above {
+            if el.width() == 0 || !el.is_mapped() {
+                continue;
+            }
+            let moved = el.scroll_state().as_ref().is_some_and(|s| s.moved.get());
+            let dirty = el.is_layout_root() && el.node_id().is_some_and(|id| mason().dirty(id));
+            if moved || dirty {
+                el.allocate_children(el.width() as f32, el.height() as f32);
+            }
+        }
+    }
+
+    /// Whether this element or one around it is `display: none`.
+    pub fn is_undisplayed(&self) -> bool {
+        std::iter::successors(Some(self.clone()), |el| Element::mason_parent(el.upcast_ref())).any(|el| el.style().u8(StyleKeys::DISPLAY) == 0)
+    }
+
     /// Size of this element's border box from the last layout.
     pub fn layout_size(&self) -> (f32, f32) {
         self.node_id().map_or((0.0, 0.0), |id| {
@@ -630,6 +652,9 @@ impl Element {
         }
         crate::scroll::sync(self);
         let (ox, oy) = crate::scroll::offset(self);
+        if let Some(s) = self.scroll_state().as_ref() {
+            s.moved.set(false);
+        }
         // children wholly outside a clipping box can't be hit
         let viewport = self.overflow_clips().then(|| {
             let [t, r, b, l] = crate::paint::BoxGeometry::of(self).border;

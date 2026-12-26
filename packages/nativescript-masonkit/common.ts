@@ -65,7 +65,7 @@ import { declaresTransition, flushTransitions, transitionsLoaded, transitionsUnl
 import { controlLoaded, controlUnloaded, defineAttribute, defineControl, fireEvent, flag, formPart_, isControl, wireControl } from './forms';
 import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
 import { cssDiagnosticsEnabled, reportUnknownProperties } from './diagnostics';
-import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, queueContentFlush, resolveCssMathIn } from './style';
+import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, flushStyleSyncs, queueContentFlush, resolveCssMathIn } from './style';
 import {
   alignContentProperty,
   aspectRatioProperty,
@@ -130,6 +130,8 @@ import {
   logicalLonghands,
 } from './properties';
 import { masonLayout } from './display-density';
+import type { DOMRect } from './dom-rect';
+import { boundingRect, clientRects, offsetBox, offsetParentOf } from './geometry';
 import { isMasonView_, isTextChild_, isText_, uaFontScale_, isPlaceholder_, text_, native_, textNode_, textNodeIndex_, textNodeProxied_, pseudoStyles_, emptyTextNode_, borderRadiusCorners_, eventType_, remapLogicalBoxes_, touchAction_, pointerEvents_, inlineNative_, uaText_, ownTextColor_, nativeListeners_, tabIndex_, aria_, cursor_, title_ } from './symbols';
 import { Tree } from './tree';
 import { masonDelegate, masonEngine } from './panel-helpers';
@@ -264,6 +266,7 @@ function nativeScrollOffset(view: any, vertical: boolean): number {
 function nativeScrollMetric(view: any, metric: ScrollMetric): number {
   const native = view[native_];
   if (!native) return 0;
+  flushStyleSyncs();
   let value = 0;
   if (__ANDROID__) {
     value = masonLayout.toDeviceIndependentPixels(org.nativescript.mason.masonkit.WebScroll[metric](native));
@@ -890,6 +893,48 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     return nativeScrollMetric(this, 'clientHeight');
   }
 
+  /** The smallest box around the element in its window, transforms and scrolling included. */
+  getBoundingClientRect(): DOMRect {
+    return boundingRect(this);
+  }
+
+  /** One box, or one for each line of an inline element; none while the element isn't shown. */
+  getClientRects(): DOMRect[] {
+    return clientRects(this);
+  }
+
+  /** The nearest positioned ancestor, else the outermost Mason element, which `offsetLeft` and `offsetTop` count from. */
+  get offsetParent(): ViewBase | null {
+    return offsetParentOf(this);
+  }
+
+  get offsetLeft(): number {
+    return Math.round(offsetBox(this, this.offsetParent).left);
+  }
+
+  get offsetTop(): number {
+    return Math.round(offsetBox(this, this.offsetParent).top);
+  }
+
+  /** The border box before transforms. */
+  get offsetWidth(): number {
+    return Math.round(offsetBox(this).width);
+  }
+
+  get offsetHeight(): number {
+    return Math.round(offsetBox(this).height);
+  }
+
+  /** Left border width. */
+  get clientLeft(): number {
+    return Math.round(offsetBox(this).border[3]);
+  }
+
+  /** Top border width. */
+  get clientTop(): number {
+    return Math.round(offsetBox(this).border[0]);
+  }
+
   scrollTo(options?: ScrollToOptions): void;
   scrollTo(x: number, y: number): void;
   scrollTo(xOrOptions?: number | ScrollToOptions, y?: number): void {
@@ -932,6 +977,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   scrollIntoView(arg?: boolean | ScrollIntoViewOptions): void {
     const native = (this as any)[native_];
     if (!native) return;
+    flushStyleSyncs();
     const options: ScrollIntoViewOptions = arg !== null && typeof arg === 'object' ? arg : { block: arg === false ? 'end' : 'start' };
     const block = SCROLL_POSITIONS[options.block ?? 'start'] ?? 0;
     const inline = SCROLL_POSITIONS[options.inline ?? 'nearest'] ?? 3;

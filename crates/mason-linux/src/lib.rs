@@ -17,6 +17,9 @@ mod engine;
 mod events;
 mod ffi;
 mod focus;
+mod geometry;
+#[cfg(test)]
+mod geometry_tests;
 #[cfg(test)]
 mod focus_tests;
 mod fonts;

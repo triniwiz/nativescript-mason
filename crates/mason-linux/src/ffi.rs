@@ -567,10 +567,32 @@ fn scroller_of(el: &Element) -> Option<gtk::ScrolledWindow> {
     None
 }
 
+fn joined(values: impl IntoIterator<Item = f32>) -> *const c_char {
+    let values: Vec<String> = values.into_iter().map(|v| v.to_string()).collect();
+    ret(values.join(" "))
+}
+
+/// x, y, width and height of each box of an element in its window, space separated.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_client_rects(el: W) -> *const c_char {
+    let rects = widget(el).map_or_else(Vec::new, |w| crate::geometry::client_rects(&w));
+    joined(rects.iter().flat_map(|r| [r.x(), r.y(), r.width(), r.height()]))
+}
+
+/// left, top, width, height, borders and paddings; see `geometry::offset_box`.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_offset_box(el: W, ancestor: W) -> *const c_char {
+    let ancestor = widget(ancestor);
+    widget(el).map_or(ret(String::new()), |w| joined(crate::geometry::offset_box(&w, ancestor.as_ref())))
+}
+
 /// 0 scrollLeft, 1 scrollTop, 2 scrollWidth, 3 scrollHeight, 4 clientWidth, 5 clientHeight.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let Some(el) = element(el) else { return 0.0 };
+    if which > 1 {
+        el.flush_layout();
+    }
     if crate::scroll::active(&el) {
         let (x, y) = crate::scroll::offset(&el);
         let (cw, ch) = crate::scroll::client_size(&el);
