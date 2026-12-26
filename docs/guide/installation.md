@@ -21,7 +21,7 @@ On Android the plugin pulls in its own Gradle dependencies (including `org.nativ
 
 On iOS the CLI adds the native library to the Xcode project as a Swift package, from a zip inside the npm package.
 
-::: warning Upgrading from 1.0.0-rc.12 or earlier
+::: warning Upgrading from 1.0.0-rc.11 or earlier
 Run `ns clean` once after upgrading. The existing Xcode project still points at `Mason.xcframework`, which is no longer in the package, so iOS builds fail with "There is no XCFramework found".
 :::
 
