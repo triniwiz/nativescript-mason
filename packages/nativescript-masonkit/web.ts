@@ -1,6 +1,8 @@
 import { applyUaCss } from './ua-styles';
 import { CSSType, Property, Utils, ViewBase, unsetValue } from '@nativescript/core';
 import { applyAria } from './aria';
+import { contentProperty, generatedScope, generatedText, setGeneratedElement, type GeneratedSlot } from './generated-content';
+import { generated_ } from './symbols';
 import { connectLabel, controlsOf, defaultAction, defineAttribute, disconnectLabel, entriesOf, fieldsetDisabled, fireEvent, flag, formPart_, labelledControl, resetControl, textOf, validateForm } from './forms';
 import { masonDelegate, masonEngine } from './panel-helpers';
 // Not from '.': the index re-exports this module, so that import is a cycle.
@@ -685,6 +687,42 @@ class PhrasingElement extends Text {
     super(TextType.Span);
   }
 }
+
+/** A `::before` or `::after`. */
+class GeneratedElement extends PhrasingElement {
+  private _text: string | null = null;
+  private _outerScope: any;
+
+  constructor(private _slot: GeneratedSlot) {
+    super();
+    (this as any)[generated_] = true;
+    this.cssType = _slot;
+    (this.style as any).userSelect = 'none';
+  }
+
+  [contentProperty.setNative](value: string) {
+    const text = generatedText(value, this.parent);
+    this._text = text;
+    if (text !== null) this.textContent = text;
+    (this.parent as any)?._placeGenerated(this, text !== null);
+  }
+
+  _inheritStyleScope(scope: any) {
+    if (this._outerScope === scope) return;
+    this._outerScope = scope;
+    super._inheritStyleScope(generatedScope(scope, this._slot));
+  }
+
+  // Without content it stays out of the native tree, which core only does for a root.
+  _setupUI(context?: any, atIndex?: number, parentIsLoaded?: boolean) {
+    const self = this as any;
+    const hidden = this._text === null;
+    if (hidden) self._isRootView = true;
+    super._setupUI(context, atIndex, parentIsLoaded);
+    if (hidden) self._isRootView = false;
+  }
+}
+setGeneratedElement((slot) => new GeneratedElement(slot));
 
 @CSSType('small')
 export class Small extends PhrasingElement {

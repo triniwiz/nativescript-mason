@@ -48,9 +48,11 @@ import org.nativescript.mason.masonkit.enums.Position
 import org.nativescript.mason.masonkit.enums.TextAlign
 import org.nativescript.mason.masonkit.enums.TextType
 import org.nativescript.mason.masonkit.enums.VerticalAlign
+import java.lang.Float.intBitsToFloat
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 private class LineBreakIterator {
@@ -113,6 +115,11 @@ private fun advanceSum(advances: FloatArray, start: Int, end: Int): Float {
 
 // Every strong right-to-left character and bidi control is at or above U+0590.
 private const val FIRST_RTL_CHAR = '\u0590'
+
+/** An inline element's margins in px: along the line, then above and below its box. */
+private class InlineMargins(val start: Float, val end: Float, val above: Float, val below: Float)
+
+private val NO_MARGINS = InlineMargins(0f, 0f, 0f, 0f)
 
 // StaticLayout expands tabs, hyphenates at soft hyphens and breaks at ICU's mandatory breaks.
 private fun Char.keepsStaticLayout(): Boolean = when (this) {
@@ -1800,10 +1807,10 @@ class TextEngine(val container: TextContainer) {
     override var descent = 0
 
     /**
-     * The box's extent along the line, then across it. Vertical text runs its lines down
+     * The margin box's extent along the line, then across it. Vertical text runs its lines down
      * the page, so the box's height runs along the line.
      */
-    private fun lineExtents(): Pair<Int, Int> {
+    private fun lineExtents(margins: InlineMargins): Pair<Int, Int> {
       var width = if (childNode.cachedWidth > 0) childNode.cachedWidth.toInt() else childNode.computedWidth.toInt()
       var height = if (childNode.cachedHeight > 0) childNode.cachedHeight.toInt() else childNode.computedHeight.toInt()
       if ((width <= 0 || height <= 0) && childNode.view is View) {
@@ -1815,21 +1822,28 @@ class TextEngine(val container: TextContainer) {
         if (childView.measuredWidth > 0) width = childView.measuredWidth
         if (childView.measuredHeight > 0) height = childView.measuredHeight
       }
-      if (isVerticalWritingMode) return height to width
+      val across = (margins.above + margins.below).roundToInt()
+      val along = (margins.start + margins.end).roundToInt()
+      if (isVerticalWritingMode) return max(0, height + along) to width + across
       // A block-level box spans the line, as the web's block in inline content does.
       if (childNode.style.display == Display.Block) {
         var parentWidth = childNode.parent?.computedWidth?.toInt() ?: 0
         if (parentWidth <= 0) parentWidth = findAncestorElement(childNode)?.node?.computedWidth?.toInt() ?: 0
         if (parentWidth <= 0) parentWidth = container.node.computedWidth.toInt()
-        if (parentWidth > 0) width = parentWidth
+        if (parentWidth > 0) return parentWidth to height + across
       }
-      return width to height
+      return max(0, width + along) to height + across
     }
+
+    // How far the box's baseline is above its margin box's bottom.
+    private fun boxBaseline(height: Int, margins: InlineMargins): Int =
+      inlineBoxBaseline(childNode, height - (margins.above + margins.below).roundToInt()) + margins.below.roundToInt()
 
     override fun getSize(
       paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?
     ): Int {
-      val (width, height) = lineExtents()
+      val margins = inlineMargins(childNode)
+      val (width, height) = lineExtents(margins)
 
       // Get vertical-align from child's style
       val verticalAlign = if (childNode.style.isValueInitialized) {
@@ -1844,7 +1858,7 @@ class TextEngine(val container: TextContainer) {
       fm?.let { metrics ->
         when (verticalAlign) {
           VerticalAlign.Baseline -> {
-            val baseline = inlineBoxBaseline(childNode, height)
+            val baseline = boxBaseline(height, margins)
             metrics.ascent = -(height - baseline)
             metrics.descent = baseline
           }
@@ -1930,7 +1944,8 @@ class TextEngine(val container: TextContainer) {
     ) {
       // The box is a real child view, drawn by the text view's dispatchDraw; this only
       // records where it goes.
-      val (cachedWidth, cachedHeight) = lineExtents()
+      val margins = inlineMargins(childNode)
+      val (cachedWidth, cachedHeight) = lineExtents(margins)
 
       // Get vertical-align from child's style
       val verticalAlign = if (childNode.style.isValueInitialized) {
@@ -1946,7 +1961,7 @@ class TextEngine(val container: TextContainer) {
       // The 'y' parameter is the baseline position
       val drawY = when (verticalAlign) {
         VerticalAlign.Baseline -> {
-          (y - cachedHeight + inlineBoxBaseline(childNode, cachedHeight)).toFloat()
+          (y - cachedHeight + boxBaseline(cachedHeight, margins)).toFloat()
         }
 
         VerticalAlign.TextTop -> {
@@ -1995,9 +2010,33 @@ class TextEngine(val container: TextContainer) {
         }
       }
 
-      drawnRect.set(x, drawY, x + cachedWidth, drawY + cachedHeight)
+      drawnRect.set(x + margins.start, drawY + margins.above, x + cachedWidth - margins.end, drawY + cachedHeight - margins.below)
       drawn = true
     }
+  }
+
+  // An inline text element's margins above and below don't take part in the line, as on the web.
+  private fun inlineMargins(child: Node): InlineMargins {
+    if (!child.style.isValueInitialized) return NO_MARGINS
+    val basis = child.layoutParent?.computedWidth ?: 0f
+    val across = NativeHelpers.nativeNodeInlineMargins(node.mason.nativePtr, child.nativePtr, basis, false)
+    val down = NativeHelpers.nativeNodeInlineMargins(node.mason.nativePtr, child.nativePtr, basis, true)
+    if (across == 0L && down == 0L) return NO_MARGINS
+    val left = intBitsToFloat((across ushr 32).toInt())
+    val right = intBitsToFloat(across.toInt())
+    val top = intBitsToFloat((down ushr 32).toInt())
+    val bottom = intBitsToFloat(down.toInt())
+    val isText = child.style.display == Display.Inline && child.view is TextContainer && child.view !is Button
+    return if (isVerticalWritingMode) InlineMargins(top, bottom, if (isText) 0f else right, if (isText) 0f else left)
+    else InlineMargins(left, right, if (isText) 0f else top, if (isText) 0f else bottom)
+  }
+
+  private fun appendMargin(text: SpannableStringBuilder, width: Float) {
+    val px = width.roundToInt()
+    if (px == 0) return
+    val start = text.length
+    text.append(Constants.MARGIN_SPACER)
+    text.setSpan(Spans.MarginSpan(px), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
   }
 
   internal fun inlineBoxBaseline(child: Node, height: Int): Int {
@@ -2783,6 +2822,8 @@ class TextEngine(val container: TextContainer) {
               val nested = childTextContainer.engine.buildAttributedString(nested = true)
               val inner = childTextContainer.engine.outOfFlow
               if (inner.isNotEmpty()) lifted = (lifted ?: ArrayList()).also { it.addAll(inner) }
+              val margins = inlineMargins(child)
+              if (nested.isNotEmpty()) appendMargin(composed, margins.start)
               val start = composed.length
               composed.append(nested.toString())
               val end = composed.length
@@ -2791,6 +2832,7 @@ class TextEngine(val container: TextContainer) {
               TextUtils.copySpansFrom(nested, 0, nested.length, null, composed, start)
               if (end > start) {
                 composed.setSpan(NodeSpan(child), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                appendMargin(composed, margins.end)
               }
             } else {
               val placeholder = createPlaceholder(child)
@@ -2926,7 +2968,9 @@ class TextEngine(val container: TextContainer) {
     if (!collapsesFlowSpaces()) return
     var i = 0
     while (i < text.length) {
-      if (text[i] == ' ' && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n')) {
+      var before = i - 1
+      while (before >= 0 && text[before] == Constants.MARGIN_SPACER) before--
+      if (text[i] == ' ' && (before < 0 || text[before] == ' ' || text[before] == '\n')) {
         text.delete(i, i + 1)
       } else {
         i++

@@ -45,6 +45,10 @@ function asTextChange(event: any, owner: InputBase) {
 }
 
 export class InputBase extends ViewBase {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   _defaultTabIndex(): number {
     return 0;
   }

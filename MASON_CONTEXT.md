@@ -977,6 +977,37 @@ inline flow, as on the web, so text wraps across element boundaries.
   for clicks as `InlineAutomationPeer` children (hyperlink or text, with bounds
   and Invoke), and inline boxes as their own peers.
 
+## Generated content (`::before`, `::after`)
+
+`generated-content.ts` and `GeneratedElement` in `web.ts`. Core rewrites `a::before` to
+`a > ::before` when it parses the selector and exposes the rules as
+`StyleScope.getTypeSelectors('::before')`; on a core without that method everything here is
+inert. Mason patches `CssState.updateMatch`: an element some rule could match in any state
+(`accumulateChanges`, because `mayMatch` is always false on complex selectors) gets a real
+`<span>` in `_before` / `_after`. Its own cascade then decides, so `:active::before` needs no
+extra wiring. It has a style scope that only lets rules naming the slot through (`*` doesn't
+match), stays out of `childNodes`, and joins the native tree only while `content` gives text.
+
+### Margins on inline elements
+
+Inline elements drawn as part of their parent's text have no box, so a side margin is a
+character without ink whose advance is the margin. `mason_node_inline_margins(node, basis)`
+resolves the four sides (logical, percent, calc, em). Images and inline-blocks report their
+margin box to the line instead, on which their vertical margins count.
+
+| Platform | Spacer | Trap |
+| --- | --- | --- |
+| iOS | U+200C with a `CTRunDelegate` | U+2064 is missing from the glyph runs, U+2800 has ink |
+| Android | U+2064 with a `ReplacementSpan` | `collapseFlowSpaces` has to look past it |
+| Linux | U+2064 with a `pango::AttrShape` | needs the font's ascent and descent or `line-height` grows |
+
+`plainText` / `plain()` strip spacers from copied and accessible text.
+
+### A line in a taller box
+
+A lone line starts at the top of its box, as on the web. Only buttons centre it; otherwise the
+element's own `align-items` (or a column's `justify-content`) moves it.
+
 ## SVG background images
 
 `url("data:image/svg+xml,...")` images (and local `.svg` files) are drawn by a small static-SVG

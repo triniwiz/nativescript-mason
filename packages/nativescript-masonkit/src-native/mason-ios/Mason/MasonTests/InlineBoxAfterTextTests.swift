@@ -335,4 +335,86 @@ final class InlineBoxAfterTextTests: XCTestCase {
       XCTAssertEqual(boxes[0].minY, 0, accuracy: 0.5)
     }
   }
+
+  func testAFixedLineHeightIsKeptWhateverTheFont() {
+    let mason = NSCMason.shared
+    for lineHeight in [18, 19, 20, 21, 22, 30] as [Float] {
+      let root = mason.createView()
+      let p = mason.createTextView(type: .P)
+      p.append(text: "c20")
+      p.style.setLineHeight(lineHeight, false)
+      root.addView(p)
+      root.computeWithSize(400 * NSCMason.scale, 800 * NSCMason.scale)
+      XCTAssertEqual(p.node.computedLayout.height / NSCMason.scale, lineHeight, accuracy: 0.5)
+    }
+  }
+
+  func testMarginsOfInlineTextMakeRoomInTheLine() {
+    func end(_ style: (MasonText) -> Void) -> CGFloat {
+      let p = paragraph { p in
+        p.style.whiteSpace = .NoWrap
+        p.append(text: "One ")
+        let span = mason.createTextView(type: .Span)
+        kept.append(span)
+        span.append(text: "two")
+        p.addView(span)
+        style(span)
+        p.append(text: " three")
+      }
+      // Where the last run is drawn: CoreText can count a run in a line's width and drop it.
+      let line = CTLineCreateWithAttributedString(p.engine.buildAttributedString())
+      let last = (CTLineGetGlyphRuns(line) as! [CTRun]).last!
+      var position = CGPoint.zero
+      CTRunGetPositions(last, CFRange(location: 0, length: 1), &position)
+      return position.x + CTRunGetTypographicBounds(last, CFRange(location: 0, length: 0), nil, nil, nil)
+    }
+    let px = Float(10 * NSCMason.scale)
+    let plain = end { _ in }
+    let spaced = paragraph { p in
+      let span = mason.createTextView(type: .Span)
+      kept.append(span)
+      span.append(text: "two")
+      span.style.margin = MasonRect(.Zero, .Points(px), .Zero, .Points(px))
+      p.addView(span)
+    }
+    XCTAssertEqual(TextEngine.plainText(spaced.engine.buildAttributedString()), "two")
+    XCTAssertEqual(end { $0.style.marginLeft = .Points(px) }, plain + 10, accuracy: 1)
+    XCTAssertEqual(end { $0.style.marginRight = .Points(px) }, plain + 10, accuracy: 1)
+    XCTAssertEqual(end { $0.style.margin = MasonRect(.Points(px), .Points(px), .Points(px), .Points(px)) }, plain + 20, accuracy: 1)
+    XCTAssertEqual(end { $0.style.setLogicalMargin(blockStart: 0, inlineEnd: px, blockEnd: 0, inlineStart: px) }, plain + 20, accuracy: 1)
+    XCTAssertEqual(end { $0.style.marginLeft = .Points(-px) }, plain - 10, accuracy: 1)
+    XCTAssertEqual(end { $0.style.display = .InlineBlock; $0.style.marginLeft = .Points(px) }, plain + 10, accuracy: 1)
+  }
+
+  func testMarginsOfAnInlineBoxSurroundIt() throws {
+    let scale = Float(NSCMason.scale)
+    let (boxes, height) = try boxFrames(width: 300, lineHeight: false) { p in
+      let node = block(20, 60, in: p, at: 0)
+      node.style.margin = MasonRect(.Points(5 * scale), .Points(7 * scale), .Points(9 * scale), .Points(11 * scale))
+      return [node]
+    }
+    XCTAssertEqual(boxes[0].minX, 11, accuracy: 0.5)
+    XCTAssertEqual(boxes[0].minY, 5, accuracy: 0.5)
+    XCTAssertEqual(boxes[0].width, 20, accuracy: 0.5)
+    XCTAssertEqual(height, 74, accuracy: 1)
+  }
+
+  func testALoneLineStartsAtTheTopOfATallerBox() throws {
+    let scale = Float(NSCMason.scale)
+    func baseline(_ height: Float, _ style: (MasonText) -> Void) throws -> CGFloat {
+      let p = paragraph(lineHeight: true) { p in
+        p.append(text: "Line")
+        p.style.size = MasonSize(.Auto, .Points(height * scale))
+        style(p)
+      }
+      _ = inkedPixels(p)
+      let origin = try XCTUnwrap(p.engine.drawnLines.first).1
+      return p.bounds.height - origin.y
+    }
+    let alone = try baseline(24) { _ in }
+    XCTAssertEqual(try baseline(64) { _ in }, alone, accuracy: 0.5)
+    XCTAssertEqual(try baseline(64) { $0.style.display = .Flex; $0.style.alignItems = .Center }, alone + 20, accuracy: 0.5)
+    XCTAssertEqual(try baseline(64) { $0.style.display = .Flex; $0.style.alignItems = .End }, alone + 40, accuracy: 0.5)
+    XCTAssertEqual(try baseline(64) { $0.style.whiteSpace = .NoWrap }, alone, accuracy: 0.5)
+  }
 }

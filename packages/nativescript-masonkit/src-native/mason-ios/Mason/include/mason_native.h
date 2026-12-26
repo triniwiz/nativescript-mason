@@ -388,6 +388,8 @@ bool mason_node_snap_scroll(struct CMason *mason, struct CMasonNode *node, float
 bool mason_node_resnap_scroll(struct CMason *mason, struct CMasonNode *node, float x, float y, float max_x, float max_y,
                               const float *port, float *out);
 
+void mason_node_inline_margins(struct CMason *mason, struct CMasonNode *node, float basis, float *out);
+
 bool mason_node_sticky_shift(struct CMason *mason, struct CMasonNode *node, struct CMasonNode *scroller, float x, float y,
                              float offset_x, float offset_y, const float *port, float *out);
 

@@ -82,4 +82,6 @@ style.paddingLeft; // '16px'
 style.getPropertyValue('background-color'); // 'rgb(255, 255, 255)'
 ```
 
-`width`, `height`, paddings, borders and margins are the sizes that were laid out, and colors read as `rgb()` or `rgba()`. Two differences from a browser: `transform` reads back as you wrote it, not as a matrix, and pseudo-elements aren't supported.
+`width`, `height`, paddings, borders and margins are the sizes that were laid out, and colors read as `rgb()` or `rgba()`. `transform` reads back as you wrote it, not as a matrix.
+
+Pass `'::before'` or `'::after'` as the second argument for the styles of a [generated box](/styling/#generated-content).

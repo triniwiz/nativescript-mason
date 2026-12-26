@@ -407,13 +407,13 @@ open class TextView @JvmOverloads constructor(
     lines.lineCount, lines.height, contentH
   ) { lines.lineBaseline(0) + (lines.lineAscent(0) + lines.lineDescent(0)) / 2f }
 
-  // One line is centred in the content box; more start at its top unless the view centres them.
-  private inline fun verticalOffset(lineCount: Int, textHeight: Int, contentH: Int, glyphCenter: () -> Float): Float =
-    if (lineCount == 1 && contentH > 0) {
-      contentH / 2f - glyphCenter()
-    } else if (centersVertically && contentH > textHeight) {
-      (contentH - textHeight) / 2f
-    } else 0f
+  // Text starts at the top of its box, as on the web, unless its own flex or grid alignment
+  // moves it. A button centres its label. One line's glyphs are centred in its line box.
+  private inline fun verticalOffset(lineCount: Int, textHeight: Int, contentH: Int, glyphCenter: () -> Float): Float {
+    val free = (contentH - textHeight).coerceAtLeast(0)
+    val shift = if (free == 0) 0f else free * (if (centersVertically) 0.5f else verticalAlignmentFactor())
+    return if (lineCount == 1 && contentH > 0) minOf(contentH, textHeight) / 2f - glyphCenter() + shift else shift
+  }
 
   /** The last line's baseline from the top of a [width] by [height] content box, where it is drawn. */
   private fun baselineFromTop(width: Float, height: Float): Float {
@@ -490,11 +490,7 @@ open class TextView @JvmOverloads constructor(
       Display.Flex, Display.InlineFlex -> when (style.flexDirection) {
         FlexDirection.Row -> justifyFactor(style.justifyContent, reversed = false)
         FlexDirection.RowReverse -> justifyFactor(style.justifyContent, reversed = true)
-        else -> when (style.alignItems) {
-          AlignItems.Center -> 0.5f
-          AlignItems.End, AlignItems.FlexEnd -> 1f
-          else -> 0f
-        }
+        else -> alignFactor(style.alignItems)
       }
       Display.Grid, Display.InlineGrid, Display.GridLanes, Display.InlineGridLanes -> when (style.justifyItems) {
         JustifyItems.Center -> 0.5f
@@ -503,6 +499,26 @@ open class TextView @JvmOverloads constructor(
       }
       else -> 0f
     }
+  }
+
+  // The same, down the free height.
+  private fun verticalAlignmentFactor(): Float {
+    if (!style.isValueInitialized) return 0f
+    return when (style.display) {
+      Display.Flex, Display.InlineFlex -> when (style.flexDirection) {
+        FlexDirection.Column -> justifyFactor(style.justifyContent, reversed = false)
+        FlexDirection.ColumnReverse -> justifyFactor(style.justifyContent, reversed = true)
+        else -> alignFactor(style.alignItems)
+      }
+      Display.Grid, Display.InlineGrid, Display.GridLanes, Display.InlineGridLanes -> alignFactor(style.alignItems)
+      else -> 0f
+    }
+  }
+
+  private fun alignFactor(value: AlignItems): Float = when (value) {
+    AlignItems.Center -> 0.5f
+    AlignItems.End, AlignItems.FlexEnd -> 1f
+    else -> 0f
   }
 
   private fun justifyFactor(value: JustifyContent, reversed: Boolean): Float = when (value) {
@@ -1049,7 +1065,7 @@ open class TextView @JvmOverloads constructor(
     // A marker (list bullet, summary triangle) isn't part of the accessible name.
     val marker = engine.insideMarker
     if (marker.isNotEmpty() && text.startsWith(marker)) text = text.subSequence(marker.length, text.length)
-    return if (text.indexOf('\uFFFC') >= 0) text.toString().replace("\uFFFC", "") else text
+    return if (text.indexOf('\uFFFC') >= 0 || text.indexOf(Constants.MARGIN_SPACER) >= 0) Constants.plainText(text.toString()) else text
   }
 
   override fun getAccessibilityClassName(): CharSequence = "android.widget.TextView"

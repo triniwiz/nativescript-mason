@@ -504,17 +504,22 @@ impl PreparedText {
         let lines = self.line_boxes(width);
         let content_height = content.height.unwrap_or(0.0) as i32;
         let text_height = lines.last().map_or(0, |line| line.baseline + line.descent);
-        let centring = match lines.as_slice() {
-            [line] if content_height > 0 => {
-                content_height as f32 / 2.0
-                    - (line.baseline as f32 + (line.ascent + line.descent) as f32 / 2.0)
-            }
-            _ if self.paragraph.centers_vertically && content_height > text_height => {
-                (content_height - text_height) as f32 / 2.0
-            }
-            _ => 0.0,
+        let free = (content_height - text_height).max(0) as f32;
+        let shift = if self.paragraph.centers_vertically {
+            free / 2.0
+        } else {
+            0.0
         };
-        centring + lines.last().map_or(0, |line| line.baseline) as f32
+        let offset = match lines.as_slice() {
+            // One line's glyphs are centred in its line box.
+            [line] if content_height > 0 => {
+                content_height.min(text_height) as f32 / 2.0
+                    - (line.baseline as f32 + (line.ascent + line.descent) as f32 / 2.0)
+                    + shift
+            }
+            _ => shift,
+        };
+        offset + lines.last().map_or(0, |line| line.baseline) as f32
     }
 
     pub fn measure(&self, known: Size<Option<f32>>, available: Size<AvailableSpace>) -> Size<f32> {

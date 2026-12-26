@@ -147,7 +147,9 @@ function computed(view: any, name: string): string {
  * The style an element ended up with, as CSS text. Sizes, paddings, borders and margins are the
  * ones laid out, in px. A transform reads back as written, not as a matrix.
  */
-export function getComputedStyle(element: any): ComputedStyle {
+export function getComputedStyle(element: any, pseudoElement?: string | null): ComputedStyle {
+  const slot = /^::?(before|after)$/.exec(pseudoElement ?? '')?.[1];
+  if (slot && element) element = element[`_${slot}`] ?? { style: {} };
   if (!element?.style) throw new TypeError('getComputedStyle needs an element');
   const getPropertyValue = (name: string): string => {
     flushStyleSyncs();

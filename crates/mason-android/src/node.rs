@@ -1929,6 +1929,45 @@ pub extern "system" fn NodeNativeResnapScrollNormal(
     native_resnap_scroll(mason, node, x, y, max_x, max_y)
 }
 
+fn native_inline_margins(mason: jlong, node: jlong, basis: jfloat, vertical: jboolean) -> jlong {
+    if mason == 0 || node == 0 {
+        return 0;
+    }
+    unsafe {
+        let mason = &*(mason as *mut Mason);
+        let node = &*(node as *mut NodeRef);
+        let [top, right, bottom, left] = mason.inline_margins(node.id(), basis);
+        packed_offset(Some(if vertical == JNI_TRUE {
+            (top, bottom)
+        } else {
+            (left, right)
+        }))
+    }
+}
+
+/// An inline element's left and right margins, or its top and bottom ones.
+#[no_mangle]
+pub extern "system" fn NodeNativeInlineMargins(
+    mason: jlong,
+    node: jlong,
+    basis: jfloat,
+    vertical: jboolean,
+) -> jlong {
+    native_inline_margins(mason, node, basis, vertical)
+}
+
+#[no_mangle]
+pub extern "system" fn NodeNativeInlineMarginsNormal(
+    _: JNIEnv,
+    _: JClass,
+    mason: jlong,
+    node: jlong,
+    basis: jfloat,
+    vertical: jboolean,
+) -> jlong {
+    native_inline_margins(mason, node, basis, vertical)
+}
+
 fn native_sticky_shift(
     mason: jlong,
     node: jlong,

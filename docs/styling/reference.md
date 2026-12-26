@@ -32,6 +32,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `clip-path` | basic shapes, reference boxes, `none` | no | | [Effects](/styling/effects#clip-path) |
 | `color` | a color | yes | | [Typography](/styling/typography#color) |
 | `column-gap`, `row-gap`, `gap` | lengths, percentages; `gap` takes 1 or 2 values | no | `grid-gap`, `grid-row-gap` and `grid-column-gap` are accepted as legacy aliases | [Flexbox](/styling/flexbox), [Grid](/styling/grid) |
+| `content` | `normal`, `none`, strings, `attr()`, `open-quote`, `close-quote` | no | `::before` and `::after` only | [Generated content](/styling/#generated-content) |
 | `corner-shape`, `corner-shape-top-left`, `corner-shape-top-right`, `corner-shape-bottom-right`, `corner-shape-bottom-left` | `round`, `squircle`, `square`, `bevel`, `scoop`, `notch`, `superellipse(<number>)` | no | | [Borders](/styling/backgrounds-borders#corner-shape) |
 | `direction` | `ltr`, `rtl` | yes | | [Typography](/styling/typography#writing-direction) |
 | `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `grid-lanes`, `inline-grid-lanes`, `contents` | no | `contents` acts as `inline` on text elements | [Flow](/styling/flow) |
@@ -124,4 +125,4 @@ These have no effect on MasonKit elements today:
 
 ## Stylesheet features
 
-Selectors, classes, `@media`, `@keyframes`, `var()` custom properties, specificity and pseudo-classes come from NativeScript's CSS engine; MasonKit registers its properties into it, so all of the above work in `.css` and `.scss` files and in inline `style` attributes. See [How CSS applies](/styling/).
+Selectors, classes, `@media`, `@keyframes`, `var()` custom properties, specificity, pseudo-classes, `::before` and `::after` come from NativeScript's CSS engine; MasonKit registers its properties into it, so all of the above work in `.css` and `.scss` files and in inline `style` attributes. See [How CSS applies](/styling/).

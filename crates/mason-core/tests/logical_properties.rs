@@ -166,3 +166,20 @@ fn stamps_keep_their_order_past_the_counters_end() {
     });
     assert_eq!(margins(&mason, id), [2.0, 0.0, 0.0, 9.0]);
 }
+
+#[test]
+fn an_inline_elements_margins_are_known_without_a_layout() {
+    let mut mason = Mason::new();
+    let node = mason.create_node();
+    let id = node.id();
+    mason.with_style_mut(id, |s| {
+        s.set_margin(Rect {
+            left: LengthPercentageAuto::percent(0.1),
+            right: px(5.0),
+            top: LengthPercentageAuto::auto(),
+            bottom: px(-3.0),
+        });
+        s.set_logical_margin(INLINE_END, px(7.0));
+    });
+    assert_eq!(mason.inline_margins(id, 200.0), [0.0, 7.0, -3.0, 20.0]);
+}

@@ -4415,6 +4415,10 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (flowChanged) {
       node.onFlowTypeChanged(firstSync)
     }
+    // These decide whether an inline element is a box of its own and the room it takes.
+    if (!firstSync && !node.isAnonymous && stateKeys.hasFlag(INLINE_BOX_STATES)) {
+      node.layoutParent?.textHost?.engine?.invalidateInlineSegments()
+    }
     val directionDirty = stateKeys.hasFlag(StateKeys.DIRECTION)
     if (directionDirty) {
       val androidView = node.view as? android.view.View
@@ -6136,6 +6140,8 @@ private const val MEMO_TEXT_COMBINE = 128
 private const val MEMO_TEXT_SPACING_TRIM = 256
 
 // Logical side groups: their state key, ORDER offset and logical slot count (see StyleKeys.LOGICAL_SEQ).
+private val INLINE_BOX_STATES = StateKeys.MARGIN or StateKeys.PADDING or StateKeys.BORDER or StateKeys.SIZE
+
 private val LOGICAL_GROUP_KEYS = arrayOf(
   StateKeys.MARGIN, StateKeys.PADDING, StateKeys.INSET, StateKeys.SIZE or StateKeys.MIN_SIZE or StateKeys.MAX_SIZE,
 )

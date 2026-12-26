@@ -61,6 +61,10 @@ export function staticIndexOf(list: any, child: any): number {
 }
 
 export abstract class ListBase extends ViewBase implements Omit<TemplatedItemsView, 'off' | 'on'>, AddChildFromBuilder {
+  get _hasGeneratedContent() {
+    return false;
+  }
+
   public static itemLoadingEvent = 'itemLoading';
   public static itemTapEvent = 'itemTap';
   public static loadMoreItemsEvent = 'loadMoreItems';

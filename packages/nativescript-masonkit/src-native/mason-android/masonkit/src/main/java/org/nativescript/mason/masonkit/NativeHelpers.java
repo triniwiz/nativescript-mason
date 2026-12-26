@@ -121,6 +121,10 @@ public class NativeHelpers {
   @CriticalNative
   static native float nativeNodeScrollEdge(long mason, long node, int edge);
 
+  // An inline element's left and right margins, or its top and bottom ones, packed the same way.
+  @CriticalNative
+  static native long nativeNodeInlineMargins(long mason, long node, float basis, boolean vertical);
+
   // How far a sticky box laid out at (x, y) in the scroller is held, packed as the scroll offsets are.
   @CriticalNative
   static native long nativeNodeStickyShift(

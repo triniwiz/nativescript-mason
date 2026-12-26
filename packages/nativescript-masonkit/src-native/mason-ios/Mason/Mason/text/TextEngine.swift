@@ -58,19 +58,54 @@ private func runDelegateGetAscent(_ refCon: UnsafeMutableRawPointer) -> CGFloat 
   let node = Unmanaged<MasonNode>.fromOpaque(refCon).takeUnretainedValue()
   let size = inlineBoxSize(node)
   let extent = boxIsInVerticalText(node) ? size.width : size.height
-  return extent - inlineBoxBaseline(node, height: extent)
+  return extent - inlineBoxBaseline(node, height: extent) + inlineMargins(node).above
 }
 
 private func runDelegateGetDescent(_ refCon: UnsafeMutableRawPointer) -> CGFloat {
   let node = Unmanaged<MasonNode>.fromOpaque(refCon).takeUnretainedValue()
   let size = inlineBoxSize(node)
-  return inlineBoxBaseline(node, height: boxIsInVerticalText(node) ? size.width : size.height)
+  return inlineBoxBaseline(node, height: boxIsInVerticalText(node) ? size.width : size.height) + inlineMargins(node).below
 }
 
 private func runDelegateGetWidth(_ refCon: UnsafeMutableRawPointer) -> CGFloat {
   let node = Unmanaged<MasonNode>.fromOpaque(refCon).takeUnretainedValue()
   let size = inlineBoxSize(node)
-  return boxIsInVerticalText(node) ? size.height : size.width
+  let margins = inlineMargins(node)
+  return max(0, (boxIsInVerticalText(node) ? size.height : size.width) + margins.start + margins.end)
+}
+
+/// An inline element's margins in points: along the line, then above and below its box. An
+/// inline text element's own above and below don't take part in the line, as on the web.
+internal func inlineMargins(_ node: MasonNode) -> (start: CGFloat, end: CGFloat, above: CGFloat, below: CGFloat) {
+  let style = node.style
+  guard style.isValueInitialized else { return (0, 0, 0, 0) }
+  let width = node.layoutParent?.computedLayout.width ?? 0
+  var px: (Float, Float, Float, Float) = (0, 0, 0, 0)
+  withUnsafeMutableBytes(of: &px) {
+    mason_node_inline_margins(node.mason.nativePtr, node.nativePtr, width.isFinite ? width : 0, $0.baseAddress!.assumingMemoryBound(to: Float.self))
+  }
+  let scale = CGFloat(NSCMason.scale)
+  let top = CGFloat(px.0) / scale, right = CGFloat(px.1) / scale, bottom = CGFloat(px.2) / scale, left = CGFloat(px.3) / scale
+  let isText = style.display == .Inline && node.view is TextContainer && !(node.view is Button)
+  if boxIsInVerticalText(node) { return (top, bottom, isText ? 0 : right, isText ? 0 : left) }
+  return (left, right, isText ? 0 : top, isText ? 0 : bottom)
+}
+
+/// The space a flattened element's margin takes at one of its ends.
+private final class InlineSpace: NSObject {
+  let width: CGFloat
+  init(_ width: CGFloat) { self.width = width }
+
+  func delegate() -> CTRunDelegate? {
+    var callbacks = CTRunDelegateCallbacks(
+      version: kCTRunDelegateCurrentVersion,
+      dealloc: { Unmanaged<InlineSpace>.fromOpaque($0).release() },
+      getAscent: { _ in 0 },
+      getDescent: { _ in 0 },
+      getWidth: { Unmanaged<InlineSpace>.fromOpaque($0).takeUnretainedValue().width }
+    )
+    return CTRunDelegateCreate(&callbacks, Unmanaged.passRetained(self).toOpaque())
+  }
 }
 
 
@@ -122,6 +157,57 @@ public class TextEngine: NSObject {
   
   /// Marks the range a flattened element produced, so a tap on it can find it.
   static let inlineNodeKey = NSAttributedString.Key("MasonInlineNode")
+  private static let marginStartKey = NSAttributedString.Key("MasonMarginStart")
+  private static let marginEndKey = NSAttributedString.Key("MasonMarginEnd")
+  private static let marginSpacerKey = NSAttributedString.Key("MasonMarginSpacer")
+  /// Stands for a flattened element's margin: a zero-width non-joiner has no ink and breaks
+  /// lines like a letter, so `margin-left` stays with the word after it.
+  private static let marginSpacer = "\u{200C}"
+
+  /// The string of `text` without the characters that stand for boxes and margins.
+  static func plainText(_ text: NSAttributedString) -> String {
+    var spacers: [NSRange] = []
+    text.enumerateAttribute(marginSpacerKey, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+      if value != nil { spacers.append(range) }
+    }
+    let result = NSMutableString(string: text.string)
+    for range in spacers.reversed() { result.deleteCharacters(in: range) }
+    return result.replacingOccurrences(of: "\u{FFFC}", with: "")
+  }
+
+  /// Marks a flattened element's text with its margins; the outermost text makes room for them.
+  private static func markMargins(_ piece: NSMutableAttributedString, _ node: MasonNode) {
+    let margins = inlineMargins(node)
+    for (key, width, at) in [(marginStartKey, margins.start, 0), (marginEndKey, margins.end, piece.length - 1)] where width != 0 {
+      let inner = (piece.attribute(key, at: at, effectiveRange: nil) as? InlineSpace)?.width ?? 0
+      piece.addAttribute(key, value: InlineSpace(inner + width), range: NSRange(location: at, length: 1))
+    }
+  }
+
+  private static func insertingMargins(_ text: NSAttributedString) -> NSAttributedString {
+    var spaces: [(at: Int, source: Int, space: InlineSpace)] = []
+    let whole = NSRange(location: 0, length: text.length)
+    text.enumerateAttribute(marginStartKey, in: whole) { value, range, _ in
+      if let space = value as? InlineSpace { spaces.append((range.location, range.location, space)) }
+    }
+    text.enumerateAttribute(marginEndKey, in: whole) { value, range, _ in
+      if let space = value as? InlineSpace { spaces.append((NSMaxRange(range), NSMaxRange(range) - 1, space)) }
+    }
+    if spaces.isEmpty { return text }
+    let result = NSMutableAttributedString(attributedString: text)
+    // An element's end comes before the start of the one after it.
+    let ordered = spaces.enumerated().sorted { ($0.element.at, $1.offset) < ($1.element.at, $0.offset) }
+    for (_, entry) in ordered.reversed() {
+      var attrs: [NSAttributedString.Key: Any] = [:]
+      for key in [NSAttributedString.Key.font, .paragraphStyle] {
+        attrs[key] = text.attribute(key, at: entry.source, effectiveRange: nil)
+      }
+      attrs[kCTRunDelegateAttributeName as NSAttributedString.Key] = entry.space.delegate()
+      attrs[marginSpacerKey] = true
+      result.insert(NSAttributedString(string: marginSpacer, attributes: attrs), at: entry.at)
+    }
+    return result
+  }
 
   /// The current text keeps some glyphs upright (vertical text-orientation).
   internal private(set) var hasUprightGlyphs = false
@@ -785,12 +871,14 @@ public class TextEngine: NSObject {
       // above the first line, so count from the frame's top.
       let top = floatRects.isEmpty ? lineOrigins[0].y + firstAscent : outerRect.maxY
       var measuredHeight = top - (lineOrigins[count - 1].y - lastDescent)
-      // A line-height tighter than the glyphs: n lines are n line boxes, as in CSS, and the ink
-      // overflows them (see inkOverflow). Fallback fonts' ascents aren't clamped to the box.
-      if floatRects.isEmpty, engine.lineOverflow() > 0,
-        let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+      // With a fixed line-height n lines are n line boxes, as in CSS: CoreText can report the
+      // glyphs' height instead. Tighter than the glyphs, the ink overflows (see inkOverflow).
+      if floatRects.isEmpty,
+        let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+        paragraph.maximumLineHeight > 0, paragraph.minimumLineHeight == paragraph.maximumLineHeight
       {
-        measuredHeight = lineOrigins[0].y - lineOrigins[count - 1].y + paragraph.maximumLineHeight
+        let boxes = lineOrigins[0].y - lineOrigins[count - 1].y + paragraph.maximumLineHeight
+        measuredHeight = engine.lineOverflow() > 0 ? boxes : max(measuredHeight, boxes)
       }
       // Lines that hold boxes taller than a fixed line-height grow to fit them.
       if floatRects.isEmpty, let grown = engine.grownBoxLines(Array(lines.prefix(count)), lineOrigins, text) {
@@ -927,7 +1015,7 @@ public class TextEngine: NSObject {
     for line in lines {
       var box: (above: CGFloat, below: CGFloat)?
       for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-        guard (CTRunGetAttributes(run) as NSDictionary)[kCTRunDelegateAttributeName as String] != nil else { continue }
+        guard (CTRunGetAttributes(run) as NSDictionary)[Constants.VIEW_PLACEHOLDER_KEY] != nil else { continue }
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil)
@@ -1031,12 +1119,14 @@ public class TextEngine: NSObject {
     }
     guard let nodes = inlineBoxNodes?.nodes, !nodes.isEmpty else { return [] }
     var metrics: [CGFloat] = []
-    metrics.reserveCapacity(nodes.count * 3)
+    metrics.reserveCapacity(nodes.count * 7)
     for node in nodes {
       let size = inlineBoxSize(node)
       metrics.append(size.width)
       metrics.append(size.height)
       metrics.append(inlineBoxBaseline(node, height: boxIsInVerticalText(node) ? size.width : size.height))
+      let margins = inlineMargins(node)
+      metrics.append(contentsOf: [margins.start, margins.end, margins.above, margins.below])
     }
     return metrics
   }
@@ -1520,7 +1610,9 @@ public class TextEngine: NSObject {
         if let fv = attrs[NSAttributedString.Key.font], CFGetTypeID(fv as CFTypeRef) == CTFontGetTypeID() { return CTFontGetCapHeight(fv as! CTFont) }
         return 0
       }()
-      topBaselineY = singleLineBaselineFromTop(ascent: ascent, descent: descent, capHeight: capHeight, baselineOffset: baselineOffset, in: drawBounds)
+      let fixed = (attrs[.paragraphStyle] as? NSParagraphStyle)?.maximumLineHeight ?? 0
+      let line = verticalWritingMode != 0 ? drawBounds : lineRect(in: drawBounds, height: fixed > 0 ? fixed : ascent + descent)
+      topBaselineY = singleLineBaselineFromTop(ascent: ascent, descent: descent, capHeight: capHeight, baselineOffset: baselineOffset, in: line)
     }
 
     return Self.coreTextSingleLineBaselineY(fromTop: topBaselineY, in: bounds)
@@ -1886,38 +1978,65 @@ public class TextEngine: NSObject {
     return !canWrap && !TextEngine.hasLineBreak(text)
   }
 
+  private static func justifyFactor(_ value: JustifyContent, reversed: Bool) -> CGFloat {
+    switch value {
+    case .Center, .SpaceAround, .SpaceEvenly: return 0.5
+    case .End: return 1
+    case .FlexEnd: return reversed ? 0 : 1
+    case .Normal, .FlexStart, .SpaceBetween, .Stretch: return reversed ? 1 : 0
+    case .Start: return 0
+    }
+  }
+
+  private static func alignFactor(_ value: AlignItems) -> CGFloat {
+    switch value {
+    case .Center: return 0.5
+    case .End, .FlexEnd: return 1
+    default: return 0
+    }
+  }
+
   private var containerAlignmentFactor: CGFloat {
     guard style.isValueInitialized, verticalWritingMode == 0 else { return 0 }
-    func justify(_ value: JustifyContent, reversed: Bool) -> CGFloat {
-      switch value {
-      case .Center, .SpaceAround, .SpaceEvenly: return 0.5
-      case .End: return 1
-      case .FlexEnd: return reversed ? 0 : 1
-      case .Normal, .FlexStart, .SpaceBetween, .Stretch: return reversed ? 1 : 0
-      case .Start: return 0
-      }
-    }
     switch style.display {
     case .Flex, .InlineFlex:
       switch style.flexDirection {
-      case .Row: return justify(style.justifyContent, reversed: false)
-      case .RowReverse: return justify(style.justifyContent, reversed: true)
-      default:
-        switch style.alignItems {
-        case .Center: return 0.5
-        case .End, .FlexEnd: return 1
-        default: return 0
-        }
+      case .Row: return Self.justifyFactor(style.justifyContent, reversed: false)
+      case .RowReverse: return Self.justifyFactor(style.justifyContent, reversed: true)
+      default: return Self.alignFactor(style.alignItems)
       }
     case .Grid, .InlineGrid, .GridLanes, .InlineGridLanes:
       switch style.justifyItems {
       case .Center: return 0.5
       case .End, .FlexEnd: return 1
-      default: return justify(style.justifyContent, reversed: false)
+      default: return Self.justifyFactor(style.justifyContent, reversed: false)
       }
     default:
       return 0
     }
+  }
+
+  /// How far down the free height the element's own flex or grid alignment puts its text.
+  private var verticalAlignmentFactor: CGFloat {
+    guard style.isValueInitialized, verticalWritingMode == 0 else { return 0 }
+    switch style.display {
+    case .Flex, .InlineFlex:
+      switch style.flexDirection {
+      case .Column: return Self.justifyFactor(style.justifyContent, reversed: false)
+      case .ColumnReverse: return Self.justifyFactor(style.justifyContent, reversed: true)
+      default: return Self.alignFactor(style.alignItems)
+      }
+    case .Grid, .InlineGrid, .GridLanes, .InlineGridLanes: return Self.alignFactor(style.alignItems)
+    default: return 0
+    }
+  }
+
+  /// Where a line `height` tall goes in `bounds`: at the top, as on the web, unless the
+  /// element's own alignment moves it. A button centres its label.
+  private func lineRect(in bounds: CGRect, height: CGFloat) -> CGRect {
+    let free = bounds.height - height
+    if free <= 0 || container is Button { return bounds }
+    return CGRect(x: bounds.minX, y: bounds.minY + verticalAlignmentFactor * free, width: bounds.width, height: height)
   }
 
   /// mason-core's `BASELINE_QUERY`: an available width asking for the last baseline.
@@ -2133,7 +2252,12 @@ public class TextEngine: NSObject {
         // Grown lines already make room for their boxes.
         let boxRaised = grownExtents == nil && (lineAscent > fontAscent + 0.5 || lineDescent > fontDescent + 0.5)
         var lineBounds = drawBounds
-        if fixedLineBox { lineBounds.size.height = maxLineHeight }
+        if fixedLineBox {
+          lineBounds.size.height = maxLineHeight
+        } else {
+          let needed = boxRaised ? max(lineAscent, fontAscent) + max(lineDescent, fontDescent) : naturalLineHeight
+          lineBounds = lineRect(in: drawBounds, height: max(maxLineHeight, needed))
+        }
         let baselineFromTop = singleLineBaselineFromTop(ascent: boxRaised ? max(lineAscent, fontAscent) : fontAscent, descent: boxRaised ? max(lineDescent, fontDescent) : fontDescent, capHeight: boxRaised ? 0 : CTFontGetCapHeight(font), baselineOffset: baselineOffset, in: lineBounds)
         textBaseY = bounds.height - origins[0].y - baselineFromTop
       } else if maxLineHeight > 0 && maxLineHeight < naturalLineHeight {
@@ -2141,6 +2265,10 @@ public class TextEngine: NSObject {
       }
       if linesCount > 1, let above = grownExtents?.above[0], above > textAbove + 0.5 {
         textBaseY = bounds.height - drawBounds.origin.y - above - origins[0].y
+      }
+      if linesCount > 1, maxLineHeight > 0 {
+        let free = drawBounds.height - (origins[0].y - origins[linesCount - 1].y + maxLineHeight)
+        if free > 0 { textBaseY -= verticalAlignmentFactor * free }
       }
     }
 
@@ -2324,7 +2452,7 @@ public class TextEngine: NSObject {
     }
     let content = NSMutableAttributedString(attributedString: text.attributedSubstring(from: NSRange(location: range.location, length: end - range.location)))
     var attrs = content.length > 0 ? content.attributes(at: content.length - 1, effectiveRange: nil) : node.getDefaultAttributes()
-    for key in [kCTRunDelegateAttributeName as NSAttributedString.Key, Constants.VIEW_PLACEHOLDER_KEY, NSAttributedString.Key("ViewID"), NSAttributedString.Key("BrSpan"), .attachment] {
+    for key in [kCTRunDelegateAttributeName as NSAttributedString.Key, Constants.VIEW_PLACEHOLDER_KEY, NSAttributedString.Key("ViewID"), NSAttributedString.Key("BrSpan"), .attachment, TextEngine.marginEndKey] {
       attrs.removeValue(forKey: key)
     }
     let ellipsis = NSAttributedString(string: "\u{2026}", attributes: attrs)
@@ -2366,10 +2494,11 @@ public class TextEngine: NSObject {
         
         // Context is already in CoreText coordinates (flipped in drawText/drawMultiLine)
         // So use CoreText coordinates directly
-        let ctX = origin.x + runPosition.x
+        let margins = inlineMargins(helper.node)
+        let ctX = origin.x + runPosition.x + margins.start
         // Baseline minus descent = bottom of the box. The text's glyphs are raised to centre
         // them in their line box (getDefaultAttributes), so the box is too.
-        let ctY = origin.y + glyphRaise - descent
+        let ctY = origin.y + glyphRaise - descent + margins.below
         
         let drawRect = CGRect(x: ctX, y: ctY, width: childWidth, height: childHeight)
         
@@ -2651,6 +2780,7 @@ public class TextEngine: NSObject {
         if shouldFlattenTextContainer(textView) {
           let piece = NSMutableAttributedString(attributedString: TextEngine.withInlineBackground(textView.engine.buildAttributedString(forMeasurement: forMeasurement, nested: true), textView.node.style.resolvedBackgroundColor))
           if piece.length > 0 {
+            TextEngine.markMargins(piece, child)
             let text = piece.string as NSString
             if textView.engine.edgeWhitespace(atStart: true) == true,
                let first = UnicodeScalar(text.character(at: 0)), !wsSet.contains(first) {
@@ -2881,10 +3011,11 @@ public class TextEngine: NSObject {
     }
 
     // Cache the result
-    let trimmed = TextEngine.applySpacingTrim(result, vertical: verticalWritingMode != 0)
+    let spaced = TextEngine.insertingMargins(result)
+    let trimmed = TextEngine.applySpacingTrim(spaced, vertical: verticalWritingMode != 0)
     let oriented = verticalWritingMode != 0
       ? TextEngine.applyUprightGlyphs(trimmed, orientation: style.resolvedTextOrientation) : trimmed
-    hasUprightGlyphs = oriented !== result
+    hasUprightGlyphs = oriented !== spaced
     cachedPlainAttributedString = result
     cachedAttributedString = oriented
     attributedStringVersion = segmentsInvalidateVersion
@@ -2926,14 +3057,14 @@ public class TextEngine: NSObject {
       paragraph.maximumLineHeight > 0, paragraph.minimumLineHeight == paragraph.maximumLineHeight,
       let plain = lines.prefix(shown).first(where: { line in
         !(CTLineGetGlyphRuns(line) as? [CTRun] ?? []).contains {
-          (CTRunGetAttributes($0) as NSDictionary)[kCTRunDelegateAttributeName as String] != nil
+          (CTRunGetAttributes($0) as NSDictionary)[Constants.VIEW_PLACEHOLDER_KEY] != nil
         }
       })
     {
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
       CTLineGetTypographicBounds(plain, &ascent, &descent, nil)
-      lineBox = (ascent, descent)
+      lineBox = (ascent + max(0, paragraph.maximumLineHeight - ascent - descent), descent)
     }
 
     for line in lines.prefix(shown) {
@@ -2946,7 +3077,7 @@ public class TextEngine: NSObject {
         
         
         let attrs = CTRunGetAttributes(run) as NSDictionary
-        if let lineBox, attrs[kCTRunDelegateAttributeName as String] == nil {
+        if let lineBox, attrs[Constants.VIEW_PLACEHOLDER_KEY] == nil {
           (ascent, descent) = lineBox
         }
         

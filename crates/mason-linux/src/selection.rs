@@ -338,7 +338,7 @@ pub fn selected_text() -> String {
         .map(|host| {
             let text = text_of(host);
             let parts = parts(host);
-            parts.iter().filter_map(|(a, b)| text.get(*a..*b)).collect::<String>().replace('\u{fffc}', "")
+            crate::text::plain(&parts.iter().filter_map(|(a, b)| text.get(*a..*b)).collect::<String>())
         })
         .collect();
     lines.join("\n")
