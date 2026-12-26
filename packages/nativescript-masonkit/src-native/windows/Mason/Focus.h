@@ -7,6 +7,8 @@ namespace mason_focus
     // The tabindex of an element without one.
     constexpr int32_t Unset = INT32_MIN;
 
+    bool IsFocusable(winrt::xaml::UIElement const& element);
+    bool HasFocus(winrt::xaml::UIElement const& element);
     void SetTabIndex(winrt::xaml::UIElement const& element, int32_t value);
     bool Focus(winrt::xaml::UIElement const& element);
     void Blur(winrt::xaml::UIElement const& element);
@@ -15,6 +17,12 @@ namespace mason_focus
 
     // Applies an element's tab stop after its role or its hosted control changed.
     void Sync(winrt::xaml::UIElement const& element);
+    void ApplyStop(winrt::xaml::UIElement const& element);
+    void Leave(winrt::xaml::Controls::Control const& stop);
+#ifdef NS_XAML_UWP
+    // Xbox's focus look: one white ring just outside the element (not UWP's black/white pair).
+    void StyleRing(winrt::xaml::Controls::Control const& stop);
+#endif
     // Follows keys, presses and focus in the element's window, once it's in one.
     void Watch(winrt::xaml::UIElement const& element);
 }

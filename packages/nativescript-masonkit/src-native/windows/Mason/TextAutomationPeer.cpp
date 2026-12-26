@@ -77,8 +77,14 @@ namespace winrt::NativeScript::Mason::implementation
                 continue;
             }
             winrt::NativeScript::Mason::InlineAutomationPeer peer{ nullptr };
+            if (auto text = item.element.try_as<winrt::NativeScript::Mason::Text>())
+            {
+                auto stop = winrt::get_self<implementation::Text>(text)->Stop();
+                if (stop) peer = peers::FrameworkElementAutomationPeer::CreatePeerForElement(stop).try_as<winrt::NativeScript::Mason::InlineAutomationPeer>();
+            }
             for (auto const& existing : m_inline)
             {
+                if (peer) break;
                 if (winrt::get_self<InlineAutomationPeer>(existing)->Element() == item.element) peer = existing;
             }
             if (!peer) peer = winrt::make<InlineAutomationPeer>(owner, item.element);

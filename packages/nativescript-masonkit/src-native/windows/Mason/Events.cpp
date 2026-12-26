@@ -83,7 +83,13 @@ namespace
         if (!object) return nullptr;
         if (auto fe = object.try_as<mux::FrameworkElement>())
         {
-            if (auto parent = fe.Parent()) return parent;
+            if (auto parent = fe.Parent())
+            {
+                auto host = parent.try_as<nsm::Text>();
+                auto inner = host ? winrt::get_self<nsm::implementation::Text>(host)->InlineElementOf(element) : nullptr;
+                if (inner) return inner;
+                return parent;
+            }
         }
         return mux::Media::VisualTreeHelper::GetParent(object);
     }
@@ -163,6 +169,7 @@ namespace
             if (auto text = cur.try_as<nsm::Text>())
             {
                 auto* impl = winrt::get_self<nsm::implementation::Text>(text);
+                if (impl->InlineOwner()) return text;
                 if (auto hit = impl->InlineElementAt(e.GetPosition(text))) return hit;
                 if (!impl->IsAnonymous()) return text;
             }
@@ -363,6 +370,7 @@ namespace
             if (auto text = cur.try_as<nsm::Text>())
             {
                 auto* impl = winrt::get_self<nsm::implementation::Text>(text);
+                if (impl->InlineOwner()) { origin = text; break; }
                 if (auto hit = impl->InlineElementAt(e.GetCurrentPoint(text).Position())) { origin = hit; break; }
                 if (!impl->IsAnonymous()) { origin = text; break; }
             }

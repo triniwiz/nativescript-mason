@@ -114,7 +114,14 @@ namespace
         return state ? state->tabIndex : mason_focus::Unset;
     }
 
-    bool IsFocusable(mux::UIElement const& element)
+    mux::UIElement HostOf(mux::UIElement const& element)
+    {
+        auto text = element.try_as<nsm::Text>();
+        auto* host = text ? winrt::get_self<nsm::implementation::Text>(text)->TopHost() : nullptr;
+        return host ? host->get_strong().as<mux::UIElement>() : element;
+    }
+
+    bool CanFocus(mux::UIElement const& element)
     {
         if (TabIndexOf(element) != mason_focus::Unset || IsInput(element) || IsSummary(element)) return true;
         auto text = element.try_as<nsm::Text>();
@@ -124,7 +131,7 @@ namespace
     bool IsTabbable(mux::UIElement const& element)
     {
         const int32_t index = TabIndexOf(element);
-        return IsFocusable(element) && (index == mason_focus::Unset || index >= 0);
+        return CanFocus(element) && (index == mason_focus::Unset || index >= 0);
     }
 
     // The innermost Mason element at or around source; a container's anonymous text is the container.
@@ -148,7 +155,7 @@ namespace
     mux::UIElement OwnerOf(IInspectable const& focused)
     {
         auto element = focused ? MasonOf(focused) : nullptr;
-        if (!element || !IsFocusable(element)) return nullptr;
+        if (!element || !CanFocus(element)) return nullptr;
         return IsInput(element) || IInspectable(StopOf(element)) == focused ? element : nullptr;
     }
 
@@ -197,16 +204,16 @@ namespace
 
     bool FocusElement(mux::UIElement const& element, mux::FocusState state)
     {
-        auto stop = IsFocusable(element) ? StopOf(element) : nullptr;
+        auto stop = CanFocus(element) ? StopOf(element) : nullptr;
         return stop && Take(stop, state);
     }
 
     void DropFocus(mux::UIElement const& from)
     {
-        auto content = mason_events::ContentOf(from);
+        auto content = mason_events::ContentOf(StopOf(from));
         auto stop = content ? content.try_as<Stop>() : nullptr;
         if (!stop) return;
-        if (!MasonOf(content) || !IsFocusable(content)) stop.UseSystemFocusVisuals(false);
+        if (!MasonOf(content) || !CanFocus(content)) stop.UseSystemFocusVisuals(false);
         Take(stop, mux::FocusState::Programmatic);
     }
 
@@ -322,13 +329,18 @@ namespace
     void OnPressed(IInspectable const&, muxi::PointerRoutedEventArgs const& e)
     {
         g_keyboard = false;
-        for (auto cur = e.OriginalSource(); cur; cur = mason_events::ParentOf(cur))
+        auto source = e.OriginalSource();
+        if (auto text = source.try_as<nsm::Text>())
+        {
+            if (auto hit = winrt::get_self<nsm::implementation::Text>(text)->InlineElementAt(e.GetCurrentPoint(text).Position())) source = hit;
+        }
+        for (auto cur = source; cur; cur = mason_events::ParentOf(cur))
         {
             auto element = cur.try_as<mux::UIElement>();
             if (!element) continue;
             if (cur.try_as<nsm::IMasonElement>() || cur.try_as<nsm::Text>())
             {
-                if (!IsFocusable(element)) continue;
+                if (!CanFocus(element)) continue;
                 auto stop = StopOf(element);
                 if (!stop) continue;
                 const bool own = IsInput(element) && stop.IsTabStop();
@@ -381,21 +393,50 @@ namespace mason_focus
         });
     }
 
+    bool IsFocusable(mux::UIElement const& element) { return CanFocus(element); }
+
+    bool HasFocus(mux::UIElement const& element) { return g_focused.get() == element; }
+
+    void Leave(muxc::Control const& stop)
+    {
+        auto root = stop.XamlRoot();
+        if (root && muxi::FocusManager::GetFocusedElement(root) == IInspectable(stop)) DropFocus(stop);
+    }
+
+#ifdef NS_XAML_UWP
+    void StyleRing(muxc::Control const& stop)
+    {
+        stop.UseSystemFocusVisuals(true);
+        stop.FocusVisualPrimaryBrush(mux::Media::SolidColorBrush(winrt::Windows::UI::Color{ 255, 255, 255, 255 }));
+        stop.FocusVisualPrimaryThickness({ 2, 2, 2, 2 });
+        stop.FocusVisualSecondaryThickness({ 0, 0, 0, 0 });
+        stop.FocusVisualMargin({ -4, -4, -4, -4 });
+    }
+#endif
+
     void Sync(mux::UIElement const& element)
+    {
+        auto host = HostOf(element);
+        if (host != element) winrt::get_self<nsm::implementation::Text>(host.as<nsm::Text>())->SyncStops();
+        ApplyStop(element);
+    }
+
+    void ApplyStop(mux::UIElement const& element)
     {
         auto stop = StopOf(element);
         if (!stop) return;
         stop.IsTabStop(IsTabbable(element));
         if (IsInput(element)) return;
         auto* state = Find(element);
-        stop.UseSystemFocusVisuals(IsFocusable(element) && (!state || state->ring));
+        stop.UseSystemFocusVisuals(CanFocus(element) && (!state || state->ring));
 #ifndef NS_XAML_UWP
         if (auto fe = stop.try_as<mux::FrameworkElement>()) fe.FocusVisualMargin({ -3, -3, -3, -3 });
 #endif
-        if (!IsFocusable(element)) return;
+        if (!CanFocus(element)) return;
         // A panel is only hit, and so focused by a press, where it has a brush.
-        mason_events::HookTaps(element);
-        Watch(element);
+        auto host = HostOf(element);
+        mason_events::HookTaps(host);
+        Watch(host);
     }
 
     void SetTabIndex(mux::UIElement const& element, int32_t value)

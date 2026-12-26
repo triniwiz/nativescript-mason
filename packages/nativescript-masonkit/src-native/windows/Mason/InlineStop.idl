@@ -1,0 +1,11 @@
+#include "XamlNamespace.h"
+import "Text.idl";
+
+namespace NativeScript.Mason
+{
+    // Takes the focus for a link or tabindex element a Text draws inside its own text.
+    [default_interface]
+    runtimeclass InlineStop : XAML_NAMESPACE.Controls.ContentControl
+    {
+    }
+}

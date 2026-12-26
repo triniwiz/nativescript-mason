@@ -42,7 +42,7 @@ namespace winrt::NativeScript::Mason::implementation
         bool IsButton() const { return m_isButton; }
         bool DimsWhenPressed() const { return m_dimsWhenPressed; }
         void DimsWhenPressed(bool value) { m_dimsWhenPressed = value; }
-        // What takes this element's focus: itself, or on UWP a button's proxy.
+        // What takes this element's focus: itself, its inline stop, or on UWP a button's proxy.
         winrt::xaml::UIElement FocusStop();
         void CancelPress() { AnimatePress(false); }
         winrt::event_token Invoked(winrt::xaml::RoutedEventHandler const& handler) { return m_invoked.add(handler); }
@@ -109,6 +109,12 @@ namespace winrt::NativeScript::Mason::implementation
         void OnRunChanged();
 
         Text* InlineOwner() const { return m_inlineOwner; }
+        Text* TopHost();
+        // The inline element a child of this text belongs to: a stop's own, or the one holding a box.
+        winrt::Windows::Foundation::IInspectable InlineElementOf(winrt::Windows::Foundation::IInspectable const& child) const;
+        // Gives every focusable inline element a stop, in tab order with the boxes.
+        void SyncStops();
+        winrt::NativeScript::Mason::InlineStop Stop() const { return m_stop; }
         winrt::Windows::Foundation::IInspectable InlineElementAt(winrt::Windows::Foundation::Point const& point);
 
         struct InlineItem
@@ -172,6 +178,7 @@ namespace winrt::NativeScript::Mason::implementation
             uint32_t length{ 0 };
             winrt::Windows::Foundation::IInspectable element;
             bool isBox{ false };
+            winrt::Windows::Foundation::IInspectable owner{ nullptr };
         };
 
         Resolved Resolve(Resolved parent) const;
@@ -181,7 +188,6 @@ namespace winrt::NativeScript::Mason::implementation
         void Detach(Entry const& entry);
         int32_t ClampIndex(int32_t index) const;
         bool IsHidden() const;
-        Text* TopHost();
         void AdoptBoxes(Text* from, Text* to);
         void HostBox(winrt::xaml::UIElement const& box);
         void ReleaseBox(winrt::xaml::UIElement const& box);
@@ -189,6 +195,13 @@ namespace winrt::NativeScript::Mason::implementation
         void HookInput();
         void SetPressed(winrt::Windows::Foundation::IInspectable const& target);
         void ArrangeBoxes();
+        void CollectStops(std::vector<winrt::NativeScript::Mason::Text>& out) const;
+        void CollectOrder(std::vector<winrt::xaml::UIElement>& out) const;
+        void DropStop(winrt::NativeScript::Mason::InlineStop const& stop);
+        void DropStops();
+        void ArrangeStops();
+        winrt::Windows::Foundation::Rect InlineBounds(winrt::NativeScript::Mason::Text const& text);
+        void ConfigureDrawn(IDWriteTextLayout* layout) const;
         void MeasureItems(winrt::Windows::Foundation::Size const& available);
         void ArrangeItems();
         void CollapseFlowSpaces(std::vector<BuiltRun>& runs) const;
@@ -375,6 +388,8 @@ namespace winrt::NativeScript::Mason::implementation
         uint8_t ResolvedWhiteSpace() const;
         void SetWhiteSpace(uint8_t value);
         std::vector<Piece> m_pieces;
+        winrt::NativeScript::Mason::InlineStop m_stop{ nullptr };
+        std::vector<winrt::NativeScript::Mason::InlineStop> m_stops;
         std::vector<winrt::NativeScript::Mason::Node> m_boxNodes;
         std::vector<winrt::NativeScript::Mason::Node> m_itemNodes;
         bool m_itemized{ false };

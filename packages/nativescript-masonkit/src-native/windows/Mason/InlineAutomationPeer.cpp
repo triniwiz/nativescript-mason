@@ -2,6 +2,7 @@
 #include "InlineAutomationPeer.h"
 #include "InlineAutomationPeer.g.cpp"
 #include "Events.h"
+#include "Focus.h"
 namespace winrt::NativeScript::Mason::implementation
 {
     namespace peers = winrt::xaml::Automation::Peers;
@@ -26,6 +27,23 @@ namespace winrt::NativeScript::Mason::implementation
     }
 
     winrt::hstring InlineAutomationPeer::GetNameCore() const { return m_label; }
+
+    bool InlineAutomationPeer::IsKeyboardFocusableCore() const
+    {
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        return element && mason_focus::IsFocusable(element);
+    }
+
+    bool InlineAutomationPeer::HasKeyboardFocusCore() const
+    {
+        auto element = m_element.try_as<winrt::xaml::UIElement>();
+        return element && mason_focus::HasFocus(element);
+    }
+
+    void InlineAutomationPeer::SetFocusCore()
+    {
+        if (auto element = m_element.try_as<winrt::xaml::UIElement>()) mason_focus::Focus(element);
+    }
 
     winrt::Windows::Foundation::Rect InlineAutomationPeer::GetBoundingRectangleCore() const
     {

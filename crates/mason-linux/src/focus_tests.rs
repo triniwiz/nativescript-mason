@@ -137,6 +137,159 @@ fn boxes_in_text_are_visited_in_content_order() {
     });
 }
 
+fn run(parent: &Element, data: &str) {
+    let run = TextNode::new();
+    run.set_data(data);
+    insert(parent, run.upcast_ref(), -1);
+}
+
+fn link(name: &str, parent: &Element) -> Element {
+    let el = named(Kind::Text, name, parent);
+    focus::set_tab_index(&el, 0);
+    run(&el, name);
+    el
+}
+
+fn step(window: &gtk::Window, forward: bool) -> String {
+    tab(window, forward);
+    focus::focused_element(window).map(|el| el.widget_name().to_string()).unwrap_or_default()
+}
+
+fn settle() {
+    while glib::MainContext::default().iteration(false) {}
+}
+
+#[test]
+fn links_in_a_paragraph_are_tab_stops() {
+    on_gtk(|| {
+        let (window, root) = window(|root| {
+            focus::set_tab_index(&named(Kind::View, "before", root), 0);
+            let text = named(Kind::Text, "text", root);
+            run(&text, "Read ");
+            link("one", &text);
+            let bold = named(Kind::Text, "bold", &text);
+            link("two", &bold);
+            named(Kind::Button, "box", &text);
+            focus::set_tab_index(&link("skipped", &text), -1);
+            let hidden = link("hidden", &text);
+            crate::engine::style_mut(&hidden.node())[StyleKeys::DISPLAY as usize] = 0;
+            link("three", &text);
+            focus::set_tab_index(&named(Kind::View, "after", root), 0);
+        });
+        let order = ["before", "one", "two", "box", "three", "after"];
+        assert_eq!(order.map(|_| step(&window, true)), order);
+        let back = ["three", "box", "two", "one", "before"];
+        assert_eq!(back.map(|_| step(&window, false)), back);
+        let text = Element::from_widget(&root.last_child().unwrap().prev_sibling().unwrap()).unwrap();
+        assert!(!text.is_focusable(), "the paragraph itself is no stop");
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_focused_link_gets_its_events_keys_and_ring() {
+    on_gtk(|| {
+        let links = RefCell::new(Vec::new());
+        let (window, root) = window(|root| {
+            let text = named(Kind::Text, "text", root);
+            run(&text, "Read ");
+            links.borrow_mut().extend([link("one", &text), link("two", &text)]);
+        });
+        let links = links.into_inner();
+        listen(&root, &["focusin", "keydown"]);
+        links.iter().for_each(|l| listen(l, &["focus", "blur", "keydown"]));
+        step(&window, true);
+        step(&window, true);
+        let moved = ["focus one", "focusin root", "blur one two", "focus two one", "focusin root one"];
+        assert_eq!(log(), moved);
+        press(&window, SPACE);
+        assert_eq!(log(), ["keydown two", "keydown root"]);
+        let host = crate::text::top_host(&links[1]);
+        assert_eq!(focus::ring_in(&root).as_ref(), Some(&links[1]));
+        let rect = |l: &Element| crate::text::rects_of(&host, l)[0];
+        assert!(rect(&links[0]).x() > 0.0 && rect(&links[1]).x() > rect(&links[0]).x());
+        focus::blur(&links[1]);
+        assert_eq!(log(), ["blur two"]);
+        assert!(focus::ring_in(&root).is_none() && !host.is_focusable());
+        window.destroy();
+    });
+}
+
+#[test]
+fn removing_a_focused_link_drops_the_focus_and_moving_it_does_not() {
+    on_gtk(|| {
+        let made = RefCell::new(None);
+        let (window, _root) = window(|root| {
+            let first = named(Kind::Text, "first", &named(Kind::View, "top", root));
+            run(&first, "Read ");
+            let one = link("one", &first);
+            let second = named(Kind::Text, "second", &named(Kind::View, "bottom", root));
+            run(&second, "And ");
+            made.replace(Some((one, second)));
+        });
+        let (one, second) = made.into_inner().unwrap();
+        assert!(focus::focus(&one));
+        listen(&one, &["focus", "blur"]);
+        crate::content::remove(&crate::text::top_host(&one), one.upcast_ref());
+        insert(&second, one.upcast_ref(), -1);
+        flush();
+        settle();
+        assert!(crate::text::top_host(&second).is_focus());
+        assert_eq!(focus::focused_element(&window).as_ref(), Some(&one));
+        assert_eq!(log(), [""; 0]);
+        crate::content::remove(&second, one.upcast_ref());
+        flush();
+        settle();
+        assert_eq!(focused(&window), "");
+        assert_eq!(log(), ["blur one"]);
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_box_in_a_link_bubbles_to_it() {
+    on_gtk(|| {
+        let boxes = RefCell::new(Vec::new());
+        let (window, root) = window(|root| {
+            let text = named(Kind::Text, "text", root);
+            boxes.borrow_mut().push(named(Kind::Image, "beside", &text));
+            boxes.borrow_mut().push(named(Kind::Image, "inside", &link("one", &text)));
+        });
+        let boxes = boxes.into_inner();
+        let names = |el: &Element| events::chain(el).iter().map(|e| e.widget_name().to_string()).collect::<Vec<_>>();
+        assert!(!names(&boxes[0]).contains(&"one".to_string()));
+        assert_eq!(names(&boxes[1])[..3], ["inside", "one", "text"]);
+        drop(root);
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_wrapped_link_has_a_rectangle_on_each_line() {
+    on_gtk(|| {
+        let made = RefCell::new(None);
+        let (window, _root) = window(|root| {
+            let text = named(Kind::Text, "text", root);
+            run(&text, "Read ");
+            let long = named(Kind::Text, "long", &text);
+            focus::set_tab_index(&long, 0);
+            run(&long, &"several words ".repeat(12));
+            made.replace(Some(long));
+        });
+        let long = made.into_inner().unwrap();
+        let host = crate::text::top_host(&long);
+        let rects = crate::text::rects_of(&host, &long);
+        assert!(rects.len() > 2, "{rects:?}");
+        assert!(rects.windows(2).all(|r| r[1].y() >= r[0].y() + r[0].height() - 1.0), "{rects:?}");
+        assert!(rects[0].x() > rects[1].x(), "{rects:?}");
+        assert!(rects.iter().all(|r| r.x() + r.width() <= host.width() as f32 + 1.0), "{rects:?}");
+        let r = rects[1];
+        let hit = crate::text::hit_text(&host, (r.x() + 5.0) as f64, (r.y() + r.height() / 2.0) as f64);
+        assert_eq!(hit, long);
+        window.destroy();
+    });
+}
+
 #[test]
 fn hidden_and_negative_elements_take_focus_only_as_the_web_allows() {
     on_gtk(|| {
@@ -302,6 +455,9 @@ fn focus_scrolls_an_element_into_view_both_ways() {
         };
         let window = gtk::Window::new();
         window.set_default_size(300, 300);
+        // a resizable one is retiled as other tests' windows close
+        window.set_resizable(false);
+        scroller.set_size_request(300, 300);
         window.set_child(Some(&scroller));
         window.present();
         let settle = || {
@@ -311,7 +467,6 @@ fn focus_scrolls_an_element_into_view_both_ways() {
             }
         };
         settle();
-        let page = scroller.vadjustment().page_size();
         let mut at = Vec::new();
         for i in [3, 2, 0] {
             assert!(focus::focus(&parts[i]));
@@ -319,6 +474,7 @@ fn focus_scrolls_an_element_into_view_both_ways() {
             at.push(scroller.vadjustment().value());
             assert_eq!(crate::scroll::viewport_offset(&content).1 as f64, scroller.vadjustment().value());
         }
+        let page = scroller.vadjustment().page_size();
         assert_eq!(at, [4800.0 - page, 2400.0, 0.0]);
         window.destroy();
     });

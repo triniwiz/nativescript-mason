@@ -304,6 +304,7 @@ pub fn set_entries(el: &Element, entries: Vec<Entry>) {
 
 /// Boxes of a text and those nested in it are GTK children of the text that draws them.
 fn detach_text(child: &Element) {
+    crate::focus::nested_left(&top_host(child));
     if let Some(s) = child.text_state().as_ref() {
         s.host.set(None);
     }
@@ -1691,6 +1692,85 @@ fn index_pos(
             band.y,
         ),
         None => (layout.index_to_pos(index), 0.0, 0.0),
+    }
+}
+
+/// The text in or under `text` that has `child` as an inline box.
+pub fn holder(text: &Element, child: &gtk::Widget) -> Option<Element> {
+    entries(text).iter().find_map(|entry| match entry {
+        Entry::Box(b) => (b == child).then(|| text.clone()),
+        Entry::Text(t) => holder(t, child),
+        _ => None,
+    })
+}
+
+/// Where `host` draws a text nested in it, in its own coordinates: a rectangle per line.
+pub fn rects_of(host: &Element, nested: &Element) -> Vec<graphene::Rect> {
+    let content = host.content_box();
+    let vertical = vertical(host);
+    let inline = if vertical.is_some() { content.height() } else { content.width() };
+    let layout = layout_for(host, (inline * pango::SCALE as f32).ceil() as i32, inline);
+    let range = host.text_state().as_ref().and_then(|s| {
+        let ranges = s.ranges.borrow();
+        ranges.iter().find(|(_, _, t)| t == nested).map(|(a, b, _)| (*a as i32, *b as i32))
+    });
+    let Some((start, end)) = range else {
+        return Vec::new();
+    };
+    if let Some(lr) = vertical {
+        let lines = line_bands(&layout);
+        return line_rects(&layout, start, end, 0)
+            .iter()
+            .map(|r| {
+                let point = |x, y| vertical_point(lr, &lines, &content, x, y);
+                let (x0, y0) = point(r.x(), r.y() + r.height() * 0.001);
+                let (x1, y1) = point(r.x() + r.width(), r.y() + r.height() * 0.999);
+                graphene::Rect::new(x0.min(x1), y0, (x1 - x0).abs(), y1 - y0)
+            })
+            .collect();
+    }
+    let flowed = flow(host, &layout, inline);
+    let height = flowed.as_ref().map(|(_, h)| *h);
+    let (dx, dy) = paragraph_offset(host, &layout, height, content.width(), content.height());
+    let mut rects = match &flowed {
+        Some((bands, _)) => bands
+            .iter()
+            .flat_map(|b| {
+                let at = b.start as i32;
+                let rects = line_rects(&b.layout, (start - at).max(0), end - at, b.lines);
+                rects.into_iter().map(|r| r.offset_r(b.x, b.y))
+            })
+            .collect(),
+        None => line_rects(&layout, start, end, 0),
+    };
+    for r in &mut rects {
+        r.offset(content.x() + dx, content.y() + dy);
+    }
+    rects
+}
+
+/// The parts of bytes `start..end` on each of the first `count` lines (0 for all), in pixels.
+fn line_rects(layout: &pango::Layout, start: i32, end: i32, count: i32) -> Vec<graphene::Rect> {
+    let unit = pango::SCALE as f32;
+    let mut out = Vec::new();
+    let mut iter = layout.iter();
+    let mut index = 0;
+    loop {
+        if let Some(line) = iter.line_readonly() {
+            let from = start.max(line.start_index());
+            let to = end.min(line.start_index() + line.length());
+            if from < to {
+                let (y0, y1) = iter.line_yrange();
+                let ranges = line.x_ranges(from, to);
+                let x0 = ranges.iter().copied().min().unwrap_or(0) as f32 / unit;
+                let x1 = ranges.iter().copied().max().unwrap_or(0) as f32 / unit;
+                out.push(graphene::Rect::new(x0, y0 as f32 / unit, x1 - x0, (y1 - y0) as f32 / unit));
+            }
+        }
+        index += 1;
+        if index == count || !iter.next_line() {
+            return out;
+        }
     }
 }
 

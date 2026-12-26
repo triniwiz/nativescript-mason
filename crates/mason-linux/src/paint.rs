@@ -219,18 +219,42 @@ pub fn snapshot_element(el: &Element, s: &gtk::Snapshot) {
         }
         crate::mask::Plan::Mask => crate::mask::masked(el, s, &g, |s| paint_box(el, s, &g)),
     }
-    if crate::focus::draws_ring(el) {
-        paint_focus_ring(el, s, &g);
+    if is_root(el) && crate::focus::ring_in(el).as_ref() == Some(el) {
+        let mut outline = g.border_box();
+        let (sx, sy) = crate::scroll::viewport_offset(el);
+        outline.offset(sx, sy);
+        paint_focus_ring(s, outline);
     }
 }
 
-fn paint_focus_ring(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
+fn is_root(el: &Element) -> bool {
+    el.parent().and_downcast::<Element>().is_none()
+}
+
+fn paint_focus_ring(s: &gtk::Snapshot, mut ring: gsk::RoundedRect) {
     const WIDTH: f32 = 2.0;
-    let mut ring = g.border_box();
     ring.shrink(-WIDTH, -WIDTH, -WIDTH, -WIDTH);
-    let (sx, sy) = crate::scroll::viewport_offset(el);
-    ring.offset(sx, sy);
     s.append_border(&ring, &[WIDTH; 4], &[rgba(0xFF005FCC); 4]);
+}
+
+fn paint_inner_ring(el: &Element, s: &gtk::Snapshot) {
+    let Some(focused) = crate::focus::ring_in(el).filter(|f| f != el) else {
+        return;
+    };
+    let host = crate::events::anchor(&focused);
+    let Some(m) = host.compute_transform(el) else {
+        return;
+    };
+    s.save();
+    s.transform_matrix(&m);
+    if host == focused {
+        paint_focus_ring(s, BoxGeometry::of(&host).border_box());
+    } else {
+        for rect in crate::text::rects_of(&host, &focused) {
+            paint_focus_ring(s, gsk::RoundedRect::from_rect(rect, 0.0));
+        }
+    }
+    s.restore();
 }
 
 pub fn push_filters(s: &gtk::Snapshot, filters: &[Filter]) -> usize {
@@ -388,6 +412,9 @@ fn snapshot_children(el: &Element, s: &gtk::Snapshot) {
             }
             _ => el.snapshot_child(&c, s),
         }
+    }
+    if el.overflow_clips() || is_root(el) {
+        paint_inner_ring(el, s);
     }
 }
 
