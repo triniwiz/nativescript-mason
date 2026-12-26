@@ -27,6 +27,7 @@
 #include "PanelCore.h"
 #include "TextAutomationPeer.h"
 #include "Hyphenation.h"
+#include "ChildContent.h"
 #include "Css.h"
 #include "Events.h"
 #include "Node.h"
@@ -1074,6 +1075,7 @@ namespace winrt::NativeScript::Mason::implementation
         }
         ApplyStyleFromBuffer();
         InvalidateText();
+        mason_content::StyleSynced(get_strong().as<mux::UIElement>(), m_node);
     }
 
     hstring Text::Content() const
@@ -1178,17 +1180,111 @@ namespace winrt::NativeScript::Mason::implementation
 
     void Text::ClearRuns()
     {
+        ReleaseEntries({});
+    }
+
+    namespace
+    {
+        void* KeyOf(Text::Entry const& entry)
+        {
+            if (entry.run) return mason_position::KeyOf(entry.run);
+            if (entry.text) return mason_position::KeyOf(entry.text);
+            return mason_position::KeyOf(entry.box);
+        }
+
+        // A text drawn as a box is another entry than the same one joined.
+        struct EntryKeys
+        {
+            std::unordered_set<void*> joined;
+            std::unordered_set<void*> boxes;
+
+            explicit EntryKeys(std::vector<Text::Entry> const& entries)
+            {
+                for (auto const& entry : entries) (entry.box ? boxes : joined).insert(KeyOf(entry));
+            }
+
+            bool Has(Text::Entry const& entry) const { return (entry.box ? boxes : joined).contains(KeyOf(entry)); }
+        };
+    }
+
+    void Text::AttachEntry(Entry const& entry)
+    {
+        if (entry.run)
+        {
+            auto* run = winrt::get_self<implementation::TextNode>(entry.run);
+            if (run->Owner() && run->Owner() != this) run->Owner()->RemoveRun(entry.run);
+            run->SetOwner(this);
+            return;
+        }
+        auto* host = TopHost();
+        if (entry.text)
+        {
+            auto* child = winrt::get_self<implementation::Text>(entry.text);
+            if (child->m_inlineOwner && child->m_inlineOwner != this) child->m_inlineOwner->RemoveInlineText(entry.text);
+            if (auto panel = child->Parent().try_as<muxc::Panel>()) implementation::Css::RemoveChild(panel, entry.text);
+            child->m_inlineOwner = this;
+            child->AdoptBoxes(child, host);
+        }
+        else
+        {
+            InlineForeignBox(entry.box);
+            host->HostBox(entry.box);
+        }
+        host->HookInput();
+    }
+
+    void Text::ReleaseEntry(Entry const& entry)
+    {
+        if (entry.box)
+        {
+            ReleaseBox(entry.box);
+            return;
+        }
+        if (entry.run)
+        {
+            auto* run = winrt::get_self<implementation::TextNode>(entry.run);
+            if (run->Owner() == this) run->SetOwner(nullptr);
+            return;
+        }
+        auto* child = winrt::get_self<implementation::Text>(entry.text);
+        if (child->m_inlineOwner != this) return;
+        child->AdoptBoxes(TopHost(), child);
+        child->m_inlineOwner = nullptr;
+        // What it built while joined has no marker or box nodes of its own.
+        child->m_builtValid = false;
+        child->RequestRebuild();
+    }
+
+    bool Text::HoldsAny(std::vector<Entry> const& entries) const
+    {
+        const EntryKeys keys(m_runs);
+        return std::any_of(entries.begin(), entries.end(), [&](Entry const& entry) { return keys.Has(entry); });
+    }
+
+    void Text::ReleaseEntries(std::vector<Entry> const& keep)
+    {
+        if (m_runs.empty()) return;
+        const EntryKeys keys(keep);
+        std::vector<Entry> kept;
+        std::vector<Entry> released;
+        for (auto& entry : m_runs) (keys.Has(entry) ? kept : released).push_back(std::move(entry));
+        m_runs = std::move(kept);
+        if (released.empty()) return;
+        for (auto const& entry : released) ReleaseEntry(entry);
+        RequestRebuild();
+    }
+
+    void Text::SetEntries(std::vector<Entry> entries)
+    {
+        const auto same = [](Entry const& a, Entry const& b) { return !a.box == !b.box && KeyOf(a) == KeyOf(b); };
+        if (std::equal(m_runs.begin(), m_runs.end(), entries.begin(), entries.end(), same)) return;
+        ReleaseEntries(entries);
+        const EntryKeys known(m_runs);
+        m_runs = std::move(entries);
         for (auto const& entry : m_runs)
         {
-            if (entry.text)
-            {
-                auto impl = winrt::get_self<implementation::Text>(entry.text);
-                impl->AdoptBoxes(TopHost(), impl);
-            }
-            if (entry.box) ReleaseBox(entry.box);
-            Detach(entry);
+            if (!known.Has(entry)) AttachEntry(entry);
         }
-        m_runs.clear();
         RequestRebuild();
     }
 
@@ -1209,10 +1305,8 @@ namespace winrt::NativeScript::Mason::implementation
     void Text::RemoveInlineText(nsm::Text const& child)
     {
         if (!child) return;
-        auto impl = winrt::get_self<implementation::Text>(child);
-        impl->AdoptBoxes(TopHost(), impl);
-        impl->m_inlineOwner = nullptr;
         std::erase_if(m_runs, [&](Entry const& e) { return e.text == child; });
+        ReleaseEntry(Entry{ nullptr, child });
         RequestRebuild();
     }
 
@@ -1823,16 +1917,12 @@ namespace winrt::NativeScript::Mason::implementation
 
     Size Text::MeasureOverride(Size const& available)
     {
-        if (LaysOutChildren())
-        {
-            MeasureItems(available);
-        }
-        else if (m_itemsSynced)
-        {
-            m_itemsSynced = false;
-            m_itemNodes.clear();
-            m_node.SetChildren(m_boxNodes);
-        }
+        auto parent = Parent();
+        const bool nested = parent && parent.try_as<nsm::IMasonElement>();
+        if (!nested) mason_content::Flush();
+        const bool computes = (m_itemized || m_hostsBoxes) && !nested && !mason_panel::HasMasonAncestor(get_strong().as<mux::UIElement>());
+        if (computes) mason_leaf::FlushBeforeCompute();
+        if (m_itemized) MeasureItems(available);
         if (m_hostsBoxes && !m_itemsSynced)
         {
             for (auto const& child : Children())
@@ -1849,14 +1939,22 @@ namespace winrt::NativeScript::Mason::implementation
             }
         }
         if (!m_text && !m_direct) return Size{ 0, 0 };
-        auto parent = Parent();
-        if (parent && parent.try_as<nsm::IMasonElement>())
+        if (nested)
         {
             // The layout sizes this. Reporting XAML's wider measure would get it arranged wider than
             // its slot and clipped to it, dropping every line after the first.
             return Size{ 0, 0 };
         }
         FlushRebuild();
+        if (computes)
+        {
+            mason_leaf::t_invalidated.clear();
+            mason_visual::g_computeScale = mason_visual::RasterScale(get_strong().as<mux::UIElement>());
+            auto type = [](float length) { return std::isfinite(length) ? nsm::AvailableSpaceType::Definite : nsm::AvailableSpaceType::MaxContent; };
+            m_node.ComputeSize(type(available.Width), available.Width, type(available.Height), available.Height);
+            mason_leaf::FlushAfterCompute();
+            return winrt::get_self<implementation::Node>(m_node)->LayoutSize();
+        }
         if (m_direct)
         {
             IDWriteTextLayout* layout = m_measureCache->Layout();
@@ -2647,14 +2745,18 @@ namespace winrt::NativeScript::Mason::implementation
         return false;
     }
 
-    bool Text::LaysOutChildren() const
+    void Text::LaysOutChildren(bool value)
     {
-        namespace sk = mason_style_keys;
-        if (!m_node) return false;
-        uint32_t len = 0;
-        const uint8_t* d = winrt::get_self<implementation::Node>(m_node)->StyleData(len);
-        if (!d || len <= sk::kDisplayMode) return false;
-        return (d[sk::kDisplay] == 1 || d[sk::kDisplay] == 2 || d[sk::kDisplay] == 8) && d[sk::kDisplayMode] != 1;
+        if (m_itemized == value) return;
+        m_itemized = value;
+        if (!value && m_itemsSynced)
+        {
+            m_itemsSynced = false;
+            m_itemNodes.clear();
+            m_node.SetChildren(m_boxNodes);
+        }
+        InvalidateMeasure();
+        InvalidateText();
     }
 
     int32_t Text::ItemChildIndex(int32_t index)

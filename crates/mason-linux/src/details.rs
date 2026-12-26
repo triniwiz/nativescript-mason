@@ -113,7 +113,7 @@ fn activate(summary: &Element) {
     );
 }
 
-pub fn child_added(el: &Element, _child: &gtk::Widget) {
+pub fn child_added(el: &Element) {
     if el.role() == ROLE_DETAILS {
         hide_closed_content(el);
     }

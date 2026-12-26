@@ -135,6 +135,7 @@
     <ClInclude Include="BufferUtil.h" />
     <ClInclude Include="CssImageResult.h" />
     <ClInclude Include="ColorInterpolation.h" />
+    <ClInclude Include="ChildContent.h" />
     <ClInclude Include="Css.h" />
     <ClInclude Include="Diagnostics.h" />
     <ClInclude Include="RoundedColorBrush.h" />
@@ -176,6 +177,7 @@
     <ClCompile Include="TextArea.cpp" />
     <ClCompile Include="Event.cpp" />
     <ClCompile Include="Input.cpp" />
+    <ClCompile Include="ChildContent.cpp" />
     <ClCompile Include="Css.cpp" />
     <ClCompile Include="Diagnostics.cpp" />
     <ClCompile Include="RoundedColorBrush.cpp" />

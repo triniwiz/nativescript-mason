@@ -206,27 +206,28 @@ fn anchor(el: &Element) -> Element {
     }
 }
 
-/// The deepest element at (x, y) in `widget`'s coordinates.
-fn target_at(widget: &Element, x: f64, y: f64) -> Element {
-    let mut target = widget.clone();
-    if let Some(picked) = widget.pick(x, y, gtk::PickFlags::DEFAULT) {
-        let mut cur = Some(picked);
-        while let Some(w) = cur {
-            if let Ok(el) = w.clone().downcast::<Element>() {
-                target = el;
-                break;
-            }
-            cur = w.parent();
-        }
-    }
+/// The deepest element at (x, y) in `widget`'s coordinates: what's picked there, or the nested text
+/// drawn there. Anonymous texts and `pointer-events: none` ones leave it to their parent.
+pub(crate) fn element_at(widget: &gtk::Widget, x: f64, y: f64) -> Option<Element> {
+    let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT)?;
+    let mut target = match Element::from_widget(&picked) {
+        Some(el) => el,
+        None => Element::mason_parent(&picked)?,
+    };
     if target.text_state().is_some() {
-        if let Some(p) =
-            widget.compute_point(&target, &gtk::graphene::Point::new(x as f32, y as f32))
-        {
-            return crate::text::hit_text(&target, p.x() as f64, p.y() as f64);
+        let point = gtk::graphene::Point::new(x as f32, y as f32);
+        if let Some(p) = widget.compute_point(&target, &point) {
+            target = crate::text::hit_text(&target, p.x() as f64, p.y() as f64);
         }
     }
-    target
+    while target.pointer_events() == 1 || target.is_anonymous() {
+        target = parent(&target)?;
+    }
+    Some(target)
+}
+
+fn target_at(widget: &Element, x: f64, y: f64) -> Element {
+    element_at(widget.upcast_ref(), x, y).unwrap_or_else(|| widget.clone())
 }
 
 fn modifiers(init: &mut EventInit, state: gtk::gdk::ModifierType) {

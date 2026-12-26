@@ -2,6 +2,7 @@
 #include "Mason.h"
 #include "Mason.g.cpp"
 #include "Node.h"
+#include "ChildContent.h"
 #include "Css.h"
 #include "PanelCore.h"
 #include "Events.h"
@@ -129,6 +130,31 @@ namespace winrt::NativeScript::Mason::implementation
     {
         Css::RemoveChild(parent, child);
         mason_events::SubtreeChanged(parent);
+    }
+
+    void Mason::InsertContent(winrt::xaml::UIElement const& parent, winrt::xaml::UIElement const& item, int32_t index)
+    {
+        mason_content::Insert(parent, item, index);
+    }
+
+    void Mason::RemoveContent(winrt::xaml::UIElement const& parent, winrt::xaml::UIElement const& item)
+    {
+        mason_content::Remove(parent, item);
+    }
+
+    void Mason::ClearContent(winrt::xaml::UIElement const& parent)
+    {
+        mason_content::Clear(parent);
+    }
+
+    void Mason::FlushContent()
+    {
+        mason_content::Flush();
+    }
+
+    void Mason::SetContentFont(winrt::xaml::UIElement const& element, hstring const& families)
+    {
+        mason_content::SetFont(element, families);
     }
 
     static void SetPercent(winrt::xaml::UIElement const& element, bool horizontal, float fraction)

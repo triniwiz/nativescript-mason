@@ -13,6 +13,7 @@ mod imp {
         pub data: RefCell<String>,
         pub is_break: Cell<bool>,
         pub owner: glib::WeakRef<Element>,
+        pub container: glib::WeakRef<Element>,
     }
 
     #[glib::object_subclass]
@@ -60,6 +61,18 @@ impl TextNode {
         if self.imp().is_break.replace(value) != value {
             self.changed();
         }
+    }
+
+    pub fn owner(&self) -> Option<Element> {
+        self.imp().owner.upgrade()
+    }
+
+    pub fn container(&self) -> Option<Element> {
+        self.imp().container.upgrade()
+    }
+
+    pub fn set_container(&self, container: Option<&Element>) {
+        self.imp().container.set(container);
     }
 
     pub fn set_owner(&self, owner: Option<&Element>) {

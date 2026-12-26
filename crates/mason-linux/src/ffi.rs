@@ -1,5 +1,6 @@
 //! The C ABI the JS facade (native.linux.ts) calls through generated metadata.
 
+use crate::content;
 use crate::css;
 use crate::element::{dirty_mask, foreign_leaf, Element, Kind};
 use crate::engine::{self, mason};
@@ -213,6 +214,42 @@ pub unsafe extern "C" fn mason_gtk_remove_child(parent: W, child: W) {
     }
 }
 
+unsafe fn object(p: *mut glib::gobject_ffi::GObject) -> Option<glib::Object> {
+    (!p.is_null()).then(|| from_glib_none(p))
+}
+
+/// Inserts a text node or widget at `index` among an element's children (-1 appends). Inline ones
+/// share a text, as CSS lays them out; every change is applied together before the next layout.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_insert_content(
+    el: W,
+    item: *mut glib::gobject_ffi::GObject,
+    index: i32,
+) {
+    if let (Some(el), Some(item)) = (element(el), object(item)) {
+        content::insert(&el, &item, index);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_remove_content(el: W, item: *mut glib::gobject_ffi::GObject) {
+    if let (Some(el), Some(item)) = (element(el), object(item)) {
+        content::remove(&el, &item);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_clear_content(el: W) {
+    if let Some(el) = element(el) {
+        content::clear(&el);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn mason_gtk_flush_content() {
+    content::flush();
+}
+
 /// Percentage width / height of a non-Mason child, as a 0-1 fraction (NaN clears).
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_set_percent_size(w: W, horizontal: bool, fraction: f32) {
@@ -323,17 +360,8 @@ pub unsafe extern "C" fn mason_gtk_element_from_point(el: W, x: f32, y: f32) -> 
     let Some(el) = element(el) else {
         return std::ptr::null_mut();
     };
-    let Some(picked) = el.pick(x as f64, y as f64, gtk::PickFlags::DEFAULT) else {
-        return std::ptr::null_mut();
-    };
-    let mut cur = Some(picked);
-    while let Some(w) = cur {
-        if w.is::<Element>() {
-            return w.as_ptr();
-        }
-        cur = w.parent();
-    }
-    std::ptr::null_mut()
+    events::element_at(el.upcast_ref(), x as f64, y as f64)
+        .map_or(std::ptr::null_mut(), |hit| hit.upcast_ref::<gtk::Widget>().as_ptr())
 }
 
 /// Event fields: 0 type, 1 data, 2 inputType, 3 key, 4 files ("\n"-joined), 5 pointerType.
@@ -689,24 +717,25 @@ pub unsafe extern "C" fn mason_gtk_text_set_content(el: W, value: *const c_char)
 
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_content(el: W) -> *const c_char {
+    content::flush();
     ret(element(el)
         .map(|e| crate::text::content(&e))
         .unwrap_or_default())
 }
 
-/// Text, Input and TextArea font families.
+/// Font families of a Text, Input or TextArea, or of the text directly inside a container.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_set_font_family(el: W, family: *const c_char) {
     let Some(el) = element(el) else { return };
     let family = string(family);
-    if el.kind().is_text() {
-        if let Some(s) = el.text_state_mut().as_mut() {
-            s.font_family = family;
-        }
-        crate::text::request_rebuild(&el);
-    } else if el.input_state().is_some() {
+    if el.input_state().is_some() {
         crate::input::set_font_family(&el, &family);
+        return;
     }
+    if el.kind().is_text() {
+        crate::text::set_font_family(&el, &family);
+    }
+    content::set_font_family(&el, &family);
 }
 
 unsafe fn text_node(p: *mut glib::gobject_ffi::GObject) -> Option<TextNode> {

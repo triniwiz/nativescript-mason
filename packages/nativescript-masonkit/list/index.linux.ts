@@ -3,7 +3,6 @@ import { ListBase, scrollRowIntoView } from './common';
 import { Style } from '../style';
 import { Tree } from '../tree';
 import { isMasonView_, native_, style_ } from '../symbols';
-import { appendNativeChild } from '../panel-helpers';
 import type * as Native from '../native.linux';
 
 class ListView extends ListBase {
@@ -69,24 +68,6 @@ class ListView extends ListBase {
 
   public _onItemsChanged(): void {
     this.refresh();
-  }
-
-  // @ts-ignore
-  public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (this._windowsAttach(child)) return true;
-    const index = this._windowsNativeIndexOf(child, atIndex);
-    super._addViewToNativeVisualTree(child, index);
-    if (!appendNativeChild(this._view, child, index)) return false;
-    this._masonAdoptForeign(child);
-    return true;
-  }
-
-  // @ts-ignore
-  public _removeViewFromNativeVisualTree(child: any): void {
-    this._windowsDetachChild(child);
-    child._isMasonChild = false;
-    // @ts-ignore
-    super._removeViewFromNativeVisualTree(child);
   }
 }
 

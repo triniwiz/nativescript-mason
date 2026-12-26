@@ -10,6 +10,7 @@ use gtk::{glib, graphene};
 use mason_core::style::StyleKeys;
 use mason_core::{AvailableSpace, Size};
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
 const OBJECT: char = '\u{FFFC}';
 const BASELINE_QUERY: f32 = -4.0;
@@ -83,6 +84,7 @@ fn vertical_point(
     (x, content.y() + lx)
 }
 
+#[derive(Clone)]
 pub enum Entry {
     Run(TextNode),
     Text(Element),
@@ -161,124 +163,169 @@ fn clamp(index: i32, len: usize) -> usize {
     }
 }
 
+impl Entry {
+    /// Kind and object: a text drawn as a box is another entry than the same one joined.
+    fn key(&self) -> (u8, usize) {
+        match self {
+            Entry::Run(r) => (0, r.as_ptr() as usize),
+            Entry::Text(t) => (1, t.as_ptr() as usize),
+            Entry::Box(b) => (2, b.as_ptr() as usize),
+        }
+    }
+}
+
 fn with_state<R>(el: &Element, f: impl FnOnce(&mut TextState) -> R) -> Option<R> {
     let mut guard = el.text_state_mut();
     guard.as_mut().map(f)
 }
 
-pub fn set_run(el: &Element, run: &TextNode, index: i32) {
-    with_state(el, |s| {
-        s.entries
-            .retain(|e| !matches!(e, Entry::Run(r) if r == run));
+fn insert_entry(el: &Element, entry: Entry, index: i32) {
+    let key = entry.key();
+    let added = entry.clone();
+    let known = with_state(el, |s| {
+        let before = s.entries.len();
+        s.entries.retain(|e| e.key() != key);
+        let known = s.entries.len() < before;
         let at = clamp(index, s.entries.len());
-        s.entries.insert(at, Entry::Run(run.clone()));
+        s.entries.insert(at, entry);
+        known
     });
-    run.set_owner(Some(el));
-    request_rebuild(el);
-}
-
-pub fn remove_run(el: &Element, run: &TextNode) {
-    with_state(el, |s| {
-        s.entries
-            .retain(|e| !matches!(e, Entry::Run(r) if r == run))
-    });
-    run.set_owner(None);
-    request_rebuild(el);
-}
-
-pub fn clear_runs(el: &Element) {
-    let entries = with_state(el, |s| std::mem::take(&mut s.entries)).unwrap_or_default();
-    for e in entries {
-        match e {
-            Entry::Run(r) => r.set_owner(None),
-            Entry::Text(t) => detach_text(&t),
-            Entry::Box(b) => release_box(el, &b),
-        }
+    if known == Some(false) {
+        attach(el, &added);
     }
     request_rebuild(el);
 }
 
+fn remove_entry(el: &Element, key: (u8, usize)) {
+    let removed = with_state(el, |s| {
+        let at = s.entries.iter().position(|e| e.key() == key)?;
+        Some(s.entries.remove(at))
+    });
+    if let Some(entry) = removed.flatten() {
+        release(el, &entry);
+        request_rebuild(el);
+    }
+}
+
+fn attach(el: &Element, entry: &Entry) {
+    match entry {
+        Entry::Run(run) => {
+            if let Some(old) = run.owner().filter(|old| old != el) {
+                remove_run(&old, run);
+            }
+            run.set_owner(Some(el));
+        }
+        Entry::Text(text) => {
+            let old = text.text_state().as_ref().and_then(|s| s.host.upgrade());
+            if let Some(old) = old.filter(|old| old != el) {
+                remove_inline_text(&old, text);
+            }
+            Element::release_widget(text.upcast_ref());
+            if let Some(s) = text.text_state().as_ref() {
+                s.host.set(Some(el));
+            }
+            adopt_boxes(&top_host(el), text);
+        }
+        Entry::Box(widget) => {
+            Element::release_widget(widget);
+            widget.set_parent(&top_host(el));
+        }
+    }
+}
+
+fn release(el: &Element, entry: &Entry) {
+    match entry {
+        Entry::Run(run) => {
+            if run.owner().as_ref() == Some(el) {
+                run.set_owner(None);
+            }
+        }
+        Entry::Text(text) => detach_text(text),
+        Entry::Box(widget) => release_box(el, widget),
+    }
+}
+
+pub fn set_run(el: &Element, run: &TextNode, index: i32) {
+    insert_entry(el, Entry::Run(run.clone()), index);
+}
+
+pub fn remove_run(el: &Element, run: &TextNode) {
+    remove_entry(el, Entry::Run(run.clone()).key());
+}
+
+pub fn clear_runs(el: &Element) {
+    release_entries(el, &[]);
+}
+
+pub fn holds_any(el: &Element, entries: &[Entry]) -> bool {
+    with_state(el, |s| {
+        let keys: HashSet<_> = s.entries.iter().map(Entry::key).collect();
+        entries.iter().any(|e| keys.contains(&e.key()))
+    })
+    .unwrap_or(false)
+}
+
+pub fn release_entries(el: &Element, keep: &[Entry]) {
+    let keys: HashSet<_> = keep.iter().map(Entry::key).collect();
+    let released = with_state(el, |s| {
+        let (kept, released) = std::mem::take(&mut s.entries)
+            .into_iter()
+            .partition::<Vec<_>, _>(|e| keys.contains(&e.key()));
+        s.entries = kept;
+        released
+    })
+    .unwrap_or_default();
+    if released.is_empty() {
+        return;
+    }
+    for entry in &released {
+        release(el, entry);
+    }
+    request_rebuild(el);
+}
+
+pub fn set_entries(el: &Element, entries: Vec<Entry>) {
+    release_entries(el, &entries);
+    let added = with_state(el, |s| {
+        if s.entries.iter().map(Entry::key).eq(entries.iter().map(Entry::key)) {
+            return None;
+        }
+        let known: HashSet<_> = s.entries.iter().map(Entry::key).collect();
+        let added: Vec<Entry> = entries.iter().filter(|e| !known.contains(&e.key())).cloned().collect();
+        s.entries = entries;
+        Some(added)
+    });
+    let Some(added) = added.flatten() else { return };
+    for entry in &added {
+        attach(el, entry);
+    }
+    request_rebuild(el);
+}
+
+/// Boxes of a text and those nested in it are GTK children of the text that draws them.
 fn detach_text(child: &Element) {
     if let Some(s) = child.text_state().as_ref() {
         s.host.set(None);
     }
-    // its boxes live in the top host
-    let boxes: Vec<gtk::Widget> = child
-        .text_state()
-        .as_ref()
-        .map(|s| {
-            s.entries
-                .iter()
-                .filter_map(|e| {
-                    if let Entry::Box(b) = e {
-                        Some(b.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    for b in boxes {
-        if b.parent().is_some() {
-            b.unparent();
-        }
-    }
+    adopt_boxes(child, child);
+    request_rebuild(child);
 }
 
 pub fn set_inline_text(el: &Element, child: &Element, index: i32) {
-    if child == el {
-        return;
+    if child != el {
+        insert_entry(el, Entry::Text(child.clone()), index);
     }
-    if let Some(old) = child.text_state().as_ref().and_then(|s| s.host.upgrade()) {
-        if &old != el {
-            remove_inline_text(&old, child);
-        }
-    }
-    if child.parent().is_some() {
-        if let Some(p) = child.parent().and_then(|p| p.downcast::<Element>().ok()) {
-            p.remove_child(child.upcast_ref());
-        } else {
-            child.unparent();
-        }
-    }
-    with_state(el, |s| {
-        s.entries
-            .retain(|e| !matches!(e, Entry::Text(t) if t == child));
-        let at = clamp(index, s.entries.len());
-        s.entries.insert(at, Entry::Text(child.clone()));
-    });
-    if let Some(s) = child.text_state().as_ref() {
-        s.host.set(Some(el));
-    }
-    adopt_boxes(&top_host(el), child);
-    request_rebuild(el);
 }
 
 pub fn remove_inline_text(el: &Element, child: &Element) {
-    with_state(el, |s| {
-        s.entries
-            .retain(|e| !matches!(e, Entry::Text(t) if t == child))
-    });
-    detach_text(child);
-    request_rebuild(el);
+    remove_entry(el, Entry::Text(child.clone()).key());
 }
 
-/// Boxes of a nested text become GTK children of the text that draws them.
 fn adopt_boxes(host: &Element, text: &Element) {
     let members: Vec<Entry> = text
         .text_state()
         .as_ref()
-        .map(|s| {
-            s.entries
-                .iter()
-                .filter_map(|e| match e {
-                    Entry::Box(b) => Some(Entry::Box(b.clone())),
-                    Entry::Text(t) => Some(Entry::Text(t.clone())),
-                    _ => None,
-                })
-                .collect()
-        })
+        .map(|s| s.entries.clone())
         .unwrap_or_default();
     for m in members {
         match m {
@@ -291,30 +338,13 @@ fn adopt_boxes(host: &Element, text: &Element) {
                 }
             }
             Entry::Text(t) => adopt_boxes(host, &t),
-            _ => {}
+            Entry::Run(_) => {}
         }
     }
 }
 
 pub fn set_inline_box(el: &Element, child: &gtk::Widget, index: i32) {
-    if let Some(p) = child.parent() {
-        if let Ok(pe) = p.clone().downcast::<Element>() {
-            if !pe.kind().is_text() {
-                pe.remove_child(child);
-            }
-        }
-        if child.parent().is_some() {
-            child.unparent();
-        }
-    }
-    with_state(el, |s| {
-        s.entries
-            .retain(|e| !matches!(e, Entry::Box(b) if b == child));
-        let at = clamp(index, s.entries.len());
-        s.entries.insert(at, Entry::Box(child.clone()));
-    });
-    child.set_parent(&top_host(el));
-    request_rebuild(el);
+    insert_entry(el, Entry::Box(child.clone()), index);
 }
 
 pub fn has_inline_box(el: &Element, child: &gtk::Widget) -> bool {
@@ -323,12 +353,7 @@ pub fn has_inline_box(el: &Element, child: &gtk::Widget) -> bool {
 }
 
 pub fn remove_inline_box(el: &Element, child: &gtk::Widget) {
-    with_state(el, |s| {
-        s.entries
-            .retain(|e| !matches!(e, Entry::Box(b) if b == child))
-    });
-    release_box(el, child);
-    request_rebuild(el);
+    remove_entry(el, Entry::Box(child.clone()).key());
 }
 
 fn release_box(el: &Element, child: &gtk::Widget) {
@@ -336,6 +361,11 @@ fn release_box(el: &Element, child: &gtk::Widget) {
     if child.parent().as_ref() == Some(host.upcast_ref()) {
         child.unparent();
     }
+}
+
+pub fn set_font_family(el: &Element, family: &str) {
+    with_state(el, |s| s.font_family = family.to_string());
+    request_rebuild(el);
 }
 
 pub fn set_content(el: &Element, value: &str) {

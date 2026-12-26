@@ -1,7 +1,10 @@
 #pragma once
 #include "Node.g.h"
 #include <cstring>
+#include <memory>
 #include <vector>
+
+namespace mason_content { struct State; }
 
 namespace winrt::NativeScript::Mason::implementation
 {
@@ -109,6 +112,7 @@ namespace winrt::NativeScript::Mason::implementation
         float ArrangeY{ 0.0f };
         // The scroll extent a scroller's content last measured at.
         winrt::Windows::Foundation::Size MeasuredExtent{ -1.0f, -1.0f };
+        std::shared_ptr<mason_content::State> Content;
 
     private:
         // C trampoline registered with mason_node_set_context; recovers `this` from measure_data

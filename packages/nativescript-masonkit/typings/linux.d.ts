@@ -19,6 +19,14 @@ declare module '@nativescript/core/application/window-helper' {
 }
 
 
+declare function mason_gtk_clear_content(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+
+declare function mason_gtk_flush_content(): void;
+
+declare function mason_gtk_insert_content(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, item: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, index: number): void;
+
+declare function mason_gtk_remove_content(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, item: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;
+
 declare function mason_gtk_set_pointer_events(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: number): void;
 
 declare function mason_gtk_pointer_capture(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, pointerId: number, op: number): boolean;

@@ -86,21 +86,4 @@ export class Button extends ButtonBase {
       observer.callback?.call(observer.context, args);
     }
   }
-
-  _windowsInlineKind(child: any) {
-    return child?.[isText_] && child._view && !child._view.IsButton ? 'text' : 'box';
-  }
-
-  // @ts-ignore
-  public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (!(child?.[isMasonView_] ? child._view : child?.nativeViewProtected)) return super._addViewToNativeVisualTree(child, atIndex);
-    this._windowsAddContent(child, atIndex);
-    return true;
-  }
-
-  // @ts-ignore
-  public _removeViewFromNativeVisualTree(child: any): void {
-    this._windowsRemoveContent(child);
-    super._removeViewFromNativeVisualTree(child);
-  }
 }
