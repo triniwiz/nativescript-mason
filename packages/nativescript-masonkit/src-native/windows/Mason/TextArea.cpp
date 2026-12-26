@@ -40,6 +40,8 @@ namespace winrt::NativeScript::Mason::implementation
         // `rows` and `cols` size it, whatever it holds: longer text scrolls.
         nsm::MeasureFunc cb = [this](float kw, float kh, float, float) -> int64_t
         {
+            // An inherited direction changes without a style of its own.
+            if (mason_form::IsRtl(*winrt::get_self<implementation::Node>(m_node)) != m_textApplied.rtl) SyncTextStyle(false);
             const float size = static_cast<float>(m_box.FontSize());
             return mason_leaf::PackMeasure(std::isnan(kw) ? m_cols * size * 0.5f : kw, std::isnan(kh) ? m_rows * size * 1.36f : kh);
         };

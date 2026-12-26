@@ -670,6 +670,40 @@ void mason_runs_plan(bool items, const uint8_t *flows, uintptr_t count, int32_t 
  */
 const char *mason_key_code_name(uint32_t scan, bool extended);
 
+/**
+ * Where the scroll container `node` comes to rest for a scroll, into `out` (x, y). False when it doesn't snap.
+ */
+bool mason_node_snap_scroll(struct CMason *mason, struct CMasonNode *node, float from_x, float from_y, float to_x, float to_y,
+                            float max_x, float max_y, bool directional, const float *port, float *out);
+
+bool mason_node_resnap_scroll(struct CMason *mason, struct CMasonNode *node, float x, float y, float max_x, float max_y,
+                              const float *port, float *out);
+
+/**
+ * `scroll-padding` of a scroll container, or `scroll-margin`: top, right, bottom, left into `out`.
+ */
+void mason_node_scroll_edges(struct CMason *mason, struct CMasonNode *node, bool margin, const float *port, float *out);
+
+void mason_node_inline_margins(struct CMason *mason, struct CMasonNode *node, float basis, float *out);
+
+int32_t mason_node_table_backdrop(struct CMason *mason, struct CMasonNode *node, float *out, uintptr_t capacity);
+
+bool mason_node_sticky_shift(struct CMason *mason, struct CMasonNode *node, struct CMasonNode *scroller, float x, float y,
+                             float offset_x, float offset_y, const float *port, float *out);
+
+/**
+ * Keeps the node's `transform`; lengths are in units of `scale` layout pixels. Returns whether it is a 3D one.
+ */
+bool mason_node_set_transform(struct CMason *mason, struct CMasonNode *node, const char *value, float em, float rem,
+                              float viewport_width, float viewport_height, float scale);
+
+/**
+ * How the node is drawn in its parent when either is in 3D: flags, depth and a row-major 3x3 matrix.
+ */
+bool mason_node_placed_in_3d(struct CMason *mason, struct CMasonNode *node, float *out);
+
+bool mason_node_moves_children(struct CMason *mason, struct CMasonNode *node);
+
 bool mason_runs_blockify(uint8_t *style, uintptr_t len);
 
 bool mason_runs_unblockify(uint8_t *style, uintptr_t len);

@@ -379,6 +379,17 @@ namespace winrt::NativeScript::Mason::implementation
         left = g_layoutSink[8] + g_layoutSink[16];
     }
 
+    void Node::Borders(float& left, float& top, float& right, float& bottom)
+    {
+        g_layoutSink.clear();
+        mason_node_layout_shallow(m_mason, m_node, &LayoutSink);
+        const bool any = g_layoutSink.size() >= 17;
+        top = any ? g_layoutSink[5] : 0.0f;
+        right = any ? g_layoutSink[6] : 0.0f;
+        bottom = any ? g_layoutSink[7] : 0.0f;
+        left = any ? g_layoutSink[8] : 0.0f;
+    }
+
     float Node::LayoutWidth()
     {
         g_layoutSink.clear();

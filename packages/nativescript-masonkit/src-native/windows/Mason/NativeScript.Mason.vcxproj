@@ -142,6 +142,8 @@
     <ClInclude Include="FixedLayer.h" />
     <ClInclude Include="FixedSlot.h" />
     <ClInclude Include="Positioning.h" />
+    <ClInclude Include="Space.h" />
+    <ClInclude Include="Geometry.h" />
     <ClInclude Include="Outline.h" />
     <ClInclude Include="RoundedMask.h" />
     <ClInclude Include="CssMask.h" />

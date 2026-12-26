@@ -500,7 +500,7 @@ namespace mason_aria
 
     bool IsHidden(mux::UIElement const& element) { return Attribute(element, L"aria-hidden") == L"true"; }
 
-    bool IsDisabled(mux::UIElement const& element) { return Attribute(element, L"aria-disabled") == L"true"; }
+    bool IsDisabled(mux::UIElement const& element) { return Attribute(element, L"aria-disabled") == L"true" || mason_focus::IsDisabled(element); }
 
     bool IsExposed(mux::UIElement const& element)
     {

@@ -262,6 +262,10 @@ namespace
             origin = content ? ElementAtHost(content, point) : nullptr;
             if (!origin) return;
         }
+        for (auto at = origin; at; at = ParentOf(at))
+        {
+            if (mason_focus::IsDisabled(at)) return;
+        }
         auto event = Fire(origin, L"click", true, {});
         if (event->propagationStopped) e.Handled(true);
     }

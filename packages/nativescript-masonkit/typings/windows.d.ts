@@ -198,6 +198,8 @@ declare namespace NativeScript.Mason {
     SetPointerEvents(element: any, value: number): void;
     // INT32_MIN for an element without a tabindex.
     SetTabIndex(element: any, value: number): void;
+    // `disabled` on a control: it takes no focus, keys or clicks.
+    SetDisabled(element: any, disabled: boolean): void;
     // `role` or an `aria-*` attribute; an empty value clears it.
     SetAria(element: any, name: string, value: string): void;
     // CSS `cursor`; empty for an element that takes its parent's.
@@ -227,6 +229,8 @@ declare namespace NativeScript.Mason {
     ClientWidth(element: any): number;
     ClientHeight(element: any): number;
     ScrollTo(element: any, left: number, top: number, smooth: boolean): void;
+    // By an amount; NaN keeps an axis.
+    ScrollRelative(element: any, left: number, top: number, smooth: boolean): void;
     // block/inlineMode: 0 start, 1 center, 2 end, 3 nearest.
     ScrollIntoView(element: any, block: number, inlineMode: number, smooth: boolean): void;
     HostRoot(element: any): any;

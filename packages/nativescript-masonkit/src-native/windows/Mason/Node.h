@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace mason_content { struct State; }
+namespace mason_space { struct State; }
 
 namespace winrt::NativeScript::Mason::implementation
 {
@@ -115,6 +116,7 @@ namespace winrt::NativeScript::Mason::implementation
         void ChildBoxes(std::vector<std::array<float, 4>>& out);
         // Border plus padding on each side of this node's content box.
         void ContentInsets(float& left, float& top, float& right, float& bottom);
+        void Borders(float& left, float& top, float& right, float& bottom);
         // An inline-level box's baseline from its bottom edge, set by the engine with its line.
         float InlineBaseline() const noexcept
         {
@@ -133,6 +135,7 @@ namespace winrt::NativeScript::Mason::implementation
         // The scroll extent a scroller's content last measured at.
         winrt::Windows::Foundation::Size MeasuredExtent{ -1.0f, -1.0f };
         std::shared_ptr<mason_content::State> Content;
+        std::shared_ptr<mason_space::State> Space;
 
     private:
         // C trampoline registered with mason_node_set_context; recovers `this` from measure_data

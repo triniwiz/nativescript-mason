@@ -8,7 +8,7 @@ namespace NativeScript.Mason
     // Mason leaf node measured from the control. Setting Type rebuilds the hosted control.
     //   0 Text  1 Button  2 Checkbox  3 Email  4 Password  5 Date  6 Radio  7 Number
     //   8 Range 9 Tel  10 Url  11 Color  12 File  13 Submit  14 Search  15 Time
-    //   16 DatetimeLocal  17 Month  18 Week  19 Reset  20 Hidden
+    //   16 DatetimeLocal  17 Month  18 Week  19 Reset  20 Hidden  21 Select
     [default_interface]
     runtimeclass Input : XAML_NAMESPACE.Controls.Panel, NativeScript.Mason.IMasonElement
     {
@@ -24,6 +24,17 @@ namespace NativeScript.Mason
         String Placeholder;
         Boolean Multiple;
         String Accept;
+        Boolean ReadOnly;
+        // -1 for no limit.
+        Int32 MaxLength;
+        // `min`, `max` and `step` as written.
+        void SetBounds(String min, String max, String step);
+        // The lines of a <select>, split by U+001E: flags (g title, i in a group, d disabled), U+001F, label.
+        String Options;
+        // Counts a <select>'s options, titles left out; -1 for none.
+        Int32 SelectedIndex;
+        // What a click on the control does: toggles it, or opens its picker or menu.
+        void ActivateControl();
         void SetFontFamily(String families);
         void SetPlaceholderColor(UInt32 argb);
         void ClearPlaceholderColor();

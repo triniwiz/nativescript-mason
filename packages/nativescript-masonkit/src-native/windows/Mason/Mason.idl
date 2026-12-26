@@ -65,12 +65,19 @@ namespace NativeScript.Mason
         Int64 AddEventListener(XAML_NAMESPACE.UIElement element, String type, EventListener listener);
         void RemoveEventListener(XAML_NAMESPACE.UIElement element, String type, Int64 id);
 
+        // Rectangles in the window, `x y width height` of each.
+        String ClientRects(XAML_NAMESPACE.UIElement element);
+        // Left, top, width, height, borders and paddings; from the outermost element without an ancestor.
+        String OffsetBox(XAML_NAMESPACE.UIElement element, XAML_NAMESPACE.UIElement ancestor);
+
         Object ElementFromPoint(XAML_NAMESPACE.UIElement element, Single x, Single y);
 
         // CSS pointer-events: 0 auto, 1 none (the element itself takes no input, its children still can).
         void SetPointerEvents(XAML_NAMESPACE.UIElement element, Int32 value);
         // tabindex; INT32_MIN for an element without one.
         void SetTabIndex(XAML_NAMESPACE.UIElement element, Int32 value);
+        // `disabled` on a control: it takes no focus, keys or clicks.
+        void SetDisabled(XAML_NAMESPACE.UIElement element, Boolean disabled);
         Boolean Focus(XAML_NAMESPACE.UIElement element);
         void Blur(XAML_NAMESPACE.UIElement element);
         Boolean IsFocusVisible(XAML_NAMESPACE.UIElement element);
@@ -106,6 +113,7 @@ namespace NativeScript.Mason
         // NaN keeps an axis.
         void ScrollTo(XAML_NAMESPACE.UIElement element, Double left, Double top, Boolean smooth);
         // block/inlineMode: 0 start, 1 center, 2 end, 3 nearest.
+        void ScrollRelative(XAML_NAMESPACE.UIElement element, Double left, Double top, Boolean smooth);
         void ScrollIntoView(XAML_NAMESPACE.UIElement element, Int32 block, Int32 inlineMode, Boolean smooth);
     }
 }
