@@ -5939,12 +5939,7 @@ class Style internal constructor(@Transient internal var node: Node) {
       val width = if (widthOverride > 0f) widthOverride else node.computedWidth
       val height = if (heightOverride > 0f) heightOverride else node.computedHeight
 
-      val paddingLeft = node.computedPaddingLeft
-      val paddingTop = node.computedPaddingTop
-      val paddingRight = node.computedPaddingRight
-      val paddingBottom = node.computedPaddingBottom
-
-      // Clip per the CSS overflow spec:
+      // Clip to the padding box, per the CSS overflow spec:
       // Hidden(1), Scroll(2), Clip(3) → always clip
       // Auto(4) → clip only when content overflows
       // Visible(0) → never clip
@@ -5971,10 +5966,10 @@ class Style internal constructor(@Transient internal var node: Node) {
       val scrollOX = scroll?.scrollX?.toFloat() ?: 0f
       val scrollOY = scroll?.scrollY?.toFloat() ?: 0f
 
-      val clipLeft = (if (clipX) paddingLeft else 0f) + scrollOX
-      val clipTop = (if (clipY) paddingTop else 0f) + scrollOY
-      val clipRight = (if (clipX) width - paddingRight else width) + scrollOX
-      val clipBottom = (if (clipY) height - paddingBottom else height) + scrollOY
+      val clipLeft = (if (clipX) node.computedBorderLeft else 0f) + scrollOX
+      val clipTop = (if (clipY) node.computedBorderTop else 0f) + scrollOY
+      val clipRight = (if (clipX) width - node.computedBorderRight else width) + scrollOX
+      val clipBottom = (if (clipY) height - node.computedBorderBottom else height) + scrollOY
 
       // Defensive guard: if computed clip rect is inverted or degenerate, skip clipping
       if (clipRight > clipLeft && clipBottom > clipTop) {
