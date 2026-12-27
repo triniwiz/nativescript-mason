@@ -1685,16 +1685,17 @@ public class TextEngine: NSObject {
     guard !canWrap, verticalWritingMode == 0, text.length > 0, let bounds = node.view?.bounds,
       style.overflowX == .Visible, overflowToken == nil
     else { return 0 }
-    let padding = textFramePadding()
-    let room = bounds.width - (padding.map { $0.left + $0.right } ?? 0)
+    let insets = textFrameInsets()
+    let room = bounds.width - (insets.map { $0.left + $0.right } ?? 0)
     let spill = maxContent(text, indent: textIndent(basis: room)) - room
     return spill > 0.5 ? min(ceil(spill), 2048) : 0
   }
 
   internal func drawSingleLine(text: NSAttributedString, in context: CGContext, bounds: CGRect) {
     var drawBounds = bounds
-    if let padding = textFramePadding() {
-      drawBounds = drawBounds.inset(by: padding)
+    let insets = textFrameInsets()
+    if let insets {
+      drawBounds = drawBounds.inset(by: insets)
       context.saveGState()
       context.clip(to: withInk(bounds))
     }
@@ -1812,7 +1813,7 @@ public class TextEngine: NSObject {
       bounds: bounds
     )
 
-    if !node.computedLayout.padding.isEmpty() {
+    if insets != nil {
       context.restoreGState()
     }
   }
@@ -2099,11 +2100,11 @@ public class TextEngine: NSObject {
   /// The first or last line's baseline from the top of a content box `size` big in pixels, where it is drawn.
   private func baselineFromTop(of size: CGSize, first: Bool) -> CGFloat {
     let scale = CGFloat(NSCMason.scale)
-    let padding = textFramePadding() ?? .zero
-    let height = size.height / scale + padding.top + padding.bottom
-    let width = size.width / scale + padding.left + padding.right
+    let insets = textFrameInsets() ?? .zero
+    let height = size.height / scale + insets.top + insets.bottom
+    let width = size.width / scale + insets.left + insets.right
     guard let fromBottom = baselineFromBottom(width: width, height: height, first: first) else { return .nan }
-    return (height - fromBottom - padding.top) * scale
+    return (height - fromBottom - insets.top) * scale
   }
 
   /// How far the glyphs are lifted above the line's baseline to centre them in the line box.
@@ -2115,7 +2116,7 @@ public class TextEngine: NSObject {
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
     if drawsSingleLine(text) {
       var drawBounds = bounds
-      if let padding = textFramePadding() { drawBounds = drawBounds.inset(by: padding) }
+      if let insets = textFrameInsets() { drawBounds = drawBounds.inset(by: insets) }
       var ascent: CGFloat = 0
       var descent: CGFloat = 0
       let line = CTLineCreateWithAttributedString(text)
@@ -2132,8 +2133,8 @@ public class TextEngine: NSObject {
     var drawBounds = bounds
 
     guard drawBounds.width > 0 else { return nil }
-    if let padding = textFramePadding() {
-      drawBounds = drawBounds.inset(by: padding)
+    if let insets = textFrameInsets() {
+      drawBounds = drawBounds.inset(by: insets)
       guard drawBounds.width > 0, drawBounds.height > 0 else { return nil }
     }
 
@@ -2623,16 +2624,19 @@ public class TextEngine: NSObject {
     return mode == 1 || mode == 2 ? mode : 0
   }
 
-  /// Padding in the text's own frame. Vertical text is drawn turned clockwise, so its
-  /// line-start side is the physical top and its first-line side the physical right.
-  private func textFramePadding() -> UIEdgeInsets? {
-    let computedPadding = node.computedLayout.padding
-    if computedPadding.isEmpty() { return nil }
+  /// Border and padding in the text's own frame, nil when there are none. Vertical text is drawn
+  /// turned clockwise, so its line-start side is the physical top and its first-line side the
+  /// physical right.
+  private func textFrameInsets() -> UIEdgeInsets? {
+    let layout = node.computedLayout
+    let border = layout.border
+    let padding = layout.padding
+    if border.isEmpty() && padding.isEmpty() { return nil }
     let scale = NSCMason.scale
-    let top = CGFloat(computedPadding.top / scale)
-    let left = CGFloat(computedPadding.left / scale)
-    let bottom = CGFloat(computedPadding.bottom / scale)
-    let right = CGFloat(computedPadding.right / scale)
+    let top = CGFloat((border.top + padding.top) / scale)
+    let left = CGFloat((border.left + padding.left) / scale)
+    let bottom = CGFloat((border.bottom + padding.bottom) / scale)
+    let right = CGFloat((border.right + padding.right) / scale)
     if verticalWritingMode != 0 {
       return UIEdgeInsets(top: right, left: top, bottom: left, right: bottom)
     }

@@ -1118,6 +1118,8 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
 
       (node.view as? View)?.let { view ->
         if (view == this) {
+          node.overflowWidth = nv.contentWidth.toInt()
+          node.overflowHeight = nv.contentHeight.toInt()
           // Root node: set padding so scroll-range clamping in
           // TwoDScrollView.scrollTo uses the correct content-box size.
           val rootPadLeft = nv.paddingLeft.toInt()

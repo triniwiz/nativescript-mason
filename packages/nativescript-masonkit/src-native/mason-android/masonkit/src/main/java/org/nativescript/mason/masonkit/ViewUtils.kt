@@ -137,7 +137,7 @@ class ViewUtils {
       if (!anyChildHasOutsetShadow(parent)) return
       // If the parent is an Element with a Style, apply the parent's
       // overflow clip to the canvas while drawing outset shadows so
-      // shadows do not escape the parent's content-box when overflow
+      // shadows do not escape the parent's padding box when overflow
       // should be clipped (e.g. scroll roots or overflow:hidden).
       val parentStyle = (parent as? Element)?.style
       if (parentStyle != null) {
