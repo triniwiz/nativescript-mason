@@ -18,10 +18,11 @@ fn parse_repeat_inner<'i, 't, S: CheapCloneStr>(
 ) -> Result<GridTemplateRepetition<S>, ParseError<'i, ()>> {
     // Parse repetition count (number, string, or ident for auto-fit/auto-fill)
     let count = if let Ok(num) = parser.try_parse(|p| p.expect_integer()) {
-        match u16::try_from(num) {
-            Ok(n) if n > 0 => RepetitionCount::Count(n),
-            _ => return Err(parser.new_custom_error(())),
+        if num <= 0 {
+            return Err(parser.new_custom_error(()));
         }
+        // Valid however large; layout has its own limit on tracks.
+        RepetitionCount::Count(num.min(u16::MAX as i32) as u16)
     } else if let Ok(ident) = parser.try_parse(|p| p.expect_ident_cloned()) {
         match ident.as_ref() {
             "auto-fit" => RepetitionCount::AutoFit,
@@ -799,18 +800,20 @@ mod tests {
     }
 
     #[test]
-    fn repeat_count_rejects_non_positive_and_overflow() {
+    fn repeat_count_rejects_non_positive_and_clamps_large() {
         for bad in [
             "repeat(-1, 100px)",
             "repeat(0, 100px)",
-            "repeat(65536, 100px)",
             "repeat(\"0\", 100px)",
         ] {
             assert!(parse_grid_template::<Atom>(bad, 1.0).is_err(), "{bad}");
         }
         let ok = parse_grid_template::<Atom>("repeat(3, 100px)", 1.0).unwrap();
         assert_eq!(ok.0.len(), 1);
-        let max = parse_grid_template::<Atom>("repeat(65535, 100px)", 1.0).unwrap();
-        assert_eq!(max.0.len(), 1);
+        for large in ["repeat(65535, 100px)", "repeat(65536, 100px)", "repeat(99999999999, 100px)"] {
+            let (tracks, _) = parse_grid_template::<Atom>(large, 1.0).unwrap();
+            let [GridTemplateComponent::Repeat(repeat)] = &tracks[..] else { panic!("{large}") };
+            assert_eq!(repeat.count, RepetitionCount::Count(u16::MAX), "{large}");
+        }
     }
 }
