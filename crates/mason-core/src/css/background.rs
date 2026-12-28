@@ -1051,7 +1051,9 @@ fn classify(token: &Token) -> Part {
         Token::UnquotedUrl(_) => Part::Image,
         Token::Function(name) => {
             let n = name.as_ref();
-            if n.eq_ignore_ascii_case("url") || n.len() > 9 && n[n.len() - 9..].eq_ignore_ascii_case("-gradient") {
+            if n.eq_ignore_ascii_case("url")
+                || (n.len() > 9 && n.as_bytes()[n.len() - 9..].eq_ignore_ascii_case(b"-gradient"))
+            {
                 Part::Image
             } else {
                 Part::Color
@@ -1567,5 +1569,11 @@ mod tests {
         set(&mut bg, BgProperty::Position, "top");
         set(&mut bg, BgProperty::Shorthand, "url(a.png)");
         assert_eq!(bg.layer(0).position, Position { x: PosAxis::CENTER, y: PosAxis::START });
+    }
+
+    #[test]
+    fn non_ascii_function_name_does_not_panic() {
+        let mut bg = BackgroundStyle::default();
+        assert!(bg.set(BgProperty::Shorthand, "aaaaééééé(red)").is_err());
     }
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setScreenScale } from '../../tools/testing/mason-test-kit/ns-layout';
 import { IntersectionObserver } from './intersection-observer';
 import { ResizeObserver } from './resize-observer';
 import { isMasonView_, native_ } from './symbols';
@@ -65,6 +66,34 @@ describe('ResizeObserver', () => {
 
   it('rejects a box it does not know', () => {
     expect(() => new ResizeObserver(vi.fn()).observe(element(), { box: 'margin-box' as never })).toThrow(TypeError);
+    expect(() => new ResizeObserver(null as never)).toThrow(TypeError);
+  });
+
+  it('swaps inline and block sizes in vertical-rl', () => {
+    const seen = vi.fn();
+    const target = element([0, 0, 142, 82], undefined, sides);
+    target._styleHelper = { writingMode: 'vertical-rl' };
+    const observer = new ResizeObserver(seen);
+    observer.observe(target);
+    vi.runAllTimers();
+    const [entry] = seen.mock.calls[0][0];
+    expect(entry.contentBoxSize).toEqual([{ inlineSize: 60, blockSize: 100 }]);
+    expect(entry.borderBoxSize).toEqual([{ inlineSize: 82, blockSize: 142 }]);
+    observer.disconnect();
+  });
+
+  it('scales device-pixel-content-box across screen scales', () => {
+    for (const scale of [1, 2, 3]) {
+      setScreenScale(scale);
+      const seen = vi.fn();
+      const target = element([0, 0, 142, 82], undefined, sides);
+      const observer = new ResizeObserver(seen);
+      observer.observe(target, { box: 'device-pixel-content-box' });
+      vi.runAllTimers();
+      const [entry] = seen.mock.calls[0][0];
+      expect(entry.devicePixelContentBoxSize).toEqual([{ inlineSize: Math.round(100 * scale), blockSize: Math.round(60 * scale) }]);
+      observer.disconnect();
+    }
   });
 });
 
@@ -155,7 +184,25 @@ describe('IntersectionObserver', () => {
   it('reads its options as the web does', () => {
     const observer = new IntersectionObserver(vi.fn(), { rootMargin: '1px 2%', threshold: [1, 0] });
     expect([observer.rootMargin, observer.thresholds]).toEqual(['1px 2% 1px 2%', [0, 1]]);
+    expect(new IntersectionObserver(vi.fn(), { rootMargin: '5px' }).rootMargin).toBe('5px 5px 5px 5px');
+    expect(new IntersectionObserver(vi.fn(), { rootMargin: '1px 2px 3px' }).rootMargin).toBe('1px 2px 3px 2px');
+    expect(new IntersectionObserver(vi.fn(), { rootMargin: '1px 2px 3px 4px' }).rootMargin).toBe('1px 2px 3px 4px');
     expect(() => new IntersectionObserver(vi.fn(), { rootMargin: '1em' })).toThrow(SyntaxError);
     expect(() => new IntersectionObserver(vi.fn(), { threshold: 2 })).toThrow(RangeError);
+    expect(() => new IntersectionObserver(vi.fn(), { threshold: -0.1 })).toThrow(RangeError);
+    expect(() => new IntersectionObserver(vi.fn(), { threshold: Number.NaN })).toThrow(RangeError);
+    expect(() => new IntersectionObserver(null as never)).toThrow(TypeError);
+  });
+
+  it('returns an empty queue before flush and clears listeners on disconnect()', () => {
+    const seen = vi.fn();
+    const { root, item } = scroller([0, 0, 100, 40]);
+    const observer = new IntersectionObserver(seen, { root });
+    observer.observe(item);
+    expect(observer.takeRecords()).toEqual([]);
+    vi.runAllTimers();
+    expect(seen).toHaveBeenCalledTimes(1);
+    observer.disconnect();
+    expect([root.heard, item.heard]).toEqual([{}, {}]);
   });
 });

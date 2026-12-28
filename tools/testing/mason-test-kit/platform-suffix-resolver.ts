@@ -1,8 +1,14 @@
 import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
 const SUFFIXED = (base: string, platform: string) => [`${base}.${platform}.js`, `${base}/index.${platform}.js`, `${base}.${platform}.ts`, `${base}/index.${platform}.ts`, `${base}.js`, `${base}/index.js`];
+
+export function isWithinDir(file: string, dir: string): boolean {
+  if (!file || file.startsWith('\0')) return false;
+  const rel = relative(resolve(dir), resolve(file));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
 
 /**
  * `@nativescript/core` ships platform-suffixed modules (`utils/index.ios.js`,
@@ -49,7 +55,7 @@ export function platformSuffixResolver(platform: 'ios' | 'android' = 'ios'): Plu
         // masonkit's own `./utils` is platform-split and pulls in the whole NS UI
         // layer. Scope this to masonkit: core has several `./utils` modules of
         // its own (globals/polyfills/utils, for one) that must resolve normally.
-        if (utilsStub && masonRoot && importer.startsWith(masonRoot) && base === resolve(masonRoot, 'utils')) {
+        if (utilsStub && masonRoot && isWithinDir(importer, masonRoot) && base === resolve(masonRoot, 'utils')) {
           return utilsStub;
         }
         for (const [pattern, stub] of stubs) {

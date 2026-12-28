@@ -26,4 +26,14 @@ describe('mixing 3D transforms', () => {
       actual.forEach((value, i) => expect(Math.abs(value - expected[i]), `${mix(t)} at ${i}`).toBeLessThan(i > 11 ? 0.05 : 0.0005));
     }
   });
+
+  it('treats a zero rotation axis as identity and preserves t=0 and t=1 endpoints', () => {
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    expect(matrix3dOf(callsOf('rotate3d(0, 0, 0, 45deg)'))).toEqual(identity);
+    const mix = mixFunctions('none', 'rotateY(90deg)', true);
+    expect(matrix3dOf(callsOf(mix(0)))).toEqual(identity);
+    const end = matrix3dOf(callsOf(mix(1)));
+    const expectedEnd = matrix3dOf(callsOf('rotateY(90deg)'));
+    end.forEach((value, i) => expect(Math.abs(value - expectedEnd[i])).toBeLessThan(0.0005));
+  });
 });
