@@ -213,7 +213,7 @@ pub fn join(declarations: &[(String, String)]) -> String {
 
 /// One declaration, for the StyleWrite properties served here; false when invalid or unknown.
 pub(super) fn apply_property(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> bool {
-    matches!(apply_one(name, css, basis, current_argb, buf), Some(bits) if bits != 0)
+    matches!(apply_one(name, css, basis, current_argb, None, buf), Some(bits) if bits != 0)
 }
 
 pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Applied {
@@ -226,8 +226,15 @@ pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [
             current = argb;
         }
     }
+    // The block's own absolute font size, which a percentage line-height is of.
+    let own_size = declarations
+        .iter()
+        .rev()
+        .filter(|(name, _)| name == "font-size")
+        .find_map(|(_, value)| font_size(value, basis))
+        .and_then(|(size, percent)| (!percent).then_some(size));
     for (name, value) in declarations {
-        match apply_one(&name, &value, basis, current, buf) {
+        match apply_one(&name, &value, basis, current, own_size, buf) {
             Some(bits) => {
                 if let Some((order, len, mask)) = physical_slots(&name) {
                     stamp_physical(buf, order, len, mask);
@@ -493,7 +500,14 @@ fn put_lpa(buf: &mut [u8], (ty, v, length): EncodedCalc, keys: (K, K, K)) {
 
 /// Writes one declaration; `None` when the property isn't stored in the buffer. A known
 /// property with an invalid value is ignored, as in CSS (no state).
-fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Option<u128> {
+fn apply_one(
+    name: &str,
+    css: &str,
+    basis: &BoxBasis,
+    current_argb: u32,
+    own_size: Option<f32>,
+    buf: &mut [u8],
+) -> Option<u128> {
     if let Some((prop, state)) = style_write_of(name) {
         return Some(if style_write::apply(prop, css, basis, current_argb, buf) { state.bits() } else { 0 });
     }
@@ -769,8 +783,13 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
                 put_u8(buf, K::LINE_HEIGHT_STATE, 1);
             } else {
                 let len = or_ignore!(parse_with(v, |i| css_px(i, basis)));
-                // A percentage is of the font size, the same as a number.
-                let (value, ty) = if len.unit == LenUnit::Percent { (len.value, 0) } else { (len.value, 1) };
+                // Descendants inherit a percentage as a length. Without an absolute font size in the
+                // block that length isn't known yet, and it is stored as a number is.
+                let (value, ty) = match (len.unit, own_size) {
+                    (LenUnit::Percent, Some(size)) => (len.value * size, 1),
+                    (LenUnit::Percent, None) => (len.value, 0),
+                    _ => (len.value, 1),
+                };
                 put_f32(buf, K::LINE_HEIGHT, value.max(0.0));
                 put_u8(buf, K::LINE_HEIGHT_TYPE, ty);
                 put_u8(buf, K::LINE_HEIGHT_STATE, 1);
@@ -999,7 +1018,11 @@ fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, EncodedCalc)> {
         return None;
     }
     let mut numbers: Vec<f32> = parts.iter().map_while(|p| number(p)).collect();
-    let basis_parts = if !numbers.is_empty() {
+    let basis_parts = if numbers.len() == 3 && numbers[2] == 0.0 {
+        // After two factors, a unitless 0 is the basis.
+        numbers.pop();
+        &["0px"][..]
+    } else if !numbers.is_empty() {
         &parts[numbers.len()..]
     } else {
         numbers = parts.iter().rev().map_while(|p| number(p)).collect();
@@ -1123,6 +1146,17 @@ mod tests {
             (f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize], buf[K::LINE_HEIGHT_STATE as usize]),
             (1.2, 0, 1)
         );
+
+        let mut read = |css: &str| {
+            apply_block(css, &BASIS, 0, &mut buf);
+            (f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize])
+        };
+        assert_eq!(read("font-size: 20px; line-height: 150%"), (30.0, 1));
+        assert_eq!(read("line-height: 150%; font-size: 10px; font-size: 2rem"), (48.0, 1));
+        assert_eq!(read("line-height: 150%; font-size: 10px; font-size: bad"), (15.0, 1));
+        assert_eq!(read("font-size: 20px; line-height: 1.5"), (1.5, 0));
+        assert_eq!(read("font-size: 2em; line-height: 150%"), (1.5, 0));
+        assert_eq!(read("font-size: 10px; font-size: 80%; line-height: 150%"), (1.5, 0));
     }
 
     #[test]
@@ -1157,10 +1191,18 @@ mod tests {
         assert_eq!(read(&buf), (1.0, 1.0, CALC_TYPE, 0.5, -8.0));
         apply_block("flex: calc(50% - 4px) 2 0", &BASIS, 0, &mut buf);
         assert_eq!(read(&buf), (2.0, 0.0, CALC_TYPE, 0.5, -8.0));
+        for (css, grow, shrink) in [("flex: 3 2 0", 3.0, 2.0), ("flex: 0 0 0", 0.0, 0.0)] {
+            let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+            apply_block(css, &BASIS, 0, &mut buf);
+            assert_eq!(read(&buf), (grow, shrink, 1, 0.0, 0.0), "{css}");
+        }
 
         let before = buf.clone();
         for bad in [
             "flex: 1 100px 2",
+            "flex: 1 2 3",
+            "flex: 0 1 1",
+            "flex: 1 1 0 0",
             "flex: 1 2 3 4",
             "flex: 100px -1",
             "flex: 100px 1 -2",
