@@ -2420,6 +2420,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this.requestLayout();
   }
 
+  [zIndexProperty.getDefault]() {
+    return undefined;
+  }
+
   [zIndexProperty.setNative](value: number) {
     // @ts-ignore
     const style = this._styleHelper;

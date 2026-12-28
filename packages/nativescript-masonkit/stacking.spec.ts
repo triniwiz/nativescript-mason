@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { unsetValue } from '@nativescript/core/ui/core/properties';
+import { zIndexProperty } from '@nativescript/core/ui/styling/style-properties';
 import { coreHost, masonHost } from '../../tools/testing/mason-test-kit/style-hosts';
+import { styleUnderTest } from '../../tools/testing/mason-test-kit/style-under-test';
+import { ViewBase } from './common';
+import { style_ } from './symbols';
 import './properties';
 
 describe('z-index', () => {
@@ -28,6 +33,25 @@ describe('z-index', () => {
     expect((style as any).zIndex).toBe(4);
     (style as any)['z-index'] = 'auto';
     expect((style as any).zIndex).toBe(0);
+  });
+
+  it('clears the stacking flag when z-index is unset on a Mason view', () => {
+    (WeakRef.prototype as any).get ??= WeakRef.prototype.deref;
+    const under = styleUnderTest();
+    class Box extends ViewBase {
+      get _styleHelper() {
+        return this[style_];
+      }
+    }
+    const view = new Box() as any;
+    view[style_] = under.style;
+    view._suspendNativeUpdatesCount = 0;
+
+    expect(view[zIndexProperty.getDefault]()).toBeUndefined();
+    view.style['css:z-index'] = '5';
+    expect([under.style.hasZIndex, under.style.zIndex]).toEqual([true, 5]);
+    view.style['css:z-index'] = unsetValue;
+    expect([under.style.hasZIndex, under.style.zIndex]).toEqual([false, 0]);
   });
 });
 
