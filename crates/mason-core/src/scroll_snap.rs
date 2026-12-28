@@ -107,10 +107,10 @@ impl Container {
         let border = layout.border;
         let size = port.map_or(
             [
-                layout.size.width - border.left - border.right,
-                layout.size.height - border.top - border.bottom,
+                (layout.size.width - border.left - border.right).max(0.0),
+                (layout.size.height - border.top - border.bottom).max(0.0),
             ],
-            |(w, h)| [w, h],
+            |(w, h)| [w.max(0.0), h.max(0.0)],
         );
         let [t, r, b, l] = padding(data, size[0], size[1]);
         let axes = match kind & !SCROLL_SNAP_MANDATORY {
@@ -274,8 +274,8 @@ impl Mason {
                 }
             };
             let ids = [
-                of(x, scroll.to.0 != scroll.from.0, kept[0]),
-                of(y, scroll.to.1 != scroll.from.1, kept[1]),
+                of(x, (scroll.to.0 - scroll.from.0).abs() > EPSILON, kept[0]),
+                of(y, (scroll.to.1 - scroll.from.1).abs() > EPSILON, kept[1]),
             ];
             tree.snapped.insert(id, ids);
         } else {
@@ -336,7 +336,7 @@ impl Mason {
             layout.size.width - border.left - border.right,
             layout.size.height - border.top - border.bottom,
         ));
-        padding(node.style().data(), w, h)
+        padding(node.style().data(), w.max(0.0), h.max(0.0))
     }
 
     /// `scroll-margin`: top, right, bottom, left.

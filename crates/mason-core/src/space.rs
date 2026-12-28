@@ -173,12 +173,23 @@ impl TreeInner {
         let Some(t) = self.transforms.get(id) else {
             return IDENTITY;
         };
-        let scale = t.scale as f64;
-        let size = (w as f32 / t.scale, h as f32 / t.scale);
+        let effective_scale = if (w as f32 / t.scale).is_finite()
+            && (h as f32 / t.scale).is_finite()
+            && (1.0 / t.scale).is_finite()
+        {
+            t.scale
+        } else {
+            1.0
+        };
+        let scale = effective_scale as f64;
+        let size = (w as f32 / effective_scale, h as f32 / effective_scale);
         let mut m = list_matrix(&t.fns, &t.basis, size).map(f64::from);
         for i in 0..3 {
             m[12 + i] *= scale;
             m[i * 4 + 3] /= scale;
+        }
+        if !m.iter().all(|v| v.is_finite()) {
+            return IDENTITY;
         }
         let data = self.nodes[id].style().data();
         let f = |key: StyleKeys| {
@@ -290,6 +301,11 @@ impl Mason {
             tree.transforms.remove(id);
             return false;
         }
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
         let is_3d = has_3d(&fns);
         tree.transforms.insert(
             id,
@@ -327,7 +343,13 @@ impl Mason {
         let flat = facing(&seen, frame.size).abs() < 1e-9;
         let depth = in_3d.then(|| {
             let z = m[2] * w / 2. + m[6] * h / 2. + m[14];
-            (z / w_at(&seen, w / 2., h / 2.)) as f32
+            let at = w_at(&seen, w / 2., h / 2.);
+            if at == 0. {
+                0.0
+            } else {
+                let d = (z / at) as f32;
+                if d.is_finite() { d } else { 0.0 }
+            }
         });
         let parent = frame.parent.filter(|_| in_3d);
         let outer = parent.map(|parent| plane(&tree.in_space(parent, &tree.frame(parent))));
@@ -341,12 +363,72 @@ impl Mason {
             own[3 + col] -= frame.location.1 * own[6 + col];
         }
         let size = w_at(&own, w / 2., h / 2.).abs();
-        let size = if size > 0. { size } else { 1. };
+        let size = if size.is_finite() && size > 0. { size } else { 1. };
+        let matrix = own.map(|v| (v / size) as f32);
+        let matrix = if matrix.iter().all(|v| v.is_finite()) {
+            matrix
+        } else {
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        };
         Some(Placed {
-            matrix: own.map(|v| (v / size) as f32),
+            matrix,
             is_3d,
             hidden: !tree.keeps_3d(id) && (behind || back || (is_3d && flat && w * h > 0.)),
             depth,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::css::box_values::BoxBasis;
+    use crate::css::declarations::apply_block;
+
+    const LENGTHS: LengthBasis = LengthBasis {
+        em: 16.0,
+        rem: 16.0,
+        viewport: (0.0, 0.0),
+    };
+
+    #[test]
+    fn non_positive_or_non_finite_scale_and_camera_plane_depth_stay_finite() {
+        let basis = BoxBasis {
+            lengths: LENGTHS,
+            scale: 1.0,
+        };
+        for bad_scale in [0.0, -2.0, f32::NAN, f32::INFINITY, 1e-38, 1e-45, f32::MAX] {
+            let mut mason = Mason::new();
+            let root = mason.create_node();
+            let child = mason.create_node();
+            mason.with_style_mut(root.id(), |s| {
+                apply_block("width:200px;height:200px;perspective:200px;transform-style:preserve-3d", &basis, 0, s.data_mut());
+            });
+            mason.with_style_mut(child.id(), |s| {
+                apply_block("width:100px;height:100px", &basis, 0, s.data_mut());
+            });
+            mason.append(root.id(), child.id());
+            mason.compute(root.id());
+            assert!(mason.set_transform(child.id(), "translateX(50%) translateZ(50px)", LENGTHS, bad_scale));
+            let placed = mason.placed_in_3d(child.id()).unwrap();
+            assert!(placed.matrix.iter().all(|v| v.is_finite()), "scale={bad_scale}");
+            assert!(placed.depth.unwrap().is_finite(), "scale={bad_scale}");
+        }
+
+        let mut mason = Mason::new();
+        let root = mason.create_node();
+        let child = mason.create_node();
+        mason.with_style_mut(root.id(), |s| {
+            apply_block("width:200px;height:200px;perspective:200px;transform-style:preserve-3d", &basis, 0, s.data_mut());
+        });
+        mason.with_style_mut(child.id(), |s| {
+            apply_block("width:100px;height:100px", &basis, 0, s.data_mut());
+        });
+        mason.append(root.id(), child.id());
+        mason.compute(root.id());
+        assert!(mason.set_transform(child.id(), "translateZ(200px)", LENGTHS, 1.0));
+        let placed = mason.placed_in_3d(child.id()).unwrap();
+        assert_eq!(placed.depth, Some(0.0));
+        assert!(placed.matrix.iter().all(|v| v.is_finite()));
     }
 }
