@@ -131,6 +131,7 @@ void mason_gtk_input_set_options(void *element, const char *value);
 void mason_gtk_input_activate(void *element);
 void mason_gtk_input_set_int(void *element, int32_t which, int32_t value);
 int32_t mason_gtk_input_int(void *element, int32_t which);
+void mason_gtk_input_select(void *element, int32_t start, int32_t end);
 void mason_gtk_input_set_placeholder_color(void *element, uint32_t argb, bool clear);
 void mason_gtk_input_focus(void *element);
 

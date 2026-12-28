@@ -72,6 +72,20 @@ namespace mason_form
         e.metaKey = Down(VK_LWIN) || Down(VK_RWIN);
     }
 
+    // XAML's text boxes break lines with \r, the DOM with \n.
+    inline winrt::hstring WithBreaks(std::wstring_view text, bool dom)
+    {
+        std::wstring out;
+        out.reserve(text.size());
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            const bool cr = text[i] == L'\r';
+            if (cr && i + 1 < text.size() && text[i + 1] == L'\n') ++i;
+            out += cr || text[i] == L'\n' ? (dom ? L'\n' : L'\r') : text[i];
+        }
+        return winrt::hstring(out);
+    }
+
     inline void DescribeEdit(std::wstring_view before, std::wstring_view after, winrt::hstring& data, winrt::hstring& inputType)
     {
         size_t start = 0;
@@ -79,9 +93,13 @@ namespace mason_form
         size_t end = 0;
         while (end < before.size() - start && end < after.size() - start && before[before.size() - 1 - end] == after[after.size() - 1 - end]) ++end;
         const auto inserted = after.substr(start, after.size() - start - end);
-        data = winrt::hstring(inserted);
+        data = WithBreaks(inserted, true);
         if (inserted.empty() && before.size() > after.size()) inputType = L"deleteContentBackward";
-        else if (inserted.find(L'\r') != std::wstring_view::npos || inserted.find(L'\n') != std::wstring_view::npos) inputType = inserted.size() == 1 ? L"insertLineBreak" : L"insertText";
+        else if (data == L"\n")
+        {
+            inputType = L"insertLineBreak";
+            data = {};
+        }
         else inputType = L"insertText";
     }
 
@@ -257,6 +275,7 @@ namespace mason_form
                     self->AllowReveal();
                     auto e = winrt::make_self<winrt::NativeScript::Mason::implementation::Event>(L"beforeinput", true);
                     DescribeEdit(box.Text(), args.NewText(), e->data, e->inputType);
+                    if (self->hint == L"insertFromPaste" && e->inputType == L"insertLineBreak") e->data = L"\n";
                     if (self->composing)
                     {
                         e->inputType = e->data.empty() ? L"deleteCompositionText" : L"insertCompositionText";
@@ -313,7 +332,13 @@ namespace mason_form
             }
             else if (auto pb = hosted.try_as<muxc::PasswordBox>())
             {
-                pb.PasswordChanged([edited](auto&&, auto&&) { edited(L"insertText"); });
+                pb.PasswordChanged([weak](auto&&, auto&&)
+                {
+                    auto self = weak.lock();
+                    if (!self || self->applying) return;
+                    DescribeEdit(self->reported, self->Current(), self->pendingData, self->pendingType);
+                    self->Edited(L"insertText");
+                });
             }
 #ifndef NS_XAML_UWP
             else if (auto nb = hosted.try_as<muxc::NumberBox>())

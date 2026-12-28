@@ -31,6 +31,9 @@ namespace winrt::NativeScript::Mason::implementation
         void Cols(int32_t value);
         int32_t MaxLength() const;
         void MaxLength(int32_t value);
+        int32_t SelectionStart() const { return m_box.SelectionStart(); }
+        int32_t SelectionEnd() const { return m_box.SelectionStart() + m_box.SelectionLength(); }
+        void Select(int32_t start, int32_t end);
         bool ReadOnly() const { return m_box.IsReadOnly(); }
         void ReadOnly(bool value) { m_box.IsReadOnly(value); }
         void Enable(bool value) { m_box.IsEnabled(value); }

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 private func dispatchInputEvent(_ owner: MasonElement?, _ type: String, _ data: String) {
   guard let owner else { return }
-  let event = MasonInputEvent(type: type, data: data, inputType: "insertReplacementText", options: MasonEventOptions(isComposing: true)).apply {
+  let event = MasonInputEvent(type: type, data: data, inputType: "insertReplacementText").apply {
     $0.bubbles = true
     $0.cancelable = false
   }
@@ -292,7 +292,6 @@ final class MasonFileInput: MasonViewBase {
     let change = MasonFileInputEvent(
       type: "change",
       data: urls.map(\.lastPathComponent).joined(separator: ","),
-      options: MasonEventOptions(isComposing: true),
       rawData: urls
     ).apply {
       $0.bubbles = true

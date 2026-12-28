@@ -79,10 +79,7 @@ class MasonRadioInput: MasonControlBase {
       let input = MasonInputEvent(
           type: "input",
           data: nil,
-          inputType: "insertReplacementText",
-          options: MasonEventOptions(
-              isComposing: true
-          )
+          inputType: "insertReplacementText"
       ).apply{ event in
         event.bubbles = true
         event.cancelable = false
@@ -93,10 +90,7 @@ class MasonRadioInput: MasonControlBase {
       let change = MasonInputEvent(
           type: "change",
           data: nil,
-          inputType: "insertReplacementText",
-          options: MasonEventOptions(
-              isComposing: true
-          )
+          inputType: "insertReplacementText"
       ).apply{ event in
         event.bubbles = true
         event.cancelable = false
@@ -135,10 +129,7 @@ class MasonRadioInput: MasonControlBase {
        let before = MasonInputEvent(
            type: "beforeinput",
            data: nil,
-           inputType: "insertReplacementText",
-           options: MasonEventOptions(
-               isComposing: true
-           )
+           inputType: "insertReplacementText"
        ).apply{ event in
          event.bubbles = true
          event.cancelable = true

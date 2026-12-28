@@ -844,6 +844,12 @@ declare class MasonInput extends UIView {
 
 	selectedIndex: number;
 
+	readonly selectionStart: number;
+
+	readonly selectionEnd: number;
+
+	selectFromTo(start: number, end: number): void;
+
 	activateControl(): void;
 
 	setBoundsMaxStep(min: string, max: string, step: string): void;
@@ -2859,6 +2865,12 @@ declare class MasonTextInput extends UITextView implements UITextViewDelegate {
 	static textViewUsingTextLayoutManager(usingTextLayoutManager: boolean): MasonTextInput; // inherited from UITextView
 
 	placeholder: string;
+
+	readonly selectionStart: number;
+
+	readonly selectionEnd: number;
+
+	selectFromTo(start: number, end: number): void;
 
 	readonly debugDescription: string; // inherited from NSObjectProtocol
 

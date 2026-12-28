@@ -188,9 +188,6 @@ class MasonFileInput: MasonViewBase, UIDocumentPickerDelegate, UIImagePickerCont
     let change = MasonFileInputEvent(
       type: "change",
       data: payload.joined(separator: ","),
-      options: MasonEventOptions(
-        isComposing: true
-      ),
       rawData: urls
     ).apply { event in
       event.bubbles = true

@@ -2109,6 +2109,9 @@ declare module org {
 					public append(texts: androidNative.Array<string>): void;
 					public constructor(context: globalAndroid.content.Context);
 					public getValueAsNumber(): number;
+					public getSelectionStart(): number;
+					public getSelectionEnd(): number;
+					public setSelection(start: number, end: number): void;
 					public constructor(context: globalAndroid.content.Context, attrs: globalAndroid.util.AttributeSet);
 					public syncStyle(low: string, high: string): void;
 					public onNodeAttached(): void;

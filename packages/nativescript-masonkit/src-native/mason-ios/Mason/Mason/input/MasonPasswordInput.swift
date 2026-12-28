@@ -14,7 +14,11 @@ import AppKit
 
 #if canImport(UIKit)
 class MasonPasswordInput: UITextField, UITextFieldDelegate {
-  internal var owner: MasonElement? = nil
+  internal let events = TextInputEvents()
+  internal var owner: MasonElement? {
+    get { events.owner }
+    set { events.owner = newValue }
+  }
   
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -37,9 +41,6 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   }
   
   
-  private var lastInputType: String? = nil
-  
-  
   var maxLength = -1
 
   /// The text can be selected but not edited.
@@ -56,123 +57,81 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
   }
 
   @objc func editingChanged() {
-    guard let owner = owner else { return }
-    
-    let event = MasonInputEvent(
-      type: "input",
-      data: text,
-      inputType: lastInputType ?? "insertText",
-      options: MasonEventOptions(
-        isComposing: true
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
-    
-    lastInputType = nil
+    events.changed(text ?? "")
   }
-  
 
-  
   func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-    if let owner = owner {
-      MasonKeyboardEvent.dispatchEnter(owner)
-      raiseChange()
-    }
+    events.enter(text ?? "")
     return false
   }
   
   func textFieldDidBeginEditing(_ textField: UITextField) {
-    committed.began(text ?? "")
+    events.began(text ?? "")
+    if let selection {
+      select(from: selection.location, to: selection.location + selection.length)
+      self.selection = nil
+    }
     MasonFocus.shared.fieldBegan(owner)
   }
 
   func textFieldDidEndEditing(_ textField: UITextField) {
-    raiseChange()
+    events.commit(text ?? "")
     MasonFocus.shared.resigned(self)
   }
 
-  private var committed = MasonCommittedText()
-
-  private func raiseChange() {
-    guard let owner = owner, committed.commit(text ?? "") else { return }
-    let event = MasonEvent(
-      type: "change",
-      options: MasonEventOptions(
-        isComposing: true
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = false
+  override var text: String? {
+    didSet {
+      selection = nil
+      events.reset(text ?? "")
     }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
   }
-  
-  private var didPaste = false
+
+  // MARK: - Selection
+
+  // UITextField has a selection only while it has the focus.
+  private var selection: NSRange?
+
+  override func resignFirstResponder() -> Bool {
+    let current = focusedSelection
+    let resigned = super.resignFirstResponder()
+    if resigned, let current { selection = current }
+    return resigned
+  }
+
+  private var focusedSelection: NSRange? {
+    guard isFirstResponder, let range = selectedTextRange else { return nil }
+    let start = offset(from: beginningOfDocument, to: range.start)
+    return NSRange(location: start, length: offset(from: range.start, to: range.end))
+  }
+
+  private var currentSelection: NSRange {
+    focusedSelection ?? selection ?? NSRange(location: (text ?? "").utf16.count, length: 0)
+  }
+
+  var selectionStart: Int { currentSelection.location }
+  var selectionEnd: Int { currentSelection.location + currentSelection.length }
+
+  func select(from start: Int, to end: Int) {
+    guard isFirstResponder else {
+      selection = NSRange(location: start, length: end - start)
+      return
+    }
+    guard let from = position(from: beginningOfDocument, offset: start), let to = position(from: from, offset: end - start) else { return }
+    selectedTextRange = textRange(from: from, to: to)
+  }
+
   override func paste(_ sender: Any?) {
     if readOnly { return }
-    didPaste = true
-    
-    guard let owner = owner else {
-      super.paste(sender)
-      return
-    }
-    
-    let event = MasonInputEvent(
-      type: "beforeinput",
-      data: nil,
-      inputType: "insertFromPaste",
-      options: MasonEventOptions(
-        isComposing: true,
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = true
-    }
-    
-    event.target = owner
-    
-    owner.node.mason.dispatch(event,owner.node)
-    
-    if(!event.defaultPrevented){
-      super.paste(sender)
-    }
+    if canPerformAction(#selector(paste(_:)), withSender: sender) { events.willUseClipboard("insertFromPaste") }
+    super.paste(sender)
   }
-  
-  private var didCut = false
+
   override func cut(_ sender: Any?) {
     if readOnly { return }
-    didCut = true
-    guard let owner = owner else {
-      super.cut(sender)
-      return
-    }
-    
-    let event = MasonInputEvent(
-      type: "beforeinput",
-      data: nil,
-      inputType: "deleteByCut",
-      options: MasonEventOptions(
-        isComposing: true,
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = true
-    }
-    
-    event.target = owner
-    
-    owner.node.mason.dispatch(event,owner.node)
-    
-    if(!event.defaultPrevented){
-      super.cut(sender)
-    }
+    if canPerformAction(#selector(cut(_:)), withSender: sender) { events.willUseClipboard("deleteByCut") }
+    super.cut(sender)
   }
-  
+
   func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
     if readOnly { return false }
     let fitting = fittingText(string, replacing: range, of: textField.text ?? "", maxLength: maxLength)
@@ -186,62 +145,13 @@ class MasonPasswordInput: UITextField, UITextFieldDelegate {
       textField.replace(place, withText: fitting)
       editingChanged()
     } else {
-      didPaste = false
+      events.dropClipboard()
     }
     return false
   }
 
   private func allowsEdit(_ textField: UITextField, _ range: NSRange, _ string: String) -> Bool {
-    let isRedoingOrUndoing = textField.undoManager?.isRedoing ?? false || textField.undoManager?.isUndoing ?? false
-    
-    if (didCut) {
-      didCut = false
-      // skip insert emit
-      if (!isRedoingOrUndoing) {
-        return true
-      }
-    }
-    
-    if (didPaste) {
-      didPaste = false
-      // skip insert emit
-      if (!isRedoingOrUndoing) {
-        return true
-      }
-    }
-    
-    guard let owner = owner else { return true }
-    var type = mapTextInputType(current: textField.text ?? "", range: range, replacement: string)
-    
-    if let undoManager = textField.undoManager {
-      if (undoManager.isUndoing) {
-        type = "historyUndo"
-      }
-      
-      if (undoManager.isRedoing) {
-        type = "historyRedo"
-      }
-    }
-    
-    lastInputType = type
-    
-    let event = MasonInputEvent(
-      type: "beforeinput",
-      data: nil,
-      inputType: type,
-      options: MasonEventOptions(
-        isComposing: true,
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = true
-    }
-    
-    event.target = owner
-    
-    owner.node.mason.dispatch(event, owner.node)
-    
-    return !event.defaultPrevented
+    events.shouldChange(range, string, selected: currentSelection, undoManager: textField.undoManager)
   }
 }
 #endif

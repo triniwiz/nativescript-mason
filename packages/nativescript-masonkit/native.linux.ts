@@ -455,6 +455,18 @@ class EditableElement extends Element {
   Focus() {
     mason_gtk_input_focus(this);
   }
+
+  get SelectionStart(): number {
+    return mason_gtk_input_int(this, 4);
+  }
+
+  get SelectionEnd(): number {
+    return mason_gtk_input_int(this, 5);
+  }
+
+  Select(start: number, end: number) {
+    mason_gtk_input_select(this, start, end);
+  }
 }
 
 export class Input extends EditableElement {
@@ -572,8 +584,8 @@ export class Event extends PointerBase {
     adopt(this, this, true);
   }
 
-  get IsComposing() {
-    return false;
+  get IsComposing(): boolean {
+    return mason_gtk_event_number(this, 26) !== 0;
   }
 
   get TimeStamp(): number {

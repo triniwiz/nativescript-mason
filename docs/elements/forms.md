@@ -52,10 +52,26 @@ Text-like inputs and buttons are `inline-block` and draw default field or button
 | `autofocus` | Takes the focus when it's first shown. |
 | `valueAsNumber`, `valueAsDate` | Numeric and date views of the value, for `range`, `number`, `date` and similar types. |
 | `accept`, `multiple` | File inputs. |
+| `selectionStart`, `selectionEnd`, `selectionDirection` | The [selection](#selection), or the caret when both ends are equal. |
 
 Attributes with two words work under both names: `readonly` and `readOnly`, `maxlength` and `maxLength`.
 
 `showPicker()` opens the picker of a `file`, `color` or `date` input or the menu of a `<select>` (on iOS, menus need 17.4). `click()` clicks any element from code: a check box toggles, a submit button submits.
+
+## Selection
+
+`text`, `search`, `url`, `tel` and `password` inputs and `<textarea>` have HTML's selection API. Offsets count UTF-16 units, as `value.length` does.
+
+```ts
+input.setSelectionRange(0, 3);
+input.select(); // all of it
+const { selectionStart, selectionEnd } = input;
+input.setRangeText('new', selectionStart, selectionEnd, 'end');
+```
+
+The selection is kept while the field doesn't have the focus, and can be set before it's shown. On the other types `selectionStart` and `selectionEnd` are `null` and `setSelectionRange()` throws, as in browsers. `selectionDirection` is `none` for what the user selected.
+
+On Windows a password field doesn't report what the user selected: the selection reads as what code set last, or the end of the text, and only the whole text can be shown selected.
 
 ## Styling checkboxes and radios
 
@@ -104,7 +120,7 @@ Any other `appearance` value keeps the native control.
 
 ## textarea
 
-A multi-line field with `value`, `defaultValue`, `placeholder`, `rows` (default 2) and `cols` (default 20), plus `name`, `disabled`, `readonly`, `required`, `minlength` and `maxlength` as above. `rows` and `cols` give its intrinsic size; CSS `width` and `height` override them.
+A multi-line field with `value`, `defaultValue`, `placeholder`, the [selection](#selection), `rows` (default 2) and `cols` (default 20), plus `name`, `disabled`, `readonly`, `required`, `minlength` and `maxlength` as above. `rows` and `cols` give its intrinsic size; CSS `width` and `height` override them.
 
 ```html
 <textarea rows="4" placeholder="What happened?"></textarea>
@@ -117,6 +133,7 @@ A multi-line field with `value`, `defaultValue`, `placeholder`, `rows` (default 
 | --- | --- |
 | `input` | The value changed: every keystroke, slider move, toggle, ... |
 | `beforeinput` | Before an edit is applied (typing, paste, cut, a slider move). Call `preventDefault()` to reject it. |
+| `compositionstart`, `compositionupdate`, `compositionend` | The keyboard composes text it hasn't committed yet: Japanese or Chinese input, an accent, a swiped or suggested word on some keyboards. |
 | `change` | The user committed a change: toggled a checkbox, picked an option, date, colour or file, released a slider, or left a text field they had edited or pressed Enter in it. |
 | `keydown` | Enter in a text field raises it with `key` `"Enter"` on every platform, also from an on-screen keyboard. |
 | `invalid` | Validation found the control's value wrong. |

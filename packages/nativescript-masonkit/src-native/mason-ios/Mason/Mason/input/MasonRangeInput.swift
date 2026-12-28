@@ -81,10 +81,7 @@ class MasonRangeInput: UISlider {
         let input = MasonInputEvent(
             type: "input",
             data: cssValue,
-            inputType: "insertReplacementText",
-            options: MasonEventOptions(
-                isComposing: true
-            )
+            inputType: "insertReplacementText"
         ).apply{ event in
           event.bubbles = true
           event.cancelable = false
@@ -112,10 +109,7 @@ class MasonRangeInput: UISlider {
         let change = MasonInputEvent(
             type: "change",
             data: cssValue,
-            inputType: "insertReplacementText",
-            options: MasonEventOptions(
-                isComposing: true
-            )
+            inputType: "insertReplacementText"
         ).apply{ event in
           event.bubbles = true
           event.cancelable = false

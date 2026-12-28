@@ -842,6 +842,15 @@ export class InputBase extends VBase {
   minLength: number;
   /** The most a user can enter, in UTF-16 units; -1 for no limit. */
   maxLength: number;
+  /** In UTF-16 units; `null` for input types without a selection, such as `email` and `number`. */
+  selectionStart: number | null;
+  selectionEnd: number | null;
+  selectionDirection: 'forward' | 'backward' | 'none' | null;
+  setSelectionRange(start: number | null, end: number | null, direction?: 'forward' | 'backward' | 'none'): void;
+  /** Selects all the text. */
+  select(): void;
+  /** Replaces a part of the text, the selected one by default. */
+  setRangeText(replacement: string, start?: number, end?: number, mode?: 'select' | 'start' | 'end' | 'preserve'): void;
 }
 
 export class Input extends InputBase {

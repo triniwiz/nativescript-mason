@@ -17,6 +17,10 @@ namespace NativeScript.Mason
         Int32 Cols;
         Int32 MaxLength;
         Boolean ReadOnly;
+        // In UTF-16 units.
+        Int32 SelectionStart{ get; };
+        Int32 SelectionEnd{ get; };
+        void Select(Int32 start, Int32 end);
         void SetFontFamily(String families);
         void SetPlaceholderColor(UInt32 argb);
         void ClearPlaceholderColor();

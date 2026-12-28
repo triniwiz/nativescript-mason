@@ -4889,7 +4889,8 @@ export class InputEvent extends Event {
         }
         return ret;
       }
-      return this[native_]?.Data ?? null;
+      // An empty string for an edit without text, unless it emptied a composition.
+      return this[native_]?.Data || (this.inputType === 'insertCompositionText' ? '' : null);
     }
 
     return false;
@@ -4914,7 +4915,8 @@ export class InputEvent extends Event {
 
 export class CompositionEvent extends Event {
   get data(): string {
-    return this[native_]?.Data ?? '';
+    const native = this[native_];
+    return (__ANDROID__ ? native?.getData() : (native?.Data ?? native?.data)) ?? '';
   }
 }
 

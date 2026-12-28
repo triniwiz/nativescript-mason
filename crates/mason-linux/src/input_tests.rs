@@ -229,3 +229,250 @@ fn a_press_on_the_padding_reaches_the_control() {
         window.destroy();
     });
 }
+
+thread_local! {
+    static EDITS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static REFUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+extern "C" fn record_edit(_: i32, event: *mut gtk::glib::gobject_ffi::GObject) {
+    let event: gtk::glib::Object = unsafe { from_glib_none(event) };
+    let event = event.downcast::<events::Event>().unwrap();
+    let init = event.init();
+    let composing = if init.composing { " composing" } else { "" };
+    EDITS.with(|l| {
+        l.borrow_mut().push(format!(
+            "{} {} [{}]{composing}",
+            init.kind, init.input_type, init.data
+        ))
+    });
+    drop(init);
+    if REFUSE.get() {
+        event.prevent_default();
+    }
+}
+
+fn edits() -> Vec<String> {
+    EDITS.with(|l| l.take())
+}
+
+/// An `<input>` and a `<textarea>` on screen with their text widget.
+fn fields(test: impl Fn(&Element, &gtk::Widget)) {
+    for kind in [Kind::Input, Kind::TextArea] {
+        REFUSE.set(false);
+        let root = Element::new(Kind::View);
+        let el = child(kind, &root);
+        flush();
+        let window = show(&root);
+        events::set_dispatcher(Some(record_edit));
+        for kind in [
+            "beforeinput",
+            "input",
+            "compositionstart",
+            "compositionupdate",
+            "compositionend",
+        ] {
+            events::add_listener(&el, kind);
+        }
+        let control = control(&el);
+        let widget = match control.downcast_ref::<gtk::Entry>() {
+            Some(entry) => entry
+                .delegate()
+                .unwrap()
+                .upcast::<gtk::glib::Object>()
+                .downcast::<gtk::Widget>()
+                .unwrap(),
+            None => control
+                .downcast::<gtk::ScrolledWindow>()
+                .unwrap()
+                .child()
+                .unwrap(),
+        };
+        input::focus(&el);
+        flush();
+        edits();
+        test(&el, &widget);
+        window.destroy();
+    }
+}
+
+/// Lets idle callbacks run.
+fn idle() {
+    let context = gtk::glib::MainContext::default();
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(50);
+    while std::time::Instant::now() < until {
+        context.iteration(false);
+    }
+}
+
+/// Types through the widget's input method, as the keyboard does.
+fn type_text(widget: &gtk::Widget, text: &str) {
+    let controllers = widget.observe_controllers();
+    let keys = (0..controllers.n_items())
+        .filter_map(|i| {
+            controllers
+                .item(i)?
+                .downcast::<gtk::EventControllerKey>()
+                .ok()
+        })
+        .find_map(|keys| keys.im_context())
+        .expect("an input method");
+    keys.emit_by_name::<()>("commit", &[&text]);
+}
+
+#[test]
+fn edits_report_what_was_inserted() {
+    on_gtk(|| {
+        fields(|el, widget| {
+            type_text(widget, "a");
+            type_text(widget, "b");
+            assert_eq!(
+                edits(),
+                [
+                    "beforeinput insertText [a]",
+                    "input insertText [a]",
+                    "beforeinput insertText [b]",
+                    "input insertText [b]"
+                ]
+            );
+            widget.emit_by_name::<()>("backspace", &[]);
+            assert_eq!(input::value(el), "a");
+            assert_eq!(
+                edits(),
+                [
+                    "beforeinput deleteContentBackward []",
+                    "input deleteContentBackward []"
+                ]
+            );
+            input::set_value(el, "from code");
+            assert!(edits().is_empty());
+            assert_eq!(input::selection(el), (9, 9));
+
+            REFUSE.set(true);
+            type_text(widget, "c");
+            widget.emit_by_name::<()>("backspace", &[]);
+            assert_eq!(input::value(el), "from code");
+            assert_eq!(
+                edits(),
+                [
+                    "beforeinput insertText [c]",
+                    "beforeinput deleteContentBackward []"
+                ]
+            );
+        });
+    });
+}
+
+#[test]
+fn a_refused_edit_keeps_the_selected_text() {
+    on_gtk(|| {
+        fields(|el, widget| {
+            input::set_value(el, "one two");
+            input::select(el, 0, 3);
+            REFUSE.set(true);
+            type_text(widget, "x");
+            idle();
+            assert_eq!(input::value(el), "one two");
+            assert_eq!(input::selection(el), (0, 3));
+            assert_eq!(edits(), ["beforeinput insertText [x]"]);
+            REFUSE.set(false);
+            type_text(widget, "x");
+            idle();
+            assert_eq!(input::value(el), "x two");
+            assert_eq!(
+                edits(),
+                ["beforeinput insertText [x]", "input insertText [x]"]
+            );
+        });
+    });
+}
+
+#[test]
+fn enter_in_a_textarea_is_a_line_break() {
+    on_gtk(|| {
+        fields(|el, widget| {
+            if widget.is::<gtk::TextView>() {
+                type_text(widget, "\n");
+                assert_eq!(input::value(el), "\n");
+                assert_eq!(
+                    edits(),
+                    ["beforeinput insertLineBreak []", "input insertLineBreak []"]
+                );
+            }
+        });
+    });
+}
+
+#[test]
+fn composition_events_follow_the_input_method() {
+    on_gtk(|| {
+        fields(|el, widget| {
+            let preedit = |text: &str| widget.emit_by_name::<()>("preedit-changed", &[&text]);
+            preedit("n");
+            preedit("に");
+            assert_eq!(
+                edits(),
+                [
+                    "compositionstart  [] composing",
+                    "compositionupdate  [n] composing",
+                    "compositionupdate  [に] composing"
+                ]
+            );
+            // Committed after the preedit is cleared, or before.
+            preedit("");
+            type_text(widget, "二");
+            let committed = |text: &str| {
+                [
+                    format!("beforeinput insertCompositionText [{text}] composing"),
+                    format!("input insertCompositionText [{text}] composing"),
+                    format!("compositionend  [{text}] composing"),
+                ]
+            };
+            assert_eq!(edits(), committed("二"));
+            idle();
+            assert!(edits().is_empty());
+            preedit("x");
+            edits();
+            type_text(widget, "y");
+            preedit("");
+            idle();
+            assert_eq!(edits(), committed("y"));
+            assert_eq!(input::value(el), "二y");
+            // Given up
+            preedit("z");
+            edits();
+            preedit("");
+            idle();
+            assert_eq!(edits(), ["compositionend  [] composing"]);
+            type_text(widget, "a");
+            assert_eq!(
+                edits(),
+                ["beforeinput insertText [a]", "input insertText [a]"]
+            );
+        });
+    });
+}
+
+#[test]
+fn the_selection_counts_utf16_units_and_outlives_the_focus() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let (first, area) = (child(Kind::Input, &root), child(Kind::TextArea, &root));
+        flush();
+        let window = show(&root);
+        for el in [&first, &area] {
+            input::set_value(el, "h👍llo");
+            assert_eq!(input::selection(el), (6, 6));
+            assert!(focus::focus(el));
+            assert_eq!(input::selection(el), (6, 6));
+            input::select(el, 1, 3);
+            assert_eq!(input::selection(el), (1, 3));
+            input::select(el, 0, 6);
+            assert_eq!(input::selection(el), (0, 6));
+        }
+        assert_eq!(input::selection(&first), (0, 6));
+        assert!(focus::focus(&first));
+        assert_eq!(input::selection(&first), (0, 6));
+        window.destroy();
+    });
+}

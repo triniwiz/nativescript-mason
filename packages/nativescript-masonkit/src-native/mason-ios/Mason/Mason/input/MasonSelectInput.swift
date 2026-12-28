@@ -181,8 +181,7 @@ final class MasonSelectInput: UIControl {
       let event = MasonInputEvent(
         type: type,
         data: lines[line].label,
-        inputType: "insertReplacementText",
-        options: MasonEventOptions(isComposing: true)
+        inputType: "insertReplacementText"
       ).apply {
         $0.bubbles = true
         $0.cancelable = false
