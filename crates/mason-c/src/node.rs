@@ -45,12 +45,27 @@ impl Into<mason_core::AvailableSpace> for AvailableSpace {
 unsafe fn children_slice<'a>(
     children: *const *mut CMasonNode,
     len: usize,
-) -> &'a [*mut CMasonNode] {
+) -> Option<&'a [*mut CMasonNode]> {
     if len == 0 {
-        &[]
+        Some(&[])
+    } else if children.is_null() {
+        None
     } else {
-        std::slice::from_raw_parts(children, len)
+        Some(std::slice::from_raw_parts(children, len))
     }
+}
+
+unsafe fn collect_non_null_child_ids(
+    children: *const *mut CMasonNode,
+    len: usize,
+) -> Option<Vec<mason_core::Id>> {
+    Some(
+        children_slice(children, len)?
+            .iter()
+            .filter(|v| !v.is_null())
+            .map(|v| (*(*v)).0.id())
+            .collect(),
+    )
 }
 
 #[repr(C)]
@@ -345,15 +360,7 @@ pub extern "C" fn mason_node_new_node_with_children(
     unsafe {
         let mason = &mut (*mason).0;
 
-        let data = children_slice(children, children_size);
-
-        let data: Vec<_> = data
-            .iter()
-            .map(|v| {
-                let node = &*(*v);
-                node.0.id()
-            })
-            .collect();
+        let data = collect_non_null_child_ids(children, children_size).unwrap_or_default();
 
         let node_id = mason.create_node();
         mason.set_children(node_id.id(), &data);
@@ -418,15 +425,7 @@ pub extern "C" fn mason_node_new_text_node_with_children(
     unsafe {
         let mason = &mut (*mason).0;
 
-        let data = children_slice(children, children_size);
-
-        let data: Vec<_> = data
-            .iter()
-            .map(|v| {
-                let node = &*(*v);
-                node.0.id()
-            })
-            .collect();
+        let data = collect_non_null_child_ids(children, children_size).unwrap_or_default();
 
         let node_id = mason.create_text_node();
         mason.set_children(node_id.id(), &data);
@@ -1003,15 +1002,9 @@ pub extern "C" fn mason_node_set_children(
 
         let node_id = &(*node).0;
 
-        let data = children_slice(children, children_size);
-
-        let data: Vec<_> = data
-            .iter()
-            .map(|v| {
-                let node = &*(*v);
-                node.0.id()
-            })
-            .collect();
+        let Some(data) = collect_non_null_child_ids(children, children_size) else {
+            return;
+        };
 
         mason.set_children(node_id.id(), &data);
     }
@@ -1024,28 +1017,20 @@ pub extern "C" fn mason_node_add_children(
     children: *const *mut CMasonNode,
     children_size: usize,
 ) {
-    if mason.is_null() || node.is_null() {
+    if mason.is_null() || node.is_null() || children_size == 0 {
         return;
     }
 
     unsafe {
-        if children_size == 0 {
+        let Some(data) = collect_non_null_child_ids(children, children_size) else {
+            return;
+        };
+        if data.is_empty() {
             return;
         }
 
         let mason = &mut (*mason).0;
         let node_id = &(*node).0;
-
-        let data = std::slice::from_raw_parts(children, children_size);
-
-        let data: Vec<_> = data
-            .iter()
-            .map(|v| {
-                let node = &*(*v);
-                node.0.id()
-            })
-            .collect();
-
         mason.add_children(node_id.id(), &data);
     }
 }
@@ -1057,28 +1042,20 @@ pub extern "C" fn mason_node_prepend_children(
     children: *const *mut CMasonNode,
     children_size: usize,
 ) {
-    if mason.is_null() || node.is_null() {
+    if mason.is_null() || node.is_null() || children_size == 0 {
         return;
     }
 
     unsafe {
-        if children_size == 0 {
+        let Some(data) = collect_non_null_child_ids(children, children_size) else {
+            return;
+        };
+        if data.is_empty() {
             return;
         }
 
         let mason = &mut (*mason).0;
         let node_id = &(*node).0;
-
-        let data = std::slice::from_raw_parts(children, children_size);
-
-        let data: Vec<_> = data
-            .iter()
-            .map(|v| {
-                let node = &*(*v);
-                node.0.id()
-            })
-            .collect();
-
         mason.prepend_children(node_id.id(), &data);
     }
 }
@@ -1411,6 +1388,9 @@ pub extern "C" fn mason_node_is_children_same(
     children: *const *mut CMasonNode,
     children_size: usize,
 ) -> bool {
+    if mason.is_null() || node.is_null() {
+        return false;
+    }
     unsafe {
         let mason = &(*mason).0;
         let node_id = &(*node).0;
@@ -1419,15 +1399,17 @@ pub extern "C" fn mason_node_is_children_same(
             return false;
         }
 
-        let data = children_slice(children, children_size);
+        let Some(slice) = children_slice(children, children_size) else {
+            return false;
+        };
 
-        let data: Vec<_> = data
-            .iter()
-            .map(|v| {
-                let node = &*(*v);
-                node.0.id()
-            })
-            .collect();
+        let mut data = Vec::with_capacity(slice.len());
+        for &v in slice {
+            if v.is_null() {
+                return false;
+            }
+            data.push((*v).0.id());
+        }
 
         mason.is_children_same(node_id.id(), &data)
     }
