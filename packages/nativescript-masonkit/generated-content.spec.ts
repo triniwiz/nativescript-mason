@@ -36,6 +36,9 @@ describe('content', () => {
     expect(generatedText('"\\201C x\\a y\\"z"', null)).toBe('“x\ny"z');
     expect(generatedText('open-quote attr(data-name) close-quote', { 'data-name': 'Ann' })).toBe('“Ann”');
     expect(generatedText('attr(missing, "none") "!"', {})).toBe('none!');
+    expect(generatedText('attr(missing, "say \\"hi\\"\\21")', {})).toBe('say "hi"!');
+    expect(generatedText("attr(missing, 'it\\'s\\a ok')", {})).toBe("it's\nok");
+    expect(generatedText('attr(data-raw, "fallback")', { 'data-raw': 'a\\nb' })).toBe('a\\nb');
     expect(generatedText("attr(missing, 'fallback')", {})).toBe('fallback');
     expect(generatedText('"★" / "starred"', null)).toBe('★');
   });

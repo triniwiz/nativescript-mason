@@ -217,6 +217,16 @@ function domEventName(eventName: any): any {
   return COMPOUND_EVENTS.has(lower) ? lower : eventName;
 }
 
+const LISTENER_FLAGS = ['once', 'capture', 'passive'];
+
+/** The web's listener options, which arrive as `thisArg`. An Observable used as one has a `once` method, not a flag. */
+function isListenerOptions(value: unknown): value is { once?: boolean; capture?: boolean; passive?: boolean; signal?: unknown } {
+  if (!value || typeof value !== 'object') return false;
+  if (LISTENER_FLAGS.some((flag) => typeof value[flag] === 'boolean')) return true;
+  const keys = Object.keys(value);
+  return keys.length > 0 && keys.every((key) => key === 'signal' || LISTENER_FLAGS.includes(key));
+}
+
 function masonNativeEventName(eventName: string): string | null {
   if (POINTER_EVENTS.has(eventName)) return eventName;
   switch (eventName) {
@@ -1266,8 +1276,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   set tabIndex(value: number) {
-    const index = value == null || (value as any) === '' ? NaN : Math.trunc(Number(value));
-    this[tabIndex_] = Number.isNaN(index) ? undefined : index;
+    const blank = value == null || (typeof value === 'string' && (value as string).trim() === '');
+    const numeric = blank ? NaN : Number(value);
+    this[tabIndex_] = Number.isFinite(numeric) ? Math.trunc(numeric) || 0 : undefined;
     this._applyTabIndex();
   }
 
@@ -1464,13 +1475,14 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   private _onceListeners: Array<{ arg: string; callback: any; thisArg: any; wrapped: any }> | undefined;
 
   private _addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
+    let isOnce = once === true;
     if (typeof thisArg === 'boolean') {
-      thisArg = {
-        capture: thisArg,
-      };
+      thisArg = undefined;
+    } else if (isListenerOptions(thisArg)) {
+      if (thisArg.once === true) isOnce = true;
+      thisArg = undefined;
     }
-    // The web's `{ once: true }` arrives as `thisArg`.
-    if ((once || thisArg?.once === true) && typeof callback === 'function') {
+    if (isOnce && typeof callback === 'function') {
       const listeners = (this._onceListeners ??= []);
       if (listeners.some((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg)) return;
       const owner = new WeakRef(this);
@@ -1497,10 +1509,8 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   private _removeEventListener(arg: string, callback: any, thisArg?: any) {
-    if (typeof thisArg === 'boolean') {
-      thisArg = {
-        capture: thisArg,
-      };
+    if (typeof thisArg === 'boolean' || isListenerOptions(thisArg)) {
+      thisArg = undefined;
     }
     const at = this._onceListeners?.findIndex((l) => l.arg === arg && l.callback === callback && l.thisArg === thisArg) ?? -1;
     if (at >= 0) callback = this._onceListeners.splice(at, 1)[0].wrapped;

@@ -85,7 +85,27 @@ describe('timing functions', () => {
     expect(parseEasing(text)(t)).toBeCloseTo(expected, 4);
   });
 
-  it.each(['cubic-bezier(2, 0, 1, 1)', 'steps(0)', 'wobble', 'linear(0)'])('%s is not valid', (text) => {
+  it.each([
+    'cubic-bezier(2, 0, 1, 1)',
+    'cubic-bezier(, 0, 1, 1)',
+    'cubic-bezier(0, , 1, 1)',
+    'cubic-bezier( , , , )',
+    'steps(0)',
+    'steps(1, jump-none)',
+    'steps(2.5)',
+    'steps(2px)',
+    'steps(2, bogus)',
+    'steps(2, )',
+    'steps(2, start, end)',
+    'wobble',
+    'linear(0)',
+    'linear(0, 0.5 foo%, 1)',
+    'linear(0, 0.5 %, 1)',
+    'linear(0, 0.5 50px%, 1)',
+    'linear(0, 0.5 Infinity%, 1)',
+    'linear(0, , 1)',
+    'linear(0, 0.5 10% 20% 30%, 1)',
+  ])('%s is not valid', (text) => {
     expect(parseEasing(text)).toBeUndefined();
   });
 

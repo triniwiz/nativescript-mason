@@ -15,7 +15,7 @@ export const contentProperty = new CssProperty<Style, string>({ name: 'content',
 contentProperty.register(Style);
 
 const QUOTES: Record<string, string> = { 'open-quote': '\u201C', 'close-quote': '\u201D', 'no-open-quote': '', 'no-close-quote': '' };
-const TOKEN = /\s*(?:"((?:[^"\\]|\\[^])*)"|'((?:[^'\\]|\\[^])*)'|attr\(\s*([\w-]+)\s*(?:,\s*(?:"([^"]*)"|'([^']*)')\s*)?\)|([\w-]+)|(\/))\s*/y;
+const TOKEN = /\s*(?:"((?:[^"\\]|\\[^])*)"|'((?:[^'\\]|\\[^])*)'|attr\(\s*([\w-]+)\s*(?:,\s*(?:"((?:[^"\\]|\\[^])*)"|'((?:[^'\\]|\\[^])*)')\s*)?\)|([\w-]+)|(\/))\s*/y;
 
 const unescape = (text: string) =>
   text.replace(/\\(?:([0-9a-f]{1,6})\s?|(\r\n|[\n\f])|([^]))/gi, (_, hex, newline, char) => {
@@ -36,7 +36,11 @@ export function generatedText(value: unknown, element: any): string | null {
     const [, double, single, attribute, doubleFallback, singleFallback, keyword, slash] = token;
     // What follows is the alternative text.
     if (slash) return text;
-    if (attribute) text = (text ?? '') + String(element?.[attribute] ?? doubleFallback ?? singleFallback ?? '');
+    if (attribute) {
+      const attrValue = element?.[attribute];
+      const fallback = doubleFallback ?? singleFallback;
+      text = (text ?? '') + (attrValue !== undefined && attrValue !== null ? String(attrValue) : fallback !== undefined ? unescape(fallback) : '');
+    }
     else if (keyword === undefined) text = (text ?? '') + unescape(double ?? single);
     else if (keyword in QUOTES) text = (text ?? '') + QUOTES[keyword];
     else return null;

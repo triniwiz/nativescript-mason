@@ -59,7 +59,10 @@ export function mixColors(from: unknown, to: unknown): Mix | null {
 
 type TextMix = (t: number) => string;
 
-function mixNumbers(a: RegExpExecArray, b: RegExpExecArray): TextMix {
+const LENGTH_UNIT = /^(?:px|cm|mm|q|in|pt|pc|em|rem|ex|ch|cap|ic|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax)$/;
+const isLengthOrPercent = (unit: string) => unit === '%' || LENGTH_UNIT.test(unit);
+
+function mixNumbers(a: RegExpExecArray, b: RegExpExecArray): TextMix | null {
   const x = parseFloat(a[1]);
   const y = parseFloat(b[1]);
   let from = (a[2] ?? '').toLowerCase();
@@ -71,6 +74,7 @@ function mixNumbers(a: RegExpExecArray, b: RegExpExecArray): TextMix {
     if (!to) to = y === 0 ? from : 'px';
   }
   if (from === to) return (t) => `${round(lerp(x, y, t))}${from}`;
+  if (!isLengthOrPercent(from) || !isLengthOrPercent(to)) return null;
   if (x === 0) return (t) => `${round(y * t)}${to}`;
   if (y === 0) return (t) => `${round(x * (1 - t))}${from}`;
   return (t) => `calc(${round(x * (1 - t))}${from} + ${round(y * t)}${to})`;

@@ -19,6 +19,11 @@ describe('mixing values', () => {
     ['circle(10px)', 'inset(10px)'],
     ['10px', '10px 20px'],
     ['calc(1px + 2%)', 'calc(1px + 4%)'],
+    ['10px', '90deg'],
+    ['90deg', '50%'],
+    ['10', '90deg'],
+    ['0px', '90deg'],
+    ['10px', '2s'],
   ])('%s and %s have nothing between them', (from, to) => {
     expect(mixText(from, to)).toBeNull();
   });
