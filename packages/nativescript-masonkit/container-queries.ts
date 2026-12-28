@@ -27,6 +27,8 @@ interface Query {
 }
 
 const FEATURE = /^(width|height|inline-size|block-size|aspect-ratio|orientation)$/;
+/** `<ratio>`: numbers from 0 up. */
+const RATIO = /^((?:\d*\.)?\d+)\s*(?:\/\s*((?:\d*\.)?\d+))?$/;
 const COMPARISON = /(<=|>=|<|>|=)/;
 const COMPARE: Record<string, (a: number, b: number) => boolean> = {
   '<': (a, b) => a < b,
@@ -47,12 +49,11 @@ function measure(feature: Feature, size: Size): number {
 
 function valueOf(feature: Feature, text: string, container: any): number | undefined {
   if (feature !== 'aspect-ratio') return resolveContainerLength(text, container._styleHelper?.emBasis?.());
-  const ratio = /^([\d.]+)\s*(?:\/\s*([\d.]+))?$/.exec(text);
+  const ratio = RATIO.exec(text);
   if (!ratio) return undefined;
-  const num = Number(ratio[1]);
-  const den = ratio[2] === undefined ? 1 : Number(ratio[2]);
-  const value = num / den;
-  return Number.isFinite(num) && num > 0 && Number.isFinite(den) && den > 0 && Number.isFinite(value) && value > 0 ? value : undefined;
+  const den = Number(ratio[2] ?? 1);
+  // Anything over 0, 0 / 0 too, is wider than every container.
+  return den === 0 ? Infinity : Number(ratio[1]) / den;
 }
 
 function comparison(feature: Feature, op: string, text: string): Test {

@@ -66,6 +66,14 @@ describe('parseContainerQuery', () => {
     for (const no of ['(min-width: 401px)', '(width < 400px)', '(400px < width < 500px)', '(orientation: portrait)', '(width: 1px)']) expect(matches(no), no).toBe(false);
   });
 
+  it('compares with ratios that have a zero', () => {
+    for (const yes of ['(min-aspect-ratio: 0)', '(min-aspect-ratio: 0 / 1)', '(max-aspect-ratio: 1 / 0)', '(max-aspect-ratio: 0 / 0)', '(aspect-ratio > 0)', '(aspect-ratio > .5)']) expect(matches(yes), yes).toBe(true);
+    for (const no of ['(aspect-ratio: 0)', '(aspect-ratio: 0 / 1)', '(aspect-ratio: 1 / 0)', '(aspect-ratio: 0 / 0)', '(min-aspect-ratio: 1 / 0)']) {
+      expect(matches(no), no).toBe(false);
+      expect(matches(`not ${no}`), `not ${no}`).toBe(true);
+    }
+  });
+
   it('combines', () => {
     expect(matches('(width > 1px) and (height > 1px)')).toBe(true);
     expect(matches('(width > 1px) and (height > 300px)')).toBe(false);
@@ -89,8 +97,9 @@ describe('parseContainerQuery', () => {
       expect(matches(invalidRange), invalidRange).toBeUndefined();
       expect(matches(`not ${invalidRange}`), `not ${invalidRange}`).toBeUndefined();
     }
-    for (const invalidRatio of ['(aspect-ratio: 1 / 0)', '(aspect-ratio: 0 / 1)', '(aspect-ratio: 0)', '(aspect-ratio: .)', '(aspect-ratio: 1.2.3)', '(aspect-ratio: 1 / .)']) {
+    for (const invalidRatio of ['(aspect-ratio: .)', '(aspect-ratio: 1.2.3)', '(aspect-ratio: 1 / .)', '(aspect-ratio: 1.)', '(min-aspect-ratio: -1)', '(aspect-ratio: 1 / -1)']) {
       expect(matches(invalidRatio), invalidRatio).toBeUndefined();
+      expect(matches(`not ${invalidRatio}`), `not ${invalidRatio}`).toBeUndefined();
     }
     for (const bad of ['(width > 1px) and (height > 1px) or (width > 2px)', '(width > 1px', '(width > 1px) and']) expect(matches(bad), bad).toBeNull();
   });
