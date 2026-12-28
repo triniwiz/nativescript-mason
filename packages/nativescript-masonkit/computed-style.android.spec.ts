@@ -50,4 +50,18 @@ describe('getComputedStyle', () => {
     expect([style.overflow, style.opacity, style.zIndex, style.direction, style.transitionDuration]).toEqual(['auto scroll', '1', 'auto', 'ltr', '0s']);
     expect(() => ((style as any).width = '1px')).toThrow(TypeError);
   });
+
+  it('keeps helper CSS px unscaled, scales core px and helper letterSpacing, and guards absent pseudo margins', () => {
+    const mason = make(Div, {}, { top: { value: 24, unit: 'px' }, letterSpacing: 6, fontSize: 18 });
+    const masonStyle = getComputedStyle(mason);
+    expect([masonStyle.top, masonStyle.letterSpacing, masonStyle.fontSize]).toEqual(['24px', '2px', '18px']);
+
+    const core = { style: { minHeight: { value: 36, unit: 'px' }, minWidth: { value: 20, unit: 'dip' } } };
+    const coreStyle = getComputedStyle(core);
+    expect([coreStyle.minHeight, coreStyle.minWidth]).toEqual(['12px', '20px']);
+
+    const before = getComputedStyle(mason, '::before');
+    const after = getComputedStyle(mason, '::after');
+    expect([before.marginTop, after.margin]).toEqual(['0px', '0px']);
+  });
 });

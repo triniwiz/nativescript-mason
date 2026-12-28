@@ -95,6 +95,53 @@ describe('ResizeObserver', () => {
       observer.disconnect();
     }
   });
+
+  it('reports an initial observation for a 0x0 element and skips unchanged repeats', () => {
+    const seen = vi.fn();
+    const target = element([0, 0, 0, 0]);
+    const observer = new ResizeObserver(seen);
+    observer.observe(target);
+    vi.runAllTimers();
+    expect(seen).toHaveBeenCalledTimes(1);
+    const [entry] = seen.mock.calls[0][0];
+    expect([entry.contentBoxSize, entry.borderBoxSize]).toEqual([[{ inlineSize: 0, blockSize: 0 }], [{ inlineSize: 0, blockSize: 0 }]]);
+    target.heard.layoutChanged();
+    vi.runAllTimers();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the first layout instead of reporting 0x0', () => {
+    const seen = vi.fn();
+    const target = element();
+    new ResizeObserver(seen).observe(target);
+    vi.advanceTimersByTime(20);
+    expect(seen).not.toHaveBeenCalled();
+    target[native_].at = [0, 0, 100, 50];
+    target.heard.layoutChanged();
+    vi.runAllTimers();
+    expect(seen.mock.calls.map(([[entry]]) => entry.contentBoxSize)).toEqual([[{ inlineSize: 100, blockSize: 50 }]]);
+  });
+
+  it('reports 0x0 at once when a laid out element is hidden', () => {
+    const seen = vi.fn();
+    const target = element([0, 0, 100, 50]);
+    new ResizeObserver(seen).observe(target);
+    vi.runAllTimers();
+    target[native_].at = [0, 0, 0, 0];
+    target.heard.layoutChanged();
+    vi.advanceTimersByTime(1);
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets an unsized element that is no longer observed', () => {
+    const seen = vi.fn();
+    const observer = new ResizeObserver(seen);
+    observer.observe(element());
+    vi.advanceTimersByTime(1);
+    observer.disconnect();
+    vi.runAllTimers();
+    expect(seen).not.toHaveBeenCalled();
+  });
 });
 
 describe('IntersectionObserver', () => {
