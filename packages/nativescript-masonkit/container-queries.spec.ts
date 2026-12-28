@@ -31,6 +31,11 @@ describe('flattenContainerRules', () => {
     expect(tidy(flattenContainerRules('.a { width: calc(50cqw - 2px); color: red } .b { x: my5cqwide }'))).toBe('.a { --mason-cq-width: calc(50cqw - 2px); color: red } .b { x: my5cqwide }');
   });
 
+  it('ignores cq units inside quoted strings and comments', () => {
+    const css = '.a { content: "50cqw"; color: red /* 20cqh */; width: 10/*c*/cqw; height: 25cqw }';
+    expect(tidy(flattenContainerRules(css))).toBe('.a { content: "50cqw"; color: red /* 20cqh */; width: 10/*c*/cqw; --mason-cq-height: 25cqw }');
+  });
+
   it('reads past strings, comments and escapes', () => {
     const css = '.a\\{b { content: "}@container {"; /* } */ x: y }';
     expect(tidy(flattenContainerRules(css))).toBe(tidy(css));
@@ -49,11 +54,24 @@ describe('parseContainerQuery', () => {
     expect(parseContainerQuery('(width > 1px)')?.name).toBeNull();
     expect(parseContainerQuery('not (width > 1px)')?.name).toBeNull();
     expect(parseContainerQuery('card')?.test(size, {})).toBe(true);
+    expect(parseContainerQuery('not-card (width > 1px)')?.name).toBe('not-card');
+    expect(parseContainerQuery('android (width > 1px)')?.name).toBe('android');
+    for (const bad of ['none (width > 1px)', 'NONE (width > 1px)', 'none', 'and (width > 1px)', 'or (width > 1px)', 'not']) {
+      expect(parseContainerQuery(bad), bad).toBeNull();
+    }
   });
 
   it('compares', () => {
     for (const yes of ['(min-width: 400px)', '(max-width: 400px)', '(width = 400px)', '(width >= 25rem)', '(100px < width <= 400px)', '(500px > inline-size)', '(width: 400px)', '(height < 250px)', '(orientation: landscape)', '(aspect-ratio: 2 / 1)', '(min-aspect-ratio: 1)', '(width)', '(width > calc(300px + 5rem))']) expect(matches(yes), yes).toBe(true);
     for (const no of ['(min-width: 401px)', '(width < 400px)', '(400px < width < 500px)', '(orientation: portrait)', '(width: 1px)']) expect(matches(no), no).toBe(false);
+  });
+
+  it('compares with ratios that have a zero', () => {
+    for (const yes of ['(min-aspect-ratio: 0)', '(min-aspect-ratio: 0 / 1)', '(max-aspect-ratio: 1 / 0)', '(max-aspect-ratio: 0 / 0)', '(aspect-ratio > 0)', '(aspect-ratio > .5)']) expect(matches(yes), yes).toBe(true);
+    for (const no of ['(aspect-ratio: 0)', '(aspect-ratio: 0 / 1)', '(aspect-ratio: 1 / 0)', '(aspect-ratio: 0 / 0)', '(min-aspect-ratio: 1 / 0)']) {
+      expect(matches(no), no).toBe(false);
+      expect(matches(`not ${no}`), `not ${no}`).toBe(true);
+    }
   });
 
   it('combines', () => {
@@ -69,6 +87,20 @@ describe('parseContainerQuery', () => {
     expect(matches('not style(--x: 1)')).toBeUndefined();
     expect(matches('style(--x: 1) or (width > 1px)')).toBe(true);
     expect(matches('(width > 1furlong)')).toBeUndefined();
+    expect(matches('(orientation: diagonal)')).toBeUndefined();
+    expect(matches('not (orientation: diagonal)')).toBeUndefined();
+    expect(matches('(min-orientation: landscape)')).toBeUndefined();
+    for (const badOrient of ['(orientation > 1px)', '(0px < orientation < 10px)', '(orientation = 2px)', '(orientation = landscape)']) {
+      expect(matches(badOrient), badOrient).toBeUndefined();
+    }
+    for (const invalidRange of ['(100px < width > 200px)', '(100px = width < 200px)', '(100px < width = 200px)', '(100px = width = 200px)', '(200px > width < 100px)']) {
+      expect(matches(invalidRange), invalidRange).toBeUndefined();
+      expect(matches(`not ${invalidRange}`), `not ${invalidRange}`).toBeUndefined();
+    }
+    for (const invalidRatio of ['(aspect-ratio: .)', '(aspect-ratio: 1.2.3)', '(aspect-ratio: 1 / .)', '(aspect-ratio: 1.)', '(min-aspect-ratio: -1)', '(aspect-ratio: 1 / -1)']) {
+      expect(matches(invalidRatio), invalidRatio).toBeUndefined();
+      expect(matches(`not ${invalidRatio}`), `not ${invalidRatio}`).toBeUndefined();
+    }
     for (const bad of ['(width > 1px) and (height > 1px) or (width > 2px)', '(width > 1px', '(width > 1px) and']) expect(matches(bad), bad).toBeNull();
   });
 });
@@ -168,6 +200,31 @@ describe('container queries', () => {
     expect(outer.hasListeners('layoutChanged')).toBe(true);
     inner._cssState.onUnloaded();
     expect(outer.hasListeners('layoutChanged')).toBe(false);
+  });
+
+  it('re-evaluates inline-size when writingMode flips without physical size change', async () => {
+    const { outer, inner, resize } = tree('.outer { container-type: size } .inner { order: 1 } @container (inline-size >= 300px) { .inner { order: 2 } }');
+    await resize(400, 150);
+    expect(inner.style.order).toBe(2);
+    outer._styleHelper.writingMode = 'vertical-rl';
+    await resize(400, 150);
+    expect(inner.style.order).toBe(1);
+    outer._styleHelper.writingMode = 'horizontal-tb';
+    await resize(400, 150);
+    expect(inner.style.order).toBe(2);
+
+    const sq = tree('.outer { container-type: inline-size } .inner { order: 1 } @container (width >= 300px) { .inner { order: 2 } }');
+    await sq.resize(400, 400);
+    expect(sq.inner.style.order).toBe(2);
+    sq.outer._styleHelper.writingMode = 'vertical-rl';
+    await sq.resize(400, 400);
+    expect(sq.inner.style.order).toBe(1);
+  });
+
+  it('never matches reserved container name none', async () => {
+    const { inner, resize } = tree('.outer { container-type: inline-size } @container none (width >= 100px) { .inner { order: 2 } }');
+    await resize(300);
+    expect(inner.style.order).toBe(0);
   });
 });
 

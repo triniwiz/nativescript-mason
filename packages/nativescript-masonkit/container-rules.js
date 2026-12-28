@@ -69,8 +69,22 @@ function statements(css) {
 const withoutComments = (text) => text.replace(/\/\*[^]*?\*\//g, ' ');
 const nameOf = (head) => (/^\s*@([\w-]+)/.exec(withoutComments(head)) || [])[1]?.toLowerCase();
 
+function hasCqUnit(text) {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const next = skip(text, i);
+    if (next !== i) {
+      out += text[i] === '\\' ? '_' : ' ';
+      i = next;
+    } else {
+      out += text[i++];
+    }
+  }
+  return CQ_UNIT.test(out);
+}
+
 function declaration(text) {
-  if (!CQ_UNIT.test(text)) return text;
+  if (!CQ_UNIT.test(text) || !hasCqUnit(text)) return text;
   const match = /^((?:\s|\/\*[^]*?\*\/)*)([\w-]+)(\s*:)/.exec(text);
   return match ? `${match[1]}${CQ}${match[2]}${text.slice(match[1].length + match[2].length)}` : text;
 }

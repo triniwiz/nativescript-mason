@@ -27,6 +27,8 @@ interface Query {
 }
 
 const FEATURE = /^(width|height|inline-size|block-size|aspect-ratio|orientation)$/;
+/** `<ratio>`: numbers from 0 up. */
+const RATIO = /^((?:\d*\.)?\d+)\s*(?:\/\s*((?:\d*\.)?\d+))?$/;
 const COMPARISON = /(<=|>=|<|>|=)/;
 const COMPARE: Record<string, (a: number, b: number) => boolean> = {
   '<': (a, b) => a < b,
@@ -47,8 +49,11 @@ function measure(feature: Feature, size: Size): number {
 
 function valueOf(feature: Feature, text: string, container: any): number | undefined {
   if (feature !== 'aspect-ratio') return resolveContainerLength(text, container._styleHelper?.emBasis?.());
-  const ratio = /^([\d.]+)\s*(?:\/\s*([\d.]+))?$/.exec(text);
-  return ratio ? Number(ratio[1]) / Number(ratio[2] ?? 1) : undefined;
+  const ratio = RATIO.exec(text);
+  if (!ratio) return undefined;
+  const den = Number(ratio[2] ?? 1);
+  // Anything over 0, 0 / 0 too, is wider than every container.
+  return den === 0 ? Infinity : Number(ratio[1]) / den;
 }
 
 function comparison(feature: Feature, op: string, text: string): Test {
@@ -83,9 +88,9 @@ const or =
   };
 
 function featureTest(text: string, features: Set<Feature>): Test | null {
-  const use = (name: string): Feature | null => {
+  const use = (name: string, allowDiscrete = false): Feature | null => {
     const feature = name.trim().toLowerCase();
-    if (!FEATURE.test(feature)) return null;
+    if (!FEATURE.test(feature) || (!allowDiscrete && feature === 'orientation')) return null;
     features.add(feature as Feature);
     return feature as Feature;
   };
@@ -93,14 +98,19 @@ function featureTest(text: string, features: Set<Feature>): Test | null {
   if (colon > 0) {
     const value = text.slice(colon + 1).trim();
     const [, limit, name] = /^\s*(min-|max-)?(.*)$/i.exec(text.slice(0, colon));
+    if (name.trim().toLowerCase() === 'orientation') {
+      const target = value.toLowerCase();
+      if (limit || (target !== 'landscape' && target !== 'portrait')) return null;
+      features.add('orientation');
+      return (size) => (size.width > size.height ? 'landscape' : 'portrait') === target;
+    }
     const feature = use(name);
     if (!feature) return null;
-    if (feature === 'orientation') return (size) => (size.width > size.height ? 'landscape' : 'portrait') === value.toLowerCase();
     return comparison(feature, limit?.toLowerCase() === 'min-' ? '>=' : limit ? '<=' : '=', value);
   }
   const parts = text.split(COMPARISON).map((part) => part.trim());
   if (parts.length === 1) {
-    const feature = use(parts[0]);
+    const feature = use(parts[0], true);
     if (!feature) return null;
     return feature === 'orientation' ? () => true : (size) => measure(feature, size) !== 0;
   }
@@ -112,8 +122,10 @@ function featureTest(text: string, features: Set<Feature>): Test | null {
     return second && comparison(second, FLIPPED[op], left);
   }
   if (parts.length === 5) {
-    const feature = use(parts[2]);
-    return feature && and([comparison(feature, FLIPPED[parts[1]], parts[0]), comparison(feature, parts[3], parts[4])]);
+    const [left, op1, name, op2, right] = parts;
+    if ((op1[0] !== '<' && op1[0] !== '>') || op1[0] !== op2[0]) return null;
+    const feature = use(name);
+    return feature && and([comparison(feature, FLIPPED[op1], left), comparison(feature, op2, right)]);
   }
   return null;
 }
@@ -163,9 +175,12 @@ function conditionTest(text: string, features: Set<Feature>): Test | null {
   return joiner === 'or' ? or(tests) : and(tests);
 }
 
+const RESERVED_NAME = /^(?:none|and|or)$/i;
+
 /** Null for one that never matches. */
 export function parseContainerQuery(text: string): Query | null {
-  const [, name] = /^\s*(?!not[\s(]|not$)([\w-]+)(?![\w-]*\()/i.exec(text) ?? [];
+  const [, name] = /^\s*(?!not(?:[\s(]|$))([\w-]+)(?![\w-]*\()/i.exec(text) ?? [];
+  if (name && RESERVED_NAME.test(name)) return null;
   const features = new Set<Feature>();
   const condition = name ? text.slice(text.indexOf(name) + name.length).trim() : text;
   if (name && !condition) return { name, features, test: () => true };
@@ -211,6 +226,7 @@ function infoOf(ruleset: any): RuleInfo | null {
 /** An element queried by others. */
 class Container {
   size: Size | null = null;
+  private vertical?: boolean;
   readonly users = new Set<any>();
   private readonly changed = () => measureSoon(this);
 
@@ -226,8 +242,9 @@ class Container {
     if (!width && !height && !this.size) return false;
     const w = Math.max(0, width - border[1] - border[3] - padding[1] - padding[3]);
     const h = Math.max(0, height - border[0] - border[2] - padding[0] - padding[2]);
-    if (this.size?.width === w && this.size.height === h) return false;
     const vertical = isVerticalMode(this.view._styleHelper?.writingMode);
+    if (this.size?.width === w && this.size.height === h && this.vertical === vertical) return false;
+    this.vertical = vertical;
     this.size = { width: w, height: h, inline: vertical ? h : w, block: vertical ? w : h };
     return true;
   }
@@ -286,7 +303,8 @@ const NEEDS_BLOCK = new Set<Feature>(['block-size', 'aspect-ratio', 'orientation
 
 function answersTo(view: any, name: string | null, features: Set<Feature>): boolean {
   const { containerType = 'normal', containerName = 'none' } = view.style ?? {};
-  if (name && !String(containerName).split(/\s+/).includes(name)) return false;
+  const rawName = String(containerName).trim();
+  if (name && (rawName.toLowerCase() === 'none' || !rawName.split(/\s+/).includes(name))) return false;
   if (!features.size || containerType === 'size') return true;
   if (containerType !== 'inline-size') return false;
   const block: Feature = isVerticalMode(view._styleHelper?.writingMode) ? 'width' : 'height';
