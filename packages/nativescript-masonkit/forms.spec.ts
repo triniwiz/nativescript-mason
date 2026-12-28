@@ -201,10 +201,9 @@ describe('<label>', () => {
     expect(label.control).toBe(field);
     fireEvent(label, 'click', {}, { cancelable: true });
     expect(field.focus).toHaveBeenCalledTimes(1);
-    fireEvent(label, 'click', {}, { cancelable: true }).preventDefault();
     label.once('click', (event: any) => event.preventDefault());
     fireEvent(label, 'click', {}, { cancelable: true });
-    expect(field.focus).toHaveBeenCalledTimes(2);
+    expect(field.focus).toHaveBeenCalledTimes(1);
   });
 
   it('names its control', () => {

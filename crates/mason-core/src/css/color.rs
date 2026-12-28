@@ -604,7 +604,7 @@ mod tests {
         assert_eq!(argb("lch(54.29 106.84 40.85)"), 0xffff0000);
         assert_eq!(argb("color(srgb 1 0 0 / 0.5)"), 0x80ff0000);
         assert_eq!(argb("color(srgb-linear 0.2159 0.2159 0.2159)"), 0xff808080);
-        assert_eq!(argb("color(display-p3 1 0 0)") & 0x00ff0000, 0x00ff0000);
+        assert_eq!(argb("color(display-p3 1 0 0)"), 0xffff0000);
         assert_eq!(argb("color(xyz 0.9505 1 1.089)"), 0xffffffff);
     }
 

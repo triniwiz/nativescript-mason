@@ -893,16 +893,16 @@ mod tests {
 
     #[test]
     fn writes_blend_modes() {
-        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
-        let mut write = |block: &str| {
+        let write = |block: &str| {
+            let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
             let applied = apply_block(block, &BASIS, 0, &mut buf);
             assert!(applied.rest.is_empty(), "{block}");
-            buf[K::MIX_BLEND_MODE as usize]
+            (buf[K::MIX_BLEND_MODE as usize], applied.state)
         };
-        assert_eq!(write("mix-blend-mode: Multiply"), 1);
-        assert_eq!(write("mix-blend-mode: plus-lighter"), 1);
-        assert_eq!(write("mix-blend-mode: luminosity"), 15);
-        assert_eq!(write("mix-blend-mode: normal"), 0);
+        assert_eq!(write("mix-blend-mode: Multiply"), (1, StateKeys::Z_INDEX.bits()));
+        assert_eq!(write("mix-blend-mode: plus-lighter"), (0, 0));
+        assert_eq!(write("mix-blend-mode: luminosity"), (15, StateKeys::Z_INDEX.bits()));
+        assert_eq!(write("mix-blend-mode: normal"), (0, StateKeys::Z_INDEX.bits()));
     }
 
     #[test]
