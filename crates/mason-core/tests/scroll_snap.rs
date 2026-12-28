@@ -225,3 +225,38 @@ fn a_nested_scroller_keeps_its_items() {
     a.mason.compute(a.scroller.id());
     assert_eq!(a.to_x(&[120.0]), [300.0]);
 }
+
+#[test]
+fn tiny_directional_scroll_preserves_snapped_item() {
+    let mut a = page(PAGER, &[PAGE; 4], (900.0, 0.0));
+    let id = a.scroller.id();
+    a.to_x(&[300.0]);
+    a.scroll((300.0, 0.0), (300.005, 0.0), true);
+    let first = a.children[0].clone();
+    css(&mut a.mason, &first, "flex-basis:350px");
+    a.mason.compute(id);
+    assert_eq!(a.mason.resnap_scroll(id, (300.0, 0.0), (950.0, 0.0), None), Some((350.0, 0.0)));
+}
+
+#[test]
+fn scrollport_size_clamps_non_negative() {
+    let mut a = page(
+        "display:flex;width:20px;height:20px;border:30px solid black;box-sizing:border-box;overflow:auto;scroll-snap-type:x proximity;scroll-padding:50%",
+        &[PAGE; 2],
+        (300.0, 0.0),
+    );
+    let id = a.scroller.id();
+    assert_eq!(a.mason.scroll_padding(id, None), [0.0; 4]);
+    assert_eq!(a.mason.scroll_padding(id, Some((-10.0, -20.0))), [0.0; 4]);
+    let rest = a.mason.snap_scroll(
+        id,
+        SnapScroll {
+            from: (0.0, 0.0),
+            to: (50.0, 0.0),
+            max: (300.0, 0.0),
+            directional: false,
+            port: None,
+        },
+    );
+    assert_eq!(rest, Some((50.0, 0.0)));
+}

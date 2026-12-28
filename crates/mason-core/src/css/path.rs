@@ -159,7 +159,10 @@ impl<'a> Scanner<'a> {
                 j = k;
             }
         }
-        let v = std::str::from_utf8(&d[start..j]).ok()?.parse().ok()?;
+        let v: f64 = std::str::from_utf8(&d[start..j]).ok()?.parse().ok()?;
+        if !v.is_finite() {
+            return None;
+        }
         self.i = j;
         Some(v)
     }
@@ -173,6 +176,11 @@ impl<'a> Scanner<'a> {
         self.i += 1;
         Some(c == b'1')
     }
+}
+
+fn finite_f32(v: f64) -> Option<f32> {
+    let f = v as f32;
+    f.is_finite().then_some(f)
 }
 
 #[derive(Default)]
@@ -210,6 +218,10 @@ fn append_arc(out: &mut Out, x1: f64, y1: f64, rx: f64, ry: f64, angle: f64, lar
         rx *= s;
         ry *= s;
     }
+    if !rx.is_finite() || !ry.is_finite() {
+        out.push(PathSegment::Line(x2 as f32, y2 as f32));
+        return;
+    }
     let rx2 = rx * rx;
     let ry2 = ry * ry;
     let num = rx2 * ry2 - rx2 * y1p * y1p - ry2 * x1p * x1p;
@@ -228,6 +240,10 @@ fn append_arc(out: &mut Out, x1: f64, y1: f64, rx: f64, ry: f64, angle: f64, lar
     let vy = (-y1p - cyp) / ry;
     let theta1 = uy.atan2(ux);
     let mut d_theta = (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
+    if !cx.is_finite() || !cy.is_finite() || !theta1.is_finite() || !d_theta.is_finite() {
+        out.push(PathSegment::Line(x2 as f32, y2 as f32));
+        return;
+    }
     if !sweep && d_theta > 0.0 {
         d_theta -= 2.0 * std::f64::consts::PI;
     } else if sweep && d_theta < 0.0 {
@@ -239,18 +255,29 @@ fn append_arc(out: &mut Out, x1: f64, y1: f64, rx: f64, ry: f64, angle: f64, lar
     let t = 4.0 / 3.0 * (delta / 4.0).tan();
     let map_x = |u: f64, v: f64| cx + rx * cos_phi * u - ry * sin_phi * v;
     let map_y = |u: f64, v: f64| cy + rx * sin_phi * u + ry * cos_phi * v;
+    let start_len = out.data.len();
+    let start_count = out.count;
     let mut a1 = theta1;
     for i in 0..segments {
         let a2 = a1 + delta;
         let (c1, s1, c2, s2) = (a1.cos(), a1.sin(), a2.cos(), a2.sin());
         let last = i == segments - 1;
-        out.push(PathSegment::Cubic(
+        let coords = [
             map_x(c1 - t * s1, s1 + t * c1) as f32,
             map_y(c1 - t * s1, s1 + t * c1) as f32,
             map_x(c2 + t * s2, s2 - t * c2) as f32,
             map_y(c2 + t * s2, s2 - t * c2) as f32,
             (if last { x2 } else { map_x(c2, s2) }) as f32,
             (if last { y2 } else { map_y(c2, s2) }) as f32,
+        ];
+        if !coords.iter().all(|v| v.is_finite()) {
+            out.data.truncate(start_len);
+            out.count = start_count;
+            out.push(PathSegment::Line(x2 as f32, y2 as f32));
+            return;
+        }
+        out.push(PathSegment::Cubic(
+            coords[0], coords[1], coords[2], coords[3], coords[4], coords[5],
         ));
         a1 = a2;
     }
@@ -286,6 +313,14 @@ fn parse(d: &str, vertex_ends: Option<&mut Vec<bool>>) -> Vec<f32> {
             }
         };
     }
+    macro_rules! coord {
+        ($v:expr) => {
+            match finite_f32($v) {
+                Some(f) => f,
+                None => break,
+            }
+        };
+    }
     macro_rules! ensure_move {
         () => {
             if need_move {
@@ -315,11 +350,13 @@ fn parse(d: &str, vertex_ends: Option<&mut Vec<bool>>) -> Vec<f32> {
                 let x = num!();
                 sc.skip_comma_wsp();
                 let y = num!();
-                cx = ox + x;
-                cy = oy + y;
+                let (nx, ny) = (ox + x, oy + y);
+                let (fx, fy) = (coord!(nx), coord!(ny));
+                cx = nx;
+                cy = ny;
                 sx = cx;
                 sy = cy;
-                out.push(PathSegment::Move(cx as f32, cy as f32));
+                out.push(PathSegment::Move(fx, fy));
                 need_move = false;
                 last_cubic = false;
                 last_quad = false;
@@ -330,26 +367,32 @@ fn parse(d: &str, vertex_ends: Option<&mut Vec<bool>>) -> Vec<f32> {
                 let x = num!();
                 sc.skip_comma_wsp();
                 let y = num!();
+                let (nx, ny) = (ox + x, oy + y);
+                let (fx, fy) = (coord!(nx), coord!(ny));
                 ensure_move!();
-                cx = ox + x;
-                cy = oy + y;
-                out.push(PathSegment::Line(cx as f32, cy as f32));
+                cx = nx;
+                cy = ny;
+                out.push(PathSegment::Line(fx, fy));
                 last_cubic = false;
                 last_quad = false;
             }
             b'H' | b'h' => {
                 let x = num!();
+                let nx = ox + x;
+                let (fx, fy) = (coord!(nx), coord!(cy));
                 ensure_move!();
-                cx = ox + x;
-                out.push(PathSegment::Line(cx as f32, cy as f32));
+                cx = nx;
+                out.push(PathSegment::Line(fx, fy));
                 last_cubic = false;
                 last_quad = false;
             }
             b'V' | b'v' => {
                 let y = num!();
+                let ny = oy + y;
+                let (fx, fy) = (coord!(cx), coord!(ny));
                 ensure_move!();
-                cy = oy + y;
-                out.push(PathSegment::Line(cx as f32, cy as f32));
+                cy = ny;
+                out.push(PathSegment::Line(fx, fy));
                 last_cubic = false;
                 last_quad = false;
             }
@@ -374,8 +417,16 @@ fn parse(d: &str, vertex_ends: Option<&mut Vec<bool>>) -> Vec<f32> {
                 let x = ox + num!();
                 sc.skip_comma_wsp();
                 let y = oy + num!();
+                let (fx1, fy1, fx2, fy2, fx, fy) = (
+                    coord!(x1),
+                    coord!(y1),
+                    coord!(x2),
+                    coord!(y2),
+                    coord!(x),
+                    coord!(y),
+                );
                 ensure_move!();
-                out.push(PathSegment::Cubic(x1 as f32, y1 as f32, x2 as f32, y2 as f32, x as f32, y as f32));
+                out.push(PathSegment::Cubic(fx1, fy1, fx2, fy2, fx, fy));
                 ctrl_x = x2;
                 ctrl_y = y2;
                 cx = x;
@@ -400,8 +451,9 @@ fn parse(d: &str, vertex_ends: Option<&mut Vec<bool>>) -> Vec<f32> {
                 let x = ox + num!();
                 sc.skip_comma_wsp();
                 let y = oy + num!();
+                let (fx1, fy1, fx, fy) = (coord!(x1), coord!(y1), coord!(x), coord!(y));
                 ensure_move!();
-                out.push(PathSegment::Quad(x1 as f32, y1 as f32, x as f32, y as f32));
+                out.push(PathSegment::Quad(fx1, fy1, fx, fy));
                 ctrl_x = x1;
                 ctrl_y = y1;
                 cx = x;
@@ -423,6 +475,7 @@ fn parse(d: &str, vertex_ends: Option<&mut Vec<bool>>) -> Vec<f32> {
                 let x = ox + num!();
                 sc.skip_comma_wsp();
                 let y = oy + num!();
+                let _ = (coord!(x), coord!(y));
                 ensure_move!();
                 let before = out.count;
                 append_arc(&mut out, cx, cy, rx, ry, rot, large, sweep, x, y);
@@ -519,5 +572,27 @@ mod tests {
         }
         assert_eq!(back, c);
         assert_eq!(command_count(&c), 5);
+    }
+
+    #[test]
+    fn non_finite_numbers_and_extreme_arcs_stay_finite() {
+        assert_eq!(path_commands("M 0 0 L 1e500 0"), vec![PATH_MOVE, 0.0, 0.0]);
+        assert_eq!(path_commands("M 0 0 L 1e50 0"), vec![PATH_MOVE, 0.0, 0.0]);
+        assert!(path_commands("M 1e50 0 L 10 0").is_empty());
+        assert_eq!(path_commands("M 3e38 0 l 3e38 0"), vec![PATH_MOVE, 3e38, 0.0]);
+        assert_eq!(path_commands("M 0 0 A 10 10 0 0 1 1e50 0"), vec![PATH_MOVE, 0.0, 0.0]);
+        assert_eq!(path_commands("M 0 0 A 1e200 10 0 0 1 1e50 0"), vec![PATH_MOVE, 0.0, 0.0]);
+        assert_eq!(path_commands("M 0 0 C 1e50 0 0 0 10 0"), vec![PATH_MOVE, 0.0, 0.0]);
+        assert_eq!(
+            path_commands("M 0 0 A 1e200 10 0 0 1 10 0"),
+            vec![PATH_MOVE, 0.0, 0.0, PATH_LINE, 10.0, 0.0]
+        );
+        assert_eq!(
+            path_commands("M 0 0 A 1e-200 10 0 0 1 10 0"),
+            vec![PATH_MOVE, 0.0, 0.0, PATH_LINE, 10.0, 0.0]
+        );
+        let huge = path_commands("M 0 0 A 1e50 10 0 0 1 10 0");
+        assert!(huge.iter().all(|v| v.is_finite()));
+        assert_eq!(&huge[huge.len() - 2..], &[10.0, 0.0]);
     }
 }
