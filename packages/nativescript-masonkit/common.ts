@@ -217,12 +217,14 @@ function domEventName(eventName: any): any {
   return COMPOUND_EVENTS.has(lower) ? lower : eventName;
 }
 
+const LISTENER_FLAGS = ['once', 'capture', 'passive'];
+
+/** The web's listener options, which arrive as `thisArg`. An Observable used as one has a `once` method, not a flag. */
 function isListenerOptions(value: unknown): value is { once?: boolean; capture?: boolean; passive?: boolean; signal?: unknown } {
   if (!value || typeof value !== 'object') return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
+  if (LISTENER_FLAGS.some((flag) => typeof value[flag] === 'boolean')) return true;
   const keys = Object.keys(value);
-  return keys.length > 0 && keys.every((k) => k === 'once' || k === 'capture' || k === 'passive' || k === 'signal');
+  return keys.length > 0 && keys.every((key) => key === 'signal' || LISTENER_FLAGS.includes(key));
 }
 
 function masonNativeEventName(eventName: string): string | null {
