@@ -28,38 +28,173 @@ pub struct Applied {
     pub rest: Vec<(String, String)>,
 }
 
-/// `name: value` pairs split on top-level `;`, names lowercased; `!important` is dropped.
+/// `name: value` pairs split on top-level `;`, names lowercased; trailing `!important` is dropped.
 pub fn split(block: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0usize);
-    let mut push = |part: &str| {
+    let bytes = block.as_bytes();
+    let (mut depth, mut quote, mut i) = (0i32, None::<u8>, 0usize);
+    let mut cur = String::new();
+    let mut flush = |part: &mut String| {
         if let Some((name, value)) = part.split_once(':') {
             let name = name.trim().to_ascii_lowercase();
-            let mut value = value.trim();
-            if let Some(i) = value.to_ascii_lowercase().rfind("!important") {
-                value = value[..i].trim_end();
-            }
+            let value = strip_trailing_important(value.trim());
             if !name.is_empty() {
                 out.push((name, value.to_string()));
             }
         }
+        part.clear();
     };
-    for (i, c) in block.char_indices() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(') => depth += 1,
-            (None, ')') => depth = (depth - 1).max(0),
-            (None, ';') if depth == 0 => {
-                push(&block[start..i]);
-                start = i + 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                let next_len = block[i + 1..].chars().next().map_or(0, char::len_utf8);
+                cur.push_str(&block[i..i + 1 + next_len]);
+                i += 1 + next_len;
+                continue;
             }
-            _ => {}
+            if b == q {
+                quote = None;
+            }
+            let ch_len = block[i..].chars().next().map_or(1, char::len_utf8);
+            cur.push_str(&block[i..i + ch_len]);
+            i += ch_len;
+            continue;
+        }
+        if b == b'\\' && i + 1 < bytes.len() && !matches!(bytes[i + 1], b'\n' | b'\r' | 0x0c) {
+            let next_len = block[i + 1..].chars().next().map_or(0, char::len_utf8);
+            cur.push_str(&block[i..i + 1 + next_len]);
+            i += 1 + next_len;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = if i + 1 < bytes.len() { i + 2 } else { bytes.len() };
+            if cur.chars().last().is_some_and(|c| !c.is_whitespace())
+                && i < bytes.len()
+                && !bytes[i].is_ascii_whitespace()
+                && bytes[i] != b';'
+            {
+                cur.push(' ');
+            }
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => {
+                quote = Some(b);
+                cur.push(b as char);
+                i += 1;
+            }
+            b'(' if is_unquoted_url_open(&cur, &block[i + 1..]) => {
+                let end = scan_unquoted_url_end(block, i + 1);
+                cur.push_str(&block[i..end]);
+                i = end;
+            }
+            b'(' => {
+                depth += 1;
+                cur.push('(');
+                i += 1;
+            }
+            b')' => {
+                depth = (depth - 1).max(0);
+                cur.push(')');
+                i += 1;
+            }
+            b';' if depth == 0 => {
+                flush(&mut cur);
+                i += 1;
+            }
+            _ => {
+                let ch_len = block[i..].chars().next().map_or(1, char::len_utf8);
+                cur.push_str(&block[i..i + ch_len]);
+                i += ch_len;
+            }
         }
     }
-    push(&block[start..]);
+    flush(&mut cur);
     out
+}
+
+fn is_unquoted_url_open(before_paren: &str, after_paren: &str) -> bool {
+    let bytes = before_paren.as_bytes();
+    if bytes.len() < 3 || !bytes[bytes.len() - 3..].eq_ignore_ascii_case(b"url") {
+        return false;
+    }
+    if bytes.len() > 3 {
+        let prev = bytes[bytes.len() - 4];
+        if prev.is_ascii_alphanumeric() || prev == b'-' || prev == b'_' || prev >= 0x80 {
+            return false;
+        }
+    }
+    !matches!(
+        after_paren
+            .trim_start_matches(|c: char| c.is_ascii_whitespace())
+            .as_bytes()
+            .first(),
+        Some(b'"' | b'\'')
+    )
+}
+
+fn scan_unquoted_url_end(s: &str, mut i: usize) -> usize {
+    let bytes = s.as_bytes();
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\\' && i + 1 < bytes.len() && !matches!(bytes[i + 1], b'\n' | b'\r' | 0x0c) {
+            i += 1 + s[i + 1..].chars().next().map_or(0, char::len_utf8);
+            continue;
+        }
+        i += s[i..].chars().next().map_or(1, char::len_utf8);
+        if b == b')' {
+            break;
+        }
+    }
+    i
+}
+
+fn strip_trailing_important(value: &str) -> &str {
+    let bytes = value.as_bytes();
+    let (mut depth, mut quote, mut last_bang, mut i) = (0i32, None::<u8>, None::<usize>, 0usize);
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                let next_len = value[i + 1..].chars().next().map_or(0, char::len_utf8);
+                i += 1 + next_len;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && i + 1 < bytes.len() && !matches!(bytes[i + 1], b'\n' | b'\r' | 0x0c) {
+            i += 1 + value[i + 1..].chars().next().map_or(0, char::len_utf8);
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b'(' if is_unquoted_url_open(&value[..i], &value[i + 1..]) => {
+                i = scan_unquoted_url_end(value, i + 1);
+                continue;
+            }
+            b'(' => depth += 1,
+            b')' => depth = (depth - 1).max(0),
+            b'!' if depth == 0 => last_bang = Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    if let Some(bang) = last_bang {
+        let rest = value[bang + 1..].trim_start_matches(|c: char| c.is_ascii_whitespace());
+        if rest.eq_ignore_ascii_case("important") {
+            return value[..bang].trim_end();
+        }
+    }
+    value
 }
 
 /// Declarations for the platform as `name 0x1F value 0x1E ...`: no CSS left to parse.
@@ -316,6 +451,7 @@ fn css_px<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<'i, Len> {
     let location = i.current_source_location();
     match *i.next()? {
         Token::Dimension { value, ref unit, .. } => len_from_dimension(value, unit),
+        Token::Percentage { unit_value, .. } => Some(Len::percent(unit_value)),
         Token::Number { value, .. } => Some(Len::px(value)),
         _ => None,
     }
@@ -562,7 +698,11 @@ fn apply_one(name: &str, css: &str, basis: &BoxBasis, current_argb: u32, buf: &m
                 if w <= 0.0 || h <= 0.0 {
                     return Some(0);
                 }
-                w / h
+                let ratio = w / h;
+                if !ratio.is_finite() || ratio <= 0.0 {
+                    return Some(0);
+                }
+                ratio
             } else {
                 or_ignore!(number(v).filter(|n| *n > 0.0))
             };
@@ -802,8 +942,7 @@ pub(super) fn position(
     let x_kw = |t: &str| keyword(t, &[("left", 0.0), ("center", 50.0), ("right", 100.0)]);
     let y_kw = |t: &str| keyword(t, &[("top", 0.0), ("center", 50.0), ("bottom", 100.0)]);
     let (mut first, mut second) = (parts[0], parts.get(1).copied().unwrap_or("center"));
-    // A vertical keyword first (`top left`, or a lone `top`) names y.
-    if y_kw(first).is_some() && !first.eq_ignore_ascii_case("center") && (parts.len() == 1 || x_kw(second).is_some()) {
+    if y_kw(first).is_some() && x_kw(second).is_some() {
         std::mem::swap(&mut first, &mut second);
     }
     let x = match x_kw(first) {
@@ -817,7 +956,36 @@ pub(super) fn position(
     Some((x, y, z))
 }
 
-/// `none | auto | initial | <grow> <shrink>? <basis>? | <basis>`, as grow, shrink and basis.
+fn split_top_level_whitespace(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, None::<usize>);
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => {
+                start.get_or_insert(i);
+                depth += 1;
+            }
+            ')' => {
+                start.get_or_insert(i);
+                depth = (depth - 1).max(0);
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if let Some(st) = start.take() {
+                    out.push(&s[st..i]);
+                }
+            }
+            _ => {
+                start.get_or_insert(i);
+            }
+        }
+    }
+    if let Some(st) = start {
+        out.push(&s[st..]);
+    }
+    out
+}
+
+/// `none | auto | initial | <grow> <shrink>? <basis>? | <basis> [<grow> <shrink>?]`, as grow, shrink and basis.
 fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, EncodedCalc)> {
     let auto = (LPA_AUTO, 0.0, 0.0);
     match css.to_ascii_lowercase().as_str() {
@@ -826,17 +994,26 @@ fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, EncodedCalc)> {
         "initial" => return Some((0.0, 1.0, auto)),
         _ => {}
     }
-    let parts: Vec<&str> = css.split_whitespace().collect();
-    let numbers: Vec<f32> = parts.iter().map_while(|p| number(p)).collect();
+    let parts = split_top_level_whitespace(css);
+    if parts.is_empty() {
+        return None;
+    }
+    let mut numbers: Vec<f32> = parts.iter().map_while(|p| number(p)).collect();
+    let basis_parts = if !numbers.is_empty() {
+        &parts[numbers.len()..]
+    } else {
+        numbers = parts.iter().rev().map_while(|p| number(p)).collect();
+        numbers.reverse();
+        &parts[..parts.len() - numbers.len()]
+    };
     if numbers.len() > 2 || numbers.iter().any(|n| *n < 0.0) {
         return None;
     }
-    let flex_basis = match &parts[numbers.len()..] {
+    let flex_basis = match basis_parts {
         // A unitless shorthand's basis is 0%.
         [] => (2, 0.0, 0.0),
         [one] => dimension(one, basis, false)?,
-        // A calc() basis has spaces in it.
-        rest => dimension(&rest.join(" "), basis, false)?,
+        _ => return None,
     };
     match numbers.as_slice() {
         [] => Some((1.0, 1.0, flex_basis)),
@@ -889,6 +1066,113 @@ mod tests {
             ("background".into(), "url(\"a;b.png\")".into()),
             ("width".into(), "10px".into()),
         ]);
+    }
+
+    #[test]
+    fn split_handles_escapes_comments_and_trailing_important() {
+        let d = split(
+            r#"/* a: b; */ content: "a\";b"; background: url("https://example.com/!important.png"); padding: 10px/*c*/20px; width: 10px ! important /* trailing */; height: 20px !/*c*/IMPORTANT"#,
+        );
+        assert_eq!(
+            d,
+            vec![
+                ("content".into(), r#""a\";b""#.into()),
+                ("background".into(), r#"url("https://example.com/!important.png")"#.into()),
+                ("padding".into(), "10px 20px".into()),
+                ("width".into(), "10px".into()),
+                ("height".into(), "20px".into()),
+            ]
+        );
+        let d = split(
+            r#"content: "a !important b"; a: 'x\';y'; b: "end\\"; c: "/* keep */" !important; d: url(https://example.com/!important); e: 10px !important foo; f: 10px !importantly; g: red /* unclosed"#,
+        );
+        assert_eq!(
+            d,
+            vec![
+                ("content".into(), r#""a !important b""#.into()),
+                ("a".into(), r#"'x\';y'"#.into()),
+                ("b".into(), r#""end\\""#.into()),
+                ("c".into(), r#""/* keep */""#.into()),
+                ("d".into(), "url(https://example.com/!important)".into()),
+                ("e".into(), "10px !important foo".into()),
+                ("f".into(), "10px !importantly".into()),
+                ("g".into(), "red".into()),
+            ]
+        );
+        let d = split(
+            r#"font-family: Foo\'s; background: url(https://example.com/a/*b*/c.png); mask-image: url(https://example.com/a/*unclosed); content: a\!important; color: red"#,
+        );
+        assert_eq!(
+            d,
+            vec![
+                ("font-family".into(), r#"Foo\'s"#.into()),
+                ("background".into(), "url(https://example.com/a/*b*/c.png)".into()),
+                ("mask-image".into(), "url(https://example.com/a/*unclosed)".into()),
+                ("content".into(), r#"a\!important"#.into()),
+                ("color".into(), "red".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn line_height_percentage() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let a = apply_block("line-height: 120%", &BASIS, 0, &mut buf);
+        assert_eq!(a.state, StateKeys::LINE_HEIGHT.bits());
+        assert_eq!(
+            (f32_at(&buf, K::LINE_HEIGHT), buf[K::LINE_HEIGHT_TYPE as usize], buf[K::LINE_HEIGHT_STATE as usize]),
+            (1.2, 0, 1)
+        );
+    }
+
+    #[test]
+    fn aspect_ratio_rejects_overflow_and_underflow() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("aspect-ratio: 16 / 9", &BASIS, 0, &mut buf);
+        let before = buf.clone();
+        for css in ["aspect-ratio: 1e38 / 1e-38", "aspect-ratio: 1e-38 / 1e38"] {
+            let a = apply_block(css, &BASIS, 0, &mut buf);
+            assert_eq!(a.state, 0, "{css}");
+            assert_eq!(buf, before, "{css}");
+        }
+    }
+
+    #[test]
+    fn flex_basis_before_grow_and_shrink() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let read = |buf: &[u8]| {
+            (
+                f32_at(buf, K::FLEX_GROW),
+                f32_at(buf, K::FLEX_SHRINK),
+                buf[K::FLEX_BASIS_TYPE as usize] as i8,
+                f32_at(buf, K::FLEX_BASIS_VALUE),
+                f32_at(buf, K::FLEX_BASIS_CALC_LENGTH),
+            )
+        };
+        apply_block("flex: 100px 1", &BASIS, 0, &mut buf);
+        assert_eq!(read(&buf), (1.0, 1.0, 1, 200.0, 0.0));
+        apply_block("flex: 50% 2 0", &BASIS, 0, &mut buf);
+        assert_eq!(read(&buf), (2.0, 0.0, 2, 0.5, 0.0));
+        apply_block("flex: calc(50% - 4px) 1", &BASIS, 0, &mut buf);
+        assert_eq!(read(&buf), (1.0, 1.0, CALC_TYPE, 0.5, -8.0));
+        apply_block("flex: calc(50% - 4px) 2 0", &BASIS, 0, &mut buf);
+        assert_eq!(read(&buf), (2.0, 0.0, CALC_TYPE, 0.5, -8.0));
+
+        let before = buf.clone();
+        for bad in [
+            "flex: 1 100px 2",
+            "flex: 1 2 3 4",
+            "flex: 100px -1",
+            "flex: 100px 1 -2",
+            "flex: -1 100px",
+            "flex: 100px NaN",
+            "flex: 100px inf",
+            "flex: 100px 1 2 3",
+        ] {
+            let a = apply_block(bad, &BASIS, 0, &mut buf);
+            assert_eq!(a.state, 0, "{bad}");
+            assert_eq!(buf, before, "{bad}");
+        }
     }
 
     #[test]
@@ -1030,6 +1314,10 @@ mod tests {
             ("top", ((1, 50.0), (1, 0.0), 0.0)),
             ("right", ((1, 100.0), (1, 50.0), 0.0)),
             ("bottom center", ((1, 50.0), (1, 100.0), 0.0)),
+            ("center left", ((1, 0.0), (1, 50.0), 0.0)),
+            ("center right", ((1, 100.0), (1, 50.0), 0.0)),
+            ("center left 10px", ((1, 0.0), (1, 50.0), 20.0)),
+            ("center center", ((1, 50.0), (1, 50.0), 0.0)),
             ("10px 20%", ((0, 20.0), (1, 20.0), 0.0)),
             ("25% 75% 10px", ((1, 25.0), (1, 75.0), 20.0)),
         ] {
