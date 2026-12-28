@@ -77,7 +77,7 @@ export default defineConfig({
         test: {
           name: 'masonkit',
           include: ['packages/**/*.spec.ts', 'tools/testing/**/*.spec.ts'],
-          exclude: ['**/node_modules/**', 'packages/**/*.windows.spec.ts', 'packages/**/*.android.spec.ts', 'packages/**/style-native-sync.spec.ts', 'packages/**/removal-layout.ios.spec.ts', 'packages/**/focus.ios.spec.ts', 'packages/**/text-scale.ios.spec.ts'],
+          exclude: ['**/node_modules/**', 'packages/**/*.windows.spec.ts', 'packages/**/*.android.spec.ts', 'packages/**/*.linux.spec.ts', 'packages/**/style-native-sync.spec.ts', 'packages/**/removal-layout.ios.spec.ts', 'packages/**/focus.ios.spec.ts', 'packages/**/text-scale.ios.spec.ts'],
         },
       },
       {
@@ -111,6 +111,11 @@ export default defineConfig({
           name: 'windows',
           include: ['packages/**/*.windows.spec.ts'],
         },
+      },
+      {
+        extends: true,
+        define: { __LINUX__: 'true' },
+        test: { name: 'linux', include: ['packages/**/*.linux.spec.ts'] },
       },
     ],
   },

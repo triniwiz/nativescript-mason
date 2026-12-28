@@ -592,9 +592,10 @@ export class Event extends PointerBase {
     return mason_gtk_event_number(this, 2);
   }
 
-  get Files(): string[] {
+  /** Null when the event isn't a file input's. */
+  get Files(): string[] | null {
     const files = mason_gtk_event_string(this, 4);
-    return files ? files.split('\n') : [];
+    return files ? files.split('\n') : null;
   }
 
   get Target(): Element | null {
