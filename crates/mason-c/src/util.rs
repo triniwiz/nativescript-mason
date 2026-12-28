@@ -56,7 +56,7 @@ pub extern "C" fn mason_util_create_track_sizing_function_with_type_value(
         5 => flex(track_value),
         6 => fit_content(LengthPercentage::length(track_value)),
         7 => fit_content(LengthPercentage::percent(track_value)),
-        _ => panic!(),
+        _ => auto(),
     };
 
     value.into()
