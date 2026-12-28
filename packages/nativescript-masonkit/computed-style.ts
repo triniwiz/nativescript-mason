@@ -103,17 +103,17 @@ function usedValue(view: any, name: string): string | undefined {
   }
   const side = SIDES.findIndex((s) => name === `padding${s}` || name === `border${s}Width` || name === `margin${s}`);
   if (side < 0) return undefined;
-  if (name.startsWith('margin')) return px(view[`effective${name[0].toUpperCase()}${name.slice(1)}`] / displayDensity());
+  if (name.startsWith('margin')) return px((view[`effective${name[0].toUpperCase()}${name.slice(1)}`] ?? 0) / displayDensity());
   const box = offsetBox(view);
   return px((name.startsWith('padding') ? box.padding : box.border)[side]);
 }
 
-function asText(name: string, value: any): string | undefined {
+function asText(name: string, value: any, fromHelper = false): string | undefined {
   if (value === undefined || value === null || value === '' || Number.isNaN(value)) return undefined;
   if (typeof value === 'string') return name === 'fontWeight' ? (WEIGHTS[value] ?? value) : value;
-  if (typeof value === 'number') return UNITLESS.has(name) ? String(value) : px(value);
+  if (typeof value === 'number') return UNITLESS.has(name) ? String(value) : px(fromHelper && name === 'letterSpacing' ? value / displayDensity() : value);
   if (typeof value === 'boolean') return String(value);
-  if (typeof value.value === 'number') return value.unit === '%' ? `${+(value.value * 100).toFixed(3)}%` : px(value.unit === 'px' ? value.value / displayDensity() : value.value);
+  if (typeof value.value === 'number') return value.unit === '%' ? `${+(value.value * 100).toFixed(3)}%` : px(!fromHelper && value.unit === 'px' ? value.value / displayDensity() : value.value);
   if (typeof value.css === 'string') return value.css;
   return undefined;
 }
@@ -154,7 +154,7 @@ function computed(view: any, name: string): string {
   try {
     value = view[isMasonView_] ? view._styleHelper?.[name] : undefined;
   } catch (_) {}
-  return (name === 'fontSize' && !value ? undefined : asText(name, value)) ?? asText(name, view.style?.[name]) ?? INITIAL[name] ?? '';
+  return (name === 'fontSize' && !value ? undefined : asText(name, value, true)) ?? asText(name, view.style?.[name]) ?? INITIAL[name] ?? '';
 }
 
 /**

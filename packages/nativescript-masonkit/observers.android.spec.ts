@@ -66,6 +66,20 @@ describe('ResizeObserver', () => {
   it('rejects a box it does not know', () => {
     expect(() => new ResizeObserver(vi.fn()).observe(element(), { box: 'margin-box' as never })).toThrow(TypeError);
   });
+
+  it('reports an initial observation for a 0x0 element and skips unchanged repeats', () => {
+    const seen = vi.fn();
+    const target = element([0, 0, 0, 0]);
+    const observer = new ResizeObserver(seen);
+    observer.observe(target);
+    vi.runAllTimers();
+    expect(seen).toHaveBeenCalledTimes(1);
+    const [entry] = seen.mock.calls[0][0];
+    expect([entry.contentBoxSize, entry.borderBoxSize]).toEqual([[{ inlineSize: 0, blockSize: 0 }], [{ inlineSize: 0, blockSize: 0 }]]);
+    target.heard.layoutChanged();
+    vi.runAllTimers();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('IntersectionObserver', () => {

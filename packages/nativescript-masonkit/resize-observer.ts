@@ -72,7 +72,7 @@ export class ResizeObserver {
     const seen = this._targets.get(target);
     if (seen?.box === box) return;
     if (!seen) (target as any).on('layoutChanged', this._check);
-    this._targets.set(target, { box, inlineSize: 0, blockSize: 0 });
+    this._targets.set(target, { box, inlineSize: NaN, blockSize: NaN });
     this._check();
   }
 
