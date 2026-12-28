@@ -4895,6 +4895,7 @@ export class InputEvent extends Event {
 
     if (__WINDOWS__ || __LINUX__) {
       const files = this[native_]?.Files;
+      if (Array.isArray(files)) return files;
       if (files) {
         const ret = [];
         const size = files.Size;
