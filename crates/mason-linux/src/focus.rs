@@ -566,6 +566,7 @@ fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
         self::state(old).visible.set(false);
         anchor(old).queue_draw();
         if is_input(old) {
+            crate::input::blurred(old);
             crate::input::commit(old);
         }
         raise(old, "blur", false, new.as_ref());
@@ -576,6 +577,9 @@ fn focus_changed(window: &gtk::Window, state: &WindowFocus) {
     };
     self::state(&new).visible.set(is_input(&new) || KEYBOARD.with(|k| k.get()));
     anchor(&new).queue_draw();
+    if is_input(&new) {
+        crate::input::focused(&new);
+    }
     raise(&new, "focus", false, old.as_ref());
     raise(&new, "focusin", true, old.as_ref());
 }

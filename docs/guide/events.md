@@ -62,7 +62,7 @@ In the Solid renderer, use the `on:` namespace (`on:click`, `on:input`, `on:scro
 | `cancel` | Pickers dismissed without a choice (Android color input, Windows) | Yes |
 | `scroll`, `scrollend` | Scroll containers | No |
 | `keydown`, `keyup` | The focused element on Windows, Linux, Mac Catalyst, and iOS with a hardware keyboard | Yes |
-| `compositionstart`, `compositionupdate`, `compositionend` | Text inputs on Windows | Yes |
+| `compositionstart`, `compositionupdate`, `compositionend` | `input`, `textarea` | Yes |
 | `toggle` | `details`, see [details and summary](/elements/details) | No |
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerover`, `pointerout`, `gotpointercapture`, `lostpointercapture` | Any element, see [Pointer events](#pointer-events) | Yes |
 | `pointerenter`, `pointerleave` | Any element | No |
@@ -98,7 +98,7 @@ Any other event name (for example `loaded`, `unloaded`, `layoutChanged`) goes th
 
 | Member | Description |
 |---|---|
-| `data` | The inserted text, or `null`. For a file input, an array of file URIs. |
+| `data` | The inserted text; `null` when text is deleted or the edit is a line break. For a file input, an array of file URIs. |
 | `inputType` | What kind of edit happened, for example `'insertText'`, `'deleteContentBackward'`, `'insertFromPaste'`. |
 
 Calling `preventDefault()` in a `beforeinput` listener rejects the edit:
@@ -111,7 +111,7 @@ zip.addEventListener('beforeinput', (e: InputEvent) => {
 });
 ```
 
-On Windows, the composition events receive a `CompositionEvent` (`data`).
+The composition events receive a `CompositionEvent`, whose `data` is the text being composed. In `compositionstart` it's the text about to be replaced, in `compositionend` the text that was committed, or an empty string if it was given up. `isComposing` is `true` on the `beforeinput` and `input` events in between.
 
 ## Keyboard and focus
 

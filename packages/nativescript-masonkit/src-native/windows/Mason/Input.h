@@ -39,6 +39,9 @@ namespace winrt::NativeScript::Mason::implementation
         void ReadOnly(bool value);
         int32_t MaxLength() const noexcept { return m_maxLength; }
         void MaxLength(int32_t value);
+        int32_t SelectionStart() const;
+        int32_t SelectionEnd() const;
+        void Select(int32_t start, int32_t end);
         void SetBounds(hstring const& min, hstring const& max, hstring const& step);
         hstring Options() const { return m_options; }
         void Options(hstring const& value);

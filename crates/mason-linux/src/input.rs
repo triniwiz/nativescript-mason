@@ -10,6 +10,7 @@ use gtk::pango;
 use gtk::prelude::*;
 use mason_core::style::{DisplayMode, StyleKeys};
 use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 pub const TEXT: i32 = 0;
 pub const BUTTON: i32 = 1;
@@ -54,6 +55,34 @@ pub struct InputState {
     class: String,
     /// Set while the value is written from JS, so no input event fires.
     quiet: Cell<bool>,
+    editing: Editing,
+}
+
+/// The user's edit in progress, as `beforeinput` and `input` describe it.
+#[derive(Default)]
+struct Editing {
+    /// What the key pressed or the menu item chosen is about to do, and since when.
+    intent: Cell<Option<(&'static str, Instant)>>,
+    /// The edit `beforeinput` allowed.
+    edit: RefCell<Option<(String, String)>>,
+    /// The selection typing took out, and where it was: put back if what replaces it is refused.
+    taken: RefCell<Option<(i32, String)>>,
+    /// Inside one of GtkTextBuffer's user actions, which raise one `input`.
+    grouped: Cell<bool>,
+    composing: Cell<bool>,
+    composed: RefCell<String>,
+    /// The selection of an entry without the focus. GTK would scroll to a caret set at the end.
+    selection: Cell<Option<(i32, i32)>>,
+}
+
+/// How long a paste may take to arrive.
+const INTENT: Duration = Duration::from_secs(1);
+
+impl Editing {
+    fn intent(&self) -> Option<&'static str> {
+        let (kind, since) = self.intent.get()?;
+        (since.elapsed() < INTENT).then_some(kind)
+    }
 }
 
 /// A line of a `<select>`'s menu.
@@ -336,6 +365,7 @@ pub fn init(el: &Element, area: bool) {
         css: gtk::CssProvider::new(),
         class: format!("mason-input-{id}"),
         quiet: Cell::new(false),
+        editing: Editing::default(),
     };
     if let Some(display) = gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
@@ -447,45 +477,317 @@ fn emit(el: &Element, kind: &str, data: String) {
     );
 }
 
+fn with_editing<T>(el: &Element, f: impl FnOnce(&Editing) -> T) -> Option<T> {
+    el.input_state().as_ref().map(|s| f(&s.editing))
+}
+
+fn is_quiet(el: &Element) -> bool {
+    el.input_state().as_ref().is_none_or(|s| s.quiet.get())
+}
+
+fn dispatch_edit(el: &Element, kind: &str, input_type: &str, data: &str, cancelable: bool) -> bool {
+    let composing = with_editing(el, |e| e.composing.get()).unwrap_or(false);
+    let event = events::dispatch(
+        el,
+        EventInit {
+            kind: kind.into(),
+            input_type: input_type.into(),
+            data: data.into(),
+            bubbles: true,
+            cancelable,
+            composing,
+            ..Default::default()
+        },
+    );
+    !event.default_prevented()
+}
+
+/// Raises `beforeinput`; false when the edit must not happen.
+fn allows(el: &Element, input_type: &str, data: &str) -> bool {
+    let allowed = dispatch_edit(el, "beforeinput", input_type, data, true);
+    with_editing(el, |e| {
+        e.edit
+            .replace(allowed.then(|| (input_type.to_string(), data.to_string())))
+    });
+    allowed
+}
+
+/// What an insertion is, and its data: a line break has none.
+fn insertion(el: &Element, text: &str) -> (&'static str, String) {
+    let (intent, composing) =
+        with_editing(el, |e| (e.intent(), e.composing.get())).unwrap_or_default();
+    match intent {
+        Some("insertFromPaste") => ("insertFromPaste", text.to_string()),
+        _ if composing => ("insertCompositionText", text.to_string()),
+        _ if text == "\n" => ("insertLineBreak", String::new()),
+        _ => ("insertText", text.to_string()),
+    }
+}
+
+/// `text` is about to go in; false when a listener refused it.
+fn inserts(el: &Element, text: &str) -> bool {
+    let (kind, data) = insertion(el, text);
+    with_editing(el, |e| {
+        e.intent.set(None);
+        if e.composing.get() {
+            e.composed.replace(text.to_string());
+        }
+    });
+    allows(el, kind, &data)
+}
+
+/// Text is about to be taken out; false when a listener refused it.
+fn deletes(el: &Element, start: i32, text: String) -> bool {
+    match with_editing(el, |e| e.intent()).flatten() {
+        Some(kind) if kind.starts_with("delete") => {
+            with_editing(el, |e| e.intent.set(None));
+            allows(el, kind, "")
+        }
+        // Typed or pasted over: the insertion that follows asks.
+        _ => {
+            with_editing(el, |e| e.taken.replace(Some((start, text))));
+            true
+        }
+    }
+}
+
+/// The control holds `text` now.
+fn edited(el: &Element, text: String) {
+    let changed = el
+        .input_state()
+        .as_ref()
+        .is_some_and(|s| s.value.replace(text.clone()) != text);
+    if is_quiet(el) {
+        return;
+    }
+    let edit = with_editing(el, |e| e.edit.take()).flatten();
+    if edit.is_none() && with_editing(el, |e| e.taken.borrow().is_some()) == Some(true) {
+        // GTK reports this before what is typed over the selection goes in.
+        let weak = el.downgrade();
+        gtk::glib::idle_add_local_once(move || {
+            let Some(el) = weak.upgrade() else { return };
+            if with_editing(&el, |e| e.taken.take()).flatten().is_some() {
+                dispatch_edit(&el, "input", "deleteContentBackward", "", false);
+            }
+        });
+        return;
+    }
+    with_editing(el, |e| e.taken.take());
+    if edit.is_none() && !changed {
+        return;
+    }
+    let (kind, data) = edit.unwrap_or_else(|| ("deleteContentBackward".into(), String::new()));
+    dispatch_edit(el, "input", &kind, &data, false);
+    if kind == "insertCompositionText" {
+        end_composition(el);
+    }
+}
+
+/// The keyboard shows `text` as not committed yet. GTK keeps it out of the value until it is.
+fn preedit(el: &Element, text: &str) {
+    if is_quiet(el) {
+        return;
+    }
+    if text.is_empty() {
+        // What is committed can come after this.
+        let weak = el.downgrade();
+        with_editing(el, |e| e.composed.replace(String::new()));
+        gtk::glib::idle_add_local_once(move || {
+            let Some(el) = weak.upgrade() else { return };
+            if with_editing(&el, |e| e.composed.borrow().is_empty()) == Some(true) {
+                end_composition(&el);
+            }
+        });
+        return;
+    }
+    if with_editing(el, |e| e.composing.replace(true)) == Some(false) {
+        let replaced = selected_text(el);
+        dispatch_edit(el, "compositionstart", "", &replaced, false);
+    }
+    with_editing(el, |e| e.composed.replace(text.to_string()));
+    dispatch_edit(el, "compositionupdate", "", text, false);
+}
+
+fn end_composition(el: &Element) {
+    if with_editing(el, |e| e.composing.get()) != Some(true) {
+        return;
+    }
+    let text = with_editing(el, |e| e.composed.take()).unwrap_or_default();
+    dispatch_edit(el, "compositionend", "", &text, false);
+    with_editing(el, |e| e.composing.set(false));
+}
+
+/// Notes what GTK's own key bindings and menu items are about to do.
+fn wire_intents(el: &Element, control: &gtk::Widget) {
+    for signal in [
+        "backspace",
+        "delete-from-cursor",
+        "cut-clipboard",
+        "paste-clipboard",
+    ] {
+        let weak = el.downgrade();
+        control.connect_local(signal, false, move |values| {
+            let el = weak.upgrade()?;
+            let kind = match signal {
+                "backspace" => "deleteContentBackward",
+                "cut-clipboard" => "deleteByCut",
+                "paste-clipboard" => "insertFromPaste",
+                _ if values.get(2).and_then(|v| v.get::<i32>().ok()).unwrap_or(1) < 0 => {
+                    "deleteContentBackward"
+                }
+                _ => "deleteContentForward",
+            };
+            with_editing(&el, |e| e.intent.set(Some((kind, Instant::now()))));
+            None
+        });
+    }
+}
+
+fn wire_text_view(el: &Element, view: &gtk::TextView) {
+    let buffer = view.buffer();
+    wire_intents(el, view.upcast_ref());
+    let whole = |buffer: &gtk::TextBuffer| {
+        buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string()
+    };
+    let w = el.downgrade();
+    view.connect_preedit_changed(move |_, text| {
+        if let Some(el) = w.upgrade() {
+            preedit(&el, text);
+        }
+    });
+    let w = el.downgrade();
+    buffer.connect_insert_text(move |buffer, at, text| {
+        let Some(el) = w.upgrade().filter(|el| !is_quiet(el)) else {
+            return;
+        };
+        if inserts(&el, text) {
+            return;
+        }
+        buffer.stop_signal_emission_by_name("insert-text");
+        if let Some((start, text)) = with_editing(&el, |e| e.taken.take()).flatten() {
+            hush(&el, || {
+                buffer.insert(at, &text);
+                edited(&el, whole(buffer));
+            });
+            buffer.select_range(&buffer.iter_at_offset(start), at);
+        }
+    });
+    let w = el.downgrade();
+    buffer.connect_delete_range(move |buffer, start, end| {
+        let Some(el) = w.upgrade().filter(|el| !is_quiet(el)) else {
+            return;
+        };
+        let text = buffer.text(start, end, false).to_string();
+        if !deletes(&el, start.offset(), text) {
+            buffer.stop_signal_emission_by_name("delete-range");
+        }
+    });
+    let w = el.downgrade();
+    buffer.connect_begin_user_action(move |_| {
+        if let Some(el) = w.upgrade() {
+            with_editing(&el, |e| e.grouped.set(true));
+        }
+    });
+    let w = el.downgrade();
+    buffer.connect_end_user_action(move |buffer| {
+        let Some(el) = w.upgrade() else { return };
+        with_editing(&el, |e| e.grouped.set(false));
+        edited(&el, whole(buffer));
+    });
+    let w = el.downgrade();
+    buffer.connect_changed(move |buffer| {
+        let Some(el) = w.upgrade() else { return };
+        if with_editing(&el, |e| e.grouped.get()) != Some(true) {
+            edited(&el, whole(buffer));
+        }
+        el.invalidate_layout();
+        el.queue_draw();
+    });
+}
+
+fn wire_entry(el: &Element, entry: &gtk::Entry) {
+    let w = el.downgrade();
+    entry.connect_changed(move |entry| {
+        let Some(el) = w.upgrade() else { return };
+        if let Some(s) = el.input_state().as_ref() {
+            s.align(&resolve_style(&el));
+        }
+        edited(&el, entry.text().to_string());
+    });
+    let w = el.downgrade();
+    entry.connect_activate(move |_| {
+        if let Some(el) = w.upgrade() {
+            commit(&el);
+        }
+    });
+    // The GtkText inside raises these, not the entry.
+    let Some(text) = entry.delegate().and_downcast::<gtk::Text>() else {
+        return;
+    };
+    wire_intents(el, text.upcast_ref());
+    let w = el.downgrade();
+    text.connect_preedit_changed(move |_, text| {
+        if let Some(el) = w.upgrade() {
+            preedit(&el, text);
+        }
+    });
+    let w = el.downgrade();
+    text.connect_insert_text(move |field, text, at| {
+        let Some(el) = w.upgrade().filter(|el| !is_quiet(el)) else {
+            return;
+        };
+        if inserts(&el, text) {
+            return;
+        }
+        field.stop_signal_emission_by_name("insert-text");
+        if let Some((start, text)) = with_editing(&el, |e| e.taken.take()).flatten() {
+            let mut end = start;
+            hush(&el, || field.insert_text(&text, &mut end));
+            *at = end;
+            // GTK is about to put the caret there.
+            let field = field.downgrade();
+            gtk::glib::idle_add_local_once(move || {
+                if let Some(field) = field.upgrade() {
+                    field.select_region(start, end);
+                }
+            });
+        }
+    });
+    let w = el.downgrade();
+    text.connect_delete_text(move |field, start, end| {
+        let Some(el) = w.upgrade().filter(|el| !is_quiet(el)) else {
+            return;
+        };
+        if !deletes(&el, start, field.chars(start, end).to_string()) {
+            field.stop_signal_emission_by_name("delete-text");
+        }
+    });
+}
+
+/// Runs `f` without raising events for what it does to the text.
+fn hush(el: &Element, f: impl FnOnce()) {
+    let set = |quiet| {
+        if let Some(s) = el.input_state().as_ref() {
+            s.quiet.set(quiet);
+        }
+    };
+    set(true);
+    f();
+    set(false);
+}
+
 fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
     let weak = el.downgrade();
     if area {
         if let Some(view) = text_view(control) {
-            let w = weak.clone();
-            view.buffer().connect_changed(move |buffer| {
-                let Some(el) = w.upgrade() else { return };
-                let text = buffer
-                    .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                    .to_string();
-                if let Some(s) = el.input_state().as_ref() {
-                    s.value.replace(text.clone());
-                }
-                emit(&el, "input", text);
-                el.invalidate_layout();
-                el.queue_draw();
-            });
+            wire_text_view(el, &view);
         }
         return;
     }
     if let Some(entry) = control.downcast_ref::<gtk::Entry>() {
-        let w = weak.clone();
-        entry.connect_changed(move |entry| {
-            let Some(el) = w.upgrade() else { return };
-            if let Some(s) = el.input_state().as_ref() {
-                s.align(&resolve_style(&el));
-            }
-            let text = entry.text().to_string();
-            if let Some(s) = el.input_state().as_ref() {
-                s.value.replace(text.clone());
-            }
-            emit(&el, "input", text);
-        });
-        let w = weak.clone();
-        entry.connect_activate(move |_| {
-            if let Some(el) = w.upgrade() {
-                commit(&el);
-            }
-        });
+        wire_entry(el, entry);
         return;
     }
     if let Some(check) = control.downcast_ref::<gtk::CheckButton>() {
@@ -840,11 +1142,18 @@ fn apply_value(el: &Element) {
         let buffer = view.buffer();
         if buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) != value {
             buffer.set_text(&value);
+            buffer.place_cursor(&buffer.end_iter());
         }
         view.set_editable(!read_only);
     } else if let Some(entry) = control.downcast_ref::<gtk::Entry>() {
         if entry.text() != value {
             entry.set_text(&value);
+            let end = value.chars().count() as i32;
+            if el.focus_child().is_some() {
+                entry.set_position(end);
+            } else {
+                with_editing(el, |e| e.selection.set(Some((end, end))));
+            }
         }
         entry.set_placeholder_text(Some(&placeholder));
         entry.set_max_length(max_length.max(0));
@@ -1085,12 +1394,122 @@ extern "C" fn measure(data: *const std::ffi::c_void, kw: f32, kh: f32, aw: f32, 
     )
 }
 
+/// The text control and what it holds.
+fn field(el: &Element) -> Option<(gtk::Widget, String)> {
+    let guard = el.input_state();
+    let s = guard.as_ref()?;
+    let control = s.control.borrow().clone()?;
+    (s.area || is_text(s.kind.get())).then(|| (control, s.value.borrow().clone()))
+}
+
+/// GTK counts characters, the DOM UTF-16 units.
+fn to_units(text: &str, chars: i32) -> i32 {
+    text.chars()
+        .take(chars.max(0) as usize)
+        .map(|c| c.len_utf16() as i32)
+        .sum()
+}
+
+fn to_chars(text: &str, units: i32) -> i32 {
+    let mut left = units;
+    text.chars()
+        .take_while(|c| {
+            left -= c.len_utf16() as i32;
+            left >= 0
+        })
+        .count() as i32
+}
+
+fn selected_chars(el: &Element, control: &gtk::Widget) -> (i32, i32) {
+    if let Some(view) = text_view(control) {
+        let buffer = view.buffer();
+        return buffer.selection_bounds().map_or_else(
+            || (buffer.cursor_position(), buffer.cursor_position()),
+            |(start, end)| (start.offset(), end.offset()),
+        );
+    }
+    let Some(entry) = control.downcast_ref::<gtk::Entry>() else {
+        return (0, 0);
+    };
+    with_editing(el, |e| e.selection.get())
+        .flatten()
+        .or_else(|| entry.selection_bounds())
+        .unwrap_or_else(|| (entry.position(), entry.position()))
+}
+
+fn selected_text(el: &Element) -> String {
+    let Some((control, text)) = field(el) else {
+        return String::new();
+    };
+    let (start, end) = selected_chars(el, &control);
+    text.chars()
+        .skip(start as usize)
+        .take((end - start) as usize)
+        .collect()
+}
+
+/// Where the selection starts and ends, in UTF-16 units.
+pub fn selection(el: &Element) -> (i32, i32) {
+    let Some((control, text)) = field(el) else {
+        return (0, 0);
+    };
+    let (start, end) = selected_chars(el, &control);
+    (to_units(&text, start), to_units(&text, end))
+}
+
+pub fn select(el: &Element, start: i32, end: i32) {
+    let Some((control, text)) = field(el) else {
+        return;
+    };
+    let (start, end) = (to_chars(&text, start), to_chars(&text, end));
+    if let Some(view) = text_view(&control) {
+        let buffer = view.buffer();
+        buffer.select_range(&buffer.iter_at_offset(end), &buffer.iter_at_offset(start));
+    } else if let Some(entry) = control.downcast_ref::<gtk::Entry>() {
+        let focused = el.focus_child().is_some();
+        with_editing(el, |e| e.selection.set((!focused).then_some((start, end))));
+        if focused {
+            entry.select_region(start, end);
+        }
+    }
+}
+
+/// GTK drops an entry's selection when another widget selects something.
+pub fn blurred(el: &Element) {
+    end_composition(el);
+    let Some((control, _)) = field(el) else {
+        return;
+    };
+    if control.is::<gtk::Entry>() {
+        let range = selected_chars(el, &control);
+        with_editing(el, |e| e.selection.set(Some(range)));
+    }
+}
+
+/// The user put the caret somewhere by focusing the field.
+pub fn focused(el: &Element) {
+    with_editing(el, |e| e.selection.set(None));
+}
+
+/// Focuses the field from code, which keeps its selection. GTK selects everything by itself.
 pub fn focus(el: &Element) {
-    if let Some(control) = el
+    let Some(control) = el
         .input_state()
         .as_ref()
         .and_then(|s| s.control.borrow().clone())
-    {
-        control.grab_focus();
+    else {
+        return;
+    };
+    let Some(entry) = control.downcast_ref::<gtk::Entry>() else {
+        text_view(&control)
+            .map_or(control, |view| view.upcast())
+            .grab_focus();
+        return;
+    };
+    if el.focus_child().is_some() {
+        return;
     }
+    let (start, end) = selected_chars(el, &control);
+    entry.grab_focus_without_selecting();
+    entry.select_region(start, end);
 }

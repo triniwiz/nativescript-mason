@@ -167,10 +167,7 @@ class MasonDateInput: MasonViewBase {
        let change = MasonInputEvent(
            type: "change",
            data: value,
-           inputType: "insertReplacementText",
-           options: MasonEventOptions(
-               isComposing: true
-           )
+           inputType: "insertReplacementText"
        ).apply{ event in
          event.bubbles = true
          event.cancelable = false
@@ -265,10 +262,7 @@ class MasonDateInput: MasonViewBase {
         let before = MasonInputEvent(
             type: "beforeinput",
             data: value,
-            inputType: "insertText",
-            options: MasonEventOptions(
-                isComposing: true
-            )
+            inputType: "insertText"
         ).apply{ event in
           event.bubbles = true
           event.cancelable = true
@@ -297,10 +291,7 @@ class MasonDateInput: MasonViewBase {
         let input = MasonInputEvent(
             type: "input",
             data: value,
-            inputType: "insertText",
-            options: MasonEventOptions(
-                isComposing: true
-            )
+            inputType: "insertText"
         ).apply{ event in
           event.bubbles = true
           event.cancelable = false
@@ -352,10 +343,7 @@ class MasonDateInput: MasonViewBase {
     let before = MasonInputEvent(
       type: "beforeinput",
       data: nil,
-      inputType: "insertReplacementText",
-      options: MasonEventOptions(
-        isComposing: true
-      )
+      inputType: "insertReplacementText"
     ).apply{ event in
       event.bubbles = true
       event.cancelable = true
@@ -372,10 +360,7 @@ class MasonDateInput: MasonViewBase {
     let input = MasonInputEvent(
       type: "input",
       data: value,
-      inputType: "insertReplacementText",
-      options: MasonEventOptions(
-        isComposing: true
-      )
+      inputType: "insertReplacementText"
     ).apply{ event in
       event.bubbles = true
       event.cancelable = false
@@ -386,10 +371,7 @@ class MasonDateInput: MasonViewBase {
     let change = MasonInputEvent(
       type: "change",
       data: value,
-      inputType: "insertReplacementText",
-      options: MasonEventOptions(
-        isComposing: true
-      )
+      inputType: "insertReplacementText"
     ).apply{ event in
       event.bubbles = true
       event.cancelable = false

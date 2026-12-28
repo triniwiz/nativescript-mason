@@ -116,19 +116,12 @@ class MasonNumberInput: MasonViewBase, UITextFieldDelegate {
   ) -> Bool {
       guard let owner = owner else { return true }
 
-      let inputType = mapTextInputType(
-          current: textField.text ?? "",
-          range: range,
-          replacement: string
-      )
+      let inputType = mapTextInputType(range: range, replacement: string, selected: nil)
 
       let event = MasonInputEvent(
           type: "beforeinput",
           data: string.isEmpty ? nil : string,
-          inputType: inputType,
-          options: MasonEventOptions(
-              isComposing: true
-          )
+          inputType: inputType
       ).apply{ event in
         event.bubbles = true
         event.cancelable = true
@@ -187,10 +180,7 @@ class MasonNumberInput: MasonViewBase, UITextFieldDelegate {
        let event = MasonInputEvent(
            type: "input",
            data: textField.text,
-           inputType: "insertText",
-           options: MasonEventOptions(
-               isComposing: true
-           )
+           inputType: "insertText"
        ).apply{ event in
          event.bubbles = true
          event.cancelable = false
@@ -222,10 +212,7 @@ class MasonNumberInput: MasonViewBase, UITextFieldDelegate {
       let before = MasonInputEvent(
           type: "beforeinput",
           data: "\(value + delta)",
-          inputType: "insertReplacementText",
-          options: MasonEventOptions(
-              isComposing: true
-          )
+          inputType: "insertReplacementText"
       ).apply{ event in
         event.bubbles = true
         event.cancelable = true
@@ -241,10 +228,7 @@ class MasonNumberInput: MasonViewBase, UITextFieldDelegate {
       let input = MasonInputEvent(
           type: "input",
           data: "\(value)",
-          inputType: "insertReplacementText",
-          options: MasonEventOptions(
-              isComposing: true
-          )
+          inputType: "insertReplacementText"
       ).apply{ event in
         event.bubbles = true
         event.cancelable = false
@@ -260,10 +244,7 @@ class MasonNumberInput: MasonViewBase, UITextFieldDelegate {
       let event = MasonInputEvent(
           type: "change",
           data: textField.text,
-          inputType: "insertText",
-          options: MasonEventOptions(
-              isComposing: true
-          )
+          inputType: "insertText"
       ).apply{ event in
         event.bubbles = true
         event.cancelable = false

@@ -63,8 +63,7 @@ final class MasonColorWell: UIColorWell, UIColorPickerViewControllerDelegate {
     let event = MasonInputEvent(
       type: type,
       data: value,
-      inputType: "insertReplacementText",
-      options: MasonEventOptions(isComposing: true)
+      inputType: "insertReplacementText"
     ).apply {
       $0.bubbles = true
       $0.cancelable = false
@@ -504,6 +503,31 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     }
   }
   
+  /// Where the text's selection starts and ends, in UTF-16 units; 0 for a type without a text field.
+  public var selectionStart: Int {
+    type == .Password ? passwordInput.selectionStart : isTextField ? textInput.selectionStart : 0
+  }
+
+  public var selectionEnd: Int {
+    type == .Password ? passwordInput.selectionEnd : isTextField ? textInput.selectionEnd : 0
+  }
+
+  @objc(selectFrom:to:)
+  public func select(from start: Int, to end: Int) {
+    if type == .Password {
+      passwordInput.select(from: start, to: end)
+    } else if isTextField {
+      textInput.select(from: start, to: end)
+    }
+  }
+
+  private var isTextField: Bool {
+    switch type {
+    case .Text, .Email, .Url, .Tel, .Number, .Search, .Time, .DatetimeLocal, .Month, .Week: return true
+    default: return false
+    }
+  }
+
   public var size: Int32 = 20 {
     didSet {
       invalidateLayout()

@@ -33,7 +33,7 @@ namespace winrt::NativeScript::Mason::implementation
         mason_form::StripFieldChrome(m_box);
         Children().Append(m_box);
         m_events = std::make_shared<mason_form::Events>();
-        m_events->value = [this]() -> hstring { return m_box.Text(); };
+        m_events->value = [this]() -> hstring { return Value(); };
         m_events->Wire(m_box, true);
         m_events->Settled();
 
@@ -48,12 +48,13 @@ namespace winrt::NativeScript::Mason::implementation
         m_node.SetMeasure(cb);
     }
 
-    hstring TextArea::Value() const { return m_box.Text(); }
+    hstring TextArea::Value() const { return mason_form::WithBreaks(m_box.Text(), true); }
 
     void TextArea::Value(hstring const& value)
     {
+        const hstring text = mason_form::WithBreaks(value, false);
         m_events->applying = true;
-        if (m_box.Text() != value) m_box.Text(value);
+        if (m_box.Text() != text) m_box.Text(text);
         m_events->applying = false;
         m_events->Settled();
         m_node.MarkDirty();
@@ -79,6 +80,12 @@ namespace winrt::NativeScript::Mason::implementation
 
     int32_t TextArea::MaxLength() const { return m_box.MaxLength() > 0 ? m_box.MaxLength() : -1; }
     void TextArea::MaxLength(int32_t value) { m_box.MaxLength(value > 0 ? value : 0); }
+
+    void TextArea::Select(int32_t start, int32_t end)
+    {
+        start = (std::max)(start, 0);
+        m_box.Select(start, (std::max)(end - start, 0));
+    }
 
     void TextArea::SyncTextStyle(bool force)
     {

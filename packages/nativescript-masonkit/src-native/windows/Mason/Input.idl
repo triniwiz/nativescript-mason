@@ -27,6 +27,10 @@ namespace NativeScript.Mason
         Boolean ReadOnly;
         // -1 for no limit.
         Int32 MaxLength;
+        // In UTF-16 units. A password can only be selected as a whole.
+        Int32 SelectionStart{ get; };
+        Int32 SelectionEnd{ get; };
+        void Select(Int32 start, Int32 end);
         // `min`, `max` and `step` as written.
         void SetBounds(String min, String max, String step);
         // The lines of a <select>, split by U+001E: flags (g title, i in a group, d disabled), U+001F, label.
@@ -41,7 +45,7 @@ namespace NativeScript.Mason
         // CSS text-shadow on the field's text and placeholder, as for Text.SetTextShadow.
         void SetTextShadow(String shadows, UInt32 currentColor, Single em, Single rem);
 
-        // beforeinput, input, change, focus, blur and keydown, as in the DOM. The id removes it.
+        // beforeinput, input, change, focus, blur, keydown and the composition events, as in the DOM. The id removes it.
         Int64 AddEventListener(String type, EventListener listener);
         Boolean RemoveEventListener(String type, Int64 id);
     }

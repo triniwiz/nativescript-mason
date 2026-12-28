@@ -28,6 +28,7 @@ pub struct EventInit {
     pub bubbles: bool,
     pub cancelable: bool,
     pub repeat: bool,
+    pub composing: bool,
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,

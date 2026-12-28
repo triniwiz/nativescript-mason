@@ -249,6 +249,79 @@ class FormControlsInstrumentedTest {
   }
 
   @Test
+  fun compositionEventsFollowTheKeyboard() = onMain {
+    for (element in listOf<Element>(input(Input.Type.Text), TextArea(context, Mason()))) {
+      val field = if (element is Input) element.textInput else element as TextInput
+      val log = mutableListOf<String>()
+      for (type in arrayOf("compositionstart", "compositionupdate", "compositionend", "beforeinput", "input")) element.addEventListener(type) {
+        it as InputEvent
+        log.add(listOfNotNull(type, it.inputType, it.data, if (it.isComposing) "composing" else null).joinToString(" "))
+      }
+      fun taken() = log.toList().also { log.clear() }
+      val keyboard = field.onCreateInputConnection(EditorInfo())!!
+      keyboard.commitText("a", 1)
+      assertEquals(listOf("beforeinput insertText a", "input insertText a"), taken())
+
+      keyboard.setComposingText("に", 1)
+      assertEquals(
+        listOf(
+          "compositionstart  composing",
+          "beforeinput insertCompositionText に composing",
+          "compositionupdate に composing",
+          "input insertCompositionText に composing"
+        ), taken()
+      )
+      keyboard.commitText("二", 1)
+      assertEquals("a二", field.text.toString())
+      assertEquals(
+        listOf(
+          "beforeinput insertCompositionText 二 composing",
+          "compositionupdate 二 composing",
+          "input insertCompositionText 二 composing",
+          "compositionend 二 composing"
+        ), taken()
+      )
+
+      keyboard.setComposingRegion(0, 1)
+      keyboard.setComposingText("ab", 1)
+      assertEquals("compositionstart a composing", taken().first())
+      keyboard.finishComposingText()
+      assertEquals(listOf("compositionend ab composing"), taken())
+
+      field.setSelection(field.length())
+      keyboard.setComposingText("x", 1)
+      taken()
+      keyboard.setComposingText("", 1)
+      assertEquals("ab二", field.text.toString())
+      assertEquals("compositionend  composing", taken().last())
+      keyboard.finishComposingText()
+      assertTrue(taken().isEmpty())
+    }
+  }
+
+  @Test
+  fun enterInATextAreaIsALineBreak() = onMain {
+    val area = TextArea(context, Mason())
+    val log = mutableListOf<String>()
+    for (type in arrayOf("beforeinput", "input")) area.addEventListener(type) { log.add("$type ${(it as InputEvent).inputType} ${it.data}") }
+    area.onCreateInputConnection(EditorInfo())!!.commitText("\n", 1)
+    assertEquals("\n", area.value)
+    assertEquals(listOf("beforeinput insertLineBreak null", "input insertLineBreak null"), log)
+  }
+
+  @Test
+  fun theSelectionCanBeReadAndSet() = onMain {
+    for (type in listOf(Input.Type.Text, Input.Type.Password)) {
+      val input = input(type)
+      input.value = "h\uD83D\uDC4Dllo"
+      assertEquals(listOf(6, 6), listOf(input.selectionStart, input.selectionEnd))
+      input.setSelection(1, 3)
+      assertEquals(listOf(1, 3), listOf(input.selectionStart, input.selectionEnd))
+    }
+    assertEquals(0, input(Input.Type.Checkbox).selectionEnd)
+  }
+
+  @Test
   fun undoAndRedoStepThroughTheEdits() = onMain {
     val input = input(Input.Type.Text)
     input.value = "x"

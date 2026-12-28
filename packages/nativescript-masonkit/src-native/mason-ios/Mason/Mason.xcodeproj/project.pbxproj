@@ -74,6 +74,7 @@
 		F13D4E932E96EDF300456A68 /* MasonDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13D4E922E96EDEF00456A68 /* MasonDocument.swift */; };
 		F155B4D52F0E75C9004419BF /* MasonEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F155B4D42F0E74A7004419BF /* MasonEvent.swift */; };
 		F155B4D82F0F34D7004419BF /* MasonTextInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F155B4D72F0F34D1004419BF /* MasonTextInput.swift */; };
+		F155B4DA2F0F34D7004419BF /* TextInputEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F155B4D92F0F34D1004419BF /* TextInputEvents.swift */; };
 		F16270A12F14901800ABE5FF /* MasonGestureRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F16270A02F14901300ABE5FF /* MasonGestureRecognizer.swift */; };
 		F16270A32F14996B00ABE5FF /* MasonEventTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = F16270A22F14996800ABE5FF /* MasonEventTarget.swift */; };
 		F1A0B0C22F20000100ABCDEF /* MasonPointerEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A0B0C12F20000100ABCDEF /* MasonPointerEvents.swift */; };
@@ -267,6 +268,7 @@
 		F13D4E922E96EDEF00456A68 /* MasonDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonDocument.swift; sourceTree = "<group>"; };
 		F155B4D42F0E74A7004419BF /* MasonEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonEvent.swift; sourceTree = "<group>"; };
 		F155B4D72F0F34D1004419BF /* MasonTextInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonTextInput.swift; sourceTree = "<group>"; };
+		F155B4D92F0F34D1004419BF /* TextInputEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextInputEvents.swift; sourceTree = "<group>"; };
 		F16270A02F14901300ABE5FF /* MasonGestureRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonGestureRecognizer.swift; sourceTree = "<group>"; };
 		F16270A22F14996800ABE5FF /* MasonEventTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonEventTarget.swift; sourceTree = "<group>"; };
 		F1A0B0C12F20000100ABCDEF /* MasonPointerEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonPointerEvents.swift; sourceTree = "<group>"; };
@@ -422,6 +424,7 @@
 				F1F4F1022F0F862300FBA616 /* MasonNumberInput.swift */,
 				F1F4F1002F0F7F4C00FBA616 /* MasonPasswordInput.swift */,
 				F155B4D72F0F34D1004419BF /* MasonTextInput.swift */,
+				F155B4D92F0F34D1004419BF /* TextInputEvents.swift */,
 			);
 			path = input;
 			sourceTree = "<group>";
@@ -900,6 +903,7 @@
 				F1EE93522E84BA4500DA90BB /* Extensions.swift in Sources */,
 				F1F4F1032F0F862C00FBA616 /* MasonNumberInput.swift in Sources */,
 				F155B4D82F0F34D7004419BF /* MasonTextInput.swift in Sources */,
+				F155B4DA2F0F34D7004419BF /* TextInputEvents.swift in Sources */,
 				F1EE402B2ECF791800EAF4CC /* BackgroundParser.swift in Sources */,
 				48CFE02FCD5B1CA40FDEB4C7 /* BackgroundBufferReader.swift in Sources */,
 				9D85AA736D3DF3B2036ED27D /* BackgroundBuffer.swift in Sources */,

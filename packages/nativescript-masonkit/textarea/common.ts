@@ -8,6 +8,10 @@ const isText = (node: any) => node?.nodeType === 3;
 export class TextAreaBase extends InputBase {
   private _nodes: any[] = [];
 
+  _hasSelection(): boolean {
+    return true;
+  }
+
   // The text between the tags is the field's default value.
   insertBefore(child: any, reference: any) {
     if (!isText(child)) return super.insertBefore(child, reference);

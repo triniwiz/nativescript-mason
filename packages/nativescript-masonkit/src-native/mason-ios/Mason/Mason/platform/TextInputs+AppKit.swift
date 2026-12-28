@@ -3,96 +3,39 @@ import AppKit
 
 public typealias UITextView = MasonTextInput
 
-final class TextInputEvents {
-  weak var owner: MasonElement?
-  private var lastInputType: String?
-  private var skipNextChange = false
-
-  private func dispatch(_ event: MasonEvent) -> Bool {
-    guard let owner else { return true }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
-    return !event.defaultPrevented
-  }
-
-  private func simple(_ type: String) -> MasonEvent {
-    MasonEvent(type: type).apply {
-      $0.bubbles = true
-      $0.cancelable = false
-    }
-  }
-
-  private func beforeInput(_ inputType: String) -> Bool {
-    dispatch(MasonInputEvent(type: "beforeinput", data: nil, inputType: inputType, options: MasonEventOptions(isComposing: true)).apply {
-      $0.bubbles = true
-      $0.cancelable = true
-    })
-  }
-
-  private var committed = MasonCommittedText()
-
-  func began(_ text: String) {
-    committed.began(text)
-    _ = dispatch(simple("focus"))
-  }
-
-  func ended(_ text: String) {
-    commit(text)
-    _ = dispatch(simple("blur"))
-  }
-
-  private func commit(_ text: String) {
-    guard committed.commit(text) else { return }
-    _ = dispatch(MasonEvent(type: "change", options: MasonEventOptions(isComposing: true)).apply {
-      $0.bubbles = true
-      $0.cancelable = false
-    })
-  }
-
-  func enter(_ text: String) {
-    if let owner { MasonKeyboardEvent.dispatchEnter(owner) }
-    commit(text)
-  }
-
-  func changed(_ text: String) {
-    _ = dispatch(MasonInputEvent(type: "input", data: text, inputType: lastInputType ?? "insertText", options: MasonEventOptions(isComposing: true)).apply {
-      $0.bubbles = true
-      $0.cancelable = false
-    })
-    lastInputType = nil
-  }
-
-  func clipboard(_ inputType: String) -> Bool {
-    guard beforeInput(inputType) else { return false }
-    lastInputType = inputType
-    skipNextChange = true
-    return true
-  }
-
-  func shouldChange(_ current: String, _ range: NSRange, _ replacement: String, undoManager: UndoManager?) -> Bool {
-    if skipNextChange {
-      skipNextChange = false
-      return true
-    }
-    var type = mapTextInputType(current: current, range: range, replacement: replacement)
-    if undoManager?.isUndoing == true { type = "historyUndo" }
-    if undoManager?.isRedoing == true { type = "historyRedo" }
-    lastInputType = type
-    return beforeInput(type)
-  }
-}
-
 final class MasonEditorTextView: NSTextView {
   weak var input: MasonTextInput?
 
   override func paste(_ sender: Any?) {
-    guard input?.events.clipboard("insertFromPaste") ?? true else { return }
+    input?.events.willUseClipboard("insertFromPaste")
     super.paste(sender)
+    input?.events.dropClipboard()
   }
 
   override func cut(_ sender: Any?) {
-    guard input?.events.clipboard("deleteByCut") ?? true else { return }
+    input?.events.willUseClipboard("deleteByCut")
     super.cut(sender)
+    input?.events.dropClipboard()
+  }
+
+  // `compositionstart` comes before the text changes, which only this sees.
+  override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+    let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+    let replaced = hasMarkedText() ? markedRange() : self.selectedRange()
+    input?.events.compose(text, replacing: (self.string as NSString).substring(with: replaced))
+    super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    if !hasMarkedText() { input?.events.endComposition() }
+  }
+
+  override func insertText(_ string: Any, replacementRange: NSRange) {
+    input?.events.commitComposition((string as? NSAttributedString)?.string ?? string as? String)
+    super.insertText(string, replacementRange: replacementRange)
+    if !hasMarkedText() { input?.events.endComposition() }
+  }
+
+  override func unmarkText() {
+    super.unmarkText()
+    input?.events.endComposition()
   }
 
   override func insertNewline(_ sender: Any?) {
@@ -113,7 +56,10 @@ final class MasonEditorTextView: NSTextView {
 
   override func becomeFirstResponder() -> Bool {
     let ok = super.becomeFirstResponder()
-    if ok, let input { input.events.began(string) }
+    if ok, let input {
+      input.events.began(string)
+      input.events.dispatch("focus")
+    }
     return ok
   }
 
@@ -195,6 +141,7 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
     get { editor.string }
     set {
       editor.string = newValue ?? ""
+      events.reset(editor.string)
       updatePlaceholder()
     }
   }
@@ -375,14 +322,14 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
     let fitting = fittingText(text, replacing: range, of: current, maxLength: maxLength)
     if fitting != text, !editor.hasMarkedText() {
       if fitting.isEmpty { return false }
-      if events.shouldChange(current, range, fitting, undoManager: editor.undoManager) {
+      if events.shouldChange(range, fitting, selected: editor.selectedRange(), undoManager: editor.undoManager) {
         isFitting = true
         editor.insertText(fitting, replacementRange: range)
         isFitting = false
       }
       return false
     }
-    return events.shouldChange(current, range, text, undoManager: editor.undoManager)
+    return events.shouldChange(range, text, selected: editor.selectedRange(), undoManager: editor.undoManager)
   }
 
   public func textDidChange(_ notification: Notification) {
@@ -391,7 +338,18 @@ public class MasonTextInput: MasonViewBase, NSTextViewDelegate {
   }
 
   public func textDidEndEditing(_ notification: Notification) {
-    events.ended(editor.string)
+    events.endComposition()
+    events.commit(editor.string)
+    events.dispatch("blur")
+  }
+
+  /// Where the selection starts and ends, in UTF-16 units.
+  public var selectionStart: Int { editor.selectedRange().location }
+  public var selectionEnd: Int { NSMaxRange(editor.selectedRange()) }
+
+  @objc(selectFrom:to:)
+  public func select(from start: Int, to end: Int) {
+    editor.setSelectedRange(NSRange(location: start, length: end - start))
   }
 
   public func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
@@ -417,7 +375,7 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
     let formatter = EditFormatter()
     formatter.shouldChange = { [weak self] current, range, replacement in
       guard let self else { return true }
-      return self.events.shouldChange(current, range, replacement, undoManager: self.currentEditor()?.undoManager)
+      return self.events.shouldChange(range, replacement, selected: self.currentEditor()?.selectedRange, undoManager: self.currentEditor()?.undoManager)
     }
     formatter.fitting = { [weak self] current, range, replacement in
       fittingText(replacement, replacing: range, of: current, maxLength: self?.maxLength ?? -1)
@@ -436,7 +394,11 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
 
   var text: String? {
     get { stringValue }
-    set { stringValue = newValue ?? "" }
+    set {
+      stringValue = newValue ?? ""
+      selection = nil
+      events.reset(stringValue)
+    }
   }
 
   var textAlignment: NSTextAlignment {
@@ -485,6 +447,11 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
     if ok {
       if let tint = tintColor, let editor = currentEditor() as? NSTextView { editor.insertionPointColor = tint }
       events.began(stringValue)
+      events.dispatch("focus")
+      if let selection {
+        currentEditor()?.selectedRange = selection
+        self.selection = nil
+      }
     }
     return ok
   }
@@ -494,7 +461,23 @@ final class MasonPasswordInput: NSSecureTextField, NSTextFieldDelegate {
   }
 
   func controlTextDidEndEditing(_ obj: Notification) {
-    events.ended(stringValue)
+    events.commit(stringValue)
+    events.dispatch("blur")
+  }
+
+  // A field has a selection only while it's edited.
+  private var selection: NSRange?
+
+  private var currentSelection: NSRange {
+    currentEditor()?.selectedRange ?? selection ?? NSRange(location: (stringValue as NSString).length, length: 0)
+  }
+
+  var selectionStart: Int { currentSelection.location }
+  var selectionEnd: Int { NSMaxRange(currentSelection) }
+
+  func select(from start: Int, to end: Int) {
+    let range = NSRange(location: start, length: end - start)
+    if let editor = currentEditor() { editor.selectedRange = range } else { selection = range }
   }
 
 }

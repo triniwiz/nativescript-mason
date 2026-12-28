@@ -230,6 +230,17 @@ class Input @JvmOverloads constructor(
       if (type.isTextLike) textInput.readOnly = value
     }
 
+  /** Where the text's selection starts and ends, in UTF-16 units; 0 for a type without a text field. */
+  val selectionStart: Int
+    get() = if (type.isTextLike) textInput.selectionStart.coerceAtLeast(0) else 0
+
+  val selectionEnd: Int
+    get() = if (type.isTextLike) textInput.selectionEnd.coerceAtLeast(0) else 0
+
+  fun setSelection(start: Int, end: Int) {
+    if (type.isTextLike) textInput.setSelection(start, end)
+  }
+
   /** Does what a tap on the control does: toggles it, or opens its picker or menu. */
   fun activateControl() {
     when (type) {

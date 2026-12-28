@@ -117,6 +117,8 @@ declare function mason_gtk_input_focus(element: interop.Pointer | interop.Refere
 
 declare function mason_gtk_input_int(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, which: number): number;
 
+declare function mason_gtk_input_select(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, start: number, end: number): void;
+
 declare function mason_gtk_input_placeholder(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): string | null;
 
 declare function mason_gtk_input_set_accept(element: interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null, value: string | interop.Pointer | interop.Reference<any> | ArrayBufferLike | ArrayBufferView | null): void;

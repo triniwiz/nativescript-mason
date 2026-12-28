@@ -16,6 +16,7 @@ import android.text.TextWatcher
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -65,18 +66,24 @@ open class TextInput @JvmOverloads constructor(
     val edit = edit ?: Edit(
       (if (inserted.isEmpty()) Event.InputType.DeleteContentBackward else Event.InputType.InsertText).value
     )
-    edit.data = inserted.ifEmpty { null }
+    if (inserted == "\n" && edit.type == Event.InputType.InsertText.value) {
+      edit.type = Event.InputType.InsertLineBreak.value
+      edit.data = null
+    } else {
+      edit.data = inserted.ifEmpty { null }
+    }
     this.edit = edit
     val allowed = owner?.onBeforeInput(edit.type, edit.data, edit.options()) ?: true
     if (!allowed) {
       this.edit = null
       return@InputFilter kept
     }
+    if (edit.isComposing) dispatchComposition("compositionupdate", edit.data.orEmpty())
     null
   }
 
   // The edit in progress, as `beforeinput` and `input` describe it.
-  private class Edit(val type: String, val isComposing: Boolean = false) {
+  private class Edit(var type: String, val isComposing: Boolean = false) {
     var data: String? = null
 
     fun options() = EventOptions().apply { isComposing = this@Edit.isComposing }
@@ -137,6 +144,33 @@ open class TextInput @JvmOverloads constructor(
   // The text the next undo step goes back to.
   private var settled = ""
   private var isComposingText = false
+  private var composed = ""
+
+  private fun dispatchComposition(type: String, data: String) {
+    owner?.let {
+      it.node.mason.dispatch(InputEvent(type, data, null, EventOptions().apply { isComposing = true }).apply { target = it })
+    }
+  }
+
+  private fun compose(text: String) {
+    if (!isComposingText) {
+      if (text.isEmpty()) return
+      isComposingText = true
+      // What it goes in place of: a word the keyboard took up again, or the selection.
+      val taken = BaseInputConnection.getComposingSpanStart(editableText)
+      val start = if (taken >= 0) taken else selectionStart.coerceAtLeast(0)
+      val end = if (taken >= 0) BaseInputConnection.getComposingSpanEnd(editableText) else selectionEnd.coerceAtLeast(0)
+      dispatchComposition("compositionstart", editableText.substring(minOf(start, end), maxOf(start, end)))
+    }
+    composed = text
+  }
+
+  private fun endComposition() {
+    if (!isComposingText) return
+    isComposingText = false
+    dispatchComposition("compositionend", composed)
+    composed = ""
+  }
 
   private fun settle() {
     val value = text?.toString().orEmpty()
@@ -195,7 +229,12 @@ open class TextInput @JvmOverloads constructor(
     }
 
     setOnFocusChangeListener { _, hasFocus ->
-      if (hasFocus) markCommitted() else commitChange()
+      if (hasFocus) {
+        markCommitted()
+      } else {
+        endComposition()
+        commitChange()
+      }
       owner?.let {
         it.node.mason.dispatch(
           Event(
@@ -355,18 +394,26 @@ open class TextInput @JvmOverloads constructor(
       }
 
       override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        isComposingText = false
-        return editing(Event.InputType.InsertText) { super.commitText(text, newCursorPosition) }.also { settle() }
+        if (!isComposingText) return editing(Event.InputType.InsertText) { super.commitText(text, newCursorPosition) }.also { settle() }
+        composed = text?.toString().orEmpty()
+        return editing(Event.InputType.InsertCompositionText, true) { super.commitText(text, newCursorPosition) }.also {
+          endComposition()
+          settle()
+        }
       }
 
       override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        isComposingText = true
-        return editing(Event.InputType.InsertCompositionText, true) { super.setComposingText(text, newCursorPosition) }
+        compose(text?.toString().orEmpty())
+        return editing(Event.InputType.InsertCompositionText, true) { super.setComposingText(text, newCursorPosition) }.also {
+          if (text.isNullOrEmpty()) endComposition()
+        }
       }
 
       override fun finishComposingText(): Boolean {
-        isComposingText = false
-        return super.finishComposingText().also { settle() }
+        return super.finishComposingText().also {
+          endComposition()
+          settle()
+        }
       }
     }
   }

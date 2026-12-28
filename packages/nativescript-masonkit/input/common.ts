@@ -44,6 +44,19 @@ function asTextChange(event: any, owner: InputBase) {
   return event;
 }
 
+export type SelectionDirection = 'forward' | 'backward' | 'none';
+
+/** The types whose selection can be read, as in HTML. */
+const SELECTABLE = new Set<string>(['text', 'search', 'url', 'tel', 'password']);
+/** Types without text to select. */
+const TEXTLESS = new Set<string>(['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'hidden', 'date', 'select']);
+
+function selectionError(name: string, message: string): Error {
+  const error = new Error(message);
+  error.name = name;
+  return error;
+}
+
 export class InputBase extends ViewBase {
   get _hasGeneratedContent() {
     return false;
@@ -132,6 +145,7 @@ export class InputBase extends ViewBase {
     // What markup gives the control is what a form reset puts back.
     if (!this[wasLoaded]) this[initialValue] = text;
     if (!this[native_]) {
+      if (this[pendingValue] !== text) this._selected = undefined;
       this[pendingValue] = text;
       return;
     }
@@ -143,6 +157,114 @@ export class InputBase extends ViewBase {
     }
     this[setValueProperty](text);
     syncStates(this);
+  }
+
+  /** What code selected last: the native controls know no direction. */
+  private _selected: { start: number; end: number; direction: SelectionDirection; length: number } | undefined;
+
+  /** `<textarea>`'s selection can always be read, whatever `type` says. */
+  _hasSelection(): boolean {
+    return SELECTABLE.has(this.type);
+  }
+
+  private _requireSelection(member: string) {
+    if (!this._hasSelection()) throw selectionError('InvalidStateError', `An input of type "${this.type}" has no ${member}`);
+  }
+
+  private _readSelection(): [number, number] {
+    const native = this[native_] as any;
+    // WinUI's PasswordBox tells nothing of its selection: what code selected, else the end.
+    if (!native || (__WINDOWS__ && this.type === 'password')) {
+      const length = (this.value ?? '').length;
+      const selected = this._selected;
+      return selected?.length === length ? [selected.start, selected.end] : [length, length];
+    }
+    if (__ANDROID__) {
+      // A selection dragged backwards starts after its end.
+      const [a, b] = [Math.max(0, native.getSelectionStart()), Math.max(0, native.getSelectionEnd())];
+      return [Math.min(a, b), Math.max(a, b)];
+    }
+    if (__APPLE__) return [native.selectionStart, native.selectionEnd];
+    return [native.SelectionStart ?? 0, native.SelectionEnd ?? 0];
+  }
+
+  private _writeSelection(start: number, end: number, direction: SelectionDirection) {
+    const length = (this.value ?? '').length;
+    end = Math.min(end, length);
+    start = Math.min(start, end);
+    this._selected = { start, end, direction, length };
+    const native = this[native_] as any;
+    if (!native) return;
+    if (__ANDROID__) native.setSelection(start, end);
+    else if (__APPLE__) native.selectFromTo(start, end);
+    else native.Select?.(start, end);
+  }
+
+  /** In UTF-16 units; `null` for types without a selection. */
+  get selectionStart(): number | null {
+    return this._hasSelection() ? this._readSelection()[0] : null;
+  }
+
+  set selectionStart(value: number | null) {
+    this._requireSelection('selectionStart');
+    const start = toOffset(value);
+    this._writeSelection(start, Math.max(start, this._readSelection()[1]), this.selectionDirection!);
+  }
+
+  get selectionEnd(): number | null {
+    return this._hasSelection() ? this._readSelection()[1] : null;
+  }
+
+  set selectionEnd(value: number | null) {
+    this._requireSelection('selectionEnd');
+    this._writeSelection(this._readSelection()[0], toOffset(value), this.selectionDirection!);
+  }
+
+  /** `none` once the user has changed the selection. */
+  get selectionDirection(): SelectionDirection | null {
+    if (!this._hasSelection()) return null;
+    const [start, end] = this._readSelection();
+    const selected = this._selected;
+    return selected && selected.start === start && selected.end === end ? selected.direction : 'none';
+  }
+
+  set selectionDirection(value: SelectionDirection | null) {
+    this._requireSelection('selectionDirection');
+    this._writeSelection(...this._readSelection(), toDirection(value));
+  }
+
+  setSelectionRange(start: number | null, end: number | null, direction?: SelectionDirection) {
+    this._requireSelection('selection');
+    this._writeSelection(toOffset(start), toOffset(end), toDirection(direction));
+  }
+
+  /** Selects all the text. */
+  select() {
+    if (this._hasSelection() || !TEXTLESS.has(this.type)) this._writeSelection(0, Infinity, 'none');
+  }
+
+  /** Replaces a part of the text, the selected one by default, without raising events. */
+  setRangeText(replacement: string, start?: number, end?: number, mode: 'select' | 'start' | 'end' | 'preserve' = 'preserve') {
+    this._requireSelection('selection');
+    const text = String(replacement);
+    const value = this.value ?? '';
+    let [from, to] = this._readSelection();
+    let first = start === undefined ? from : toOffset(start);
+    let last = end === undefined ? to : toOffset(end);
+    if (first > last) throw selectionError('IndexSizeError', 'The start is after the end');
+    first = Math.min(first, value.length);
+    last = Math.min(last, value.length);
+    this.value = value.slice(0, first) + text + value.slice(last);
+    const after = first + text.length;
+    if (mode === 'preserve') {
+      const moved = after - last;
+      from = from > last ? from + moved : from > first ? first : from;
+      to = to > last ? to + moved : to > first ? after : to;
+    } else {
+      from = mode === 'end' ? after : first;
+      to = mode === 'start' ? first : after;
+    }
+    this._writeSelection(from, to, 'none');
   }
 
   // `any`: core types setNative keys as plain `symbol`, so ViewBase has a symbol index signature without `string`.
@@ -177,6 +299,8 @@ export class InputBase extends ViewBase {
       this[setValueProperty](this[pendingValue]);
       this[pendingValue] = null;
     }
+    const selected = this._selected;
+    if (selected) this._writeSelection(selected.start, selected.end, selected.direction);
   }
 
   /** Hands an attribute the native control reads to it. */
@@ -238,6 +362,8 @@ const NATIVE_ATTRIBUTES: Record<string, string> = {
 
 const UNSET = new Set<unknown>([undefined, '', false, -1]);
 
+const toOffset = (value: any) => Math.max(0, Math.trunc(Number(value)) || 0);
+const toDirection = (value: any): SelectionDirection => (value === 'forward' || value === 'backward' ? value : 'none');
 const toLength = (value: any) => (value === '' || !(Number(value) >= 0) ? -1 : Math.trunc(Number(value)));
 
 defineControl(InputBase, 'input');

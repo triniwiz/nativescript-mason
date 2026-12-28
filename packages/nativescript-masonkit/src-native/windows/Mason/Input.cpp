@@ -928,6 +928,29 @@ namespace winrt::NativeScript::Mason::implementation
         ApplyLimits();
     }
 
+    int32_t Input::SelectionStart() const
+    {
+        auto box = m_control ? m_control.try_as<muxc::TextBox>() : nullptr;
+        return box ? box.SelectionStart() : 0;
+    }
+
+    int32_t Input::SelectionEnd() const
+    {
+        auto box = m_control ? m_control.try_as<muxc::TextBox>() : nullptr;
+        return box ? box.SelectionStart() + box.SelectionLength() : 0;
+    }
+
+    void Input::Select(int32_t start, int32_t end)
+    {
+        if (!m_control) return;
+        start = (std::max)(start, 0);
+        if (auto box = m_control.try_as<muxc::TextBox>()) box.Select(start, (std::max)(end - start, 0));
+        else if (auto password = m_control.try_as<muxc::PasswordBox>())
+        {
+            if (start == 0 && end >= static_cast<int32_t>(password.Password().size())) password.SelectAll();
+        }
+    }
+
     void Input::Enable(bool value)
     {
         m_enabled = value;

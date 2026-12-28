@@ -12,23 +12,6 @@ import AppKit
 #endif
 
 
-internal func mapTextInputType(
-  current: String,
-  range: NSRange,
-  replacement: String
-) -> String {
-  
-  if replacement.isEmpty && range.length > 0 {
-    return "deleteContentBackward"
-  }
-  
-  if range.length > 0 {
-    return "insertReplacementText"
-  }
-  
-  return "insertText"
-}
-
 #if canImport(UIKit)
 /// A line of the field's text that also paints its CSS text-shadow. UITextView takes one shadow
 /// per character (`NSShadow`), so the layers are painted here the way `TextEngine` paints them.
@@ -67,7 +50,11 @@ final class MasonShadowedLabel: UILabel {
 @objcMembers
 @objc(MasonTextInput)
 public class MasonTextInput: UITextView, UITextViewDelegate {
-  internal var owner: MasonElement? = nil
+  internal let events = TextInputEvents()
+  internal var owner: MasonElement? {
+    get { events.owner }
+    set { events.owner = newValue }
+  }
   
   override init(frame: CGRect, textContainer: NSTextContainer?) {
     super.init(frame: frame, textContainer: textContainer)
@@ -163,6 +150,7 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
   public override var text: String! {
     didSet {
       if writingDirection != .natural { applyWritingDirection() }
+      events.reset(text ?? "")
       updatePlaceholder()
       setNeedsLayout()
     }
@@ -332,58 +320,53 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     NotificationCenter.default.removeObserver(self)
   }
   
-  private var lastInputType: String? = nil
-  
-  
   public func textViewDidChange(_ textView: UITextView) {
-    guard let owner = owner else { return }
-    
-    let event = MasonInputEvent(
-      type: "input",
-      data: textView.text,
-      inputType: lastInputType ?? "insertText",
-      options: MasonEventOptions(
-        isComposing: true
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
-    
-    lastInputType = nil
+    noticeComposition()
+    events.changed(text ?? "")
+    if markedTextRange == nil { events.endComposition() }
   }
-  
+
+  // MARK: - Composition
+
+  // `compositionstart` comes before the text changes, which only this sees.
+  public override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+    let replaced = markedTextRange ?? selectedTextRange
+    events.compose(markedText ?? "", replacing: replaced.flatMap { text(in: $0) } ?? "")
+    super.setMarkedText(markedText, selectedRange: selectedRange)
+  }
+
+  public override func insertText(_ text: String) {
+    events.commitComposition(text)
+    super.insertText(text)
+  }
+
+  public override func replace(_ range: UITextRange, withText text: String) {
+    if range == markedTextRange { events.commitComposition(text) }
+    super.replace(range, withText: text)
+  }
+
+  /// A composition that didn't come through `setMarkedText`.
+  private func noticeComposition() {
+    guard !events.isComposing, let marked = markedTextRange, let text = text(in: marked), !text.isEmpty else { return }
+    // The caret stays in front of an inline prediction.
+    if let caret = selectedTextRange, caret.isEmpty, compare(caret.start, to: marked.start) == .orderedSame { return }
+    events.compose(text, replacing: "")
+  }
+
+  // MARK: - Focus
+
   public func textViewDidBeginEditing(_ textView: UITextView) {
-    committed.began(text ?? "")
+    events.began(text ?? "")
     MasonFocus.shared.fieldBegan(owner)
   }
   
   public func textViewDidEndEditing(_ textView: UITextView) {
-    raiseChange()
+    events.endComposition()
+    events.commit(text ?? "")
     MasonFocus.shared.resigned(self)
     if singleLineBehavior { setNeedsLayout() }
   }
 
-  private var committed = MasonCommittedText()
-
-  private func raiseChange() {
-    guard let owner = owner, committed.commit(text ?? "") else { return }
-    
-    let event = MasonEvent(
-      type: "change",
-      options: MasonEventOptions(
-        isComposing: true
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = false
-    }
-    event.target = owner
-    owner.node.mason.dispatch(event, owner.node)
-  }
-  
   /// The most UTF-16 units a user can enter; -1 for no limit.
   public var maxLength: Int = -1
 
@@ -413,76 +396,23 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
     return resigned
   }
 
-  private var didPaste = false
   public override func paste(_ sender: Any?) {
-    didPaste = true
-    
-    guard let owner = owner else {
-      super.paste(sender)
-      return
-    }
-    
-    let event = MasonInputEvent(
-      type: "beforeinput",
-      data: nil,
-      inputType: "insertFromPaste",
-      options: MasonEventOptions(
-        isComposing: true,
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = true
-    }
-    
-    event.target = owner
-    
-    owner.node.mason.dispatch(event,owner.node)
-    
-    if(!event.defaultPrevented){
-      super.paste(sender)
-    }
+    if canPerformAction(#selector(paste(_:)), withSender: sender) { events.willUseClipboard("insertFromPaste") }
+    super.paste(sender)
   }
-  
-  private var didCut = false
+
   public override func cut(_ sender: Any?) {
-    didCut = true
-    guard let owner = owner else {
-      super.cut(sender)
-      return
-    }
-    
-    let event = MasonInputEvent(
-      type: "beforeinput",
-      data: nil,
-      inputType: "deleteByCut",
-      options: MasonEventOptions(
-        isComposing: true,
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = true
-    }
-    
-    event.target = owner
-    
-    owner.node.mason.dispatch(event,owner.node)
-    
-    if(!event.defaultPrevented){
-      super.cut(sender)
-    }
+    if canPerformAction(#selector(cut(_:)), withSender: sender) { events.willUseClipboard("deleteByCut") }
+    super.cut(sender)
   }
-  
-  
+
   public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-    if text == "\t", !didPaste {
+    if text == "\t", !events.isPasting {
       MasonFocus.shared.typedTab(in: self)
       return false
     }
     if singleLineBehavior && text == "\n" {
-      if let owner = owner {
-        MasonKeyboardEvent.dispatchEnter(owner)
-        raiseChange()
-      }
+      events.enter(textView.text ?? "")
       return false
     }
     
@@ -494,64 +424,26 @@ public class MasonTextInput: UITextView, UITextViewDelegate {
        let place = textView.textRange(from: start, to: end) {
       textView.replace(place, withText: fitting)
     } else {
-      didPaste = false
+      events.dropClipboard()
     }
     return false
   }
 
   private func allowsEdit(_ textView: UITextView, _ range: NSRange, _ text: String) -> Bool {
-    let isRedoingOrUndoing = textView.undoManager?.isRedoing ?? false || textView.undoManager?.isUndoing ?? false
-    
-    if (didCut) {
-      didCut = false
-      // skip insert emit
-      if (!isRedoingOrUndoing) {
-        return true
-      }
-    }
-    
-    if (didPaste) {
-      didPaste = false
-      // skip insert emit
-      if (!isRedoingOrUndoing) {
-        return true
-      }
-    }
-    
-    guard let owner = owner else { return true }
-    var type = mapTextInputType(current: textView.text ?? "", range: range, replacement: text)
-    
-    if let undoManager = textView.undoManager {
-      if (undoManager.isUndoing) {
-        type = "historyUndo"
-      }
-      
-      if (undoManager.isRedoing) {
-        type = "historyRedo"
-      }
-    }
-    
-    lastInputType = type
-    
-    let event = MasonInputEvent(
-      type: "beforeinput",
-      data: nil,
-      inputType: type,
-      options: MasonEventOptions(
-        isComposing: true,
-      )
-    ).apply{ event in
-      event.bubbles = true
-      event.cancelable = true
-    }
-    
-    event.target = owner
-    
-    owner.node.mason.dispatch(event, owner.node)
-    
-    return !event.defaultPrevented
+    events.shouldChange(range, text, selected: textView.selectedRange, undoManager: textView.undoManager)
   }
-  
+
+  // MARK: - Selection
+
+  /// Where the selection starts and ends, in UTF-16 units.
+  public var selectionStart: Int { selectedRange.location }
+  public var selectionEnd: Int { selectedRange.location + selectedRange.length }
+
+  @objc(selectFrom:to:)
+  public func select(from start: Int, to end: Int) {
+    selectedRange = NSRange(location: start, length: end - start)
+  }
+
   // MARK: - Caret customization
   /// Width of the caret. Default is 1.0. Set to a smaller value to reduce thickness.
   var caretWidth: CGFloat = 1.0

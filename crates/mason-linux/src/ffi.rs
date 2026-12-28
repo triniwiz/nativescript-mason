@@ -516,7 +516,7 @@ pub unsafe extern "C" fn mason_gtk_event_string(
 /// Event numbers: 0 bubbles, 1 cancelable, 2 time, 3 defaultPrevented, 4 propagationStopped,
 /// 5 immediatePropagationStopped, 6 repeat, 7 ctrl, 8 shift, 9 alt, 10 meta, 11 x, 12 y, 13 button;
 /// pointer events: 14 pointerId, 15 isPrimary, 16 clientX, 17 clientY, 18 offsetX, 19 offsetY,
-/// 20 movementX, 21 movementY, 22 buttons, 23 pressure, 24 width, 25 height.
+/// 20 movementX, 21 movementY, 22 buttons, 23 pressure, 24 width, 25 height; 26 isComposing.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_event_number(
     ev: *mut glib::gobject_ffi::GObject,
@@ -555,6 +555,7 @@ pub unsafe extern "C" fn mason_gtk_event_number(
         23 => init.pressure,
         24 => init.width,
         25 => init.height,
+        26 => b(init.composing),
         _ => 0.0,
     }
 }
@@ -1144,6 +1145,11 @@ pub unsafe extern "C" fn mason_gtk_input_set_int(el: W, which: i32, value: i32) 
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_input_int(el: W, which: i32) -> i32 {
     let Some(el) = element(el) else { return 0 };
+    match which {
+        4 => return crate::input::selection(&el).0,
+        5 => return crate::input::selection(&el).1,
+        _ => {}
+    }
     let guard = el.input_state();
     let Some(s) = guard.as_ref() else { return 0 };
     match which {
@@ -1151,6 +1157,14 @@ pub unsafe extern "C" fn mason_gtk_input_int(el: W, which: i32) -> i32 {
         1 => s.cols.get(),
         3 => s.selected.get(),
         _ => s.max_length.get(),
+    }
+}
+
+/// Selects from `start` to `end`, in UTF-16 units.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_input_select(el: W, start: i32, end: i32) {
+    if let Some(el) = element(el) {
+        crate::input::select(&el, start, end);
     }
 }
 
