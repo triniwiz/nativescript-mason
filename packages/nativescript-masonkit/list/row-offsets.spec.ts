@@ -46,4 +46,22 @@ describe('RowOffsets', () => {
     const rows = new RowOffsets(10);
     expect([rows.offset(0), rows.indexAt(50), rows.average]).toEqual([0, 0, 10]);
   });
+
+  it('ignores non-finite sizes and clamps negative sizes to zero', () => {
+    const rows = new RowOffsets(40);
+    rows.resize(5);
+    rows.set(1, 60);
+    rows.set(1, NaN);
+    rows.set(2, NaN);
+    rows.set(3, Infinity);
+    rows.set(4, -Infinity);
+    expect([rows.offset(2), rows.offset(5), rows.average]).toEqual([100, 220, 60]);
+    rows.set(2, -25);
+    expect([rows.offset(3), rows.offset(5), rows.indexAt(100)]).toEqual([100, 180, 3]);
+    rows.set(1, -10);
+    expect([rows.offset(2), rows.offset(5)]).toEqual([40, 120]);
+    rows.set(-1, 50);
+    rows.set(5, 50);
+    expect(rows.offset(5)).toBe(120);
+  });
 });
