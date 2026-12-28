@@ -9,7 +9,7 @@ export type FormPart = 'form' | 'fieldset' | 'legend' | 'label' | 'button' | 'in
 const actions_ = Symbol('event:defaultActions');
 const disabled_ = Symbol('form:disabled');
 const byFieldset_ = Symbol('form:disabledByFieldset');
-const synced_ = Symbol('form:disabledSynced');
+const ownDisabled_ = Symbol('form:ownDisabled');
 const formId_ = Symbol('form:id');
 const wired_ = Symbol('form:wired');
 const custom_ = Symbol('form:customValidity');
@@ -204,11 +204,15 @@ function disabledByFieldset(control: any): boolean {
 }
 
 function syncDisabled(control: any) {
-  control[byFieldset_] = disabledByFieldset(control);
-  // `isEnabled` alone rules until one of them has a say.
-  if (control[disabled_] === undefined && !control[byFieldset_] && !control[synced_]) return;
-  control[synced_] = true;
-  control.isEnabled = !(control[disabled_] || control[byFieldset_]);
+  const was = !!control[byFieldset_];
+  const byFieldset = disabledByFieldset(control);
+  control[byFieldset_] = byFieldset;
+  if (!was && byFieldset && control[disabled_] === undefined) control[ownDisabled_] = !control.isEnabled;
+  // `isEnabled` alone rules until `disabled` or a `<fieldset>` has a say.
+  if (control[disabled_] === undefined && !byFieldset && !was) return;
+  const own = control[disabled_] ?? control[ownDisabled_] ?? false;
+  if (!byFieldset) control[ownDisabled_] = undefined;
+  control.isEnabled = !(own || byFieldset);
   syncStates(control);
 }
 
@@ -248,7 +252,7 @@ export function defineControl(ctor: { prototype: any }, part: FormPart) {
   const accessors: Record<string, PropertyDescriptor & ThisType<any>> = {
     disabled: {
       get() {
-        return this[disabled_] ?? (!this.isEnabled && !this[byFieldset_]);
+        return this[disabled_] ?? (this[ownDisabled_] ?? (!this.isEnabled && !this[byFieldset_]));
       },
       set(value) {
         this[disabled_] = flag(value);
@@ -291,25 +295,36 @@ export function defineControl(ctor: { prototype: any }, part: FormPart) {
       syncStates(this);
     },
     checkValidity(this: any): boolean {
-      if (this.validity.valid) return true;
-      this[interacted_] = true;
-      syncStates(this);
-      fireEvent(this, 'invalid', {}, { bubbles: false, cancelable: true });
-      return false;
+      return validateControl(this).valid;
     },
     reportValidity(this: any): boolean {
-      const valid = this.checkValidity();
-      if (!valid) this.focus();
+      const { valid, canceled } = validateControl(this);
+      if (!valid && !canceled) this.focus();
       return valid;
     },
   });
 }
 
-/** Checks every control; with `report`, focuses the first that fails. */
+function validateControl(control: any): { valid: boolean; canceled: boolean } {
+  if (control.validity.valid) return { valid: true, canceled: false };
+  control[interacted_] = true;
+  syncStates(control);
+  const event = fireEvent(control, 'invalid', {}, { bubbles: false, cancelable: true });
+  return { valid: false, canceled: !!event.defaultPrevented };
+}
+
+/** Checks every control; with `report`, focuses the first that fails unless its `invalid` event was prevented. */
 export function validateForm(form: any, report: boolean): boolean {
-  const failed = controlsOf(form).filter((control) => !control.checkValidity());
-  if (report) failed[0]?.focus();
-  return !failed.length;
+  let valid = true;
+  let focusTarget: any = null;
+  for (const control of controlsOf(form)) {
+    const result = validateControl(control);
+    if (result.valid) continue;
+    valid = false;
+    if (report && !focusTarget && !result.canceled) focusTarget = control;
+  }
+  focusTarget?.focus();
+  return valid;
 }
 
 /** The pseudo-classes that follow what a control holds, for the rules that use them. */

@@ -179,6 +179,27 @@ describe('disabled', () => {
     field.disabled = false;
     expect(field.isEnabled).toBe(true);
   });
+
+  it('preserves own isEnabled=false across fieldset disable/enable', () => {
+    const field = input({ isEnabled: false });
+    const other = input();
+    const set = make(Fieldset, {}, field, other);
+    load(set);
+    set.disabled = true;
+    expect([field.isEnabled, other.isEnabled]).toEqual([false, false]);
+    expect([field.disabled, other.disabled]).toEqual([true, false]);
+    set.disabled = false;
+    expect([field.isEnabled, other.isEnabled]).toEqual([false, true]);
+    expect(field.disabled).toBe(true);
+
+    // Also when initially loaded inside an already-disabled fieldset.
+    const pre = input({ isEnabled: false });
+    const disabledSet = make(Fieldset, { disabled: true }, pre);
+    load(disabledSet);
+    expect(pre.isEnabled).toBe(false);
+    disabledSet.disabled = false;
+    expect(pre.isEnabled).toBe(false);
+  });
 });
 
 describe('<label>', () => {
@@ -260,6 +281,26 @@ describe('validation', () => {
     field.required = false;
     expect(has('valid') && has('optional') && !has('invalid')).toBe(true);
     field._stateHandler(false);
+  });
+
+  it('skips focus when an invalid listener calls preventDefault()', () => {
+    const first = input({ required: true });
+    const second = input({ required: true });
+    const form = load(make(Form, {}, first, second));
+    first.focus = vi.fn();
+    second.focus = vi.fn();
+    first.on('invalid', (event: any) => event.preventDefault());
+
+    expect(first.reportValidity()).toBe(false);
+    expect(first.focus).not.toHaveBeenCalled();
+
+    expect(form.reportValidity()).toBe(false);
+    expect(first.focus).not.toHaveBeenCalled();
+    expect(second.focus).toHaveBeenCalledTimes(1);
+
+    second.on('invalid', (event: any) => event.preventDefault());
+    expect(form.reportValidity()).toBe(false);
+    expect(second.focus).toHaveBeenCalledTimes(1);
   });
 });
 
