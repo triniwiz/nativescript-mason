@@ -391,9 +391,28 @@ describe('the desktop list', () => {
     const dispose = vi.fn();
     const view = list(numbers(100));
     view.on('itemDisposed', dispose);
+    expect(engine.listeners.map((l) => l.type).sort()).toEqual(['focusin', 'focusout', 'mason:viewport']);
     view.disposeNativeView();
     expect(dispose).toHaveBeenCalledTimes(made);
     expect(view._cells.size).toBe(0);
-    expect(engine.listeners.filter((l) => l.type === 'mason:viewport')).toEqual([]);
+    expect(engine.listeners).toEqual([]);
+  });
+
+  it('finishes an animated scroll when the pre-jump stays far away', () => {
+    const view = list(numbers(1000));
+    const scrollHeight = engine.ScrollHeight;
+    engine.ScrollHeight = () => VIEW;
+    try {
+      view.scrollToIndexAnimated(700);
+      settle(view);
+      expect(engine.scrolls).toEqual([]);
+      engine.requested.add(view[native_]);
+      settle(view);
+      expect(engine.scrolls).toEqual([true]);
+      expect(view._target).toBeUndefined();
+      expect(onScreen(view)[0]).toEqual([700, 0]);
+    } finally {
+      engine.ScrollHeight = scrollHeight;
+    }
   });
 });

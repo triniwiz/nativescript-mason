@@ -21,7 +21,8 @@ export class RowOffsets {
   }
 
   set(index: number, size: number) {
-    if (index < 0 || index >= this.length) return;
+    if (index < 0 || index >= this.length || !Number.isFinite(size)) return;
+    size = Math.max(0, size);
     const old = this._sizes[index];
     if (old === size) return;
     this._sizes[index] = size;
