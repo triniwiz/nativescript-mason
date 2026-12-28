@@ -107,7 +107,8 @@ function applyCore(view: any, state: AriaState): void {
   const on = get('aria-selected') === 'true' || get('aria-pressed') === 'true';
   let value: string | undefined;
   if (get('aria-disabled') === 'true') value = 'disabled';
-  else if (checked) value = checked === 'true' ? 'checked' : 'unchecked';
+  else if (checked === 'true') value = 'checked';
+  else if (checked === 'false') value = 'unchecked';
   else if (on) value = 'selected';
   writeCore(view, state, 'accessible', coreRole ? true : role === 'none' || role === 'presentation' ? false : undefined);
   writeCore(view, state, 'accessibilityRole', coreRole);

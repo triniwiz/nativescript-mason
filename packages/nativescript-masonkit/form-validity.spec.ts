@@ -54,4 +54,30 @@ describe('constraint validation', () => {
     expect(stepOf('time', '')).toBe(60000);
     expect(stepOf('number', '-1')).toBe(1);
   });
+
+  it('rejects impossible calendar dates, invalid ISO weeks, and non-finite steps', () => {
+    expect(toNumber('date', '2024-02-29')).not.toBeNaN();
+    expect(toNumber('date', '2023-02-29')).toBeNaN();
+    expect(toNumber('date', '2024-02-31')).toBeNaN();
+    expect(toNumber('date', '2024-04-31')).toBeNaN();
+    expect(toNumber('datetime-local', '2024-02-31T12:00')).toBeNaN();
+    expect(toNumber('datetime-local', '2024-01-15T24:00')).toBeNaN();
+    expect(toNumber('datetime-local', '2024-02-29T12:00')).not.toBeNaN();
+    expect(failing({ type: 'date', value: '2024-02-31' })).toEqual(['badInput']);
+
+    expect(toNumber('week', '2020-W53')).not.toBeNaN();
+    expect(toNumber('week', '2015-W53')).not.toBeNaN();
+    expect(toNumber('week', '2021-W53')).toBeNaN();
+    expect(toNumber('week', '2024-W53')).toBeNaN();
+    expect(toNumber('week', '2024-W00')).toBeNaN();
+    expect(toNumber('week', '2024-W54')).toBeNaN();
+    expect(toNumber('week', '0000-W01')).toBeNaN();
+    expect(failing({ type: 'week', value: '2024-W53' })).toEqual(['badInput']);
+
+    expect(stepOf('number', Infinity)).toBe(1);
+    expect(stepOf('number', 'Infinity')).toBe(1);
+    expect(stepOf('number', '-Infinity')).toBe(1);
+    expect(stepOf('number', NaN)).toBe(1);
+    expect(stepOf('date', 1e308)).toBe(86400000);
+  });
 });
