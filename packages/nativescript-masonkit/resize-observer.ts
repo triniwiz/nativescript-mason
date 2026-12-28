@@ -23,8 +23,13 @@ export type ResizeObserverCallback = (entries: ResizeObserverEntry[], observer: 
 
 const SIZES = { 'content-box': 'contentBoxSize', 'border-box': 'borderBoxSize', 'device-pixel-content-box': 'devicePixelContentBoxSize' } as const;
 
+/** How long an element without a size has to be laid out before it is reported as 0x0. */
+const FIRST_LAYOUT_MS = 100;
+
 interface Observation {
   box: ResizeObserverBox;
+  /** Unset until a first 0x0 is known not to be a layout that is still to come. */
+  settled?: boolean;
   inlineSize: number;
   blockSize: number;
 }
@@ -58,12 +63,25 @@ export class ResizeObserver {
         const entry = measure(target);
         const [{ inlineSize, blockSize }] = entry[SIZES[seen.box]];
         if (inlineSize === seen.inlineSize && blockSize === seen.blockSize) continue;
+        if (!inlineSize && !blockSize && Number.isNaN(seen.inlineSize) && !seen.settled) {
+          this._settle(seen);
+          continue;
+        }
         seen.inlineSize = inlineSize;
         seen.blockSize = blockSize;
         entries.push(entry);
       }
       if (entries.length) callback.call(this, entries, this);
     });
+  }
+
+  private _settle(seen: Observation): void {
+    if (seen.settled === false) return;
+    seen.settled = false;
+    setTimeout(() => {
+      seen.settled = true;
+      this._check();
+    }, FIRST_LAYOUT_MS);
   }
 
   observe(target: Target, options?: { box?: ResizeObserverBox }): void {
