@@ -169,14 +169,30 @@ function steps(count: number, position: string): Easing {
   return (t) => Math.min(jumps, Math.max(0, (t >= 1 ? count : Math.floor(t * count)) + (t < 1 ? first : jumps - count))) / jumps;
 }
 
+const CSS_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const STEP_POSITIONS = new Set(['jump-start', 'jump-end', 'jump-none', 'jump-both', 'start', 'end']);
+
 /** `linear(0, 0.4 25%, 1)`: points without a place spread evenly between those with one. */
 function linearPoints(args: string): Easing | undefined {
   const points: [number | undefined, number][] = [];
   for (const point of args.split(',')) {
-    const tokens = point.trim().split(/\s+/);
-    const value = Number(tokens.find((token) => !token.endsWith('%')));
+    const trimmed = point.trim();
+    if (!trimmed) return undefined;
+    const tokens = trimmed.split(/\s+/);
+    const values = tokens.filter((token) => !token.endsWith('%'));
+    if (values.length !== 1 || !CSS_NUMBER.test(values[0])) return undefined;
+    const value = Number(values[0]);
     if (!Number.isFinite(value)) return undefined;
-    const places = tokens.filter((token) => token.endsWith('%')).map((token) => parseFloat(token) / 100);
+    const pctTokens = tokens.filter((token) => token.endsWith('%'));
+    if (pctTokens.length > 2) return undefined;
+    const places: number[] = [];
+    for (const token of pctTokens) {
+      const raw = token.slice(0, -1);
+      if (!CSS_NUMBER.test(raw)) return undefined;
+      const place = Number(raw) / 100;
+      if (!Number.isFinite(place)) return undefined;
+      places.push(place);
+    }
     if (!places.length) points.push([undefined, value]);
     for (const place of places) points.push([place, value]);
   }
@@ -205,11 +221,15 @@ export function parseEasing(text: string): Easing | undefined {
   if (match[1] === 'linear') return linearPoints(match[2]);
   const args = match[2].split(',').map((arg) => arg.trim());
   if (match[1] === 'steps') {
-    const count = parseInt(args[0], 10);
-    return count > (args[1] === 'jump-none' ? 1 : 0) ? steps(count, args[1] ?? 'end') : undefined;
+    if (args.length < 1 || args.length > 2 || !/^[+]?\d+$/.test(args[0])) return undefined;
+    const count = Number(args[0]);
+    const position = args.length === 2 ? args[1] : 'end';
+    if (!Number.isFinite(count) || !STEP_POSITIONS.has(position)) return undefined;
+    return count > (position === 'jump-none' ? 1 : 0) ? steps(count, position) : undefined;
   }
+  if (args.length !== 4 || !args.every((arg) => CSS_NUMBER.test(arg))) return undefined;
   const [x1, y1, x2, y2] = args.map(Number);
-  return args.length === 4 && [x1, y1, x2, y2].every(Number.isFinite) && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1 ? cubicBezier(x1, y1, x2, y2) : undefined;
+  return [x1, y1, x2, y2].every(Number.isFinite) && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1 ? cubicBezier(x1, y1, x2, y2) : undefined;
 }
 
 const TIME = /^([+-]?(?:\d+\.?\d*|\.\d+))(ms|s)$/i;

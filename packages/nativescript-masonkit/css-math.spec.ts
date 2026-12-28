@@ -95,6 +95,12 @@ describe('substituteCssMath', () => {
     expect(substituteCssMath(value, units)).toBe('url("data:image/svg+xml,<path d=\'calc(1px)\'/>") 2px');
   });
 
+  it('leaves quoted string literals alone', () => {
+    expect(substituteCssMath('"calc(1px + 1px)"', units)).toBe('"calc(1px + 1px)"');
+    expect(substituteCssMath("'min(1rem, 2px)' calc(1px + 1px)", units)).toBe("'min(1rem, 2px)' 2px");
+    expect(substituteCssMath('"a \\"calc(1px + 1px)\\" b" calc(2px + 2px)', units)).toBe('"a \\"calc(1px + 1px)\\" b" 4px');
+  });
+
   it('rounds away float noise', () => {
     expect(substituteCssMath('calc(0.1px + 0.2px)', units)).toBe('0.3px');
   });
@@ -134,6 +140,9 @@ describe('Mason lengths evaluate math functions with its units', () => {
     expect(evaluateCssMathMixed('calc((100% - 1rem) / 2)', units)).toEqual({ kind: 'mixed', percent: 50, px: -8 });
     expect(evaluateCssMathMixed('calc(10px + 2px)', units)).toEqual({ kind: 'length', px: 12 });
     expect(evaluateCssMathMixed('calc(min(100% - 1px, 20px) * 2)', units)).toEqual({ kind: 'deferred' });
+    expect(evaluateCssMathMixed('calc(min(100%, 20px) / 0)', units)).toBeUndefined();
+    expect(evaluateCssMathMixed('calc(min(100%, 20px) + 1px / 0)', units)).toBeUndefined();
+    expect(evaluateCssMathMixed('min(100%, 1px / 0)', units)).toBeUndefined();
     expect(evaluateCssMathMixed('min(100%, 20)', units)).toBeUndefined();
     expect(evaluateCssMath('calc(50% - 8px)', units)).toBeUndefined();
   });

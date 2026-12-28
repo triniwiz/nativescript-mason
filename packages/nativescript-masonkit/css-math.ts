@@ -25,6 +25,7 @@ interface Value {
 const MATH_FUNCTION = /^(calc|min|max|clamp)\(/i;
 const MATH_FUNCTION_ANYWHERE = /(?<![\w-])(calc|min|max|clamp)\(/i;
 const URL = /(?<![\w-])url\(/i;
+const STRING = /"(?:[^"\\]|\\[^])*(?:"|$)|'(?:[^'\\]|\\[^])*(?:'|$)/;
 
 /** Whether `value` is a single math function, e.g. `calc(1rem + 2px)`. */
 export function isCssMathFunction(value: string): boolean {
@@ -229,7 +230,7 @@ class Parser {
   /** min()/max() over values of one kind. */
   private compare(args: Value[], pick: (...values: number[]) => number): Value | undefined {
     const [first] = args;
-    if (args.some((arg) => arg.number !== first.number)) {
+    if (args.some((arg) => arg.number !== first.number || !Number.isFinite(arg.px) || !Number.isFinite(arg.pct))) {
       return undefined;
     }
     if (first.number) {
@@ -274,19 +275,22 @@ function evaluate(value: string, resolveUnit: CssUnitResolver): CssMathResult | 
   if (!result || !parser.done()) {
     return undefined;
   }
+  if (!Number.isFinite(result.px) || !Number.isFinite(result.pct)) {
+    return undefined;
+  }
   if (parser.deferred) {
     return { kind: 'deferred' };
   }
   if (result.number) {
-    return Number.isFinite(result.px) ? { kind: 'number', value: result.px } : undefined;
+    return { kind: 'number', value: result.px };
   }
   if (result.pct !== 0 && result.px !== 0) {
-    return Number.isFinite(result.pct) && Number.isFinite(result.px) ? { kind: 'mixed', px: result.px, percent: result.pct } : undefined;
+    return { kind: 'mixed', px: result.px, percent: result.pct };
   }
   if (result.pct !== 0) {
-    return Number.isFinite(result.pct) ? { kind: 'percent', percent: result.pct } : undefined;
+    return { kind: 'percent', percent: result.pct };
   }
-  return Number.isFinite(result.px) ? { kind: 'length', px: result.px } : undefined;
+  return { kind: 'length', px: result.px };
 }
 
 function round(n: number): number {
@@ -313,11 +317,14 @@ export function substituteCssMath(value: string, resolveUnit: CssUnitResolver): 
   if (!hasCssMathFunction(value)) {
     return value;
   }
-  const pattern = new RegExp(`${URL.source}|${MATH_FUNCTION_ANYWHERE.source}`, 'gi');
+  const pattern = new RegExp(`${STRING.source}|${URL.source}|${MATH_FUNCTION_ANYWHERE.source}`, 'gi');
   let out = '';
   let last = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(value))) {
+    if (match[0][0] === '"' || match[0][0] === "'") {
+      continue;
+    }
     const open = match.index + match[0].length - 1;
     const close = closingParen(value, open);
     if (close === -1) {
@@ -340,9 +347,15 @@ export function substituteCssMath(value: string, resolveUnit: CssUnitResolver): 
 function closingParen(value: string, open: number): number {
   let depth = 0;
   for (let i = open; i < value.length; i++) {
-    if (value[i] === '(') {
+    const ch = value[i];
+    if (ch === '"' || ch === "'") {
+      for (i++; i < value.length; i++) {
+        if (value[i] === '\\') i++;
+        else if (value[i] === ch) break;
+      }
+    } else if (ch === '(') {
       depth++;
-    } else if (value[i] === ')' && --depth === 0) {
+    } else if (ch === ')' && --depth === 0) {
       return i;
     }
   }

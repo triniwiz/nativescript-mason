@@ -52,6 +52,16 @@ describe('tabIndex and focus', () => {
     expect(engine.SetTabIndex).toHaveBeenLastCalledWith(view[native_], NO_TAB_INDEX);
   });
 
+  it('rejects non-finite numbers and blank whitespace strings in tabIndex', () => {
+    const view = element();
+    for (const bad of [Infinity, -Infinity, NaN, '   ', '\t\n', 'Infinity']) {
+      view.tabIndex = 2;
+      view.tabIndex = bad as any;
+      expect(view.tabIndex).toBe(-1);
+      expect(engine.SetTabIndex).toHaveBeenLastCalledWith(view[native_], NO_TAB_INDEX);
+    }
+  });
+
   it('makes a link a stop while it has an href', () => {
     const link = attach(new A());
     link.href = 'https://nativescript.org';
