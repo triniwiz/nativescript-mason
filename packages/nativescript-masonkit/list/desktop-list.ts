@@ -73,6 +73,8 @@ export abstract class DesktopList extends ListBase {
   private _numberedTo = -1;
   private _viewportId = 0;
   private _viewportListener: any;
+  private _focusInListener: ((event: any) => void) | undefined;
+  private _focusOutListener: (() => void) | undefined;
 
   constructor() {
     super();
@@ -115,8 +117,10 @@ export abstract class DesktopList extends ListBase {
     const ref = new WeakRef(this);
     this._viewportListener = masonDelegate('NativeScript.Mason.EventListener', (event: any) => ref.deref()?._onViewport(event.Data));
     this._viewportId = masonEngine().AddEventListener(this[native_] as any, 'mason:viewport', this._viewportListener);
-    this._registerNativeEvent('focusin', (event: any) => (this._focused = this._cellOf(event.target)));
-    this._registerNativeEvent('focusout', () => (this._focused = undefined));
+    this._focusInListener = (event: any) => (this._focused = this._cellOf(event.target));
+    this._focusOutListener = () => (this._focused = undefined);
+    this._registerNativeEvent('focusin', this._focusInListener);
+    this._registerNativeEvent('focusout', this._focusOutListener);
     this.refresh();
   }
 
@@ -124,6 +128,9 @@ export abstract class DesktopList extends ListBase {
     if (this._viewportId) masonEngine().RemoveEventListener(this[native_] as any, 'mason:viewport', this._viewportId);
     this._viewportId = 0;
     this._viewportListener = undefined;
+    if (this._focusInListener) this._unregisterNativeEvent('focusin', this._focusInListener);
+    if (this._focusOutListener) this._unregisterNativeEvent('focusout', this._focusOutListener);
+    this._focusInListener = this._focusOutListener = undefined;
     for (const row of [...this._cells.values()]) this._drop(row);
     this._rows.clear();
     this._spare = [];
@@ -353,9 +360,9 @@ export abstract class DesktopList extends ListBase {
   private _seek(target: Target, extent: number) {
     const row = this._rows.get(target.index);
     const distance = row.start - this._top;
-    if (target.animated && Math.abs(distance) > extent * 2) {
+    if (target.animated && !target.near && Math.abs(distance) > extent * 2) {
       // Close to it first, so the animation runs over rows that exist.
-      if (!target.near) this._scrollBy(distance - Math.sign(distance) * extent);
+      this._scrollBy(distance - Math.sign(distance) * extent);
       target.near = true;
       return;
     }

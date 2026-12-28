@@ -1,4 +1,5 @@
 use mason_c::node::*;
+use mason_c::util::mason_util_create_track_sizing_function_with_type_value;
 use mason_c::{mason_debug_stats, mason_init, mason_release, CMason, CMasonNode};
 use std::ptr;
 use std::sync::{Mutex, MutexGuard};
@@ -93,4 +94,41 @@ fn child_array_destruction_unregisters_wrappers() {
         mason_node_array_destroy(array);
         assert_eq!(engine.counts(), baseline, "wrappers leaked or nodes freed");
     }
+}
+
+#[test]
+fn null_pointers_and_null_elements_are_guarded_across_child_array_ffi() {
+    let engine = Engine::new();
+    let parent = engine.node();
+    let child = engine.node();
+    mason_node_add_child(engine.0, parent.0, child.0);
+
+    mason_node_set_children(engine.0, parent.0, ptr::null(), 2);
+    mason_node_add_children(engine.0, parent.0, ptr::null(), 2);
+    mason_node_prepend_children(engine.0, parent.0, ptr::null(), 2);
+    assert!(mason_node_is_children_same(engine.0, parent.0, &child.0, 1));
+
+    assert!(!mason_node_is_children_same(ptr::null_mut(), parent.0, ptr::null(), 0));
+    assert!(!mason_node_is_children_same(engine.0, ptr::null_mut(), ptr::null(), 0));
+    assert!(!mason_node_is_children_same(engine.0, parent.0, ptr::null(), 1));
+    let null_elem: *mut CMasonNode = ptr::null_mut();
+    assert!(!mason_node_is_children_same(engine.0, parent.0, &null_elem, 1));
+
+    let second = engine.node();
+    let mixed = [ptr::null_mut(), second.0, ptr::null_mut()];
+    mason_node_add_children(engine.0, parent.0, mixed.as_ptr(), mixed.len());
+    let expected = [child.0, second.0];
+    assert!(mason_node_is_children_same(engine.0, parent.0, expected.as_ptr(), expected.len()));
+
+    let created = Node(mason_node_new_node_with_children(engine.0, ptr::null_mut(), 2));
+    assert!(!created.0.is_null());
+    assert!(mason_node_get_child_at(engine.0, created.0, 0).is_null());
+}
+
+#[test]
+fn unknown_track_sizing_type_falls_back_to_auto_without_panicking() {
+    let auto_fn = mason_util_create_track_sizing_function_with_type_value(0, 0.0);
+    let unknown = mason_util_create_track_sizing_function_with_type_value(99, 10.0);
+    assert_eq!(unknown.min_type, auto_fn.min_type);
+    assert_eq!(unknown.max_type, auto_fn.max_type);
 }

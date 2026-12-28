@@ -54,7 +54,7 @@ pub(crate) enum Expr {
     Number(f32),
     Sum([f32; UNITS]),
     Pick(bool, Vec<Expr>),
-    Add(Box<(Expr, Expr)>),
+    Add(Vec<Expr>),
     Scale(f32, Box<Expr>),
 }
 
@@ -81,28 +81,34 @@ pub(super) fn value_calc<'i>(input: &mut Parser<'i, '_>, auto: bool) -> PResult<
     math_value(input)
 }
 
+const MAX_MATH_DEPTH: usize = 32;
+
 /// A `calc()`, `min()`, `max()` or `clamp()`.
 pub(crate) fn math_value<'i>(input: &mut Parser<'i, '_>) -> PResult<'i, CalcValue> {
     let name = input.expect_function()?.clone();
-    Ok(match math_function(&name, input)? {
+    Ok(match math_function(&name, input, 0)? {
         Expr::Number(n) => CalcValue::Plain(Value::Len(Len::px(n))),
         expr => CalcValue::Math(expr),
     })
 }
 
 /// The arguments of a function whose name was just read.
-fn math_function<'i>(name: &str, i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
+fn math_function<'i>(name: &str, i: &mut Parser<'i, '_>, depth: usize) -> PResult<'i, Expr> {
     let location = i.current_source_location();
     let error = || location.new_custom_error(());
+    if depth >= MAX_MATH_DEPTH {
+        return Err(error());
+    }
+    let next = depth + 1;
     if name.eq_ignore_ascii_case("calc") {
-        return i.parse_nested_block(calc_sum);
+        return i.parse_nested_block(|i| calc_sum(i, next));
     }
     let max = name.eq_ignore_ascii_case("max");
     let clamp = name.eq_ignore_ascii_case("clamp");
     if !max && !clamp && !name.eq_ignore_ascii_case("min") {
         return Err(error());
     }
-    let mut args = i.parse_nested_block(|i| i.parse_comma_separated(calc_sum))?;
+    let mut args = i.parse_nested_block(|i| i.parse_comma_separated(|i| calc_sum(i, next)))?;
     let numbers = args.iter().filter(|a| a.is_number()).count();
     if (clamp && args.len() != 3) || (numbers != 0 && numbers != args.len()) {
         return Err(error());
@@ -133,6 +139,7 @@ impl Expr {
         match self {
             Expr::Number(n) => Expr::Number(n * by),
             Expr::Sum(c) => Expr::Sum(c.map(|x| x * by)),
+            Expr::Scale(prev, inner) => Expr::Scale(prev * by, inner),
             other => Expr::Scale(by, Box::new(other)),
         }
     }
@@ -141,7 +148,19 @@ impl Expr {
         match (self, other) {
             (Expr::Number(a), Expr::Number(b)) => Expr::Number(a + b),
             (Expr::Sum(a), Expr::Sum(b)) => Expr::Sum(std::array::from_fn(|k| a[k] + b[k])),
-            pair => Expr::Add(Box::new(pair)),
+            (Expr::Add(mut terms), Expr::Add(more)) => {
+                terms.extend(more);
+                Expr::Add(terms)
+            }
+            (Expr::Add(mut terms), rhs) => {
+                terms.push(rhs);
+                Expr::Add(terms)
+            }
+            (lhs, Expr::Add(mut terms)) => {
+                terms.insert(0, lhs);
+                Expr::Add(terms)
+            }
+            (lhs, rhs) => Expr::Add(vec![lhs, rhs]),
         }
     }
 
@@ -169,14 +188,17 @@ impl Expr {
                     out.push(picked);
                 }
             }
-            Expr::Add(pair) => {
-                pair.0.steps(basis, out);
-                pair.1.steps(basis, out);
-                if let [.., Op::Linear(p, l), Op::Linear(q, m)] = out[..] {
-                    out.truncate(out.len() - 2);
-                    out.push(Op::Linear(p + q, l + m));
-                } else {
-                    out.push(Op::Add);
+            Expr::Add(terms) => {
+                for (idx, term) in terms.iter().enumerate() {
+                    term.steps(basis, out);
+                    if idx > 0 {
+                        if let [.., Op::Linear(p, l), Op::Linear(q, m)] = out[..] {
+                            out.truncate(out.len() - 2);
+                            out.push(Op::Linear(p + q, l + m));
+                        } else {
+                            out.push(Op::Add);
+                        }
+                    }
                 }
             }
             Expr::Scale(by, inner) => {
@@ -197,8 +219,8 @@ fn percents(steps: &[Op]) -> Vec<Op> {
     steps.iter().map(|op| if let Op::Linear(p, _) = op { Op::Linear(0.0, *p) } else { *op }).collect()
 }
 
-fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
-    let mut acc = calc_product(i)?;
+fn calc_sum<'i>(i: &mut Parser<'i, '_>, depth: usize) -> PResult<'i, Expr> {
+    let mut acc = calc_product(i, depth)?;
     loop {
         let sign = i.try_parse(|i| {
             let location = i.current_source_location();
@@ -210,7 +232,7 @@ fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
         });
         let Ok(sign) = sign else { break };
         let location = i.current_source_location();
-        let rhs = calc_product(i)?;
+        let rhs = calc_product(i, depth)?;
         if rhs.is_number() != acc.is_number() {
             return Err(location.new_custom_error(()));
         }
@@ -219,8 +241,8 @@ fn calc_sum<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
     Ok(acc)
 }
 
-fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
-    let mut acc = calc_operand(i)?;
+fn calc_product<'i>(i: &mut Parser<'i, '_>, depth: usize) -> PResult<'i, Expr> {
+    let mut acc = calc_operand(i, depth)?;
     loop {
         let op = i.try_parse(|i| {
             let location = i.current_source_location();
@@ -232,7 +254,7 @@ fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
         });
         let Ok(multiply) = op else { break };
         let location = i.current_source_location();
-        let (expr, by) = match (multiply, acc, calc_operand(i)?) {
+        let (expr, by) = match (multiply, acc, calc_operand(i, depth)?) {
             (true, Expr::Number(by), rhs) => (rhs, by),
             (true, lhs, Expr::Number(by)) => (lhs, by),
             (false, lhs, Expr::Number(by)) => (lhs, 1.0 / by),
@@ -246,7 +268,7 @@ fn calc_product<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
     Ok(acc)
 }
 
-fn calc_operand<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
+fn calc_operand<'i>(i: &mut Parser<'i, '_>, depth: usize) -> PResult<'i, Expr> {
     let location = i.current_source_location();
     let mut c = [0.0; UNITS];
     match *i.next()? {
@@ -256,10 +278,15 @@ fn calc_operand<'i>(i: &mut Parser<'i, '_>) -> PResult<'i, Expr> {
             let l = len_from_dimension(value, unit).ok_or_else(|| location.new_custom_error(()))?;
             c[l.unit as usize] = l.value;
         }
-        Token::ParenthesisBlock => return i.parse_nested_block(calc_sum),
+        Token::ParenthesisBlock => {
+            if depth >= MAX_MATH_DEPTH {
+                return Err(location.new_custom_error(()));
+            }
+            return i.parse_nested_block(|i| calc_sum(i, depth + 1));
+        }
         Token::Function(ref name) => {
             let name = name.clone();
-            return math_function(&name, i);
+            return math_function(&name, i, depth);
         }
         _ => return Err(location.new_custom_error(())),
     }
@@ -877,5 +904,23 @@ mod tests {
             assert!(!apply(prop, bad, &BASIS, 0, &mut buf), "{bad}");
         }
         assert_eq!(buf, before);
+    }
+
+    #[test]
+    fn deeply_nested_math_is_rejected_without_stack_overflow() {
+        let mut buf = vec![0u8; crate::style::arena::STYLE_BUFFER_SIZE];
+        let deep_calc = format!("{}10px{}", "calc(".repeat(40), ")".repeat(40));
+        let deep_parens = format!("calc({}10px{})", "(".repeat(40), ")".repeat(40));
+        let deep_min = format!("{}10px{}", "min(20px, ".repeat(40), ")".repeat(40));
+        assert!(!apply(property::PADDING, &deep_calc, &BASIS, 0, &mut buf));
+        assert!(!apply(property::PADDING, &deep_parens, &BASIS, 0, &mut buf));
+        assert!(!apply(property::PADDING, &deep_min, &BASIS, 0, &mut buf));
+        let ok_calc = format!("{}10px{}", "calc(".repeat(10), ")".repeat(10));
+        assert!(apply(property::PADDING, &ok_calc, &BASIS, 0, &mut buf));
+        assert_eq!(f32_at(&buf, K::PADDING_TOP_VALUE), 20.0);
+        let flat_add = format!("calc({})", vec!["min(1px, 2%)"; 15_000].join(" + "));
+        assert!(apply(property::PADDING, &flat_add, &BASIS, 0, &mut buf));
+        let flat_scale = format!("calc(min(1px, 2%){})", " * 1".repeat(15_000));
+        assert!(apply(property::PADDING, &flat_scale, &BASIS, 0, &mut buf));
     }
 }

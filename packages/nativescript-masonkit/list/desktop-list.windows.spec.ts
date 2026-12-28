@@ -233,9 +233,13 @@ describe('the desktop list', () => {
     expect(onScreen(view)[0]).toEqual([20, 0]);
     view.scrollToIndex(999);
     settle(view);
-    expect(onScreen(view).pop()[0]).toBe(999);
+    const atEnd = onScreen(view);
+    const scrollsBefore = engine.scrolls.length;
+    expect(atEnd.at(-1)?.[0]).toBe(999);
     view.scrollToIndex(5000);
     expect(settle(view)).toBe(1);
+    expect(onScreen(view)).toEqual(atEnd);
+    expect(engine.scrolls).toHaveLength(scrollsBefore);
   });
 
   it('asks for more once each time the end comes near', () => {
@@ -269,24 +273,31 @@ describe('the desktop list', () => {
     const items = new ObservableArray(numbers(200));
     const view = list(items);
     const loading = vi.fn();
+    const cellAt = (slot: number) => {
+      const container = engine.of(view[native_]).find((n) => n.position?.[0] === slot);
+      expect(container).toBeDefined();
+      const cell = [...view._cells.keys()].find((v: any) => v.native === engine.of(container)[0]);
+      expect(cell).toBeDefined();
+      return cell;
+    };
     scroll(view, 5000);
     const before = made;
     view.on('itemLoading', loading);
     items.unshift(-3, -2, -1);
     settle(view);
     expect(onScreen(view)[0]).toEqual([103, 0]);
-    const first = engine.of(view[native_]).find((n) => n.position?.[0] === 104);
-    expect([...view._cells.keys()].find((v: any) => v.native === engine.of(first)[0]).bindingContext).toBe(100);
+    expect(cellAt(104).bindingContext).toBe(100);
     expect(made).toBeLessThanOrEqual(before + 2);
 
     loading.mockClear();
     items.splice(103, 1);
     settle(view);
     expect(onScreen(view)[0][0]).toBe(103);
-    items.setItem(104, 'x');
     loading.mockClear();
+    items.setItem(104, 'x');
     settle(view);
-    expect(view.items.getItem(104)).toBe('x');
+    expect(loading.mock.calls.some(([e]) => e.index === 104)).toBe(true);
+    expect(cellAt(105).bindingContext).toBe('x');
     items.splice(0, items.length);
     settle(view);
     expect(shown(view)).toEqual([]);
@@ -380,8 +391,28 @@ describe('the desktop list', () => {
     const dispose = vi.fn();
     const view = list(numbers(100));
     view.on('itemDisposed', dispose);
+    expect(engine.listeners.map((l) => l.type).sort()).toEqual(['focusin', 'focusout', 'mason:viewport']);
     view.disposeNativeView();
     expect(dispose).toHaveBeenCalledTimes(made);
     expect(view._cells.size).toBe(0);
+    expect(engine.listeners).toEqual([]);
+  });
+
+  it('finishes an animated scroll when the pre-jump stays far away', () => {
+    const view = list(numbers(1000));
+    const scrollHeight = engine.ScrollHeight;
+    engine.ScrollHeight = () => VIEW;
+    try {
+      view.scrollToIndexAnimated(700);
+      settle(view);
+      expect(engine.scrolls).toEqual([]);
+      engine.requested.add(view[native_]);
+      settle(view);
+      expect(engine.scrolls).toEqual([true]);
+      expect(view._target).toBeUndefined();
+      expect(onScreen(view)[0]).toEqual([700, 0]);
+    } finally {
+      engine.ScrollHeight = scrollHeight;
+    }
   });
 });
