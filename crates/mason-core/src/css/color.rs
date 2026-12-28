@@ -19,8 +19,10 @@ impl CssColor {
     }
 }
 
+const MAX_COLOR_MIX_DEPTH: usize = 32;
+
 pub fn parse_color<'i>(input: &mut Parser<'i, '_>) -> Result<CssColor, ParseError<'i, ()>> {
-    if let Ok(mixed) = input.try_parse(parse_color_mix) {
+    if let Ok(mixed) = input.try_parse(|i| parse_color_mix(i, 0)) {
         return Ok(CssColor::Argb(mixed.pack()));
     }
     let color = Color::parse(input)?;
@@ -41,8 +43,8 @@ impl Srgba {
 }
 
 /// One mixing operand: a color function (possibly another `color-mix()`), never `currentColor`.
-fn parse_srgba<'i>(input: &mut Parser<'i, '_>) -> Result<Srgba, ParseError<'i, ()>> {
-    if let Ok(mixed) = input.try_parse(parse_color_mix) {
+fn parse_srgba<'i>(input: &mut Parser<'i, '_>, depth: usize) -> Result<Srgba, ParseError<'i, ()>> {
+    if let Ok(mixed) = input.try_parse(|i| parse_color_mix(i, depth)) {
         return Ok(mixed);
     }
     let location = input.current_source_location();
@@ -303,8 +305,13 @@ enum HueMethod {
     Decreasing,
 }
 
-fn parse_color_mix<'i>(input: &mut Parser<'i, '_>) -> Result<Srgba, ParseError<'i, ()>> {
+fn parse_color_mix<'i>(input: &mut Parser<'i, '_>, depth: usize) -> Result<Srgba, ParseError<'i, ()>> {
+    let location = input.current_source_location();
+    if depth >= MAX_COLOR_MIX_DEPTH {
+        return Err(location.new_custom_error(()));
+    }
     input.expect_function_matching("color-mix")?;
+    let next = depth + 1;
     input.parse_nested_block(|i| {
         i.expect_ident_matching("in")?;
         let location = i.current_source_location();
@@ -339,9 +346,9 @@ fn parse_color_mix<'i>(input: &mut Parser<'i, '_>) -> Result<Srgba, ParseError<'
             }
         }
         i.expect_comma()?;
-        let (c1, p1) = mix_operand(i)?;
+        let (c1, p1) = mix_operand(i, next)?;
         i.expect_comma()?;
-        let (c2, p2) = mix_operand(i)?;
+        let (c2, p2) = mix_operand(i, next)?;
         let (p1, p2) = match (p1, p2) {
             (None, None) => (0.5, 0.5),
             (Some(a), None) => (a, 1.0 - a),
@@ -357,14 +364,14 @@ fn parse_color_mix<'i>(input: &mut Parser<'i, '_>) -> Result<Srgba, ParseError<'
 }
 
 /// A color and its optional percentage (0-100%), in either order.
-fn mix_operand<'i>(input: &mut Parser<'i, '_>) -> Result<(Srgba, Option<f32>), ParseError<'i, ()>> {
+fn mix_operand<'i>(input: &mut Parser<'i, '_>, depth: usize) -> Result<(Srgba, Option<f32>), ParseError<'i, ()>> {
     let percent = |i: &mut Parser<'i, '_>| -> Result<f32, ParseError<'i, ()>> {
         let location = i.current_source_location();
         let p = i.expect_percentage()?;
         if (0.0..=1.0).contains(&p) { Ok(p) } else { Err(location.new_custom_error(())) }
     };
     let before = input.try_parse(percent).ok();
-    let color = parse_srgba(input)?;
+    let color = parse_srgba(input, depth)?;
     let after = if before.is_none() { input.try_parse(percent).ok() } else { None };
     Ok((color, before.or(after)))
 }
@@ -640,6 +647,10 @@ mod tests {
         assert!(parse_color_str("color-mix(in srgb, currentColor, blue)").is_none());
         assert!(parse_color_str("color-mix(in nowhere, red, blue)").is_none());
         assert!(parse_color_str("color-mix(red, blue)").is_none());
+        let deep = format!("{}red{}", "color-mix(in srgb, ".repeat(40), ", white)".repeat(40));
+        assert!(parse_color_str(&deep).is_none());
+        let ok = format!("{}red{}", "color-mix(in srgb, ".repeat(10), ", red)".repeat(10));
+        assert_eq!(argb(&ok), 0xffff0000);
     }
 
     #[test]
