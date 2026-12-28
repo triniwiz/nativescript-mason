@@ -138,37 +138,44 @@ describe('Mason lengths evaluate math functions with its units', () => {
     expect(evaluateCssMath('calc(50% - 8px)', units)).toBeUndefined();
   });
 
-  it('writes a calc() mixing % and a length as both parts', () => {
-    setScreenScale(2);
-    const t = styleUnderTest();
-    const s = t.style as any;
-    s.left = 'calc(50% - 8px)';
-    expect(t.getInt8(styleKey('INSET_LEFT_TYPE'))).toBe(styleKey('CALC_TYPE'));
-    expect(t.getFloat32(styleKey('INSET_LEFT_VALUE'))).toBeCloseTo(0.5, 6);
-    expect(t.getFloat32(styleKey('INSET_LEFT_CALC_LENGTH'))).toBeCloseTo(-16, 4);
-    expect(s.left).toBe('calc(50% - 8px)');
+  it('writes a calc() mixing % and a length as both parts across screen scales', () => {
+    const cases: Array<[string, string, string, number, number, string?]> = [
+      ['left', 'calc(50% - 8px)', 'INSET_LEFT', 0.5, -8, 'calc(50% - 8px)'],
+      ['right', 'calc(-25% + 4px)', 'INSET_RIGHT', -0.25, 4],
+      ['width', 'calc(100% - 2rem)', 'WIDTH', 1, -32, 'calc(100% - 32px)'],
+      ['minWidth', 'calc(50% + 6px)', 'MIN_WIDTH', 0.5, 6],
+      ['maxWidth', 'calc(80% - 12px)', 'MAX_WIDTH', 0.8, -12],
+      ['flexBasis', 'calc(33% + 5px)', 'FLEX_BASIS', 0.33, 5],
+      ['paddingTop', 'calc(10% + 1px)', 'PADDING_TOP', 0.1, 1, 'calc(10% + 1px)'],
+    ];
+    for (const scale of [1, 2, 3]) {
+      setScreenScale(scale);
+      const t = styleUnderTest();
+      const s = t.style as any;
+      for (const [prop, css, key, pct, px, readBack] of cases) {
+        s[prop] = css;
+        expect(t.getInt8(styleKey(`${key}_TYPE`))).toBe(styleKey('CALC_TYPE'));
+        expect(t.getFloat32(styleKey(`${key}_VALUE`))).toBeCloseTo(pct, 6);
+        expect(t.getFloat32(styleKey(`${key}_CALC_LENGTH`))).toBeCloseTo(px * scale, 4);
+        if (readBack !== undefined) expect(s[prop]).toBe(readBack);
+      }
 
-    s.width = 'calc(100% - 2rem)';
-    expect(t.getInt8(styleKey('WIDTH_TYPE'))).toBe(styleKey('CALC_TYPE'));
-    expect(t.getFloat32(styleKey('WIDTH_CALC_LENGTH'))).toBeCloseTo(-64, 4);
-    expect(s.width).toBe('calc(100% - 32px)');
+      s.bottom = 'calc(0% + 10px)';
+      expect(t.getInt8(styleKey('INSET_BOTTOM_TYPE'))).toBe(1);
+      expect(t.getFloat32(styleKey('INSET_BOTTOM_VALUE'))).toBeCloseTo(10 * scale, 4);
 
-    s.paddingTop = 'calc(10% + 1px)';
-    expect(t.getInt8(styleKey('PADDING_TOP_TYPE'))).toBe(styleKey('CALC_TYPE'));
-    expect(t.getFloat32(styleKey('PADDING_TOP_CALC_LENGTH'))).toBeCloseTo(2, 4);
-    expect(s.paddingTop).toBe('calc(10% + 1px)');
+      s.margin = 'calc(5% + 3px)';
+      for (const side of ['LEFT', 'RIGHT', 'TOP', 'BOTTOM']) {
+        expect(t.getInt8(styleKey(`MARGIN_${side}_TYPE`))).toBe(styleKey('CALC_TYPE'));
+        expect(t.getFloat32(styleKey(`MARGIN_${side}_VALUE`))).toBeCloseTo(0.05, 6);
+        expect(t.getFloat32(styleKey(`MARGIN_${side}_CALC_LENGTH`))).toBeCloseTo(3 * scale, 4);
+      }
 
-    s.margin = 'calc(5% + 3px)';
-    for (const side of ['LEFT', 'RIGHT', 'TOP', 'BOTTOM']) {
-      expect(t.getInt8(styleKey(`MARGIN_${side}_TYPE`))).toBe(styleKey('CALC_TYPE'));
-      expect(t.getFloat32(styleKey(`MARGIN_${side}_CALC_LENGTH`))).toBeCloseTo(6, 4);
+      s.left = '10%';
+      expect(t.getInt8(styleKey('INSET_LEFT_TYPE'))).toBe(2);
+      expect(s.left.unit).toBe('%');
+      expect(s.left.value).toBeCloseTo(0.1, 6);
     }
-
-    // A plain value replaces the calc type.
-    s.left = '10%';
-    expect(t.getInt8(styleKey('INSET_LEFT_TYPE'))).toBe(2);
-    expect(s.left.unit).toBe('%');
-    expect(s.left.value).toBeCloseTo(0.1, 6);
   });
 
   it('hands a min() of % and a length to mason-core', () => {

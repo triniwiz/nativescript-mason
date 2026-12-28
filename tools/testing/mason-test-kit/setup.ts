@@ -1,3 +1,6 @@
+import { afterEach } from 'vitest';
+import { resetScreenScale } from './ns-layout';
+
 // @nativescript/core's platform modules dereference the host runtime at module
 // scope (utils/constants.android.ts reads android.os.Build.VERSION.SDK_INT on
 // its first line), so importing core in Node needs those namespaces to exist.
@@ -51,3 +54,7 @@ g.zonedCallback ??= (cb: unknown) => cb;
 g.Deprecated ??= () => () => {};
 g.Experimental ??= () => () => {};
 g.Interfaces ??= runtimeProxy('Interfaces');
+
+afterEach(() => {
+  resetScreenScale();
+});

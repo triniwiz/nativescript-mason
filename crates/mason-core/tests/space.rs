@@ -153,17 +153,25 @@ fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
 
 #[test]
 fn boxes_in_3d_match_browsers() {
-    let text = include_str!("data/space_pages.txt");
+    let mut pages: Vec<(&str, Vec<(usize, &str, &str)>)> = vec![];
+    for line in include_str!("data/space_pages.txt").lines().skip(2) {
+        if let Some(name) = line.strip_prefix("# ") {
+            pages.push((name, vec![]));
+            continue;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        let (css, rect) = line.split_once(" => ").unwrap();
+        pages
+            .last_mut()
+            .unwrap()
+            .1
+            .push((css.len() - css.trim_start().len(), css.trim(), rect));
+    }
+    assert!(!pages.is_empty());
     let mut failures = vec![];
-    for page in text.split("\n# ").skip(2) {
-        let (name, lines) = page.split_once('\n').unwrap();
-        let boxes: Vec<(usize, &str, &str)> = lines
-            .lines()
-            .map(|line| {
-                let (css, rect) = line.split_once(" => ").unwrap();
-                (css.len() - css.trim_start().len(), css.trim(), rect)
-            })
-            .collect();
+    for (name, boxes) in pages {
         let styles: Vec<_> = boxes.iter().map(|b| (b.0, b.1)).collect();
         let mut page = Page::new(&styles);
         for (index, (rect, (_, css, expected))) in page.rects().iter().zip(&boxes).enumerate() {
@@ -243,7 +251,7 @@ fn what_clips_flattens_its_children() {
 fn boxes_with_a_transform_or_a_3d_space_hold_absolute_ones() {
     for style in ["perspective:400px", "transform-style:preserve-3d", "position:relative"] {
         let outer = format!("width:100px;height:100px;{style}");
-        let mut page = Page::new(&[
+        let page = Page::new(&[
             (0, "width:200px;height:50px"),
             (0, &outer),
             (1, "position:absolute;right:0;bottom:0;width:10px;height:10px"),

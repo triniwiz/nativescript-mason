@@ -46,4 +46,23 @@ describe('RowOffsets', () => {
     const rows = new RowOffsets(10);
     expect([rows.offset(0), rows.indexAt(50), rows.average]).toEqual([0, 0, 10]);
   });
+
+  it('tracks measuredTo boundaries and zero-height average fallback', () => {
+    const rows = new RowOffsets(15);
+    rows.resize(3);
+    expect(rows.measuredTo(0)).toBe(true);
+    expect(rows.measuredTo(1)).toBe(false);
+    rows.set(0, 0);
+    rows.set(1, 0);
+    expect(rows.measuredTo(2)).toBe(true);
+    expect(rows.measuredTo(3)).toBe(false);
+    expect(rows.average).toBe(15);
+    rows.set(2, 30);
+    expect(rows.measuredTo(3)).toBe(true);
+    expect(rows.average).toBe(10);
+    rows.splice(1, 0, 1);
+    expect(rows.measuredTo(2)).toBe(false);
+    rows.resize(0);
+    expect([rows.length, rows.offset(0), rows.average]).toEqual([0, 0, 15]);
+  });
 });
