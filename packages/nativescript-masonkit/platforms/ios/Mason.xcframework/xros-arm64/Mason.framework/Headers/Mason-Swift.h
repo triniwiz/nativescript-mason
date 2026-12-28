@@ -949,6 +949,10 @@ SWIFT_CLASS_NAMED("MasonInput")
 /// Setting <code>checked</code> from code fires no events, as on the web.
 @property (nonatomic) BOOL checked;
 @property (nonatomic) enum MasonInputType type;
+/// Where the text’s selection starts and ends, in UTF-16 units; 0 for a type without a text field.
+@property (nonatomic, readonly) NSInteger selectionStart;
+@property (nonatomic, readonly) NSInteger selectionEnd;
+- (void)selectFrom:(NSInteger)start to:(NSInteger)end;
 @property (nonatomic) int32_t size;
 @property (nonatomic, copy) NSString * _Nonnull value;
 @property (nonatomic) double valueAsNumber;
@@ -1774,6 +1778,7 @@ SWIFT_CLASS_PROPERTY(@property (nonatomic, class, readonly) Class _Nonnull layer
 @class NSTextContainer;
 @class NSAttributedString;
 @class UIFont;
+@class UITextRange;
 @class UITextPosition;
 SWIFT_CLASS_NAMED("MasonTextInput")
 @interface MasonTextInput : UITextView <UITextViewDelegate>
@@ -1787,6 +1792,9 @@ SWIFT_CLASS_NAMED("MasonTextInput")
 - (void)layoutSubviews;
 - (void)textViewDidChangeSelection:(UITextView * _Nonnull)textView;
 - (void)textViewDidChange:(UITextView * _Nonnull)textView;
+- (void)setMarkedText:(NSString * _Nullable)markedText selectedRange:(NSRange)selectedRange;
+- (void)insertText:(NSString * _Nonnull)text;
+- (void)replaceRange:(UITextRange * _Nonnull)range withText:(NSString * _Nonnull)text;
 - (void)textViewDidBeginEditing:(UITextView * _Nonnull)textView;
 - (void)textViewDidEndEditing:(UITextView * _Nonnull)textView;
 /// The most UTF-16 units a user can enter; -1 for no limit.
@@ -1798,6 +1806,10 @@ SWIFT_CLASS_NAMED("MasonTextInput")
 - (void)paste:(id _Nullable)sender;
 - (void)cut:(id _Nullable)sender;
 - (BOOL)textView:(UITextView * _Nonnull)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString * _Nonnull)text SWIFT_WARN_UNUSED_RESULT;
+/// Where the selection starts and ends, in UTF-16 units.
+@property (nonatomic, readonly) NSInteger selectionStart;
+@property (nonatomic, readonly) NSInteger selectionEnd;
+- (void)selectFrom:(NSInteger)start to:(NSInteger)end;
 - (CGRect)caretRectForPosition:(UITextPosition * _Nonnull)position SWIFT_WARN_UNUSED_RESULT;
 @end
 
