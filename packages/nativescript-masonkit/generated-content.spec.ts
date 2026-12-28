@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getComputedStyle } from './computed-style';
 import { generatedText } from './generated-content';
+import { native_ } from './symbols';
 import { Div, Img, Span } from './index.android';
 
 // NativeScript's own WeakRef method.
@@ -35,6 +36,7 @@ describe('content', () => {
     expect(generatedText('"\\201C x\\a y\\"z"', null)).toBe('“x\ny"z');
     expect(generatedText('open-quote attr(data-name) close-quote', { 'data-name': 'Ann' })).toBe('“Ann”');
     expect(generatedText('attr(missing, "none") "!"', {})).toBe('none!');
+    expect(generatedText("attr(missing, 'fallback')", {})).toBe('fallback');
     expect(generatedText('"★" / "starred"', null)).toBe('★');
   });
 
@@ -97,8 +99,19 @@ describe('::before and ::after', () => {
     expect(div._before._styleScope.matchSelectors(div._before).selectors).toHaveLength(1);
   });
 
-  it('read through getComputedStyle', () => {
+  it('read through getComputedStyle and place or withdraw when content toggles', () => {
     const div = new Div() as any;
-    expect(getComputedStyle(div, '::before').color).toBe(getComputedStyle({ style: {} }).color);
+    expect(getComputedStyle(div, '::before').color).toBe('rgb(0, 0, 0)');
+    const place = vi.spyOn(div, '_placeGenerated');
+    style(div, scopeWith(['::before', always, { content: '"hi"' }]));
+    div._before.style.color = 'rgb(10, 20, 30)';
+    expect(getComputedStyle(div, '::before').color).toBe('rgb(10, 20, 30)');
+    div._before[native_] = { setTextContent: vi.fn() };
+    div._before._suspendNativeUpdatesCount = 0;
+    div._before.style.content = '"hello"';
+    expect(div._before[native_].setTextContent).toHaveBeenLastCalledWith('hello');
+    expect(place).toHaveBeenLastCalledWith(div._before, true);
+    div._before.style.content = 'none';
+    expect(place).toHaveBeenLastCalledWith(div._before, false);
   });
 });

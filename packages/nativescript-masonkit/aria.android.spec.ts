@@ -30,6 +30,8 @@ describe("role and aria-* as core's accessibility properties", () => {
     expect(view.accessibilityState).toBe('unchecked');
     view.ariaChecked = true;
     expect(view.accessibilityState).toBe('checked');
+    view.ariaChecked = 'mixed';
+    expect(view.accessibilityState).toBeUndefined();
     view.ariaDisabled = true;
     expect(view.accessibilityState).toBe('disabled');
     view.role = null;

@@ -45,6 +45,20 @@ const STEPS: Record<string, [number, number]> = {
   'datetime-local': [60, 1000],
 };
 
+function parseUtcDate(iso: string, year: number, month: number, day: number): number {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return NaN;
+  const d = new Date(ms);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? ms : NaN;
+}
+
+function isoWeek1Start(year: number): number {
+  const d = new Date(0);
+  d.setUTCFullYear(year, 0, 4);
+  d.setUTCHours(0, 0, 0, 0);
+  return d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY;
+}
+
 /** A value as a number that orders and steps like the type does; NaN when it isn't one. */
 export function toNumber(type: string, value: unknown): number {
   const text = value == null ? '' : String(value).trim();
@@ -55,22 +69,27 @@ export function toNumber(type: string, value: unknown): number {
     case 'range':
       return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(text) ? Number(text) : NaN;
     case 'date':
-      return /^\d{4,}-\d\d-\d\d$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : NaN;
+      m = /^(\d{4,})-(\d\d)-(\d\d)$/.exec(text);
+      return m ? parseUtcDate(`${text}T00:00:00Z`, +m[1], +m[2], +m[3]) : NaN;
     case 'month':
       m = /^(\d{4,})-(\d\d)$/.exec(text);
       return m && +m[2] >= 1 && +m[2] <= 12 ? (+m[1] - 1970) * 12 + +m[2] - 1 : NaN;
     case 'week': {
       m = /^(\d{4,})-W(\d\d)$/.exec(text);
       if (!m) return NaN;
-      // Week 1 holds January 4th.
-      const january4 = Date.UTC(+m[1], 0, 4);
-      return january4 - ((new Date(january4).getUTCDay() + 6) % 7) * DAY + (+m[2] - 1) * 7 * DAY;
+      const year = +m[1];
+      const week = +m[2];
+      if (year < 1 || week < 1) return NaN;
+      const start = isoWeek1Start(year);
+      const weeks = (isoWeek1Start(year + 1) - start) / (7 * DAY);
+      return week <= weeks ? start + (week - 1) * 7 * DAY : NaN;
     }
     case 'time':
       m = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d(?:\.\d{1,3})?))?$/.exec(text);
       return m ? ((+m[1] * 60 + +m[2]) * 60 + +(m[3] ?? 0)) * 1000 : NaN;
     case 'datetime-local':
-      return /^\d{4,}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/.test(text) ? Date.parse(`${text.replace(' ', 'T')}Z`) : NaN;
+      m = /^(\d{4,})-(\d\d)-(\d\d)[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?$/.exec(text);
+      return m ? parseUtcDate(`${text.replace(' ', 'T')}Z`, +m[1], +m[2], +m[3]) : NaN;
   }
   return NaN;
 }
@@ -80,7 +99,8 @@ export function stepOf(type: string, step: unknown): number {
   const [standard, unit] = STEPS[type] ?? [1, 1];
   if (typeof step === 'string' && step.trim().toLowerCase() === 'any') return 0;
   const value = Number(step);
-  return (step !== '' && step != null && value > 0 ? value : standard) * unit;
+  const raw = step !== '' && step != null && Number.isFinite(value) && value > 0 ? value * unit : NaN;
+  return Number.isFinite(raw) ? raw : standard * unit;
 }
 
 function offStep(control: any, value: number): boolean {

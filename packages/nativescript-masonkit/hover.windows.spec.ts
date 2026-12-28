@@ -41,13 +41,17 @@ describe('cursor', () => {
     expect(engine.SetCursor).toHaveBeenLastCalledWith(view[native_], 'wait');
   });
 
-  it('is a hand on a link unless its style says otherwise', () => {
+  it('is a hand on a link unless its style says otherwise, and restores on unset', () => {
     const link = attached(new A());
     expect(engine.SetCursor).not.toHaveBeenCalled();
     link.href = '/a';
     expect(engine.SetCursor).toHaveBeenLastCalledWith(link[native_], 'pointer');
     link.style.cursor = 'help';
     expect(engine.SetCursor).toHaveBeenLastCalledWith(link[native_], 'help');
+    link.style.cursor = '';
+    expect(engine.SetCursor).toHaveBeenLastCalledWith(link[native_], 'pointer');
+    link.href = '';
+    expect(engine.SetCursor).toHaveBeenLastCalledWith(link[native_], '');
   });
 });
 

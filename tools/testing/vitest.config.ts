@@ -1,9 +1,10 @@
 import { defineConfig } from 'vitest/config';
 import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { platformSuffixResolver } from './mason-test-kit/platform-suffix-resolver';
+import { isWithinDir, platformSuffixResolver } from './mason-test-kit/platform-suffix-resolver';
 
 const root = resolve(__dirname, '../..');
+const masonRoot = resolve(root, 'packages/nativescript-masonkit');
 
 /**
  * Bare specifier resolver for the in-repo masonkit package. The workspace does
@@ -16,8 +17,7 @@ const windowsSuffixResolver = () => ({
   enforce: 'pre' as const,
   resolveId(source: string, importer?: string) {
     if (!importer || !source.startsWith('.') || /\.(ts|js)$/.test(source)) return null;
-    const masonRoot = resolve(root, 'packages/nativescript-masonkit');
-    if (!importer.startsWith(masonRoot)) return null;
+    if (!isWithinDir(importer, masonRoot)) return null;
     const base = resolve(dirname(importer), source);
     return [`${base}.windows.ts`, `${base}/index.windows.ts`].find(existsSync) ?? null;
   },

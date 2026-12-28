@@ -58,7 +58,7 @@ const VALUES: Record<string, string> = {
   'align-items': 'center', 'align-self': 'center', 'align-content': 'center', 'justify-content': 'center', 'justify-items': 'center', 'justify-self': 'center',
   top: '3px', right: '3px', bottom: '3px', left: '3px', width: '50px', height: '50px', 'min-width': '5px', 'min-height': '5px', 'max-width': '500px', 'max-height': '500px',
   'margin-top': '3px', 'margin-left': '3px', 'padding-right': '3px', 'padding-bottom': '3px', 'row-gap': '3px', 'column-gap': '3px', 'aspect-ratio': '2',
-  'box-sizing': 'content-box', 'overflow-x': 'scroll', 'overflow-y': 'hidden', float: 'left', clear: 'both', 'object-fit': 'cover', 'vertical-align': 'top', 'z-index': '5',
+  'box-sizing': 'content-box', 'overflow-x': 'scroll', 'overflow-y': 'hidden', float: 'left', clear: 'both', 'object-fit': 'cover', 'vertical-align': 'top', 'z-index': '5', display: 'flex', position: 'absolute',
   'font-size': '30px', 'font-weight': '300', 'font-style': 'italic', color: 'green', 'text-align': 'right', 'line-height': '40px', 'letter-spacing': '3px',
   'text-transform': 'uppercase', 'white-space': 'nowrap', 'text-overflow': 'ellipsis', hyphens: 'auto', 'line-clamp': '2', 'writing-mode': 'vertical-rl', 'text-orientation': 'upright',
 };
@@ -112,5 +112,7 @@ describe('the color of a form control', () => {
       [1, 0xffff0000],
       [1, 0xffff0000],
     ]);
+    button.view.style['css:color'] = unsetValue;
+    expect([button, inside].map((e) => colorOf(e)[0])).toEqual([0, 0]);
   });
 });
