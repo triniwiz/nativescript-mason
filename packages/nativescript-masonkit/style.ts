@@ -5501,6 +5501,16 @@ export class Style {
         this.commitState(StateKeys.LINE_HEIGHT);
         return;
       }
+      const percent = plainLength(t);
+      if (percent?.percent) {
+        // Of the font size, so a multiplier: the font size may still change.
+        this.prepareMut();
+        setFloat32(this.style_view, StyleKeys.LINE_HEIGHT, Math.max(percent.value, 0));
+        setUint8(this.style_view, StyleKeys.LINE_HEIGHT_STATE, 1);
+        setUint8(this.style_view, StyleKeys.LINE_HEIGHT_TYPE, 0);
+        this.commitState(StateKeys.LINE_HEIGHT);
+        return;
+      }
       // A unitless line-height is a multiplier (TYPE 0), but from 4 up it is px as on the number path:
       // Tailwind's `calc(var(--spacing) * 5)` reaches here as "20".
       const unitless = /^-?[\d.]+$/.test(t) && parseFloat(t) < 4;
