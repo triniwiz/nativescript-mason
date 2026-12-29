@@ -45,6 +45,7 @@ export default defineConfig({
     __VISIONOS__: 'false',
     __WINDOWS__: 'false',
     __LINUX__: 'false',
+    __HARMONYOS__: 'false',
     __DEV__: 'true',
     __COMMONJS__: 'false',
     __TEST__: 'true',

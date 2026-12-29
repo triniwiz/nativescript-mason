@@ -287,7 +287,7 @@ function nativeScrollOffset(view: any, vertical: boolean): number {
   if (__APPLE__) {
     return (vertical ? native.mason_scrollTop : native.mason_scrollLeft) ?? 0;
   }
-  if (__WINDOWS__ || __LINUX__) {
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
     return (vertical ? masonEngine().ScrollTop(native) : masonEngine().ScrollLeft(native)) ?? 0;
   }
   return 0;
@@ -302,7 +302,7 @@ function nativeScrollMetric(view: any, metric: ScrollMetric): number {
     value = masonLayout.toDeviceIndependentPixels(org.nativescript.mason.masonkit.WebScroll[metric](native));
   } else if (__APPLE__) {
     value = native[`mason_${metric}`];
-  } else if (__WINDOWS__ || __LINUX__) {
+  } else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
     value = masonEngine()[metric.charAt(0).toUpperCase() + metric.slice(1)](native);
   }
   // Whole pixels, as on the web.
@@ -327,7 +327,7 @@ function nativeScrollTo(view: any, left: number, top: number, smooth: boolean, r
   } else if (__APPLE__) {
     if (relative) native.mason_scrollRelative(left, top, smooth);
     else native.mason_scrollTo(left, top, smooth);
-  } else if (__WINDOWS__ || __LINUX__) {
+  } else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
     masonEngine()[relative ? 'ScrollRelative' : 'ScrollTo'](native, left, top, smooth);
   }
 }
@@ -524,7 +524,7 @@ function onWindowsBlur(this: any) {
 }
 
 function onWindowsFocusVisible(this: any) {
-  if (!(__WINDOWS__ || __LINUX__) || masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
+  if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__) || masonEngine().IsFocusVisible?.(this._view)) this._addVisualState('focus-visible');
 }
 
 function onWindowsFocusVisibleEnd(this: any) {
@@ -624,7 +624,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   public _tearDownUI(force?: boolean): void {
     if (__WINDOWS__ && this.parent && !(this.parent as any)[isMasonView_] && (this as any)[native_]) masonEngine().ReleaseRoot?.((this as any)[native_]);
-    if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__) && !force && !this.reusable && this._context && this.nativeViewProtected) {
+    if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__ || __HARMONYOS__) && !force && !this.reusable && this._context && this.nativeViewProtected) {
       // A keyed move tears down and re-adds within one patch. Detach only this
       // element and defer the recursive teardown; _setupUI cancels it on re-attach.
       if (this.parent) {
@@ -642,7 +642,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   public _setupUI(context?: any, atIndex?: number, parentIsLoaded?: boolean): void {
-    if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__) && this._masonPendingTeardown) {
+    if ((__ANDROID__ || __APPLE__ || __WINDOWS__ || __LINUX__ || __HARMONYOS__) && this._masonPendingTeardown) {
       this._masonPendingTeardown = false;
       if (this._context === context) {
         // core 9.1 renamed mIsRootView to the private _isRootView
@@ -657,9 +657,9 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     super._setupUI(context, atIndex, parentIsLoaded);
   }
 
-  // Windows and Linux place children natively themselves; core's own insert and remove are skipped.
+  // The desktop platforms and HarmonyOS place children natively themselves; core's own insert and remove are skipped.
   public _addViewToNativeVisualTree(child: any, atIndex = -1): boolean {
-    if (!(__WINDOWS__ || __LINUX__)) return super._addViewToNativeVisualTree(child, atIndex);
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) return super._addViewToNativeVisualTree(child, atIndex);
     const native = windowsNativeOf(child);
     if (!native) return false;
     const index = this._windowsNativeIndexOf(child, atIndex);
@@ -670,7 +670,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   public _removeViewFromNativeVisualTree(child: any): void {
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       this._windowsRemoveContent(windowsNativeOf(child));
       child._isMasonChild = false;
       this._masonForgetNativeChild(child);
@@ -694,28 +694,31 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   /** Core's bookkeeping for a child this container has already removed natively. */
   _masonForgetNativeChild(child: any): void {
+    if (__HARMONYOS__ && !child[isMasonView_]) (masonEngine() as any).UnbindView(child);
     releaseForeignLayout(child);
     child._isAddedToNativeVisualTree = false;
   }
 
   /** Mirror a plain child's CSS layout into its Mason leaf; containers call this after the native insert. */
   _masonAdoptForeign(child: any): void {
+    if (__HARMONYOS__ && !child[isMasonView_]) (masonEngine() as any).BindView(child);
     adoptForeignLayout(child);
   }
 
-  // Linux: Mason places nested elements natively, so their bounds come from its layout.
+  // Linux and HarmonyOS: Mason places nested elements natively, so their bounds come from its layout.
   public _getCurrentLayoutBounds(): { left: number; top: number; right: number; bottom: number } {
-    const native = __LINUX__ && (this.parent as any)?.[isMasonView_] ? (this as any)[native_] : null;
+    const native = (__LINUX__ || __HARMONYOS__) && (this.parent as any)?.[isMasonView_] ? (this as any)[native_] : null;
     if (native?.Layout) {
       const l = native.Layout();
-      return { left: l.x, top: l.y, right: l.x + l.width, bottom: l.y + l.height };
+      const px = __HARMONYOS__ ? Utils.layout.getDisplayDensity() : 1;
+      return { left: l.x * px, top: l.y * px, right: (l.x + l.width) * px, bottom: (l.y + l.height) * px };
     }
     return super._getCurrentLayoutBounds();
   }
 
-  // Linux: one native call computes the tree for core's specs (GTK's measure has no AT_MOST).
+  // Linux and HarmonyOS: one native call computes the tree for core's specs.
   public onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
-    const native = __LINUX__ ? (this as any)[native_] : null;
+    const native = __LINUX__ || __HARMONYOS__ ? (this as any)[native_] : null;
     if (native?.Measure) {
       const size = native.Measure(widthMeasureSpec, heightMeasureSpec);
       this.setMeasuredDimension(Math.ceil(size.width), Math.ceil(size.height));
@@ -809,7 +812,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   get innerHTML() {
-    if (__WINDOWS__ || __LINUX__) return (this as any)._windowsInnerHTML ?? '';
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) return (this as any)._windowsInnerHTML ?? '';
     //@ts-ignore
     const nativeView = this._view as any;
     if (__ANDROID__) {
@@ -827,7 +830,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   set innerHTML(value: string) {
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       (this as any)._windowsInnerHTML = value ?? '';
       windowsInnerHTML?.(this, value ?? '');
       return;
@@ -877,7 +880,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       if (typeof hitTest === 'function') {
         nativeHit = hitTest.call(nativeView, x, y);
       }
-    } else if ((__WINDOWS__ || __LINUX__) && typeof masonEngine().ElementFromPoint === 'function') {
+    } else if ((__WINDOWS__ || __LINUX__ || __HARMONYOS__) && typeof masonEngine().ElementFromPoint === 'function') {
       nativeHit = masonEngine().ElementFromPoint(nativeView, x, y);
     }
 
@@ -1024,7 +1027,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       org.nativescript.mason.masonkit.WebScroll.scrollIntoView(native, block, inline, smooth);
     } else if (__APPLE__) {
       native.mason_scrollIntoView(block, inline, smooth);
-    } else if (__WINDOWS__ || __LINUX__) {
+    } else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       masonEngine().ScrollIntoView(native, block, inline, smooth);
     }
   }
@@ -1072,7 +1075,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
         registration.id = id;
       }
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         if (typeof masonEngine().AddEventListener === 'function') {
           const ref = new WeakRef(this);
           const listener = masonDelegate('NativeScript.Mason.EventListener', (event: any) => {
@@ -1161,7 +1164,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           const removed = (this._view as NSObject).mason_removeEventListenerId(arg, id);
         }
       }
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         if (id && listener && !tapped) {
           masonEngine().RemoveEventListener((this as any)._view, arg, id);
         } else if (id && (arg === 'click' || arg === 'tap')) {
@@ -1187,6 +1190,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const flags = this[touchAction_];
     const native = this[native_] as any;
     if (flags === undefined || !native) return;
+    if (__HARMONYOS__) {
+      mason_ohos_set_touch_action(native, flags);
+      return;
+    }
     const node = nativeNodeOf(this, native);
     if (node) node.touchAction = flags;
   }
@@ -1198,7 +1205,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const value = this[pointerEvents_];
     const native = this[native_] as any;
     if (value === undefined || !native) return;
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       masonEngine().SetPointerEvents?.(native, value);
       return;
     }
@@ -1212,7 +1219,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const value = this[userSelect_];
     const native = this[native_] as any;
     if (value === undefined || !native) return;
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       masonEngine().SetUserSelect?.(native, value);
       return;
     }
@@ -1231,7 +1238,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const native = this[native_] as any;
     if (!native) return;
     const cursor = this[cursor_] || this._defaultCursor();
-    if (__WINDOWS__ || __LINUX__) masonEngine().SetCursor?.(native, cursor);
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) masonEngine().SetCursor?.(native, cursor);
     else if (__APPLE__) native.mason_setCursor?.(cursor);
   }
 
@@ -1245,13 +1252,13 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   set title(value: string) {
     this[title_] = value == null ? '' : String(value);
     this._applyTitle();
-    if (!__WINDOWS__ && !__LINUX__) applyAria(this, 'aria-description');
+    if (!__WINDOWS__ && !__LINUX__ && !__HARMONYOS__) applyAria(this, 'aria-description');
   }
 
   _applyTitle() {
     const native = this[native_] as any;
     if (!native) return;
-    if (__WINDOWS__ || __LINUX__) masonEngine().SetTitle?.(native, this[title_]);
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) masonEngine().SetTitle?.(native, this[title_]);
     else if (__APPLE__) native.mason_setTitle?.(this[title_]);
   }
 
@@ -1301,7 +1308,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   focus(): boolean {
     const native = this[native_] as any;
     if (__APPLE__) return native?.mason_focus ? native.mason_focus() : super.focus();
-    if (!(__WINDOWS__ || __LINUX__)) return super.focus();
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) return super.focus();
     return native ? !!masonEngine().Focus?.(native) : false;
   }
 
@@ -1310,7 +1317,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!native) return;
     if (__ANDROID__) native.clearFocus();
     else if (__APPLE__) native.mason_blur?.();
-    else if (__WINDOWS__ || __LINUX__) masonEngine().Blur?.(native);
+    else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) masonEngine().Blur?.(native);
   }
 
   /** Clicks the element from code: its `click` listeners run, then what a click on it does. */
@@ -1330,7 +1337,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     let ok = false;
     if (__ANDROID__) ok = native.setPointerCapture(pointerId);
     else if (__APPLE__) ok = native.mason_setPointerCapture(pointerId);
-    else if (__WINDOWS__ || __LINUX__) ok = !!masonEngine().SetPointerCapture?.(native, pointerId);
+    else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) ok = !!masonEngine().SetPointerCapture?.(native, pointerId);
     if (!ok) {
       // The DOM throws NotFoundError for a pointer that isn't active.
       const error = new Error(`No active pointer with the id ${pointerId}`);
@@ -1344,7 +1351,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!native) return;
     if (__ANDROID__) native.releasePointerCapture(pointerId);
     else if (__APPLE__) native.mason_releasePointerCapture(pointerId);
-    else if (__WINDOWS__ || __LINUX__) masonEngine().ReleasePointerCapture?.(native, pointerId);
+    else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) masonEngine().ReleasePointerCapture?.(native, pointerId);
   }
 
   hasPointerCapture(pointerId: number): boolean {
@@ -1352,7 +1359,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!native) return false;
     if (__ANDROID__) return native.hasPointerCapture(pointerId);
     if (__APPLE__) return native.mason_hasPointerCapture(pointerId);
-    if (__WINDOWS__ || __LINUX__) return !!masonEngine().HasPointerCapture?.(native, pointerId);
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) return !!masonEngine().HasPointerCapture?.(native, pointerId);
     return false;
   }
 
@@ -1425,29 +1432,29 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   public addEventListener(arg: string, callback: any, thisArg?: any, once?: boolean) {
     arg = domEventName(arg);
-    const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
+    const listened = (__APPLE__ || __LINUX__ || __HARMONYOS__) && this._masonListensToLayout();
     this._addEventListener(arg, callback, thisArg, once);
-    if (!listened && (__APPLE__ || __LINUX__) && this._masonListensToLayout()) {
+    if (!listened && (__APPLE__ || __LINUX__ || __HARMONYOS__) && this._masonListensToLayout()) {
       if (__APPLE__) this._masonAddLayoutWork(1);
-      if (__LINUX__) this._masonWatchLayout(true);
+      if (__LINUX__ || __HARMONYOS__) this._masonWatchLayout(true);
     }
   }
 
   public removeEventListener(arg: string, callback: any, thisArg?: any) {
     arg = domEventName(arg);
-    const listened = (__APPLE__ || __LINUX__) && this._masonListensToLayout();
+    const listened = (__APPLE__ || __LINUX__ || __HARMONYOS__) && this._masonListensToLayout();
     this._removeEventListener(arg, callback, thisArg);
-    if (listened && (__APPLE__ || __LINUX__) && !this._masonListensToLayout()) {
+    if (listened && (__APPLE__ || __LINUX__ || __HARMONYOS__) && !this._masonListensToLayout()) {
       if (__APPLE__) this._masonAddLayoutWork(-1);
-      if (__LINUX__) this._masonWatchLayout(false);
+      if (__LINUX__ || __HARMONYOS__) this._masonWatchLayout(false);
     }
   }
 
   private _masonLayoutListener?: () => void;
 
   /**
-   * Linux: core raises `layoutChanged` from its own layout pass, which never visits nested Mason
-   * elements (GTK allocates them natively). Those raise `mason:layout` when they're allocated at a
+   * Linux and HarmonyOS: core raises `layoutChanged` from its own layout pass, which never visits nested
+   * Mason elements (they're allocated natively). Those raise `mason:layout` when they're allocated at a
    * new size instead, and the bounds come from Mason's layout.
    */
   private _masonWatchLayout(on: boolean) {
@@ -1529,12 +1536,12 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
   // Views with a transition take their state styles from core's cascade, where the change can play.
   private _followsStates() {
-    return __WINDOWS__ || __LINUX__ || declaresTransition(this);
+    return __WINDOWS__ || __LINUX__ || __HARMONYOS__ || declaresTransition(this);
   }
 
   private _applyPseudoClassStyles(pseudoClass: string, view, styles: Record<string, any>) {
     // Core re-matches the stylesheet on each state change there; no per-state style buffers.
-    if (__WINDOWS__ || __LINUX__) return;
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) return;
     if (pseudoClass && styles && pseudoClass in styles) {
       // An empty state style still turns off a button's own pressed look.
       const current = declaresTransition(this) ? {} : styles[pseudoClass];
@@ -1558,7 +1565,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const styles = compile(this);
     //@ts-ignore
     this._applyPseudoClassStyles('hover', this._view, styles);
-    if (!(__WINDOWS__ || __LINUX__)) {
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) {
       this._followPointer(subscribe, 'hover', HOVER_EVENTS, onPointerHover);
     } else {
       if (subscribe) {
@@ -1578,7 +1585,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     //@ts-ignore
     this._applyPseudoClassStyles('active', this._view, styles);
 
-    if (!(__WINDOWS__ || __LINUX__)) {
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) {
       this._followPointer(subscribe, 'active', ACTIVE_EVENTS, onPointerActive);
     } else {
       if (subscribe) {
@@ -1778,7 +1785,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   /** The native index after the last child, which is before a `::after`. */
   private _nativeEnd(): number {
     if (this._before?._isMasonChild || this._after?._isMasonChild) return this._nativeIndexFor(this._children.length);
-    return __WINDOWS__ || __LINUX__ ? -1 : this._children.length;
+    return __WINDOWS__ || __LINUX__ || __HARMONYOS__ ? -1 : this._children.length;
   }
 
   private _nativeSlot(index: number): number {
@@ -1840,7 +1847,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     const nativeChild = child?.nativeViewProtected;
     if (!nativeChild || child[isMasonView_]) return false;
     const value = fraction ?? NaN;
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       if (horizontal) masonEngine().SetPercentWidth(nativeChild, value);
       else masonEngine().SetPercentHeight(nativeChild, value);
     } else if (__ANDROID__) {
@@ -2052,7 +2059,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
 
       this._children.push(child);
 
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         this._windowsAttachPlaceholder(child, -1);
       }
       return;
@@ -2209,7 +2216,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   _childIndexToNativeChildIndex(index?: number): number {
-    if ((__WINDOWS__ || __LINUX__) && typeof index === 'number' && index >= 0) {
+    if ((__WINDOWS__ || __LINUX__ || __HARMONYOS__) && typeof index === 'number' && index >= 0) {
       return this._nativeIndexFor(index);
     }
     return super._childIndexToNativeChildIndex(index);
@@ -2235,7 +2242,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         this._view.mason_addChildAtElement(child._view, nativeIndex);
       }
 
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         this._windowsAttachPlaceholder(child, nativeIndex);
       }
     } else if (child instanceof NSView) {
@@ -2251,7 +2258,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     this._masonSettleNativeAdds();
     this._invalidateAttachCursor();
     if (child && child[isPlaceholder_] && child._view) {
-      if (__WINDOWS__ || __LINUX__) this._windowsRemoveSlot(atIndex);
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) this._windowsRemoveSlot(atIndex);
       this._children[atIndex] = child;
       if (this[isText_]) {
         child[isTextChild_] = true;
@@ -2267,7 +2274,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         this._view.mason_replaceChildAtElement(child._view, this._nativeSlot(atIndex));
       }
 
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         this._windowsAttachPlaceholder(child, atIndex);
       }
     } else if (child instanceof NSView) {
@@ -2315,7 +2322,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           //@ts-ignore
           this._view.mason_removeChildNode(child._view.node);
         }
-        if (__WINDOWS__ || __LINUX__) {
+        if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
           this._windowsRemoveContent(child._view);
         }
         child[isTextChild_] = false;
@@ -2367,7 +2374,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       //@ts-ignore
       else view.mason_removeChildAt?.(index);
     }
-    if (__WINDOWS__ || __LINUX__) this._windowsRemoveContent(node);
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) this._windowsRemoveContent(node);
   }
 
   private _windowsAttachPlaceholder(child: any, index: number) {
@@ -2407,13 +2414,13 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       const child = children[i];
       if (!child) continue;
       if (child[isPlaceholder_]) {
-        if (!(__WINDOWS__ || __LINUX__) && child._view) this._nativeRemoveChildNode(child._view.node, i);
+        if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__) && child._view) this._nativeRemoveChildNode(child._view.node, i);
         child[isTextChild_] = false;
       } else if (child instanceof NSView) {
         // @ts-ignore
         child._isMasonChild = false;
         this._removeView(child);
-      } else if (!(__WINDOWS__ || __LINUX__) && text_ in child) {
+      } else if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__) && text_ in child) {
         const node = child[textNode_];
         this._nativeRemoveChildNode(node, i);
         // Unbind the framework node so it can be adopted again.
@@ -2424,7 +2431,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         }
       }
     }
-    if (__WINDOWS__ || __LINUX__) masonEngine().ClearContent((this as any)._view);
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) masonEngine().ClearContent((this as any)._view);
     children.splice(0);
     this._invalidateAttachCursor();
     this.requestLayout();
@@ -2525,7 +2532,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       if (__APPLE__) {
         (node[textNode_] as MasonTextNode).data = text;
       }
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         (node[textNode_] as NativeScript.Mason.TextNode).Data = text;
       }
       this._installTextNodeProxy(node);
@@ -2539,7 +2546,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (__APPLE__) {
       textNode = MasonTextNode.alloc().initWithMasonDataAttributes(Tree.instance.native as never, text, null);
     }
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       const tn = new NativeScript.Mason.TextNode();
       tn.Data = text;
       textNode = tn;
@@ -2598,7 +2605,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           const data = value == null ? '' : `${value}`;
           if (__ANDROID__) (nativeTextNode as org.nativescript.mason.masonkit.TextNode).setData(data);
           if (__APPLE__) (nativeTextNode as MasonTextNode).data = data;
-          if (__WINDOWS__ || __LINUX__) (nativeTextNode as NativeScript.Mason.TextNode).Data = data;
+          if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) (nativeTextNode as NativeScript.Mason.TextNode).Data = data;
           // Re-measure/layout so the new text is reflected on screen.
           (owner as any).requestLayout?.();
         }
@@ -2612,7 +2619,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (__ANDROID__) this._view.addChildAt(textNode, index);
     //@ts-ignore
     if (__APPLE__) this._view.mason_addChildAtNode(textNode, index);
-    if (__WINDOWS__ || __LINUX__) this._windowsInsertContent(textNode, index);
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) this._windowsInsertContent(textNode, index);
   }
 
   private _nativeReplaceChild(textNode: any, index: number) {
@@ -2621,7 +2628,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (__ANDROID__) this._view.replaceChildAt(textNode, this._nativeSlot(index));
     //@ts-ignore
     if (__APPLE__) this._view.mason_replaceChildAtNode(textNode, this._nativeSlot(index));
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       this._windowsRemoveSlot(index);
       this._windowsInsertContent(textNode, this._nativeIndexFor(index));
     }
@@ -2666,7 +2673,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (!operation) return;
 
     // Native runs start as text; an in-place update keeps the run's kind.
-    if ((__WINDOWS__ || __LINUX__) && textNode && !!operation.isBreak !== !!textNode.__masonBreak) {
+    if ((__WINDOWS__ || __LINUX__ || __HARMONYOS__) && textNode && !!operation.isBreak !== !!textNode.__masonBreak) {
       textNode.SetBreak(!!operation.isBreak);
       textNode.__masonBreak = !!operation.isBreak;
     }
@@ -2680,7 +2687,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
         this._children.push({ ...entry, [textNodeIndex_]: this._children.length });
         break;
       case 'replace':
-        if (!(__WINDOWS__ || __LINUX__) || (this._children[operation.index] as any)?.[textNode_] !== textNode) this._nativeReplaceChild(textNode, operation.index);
+        if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__) || (this._children[operation.index] as any)?.[textNode_] !== textNode) this._nativeReplaceChild(textNode, operation.index);
         this._setOrPushChild(operation.index, entry);
         break;
       case 'insert': {
@@ -2761,7 +2768,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   [fontInternalProperty.setNative](value: any) {
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) return;
     masonEngine().SetContentFont((this as any)._view, windowsFontSource(value));
   }
 
@@ -3161,7 +3168,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       if (s) s.setBorderColor(String(value));
       // @ts-ignore
       else (this.nativeView as any).style.setBorderColor(String(value));
-    } else if (__WINDOWS__ || __LINUX__) {
+    } else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       // @ts-ignore
       const style = this._styleHelper;
       // @ts-ignore
@@ -3212,7 +3219,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     } else if (__APPLE__) {
       // @ts-ignore
       (this.nativeView as any).style.applyListStyleType(String(value));
-    } else if (__WINDOWS__ || __LINUX__) {
+    } else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       const style = (this as any)._styleHelper;
       if (style) style.listStyleType = String(value).trim().toLowerCase() as ListStyleType;
     }
@@ -3226,7 +3233,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     } else if (__APPLE__) {
       // @ts-ignore
       (this.nativeView as any).style.applyListStylePosition(String(value));
-    } else if (__WINDOWS__ || __LINUX__) {
+    } else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       const style = (this as any)._styleHelper;
       const position = String(value).trim().toLowerCase();
       if (style && (position === 'inside' || position === 'outside')) style.listStylePosition = position;
@@ -3351,7 +3358,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // Font props only land in the style buffer, which the TextBlock-backed text doesn't read, so they
   // must be forwarded to the native Text control to take visual effect. No-op off a Text container.
   private _applyTextRunProp(method: string, arg: number) {
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) return;
     try {
       const view = (this as any)._view;
       if (view && typeof view[method] === 'function') view[method](arg);
@@ -3370,7 +3377,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       if (own) style.color = undefined;
       else if (inherited && isControl(this)) style.inheritColor(value);
       else style.color = value;
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         // Push the resolved color to the Text container's TextBlock (the default for all runs).
         // Imperative — not during layout.
         try {
@@ -4125,7 +4132,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
     if (style) {
       // @ts-ignore
       style.boxShadow = value;
-      if (__WINDOWS__ || __LINUX__) {
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
         const nv: any = (this as any).nativeViewProtected ?? (this as any)._view;
         if (nv) {
           const current = (style as any).color >>> 0 || 0xff000000;
@@ -4139,7 +4146,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   // element, so View.rotate etc. did nothing; they're set natively as one matrix instead. CSS
   // keyframes and animate() play them per frame (css-keyframes.ts).
   updateNativeTransform() {
-    if (!(__WINDOWS__ || __LINUX__)) {
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) {
       // @ts-ignore
       return super.updateNativeTransform?.();
     }
@@ -4175,7 +4182,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   animate(options: any) {
-    if (!(__WINDOWS__ || __LINUX__) || !options || !('rotate' in options || 'scale' in options || 'translate' in options)) {
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__) || !options || !('rotate' in options || 'scale' in options || 'translate' in options)) {
       return super.animate(options);
     }
     // Core's storyboards would animate a transform that doesn't show on a Mason view.
@@ -4191,7 +4198,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   [originXProperty.setNative](value: number) {
-    if (!(__WINDOWS__ || __LINUX__)) {
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) {
       // @ts-ignore
       return super[originXProperty.setNative]?.(value);
     }
@@ -4199,7 +4206,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   }
 
   [originYProperty.setNative](value: number) {
-    if (!(__WINDOWS__ || __LINUX__)) {
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) {
       // @ts-ignore
       return super[originYProperty.setNative]?.(value);
     }
@@ -4213,7 +4220,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
       // @ts-ignore
       style.transform = value;
       // Windows: transform isn't read from the buffer; it becomes the panel's RenderTransform.
-      if (__WINDOWS__ || __LINUX__) this._applyWindowsTransform(value);
+      if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) this._applyWindowsTransform(value);
     }
   }
 }
@@ -4376,6 +4383,23 @@ defineAria(ViewBase.prototype);
 // Mason paints padding, borders and backgrounds itself, so core can skip deriving them (Windows still paints through core).
 if (__ANDROID__ || __APPLE__) (ViewBase.prototype as any)._appliesOwnBoxStyle = true;
 
+if (__HARMONYOS__) {
+  const prototype = ViewBase.prototype as any;
+  // The element's node lives as long as the element, which outlives a teardown.
+  prototype._ownsNode = false;
+  // Core clips the nodes of its layouts.
+  prototype._layoutKind = 0;
+  prototype.onLayout = function (this: ViewBase, left: number, top: number, right: number, bottom: number) {
+    (masonEngine() as any).LayOut(this, right - left, bottom - top);
+  };
+  Object.defineProperty(prototype, 'harmonyos', {
+    configurable: true,
+    get(this: any) {
+      return this._view;
+    },
+  });
+}
+
 // Native setters only write the style buffer, so css values can reach it as they apply instead of on a replay after load.
 if (__ANDROID__ || __APPLE__) (ViewBase.prototype as any)._eagerNativeSetters = true;
 
@@ -4386,7 +4410,7 @@ export const UA_FONT_SCALE: Record<number, number> = { 4: 2, 5: 1.5, 6: 1.17, 7:
 function computedMargins(view: any): number[] | null {
   const native = view[native_] as any;
   if (!native) return null;
-  if (__WINDOWS__ || __LINUX__) {
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
     let dips: number[] | null = null;
     if (__WINDOWS__) {
       const l = native.Node?.GetShallowLayout?.();
@@ -4440,7 +4464,7 @@ export class TextBase extends ViewBase {
   textContent: string;
 
   [fontInternalProperty.setNative](value: any) {
-    if (!(__WINDOWS__ || __LINUX__)) return;
+    if (!(__WINDOWS__ || __LINUX__ || __HARMONYOS__)) return;
     // @ts-ignore
     const view = (this as any)._view;
     if (!view || typeof view.SetFontFamily !== 'function') return;
@@ -4506,7 +4530,7 @@ defineAttribute(ButtonBase, 'name', '', String);
 defineAttribute(ButtonBase, 'value', '', String);
 defineAttribute(ButtonBase, 'formNoValidate', false, flag);
 
-if (__WINDOWS__ || __LINUX__) {
+if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
   const guarded = [
     displayProperty,
     positionProperty,
@@ -4645,7 +4669,7 @@ export class Event {
       return this[native_]?.bubbles;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.Bubbles ?? false;
     }
 
@@ -4661,7 +4685,7 @@ export class Event {
       return this[native_]?.cancelable;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.Cancelable ?? false;
     }
 
@@ -4677,7 +4701,7 @@ export class Event {
       return this[native_]?.isComposing;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.IsComposing ?? false;
     }
 
@@ -4693,7 +4717,7 @@ export class Event {
       return this[native_]?.timeStamp;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.TimeStamp ?? 0;
     }
 
@@ -4709,7 +4733,7 @@ export class Event {
       return this[native_]?.defaultPrevented;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.DefaultPrevented ?? false;
     }
 
@@ -4725,7 +4749,7 @@ export class Event {
       return this[native_]?.propagationStopped;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.PropagationStopped ?? false;
     }
 
@@ -4741,7 +4765,7 @@ export class Event {
       return this[native_]?.immediatePropagationStopped;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.ImmediatePropagationStopped ?? false;
     }
 
@@ -4764,7 +4788,7 @@ export class Event {
       return this[native_]?.stopImmediatePropagation();
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.StopImmediatePropagation();
     }
   }
@@ -4778,7 +4802,7 @@ export class Event {
       return this[native_]?.stopPropagation();
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.StopPropagation();
     }
   }
@@ -4792,7 +4816,7 @@ export class Event {
       return this[native_]?.preventDefault();
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.PreventDefault();
     }
   }
@@ -4810,7 +4834,7 @@ export class Event {
     if (__ANDROID__) {
       return this[native_]?.getType();
     }
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.Type;
     }
     return this[native_]?.type;
@@ -4832,7 +4856,7 @@ export class Event {
   get target(): any {
     // The element the event started at, which differs from currentTarget once it bubbles.
     const nativeEvent = this[native_];
-    const nativeTarget = __ANDROID__ ? nativeEvent?.getTarget?.() : __APPLE__ ? nativeEvent?.target : __WINDOWS__ || __LINUX__ ? nativeEvent?.Target : null;
+    const nativeTarget = __ANDROID__ ? nativeEvent?.getTarget?.() : __APPLE__ ? nativeEvent?.target : __WINDOWS__ || __LINUX__ || __HARMONYOS__ ? nativeEvent?.Target : null;
     const current = this['_target'];
     if (nativeTarget && nativeTarget !== nativeViewFor(current)) {
       const found = nativeOwnerFor(nativeTarget) ?? findOwnerForNativeView(current, nativeTarget);
@@ -4893,7 +4917,7 @@ export class InputEvent extends Event {
       return this[native_]?.data;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       const files = this[native_]?.Files;
       if (Array.isArray(files)) return files;
       if (files) {
@@ -4920,7 +4944,7 @@ export class InputEvent extends Event {
       return this[native_]?.inputType;
     }
 
-    if (__WINDOWS__ || __LINUX__) {
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
       return this[native_]?.InputType ?? '';
     }
 
@@ -4979,7 +5003,7 @@ function pointerField(event: Event, name: string, androidGetter: string, pascal:
   if (!native) return undefined;
   if (__ANDROID__) return native[androidGetter]?.();
   if (__APPLE__) return native[name];
-  if (__WINDOWS__ || __LINUX__) return native[pascal];
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) return native[pascal];
   return undefined;
 }
 

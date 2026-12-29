@@ -86,7 +86,7 @@ function effective(view: any, attribute: string): string {
   if (attribute === 'aria-valuemin' || attribute === 'aria-valuemax') {
     return RANGES.has(ownValue(view, 'role') ?? '') ? (attribute === 'aria-valuemin' ? '0' : '100') : '';
   }
-  if (attribute === 'aria-description' && !__WINDOWS__ && !__LINUX__) return view[title_] ?? '';
+  if (attribute === 'aria-description' && !__WINDOWS__ && !__LINUX__ && !__HARMONYOS__) return view[title_] ?? '';
   // A heading's level goes with the role: `<h2 role="button">` has none.
   if (attribute === 'aria-level' && (ownValue(view, 'role') ?? 'heading') !== 'heading') return '';
   return view._ariaDefault(attribute) ?? '';
@@ -121,14 +121,14 @@ function applyCore(view: any, state: AriaState): void {
 }
 
 export function applyAria(view: any, attribute: string): void {
-  if (__WINDOWS__ || __LINUX__) {
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
     if (view[native_]) masonEngine().SetAria?.(view[native_], attribute, effective(view, attribute));
   } else applyCore(view, (view[aria_] ??= { values: {}, core: new Set() }));
 }
 
 /** For a new native view: what was set before it existed, and on the desktop its tag's role. */
 export function applyAllAria(view: any): void {
-  if (!__WINDOWS__ && !__LINUX__) return;
+  if (!__WINDOWS__ && !__LINUX__ && !__HARMONYOS__) return;
   const own = (view[aria_] as AriaState | undefined)?.values ?? {};
   if (view._hasAriaDefaults) {
     for (const name of FROM_TAG) if (own[name] === undefined && effective(view, name)) applyAria(view, name);
@@ -141,7 +141,7 @@ export function setAria(view: any, attribute: string, value: unknown): void {
   if (value === undefined || value === null) delete state.values[attribute];
   else state.values[attribute] = String(value).trim();
   applyAria(view, attribute);
-  if (!__WINDOWS__ && !__LINUX__) return;
+  if (!__WINDOWS__ && !__LINUX__ && !__HARMONYOS__) return;
   if (attribute === 'role') {
     for (const name of FROM_ROLE) if (state.values[name] === undefined) applyAria(view, name);
   } else if (attribute === 'aria-label' && state.values.role === undefined && view._hasAriaDefaults) {

@@ -10,7 +10,8 @@
       "android": "8.0.0",
       "windows": "9.1.0",
       "xbox": "0.1.0",
-      "linux": "0.1.0-alpha.0"
+      "linux": "0.1.0-alpha.0",
+      "harmonyos": "0.1.0"
     }
   },
   "repository": {
@@ -24,7 +25,8 @@
     "iOS",
     "Android",
     "Windows",
-    "Linux"
+    "Linux",
+    "HarmonyOS"
   ],
   "author": {
     "name": "Osei Fortune",
@@ -42,7 +44,8 @@
     "build:windows": "pwsh ./src-native/windows/publish.ps1",
     "build:xbox": "pwsh ./src-native/windows/publish.ps1 -Target xbox",
     "build:native": "npm run build:android && npm run build:ios",
-    "build:linux": "bash ../../tools/scripts/masonkit-build-linux.sh"
+    "build:linux": "bash ../../tools/scripts/masonkit-build-linux.sh",
+    "build:harmonyos": "bash ../../tools/scripts/masonkit-build-harmonyos.sh"
   },
   "bootstrapper": "@nativescript/plugin-seed",
   "dependencies": {

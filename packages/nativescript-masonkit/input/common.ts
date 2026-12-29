@@ -401,7 +401,7 @@ const KEEPS_VALUE = new Set<string>(['hidden', 'button', 'submit', 'reset']);
 
 function activateNative(control: any) {
   const native = control[native_];
-  if (__WINDOWS__ || __LINUX__) native?.ActivateControl?.();
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) native?.ActivateControl?.();
   else native?.activateControl?.();
 }
 

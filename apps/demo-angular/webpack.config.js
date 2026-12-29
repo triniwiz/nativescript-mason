@@ -34,6 +34,7 @@ module.exports = (env) => {
         ...args[0],
         __WINDOWS__: env.platform === 'windows',
         __LINUX__: env.platform === 'linux',
+        __HARMONYOS__: env.platform === 'harmonyos',
       };
 
       return args;

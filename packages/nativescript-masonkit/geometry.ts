@@ -52,7 +52,7 @@ export function clientRects(view: AnyView): DOMRect[] {
   let text: unknown;
   if (__ANDROID__) text = org.nativescript.mason.masonkit.Geometry.clientRects(native);
   else if (__APPLE__) text = native.mason_clientRects;
-  else if (__WINDOWS__ || __LINUX__) text = masonEngine().ClientRects(native);
+  else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) text = masonEngine().ClientRects(native);
   return rectsFrom(text);
 }
 
@@ -85,7 +85,7 @@ export function offsetBox(view: AnyView, ancestor: AnyView = null): OffsetBox {
       v = values;
     } else if (__ANDROID__) text = org.nativescript.mason.masonkit.Geometry.offsetBox(native, from);
     else if (__APPLE__) text = native.mason_offsetBox(from);
-    else if (__WINDOWS__ || __LINUX__) text = masonEngine().OffsetBox(native, from);
+    else if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) text = masonEngine().OffsetBox(native, from);
     if (text) v = numbers(text);
   }
   if (v.length < 12) return { left: 0, top: 0, width: 0, height: 0, border: NO_SIDES, padding: NO_SIDES };
