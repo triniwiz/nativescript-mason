@@ -27,7 +27,7 @@ The layout engine. It owns the node tree and style storage and runs flexbox, gri
 
 CSS values are parsed here too, in `crates/mason-core/src/css/`: backgrounds, gradients, masks, clip-path, border-image, filters, shadows, transforms, colors including `color-mix()`, text-decoration, transform-origin, object-position, text-indent, word-spacing, font-stretch, font-variant-numeric, the box shorthands (padding, margin, inset, border, border-radius, corner-shape, the border side lists) innerHTML `style` attributes and SVG documents (`<img>` and CSS image sources, with text shaped by the platform). The box shorthands, text-decoration, these single values and inline style attributes are written straight into the node's style buffer; the others come back as compact buffers whose layouts are generated from the schemas in `tools/scripts/style-keys/`. Platforms only decode and draw.
 
-For text, Rust only sizes boxes. The platform breaks and draws lines, and reports sizes back through measure callbacks. That keeps text rendering native (CoreText on iOS, Android's text stack, DirectWrite on Windows, Pango on Linux).
+For text, Rust only sizes boxes. The platform breaks and draws lines, and reports sizes back through measure callbacks. That keeps text rendering native (CoreText on iOS, Android's text stack, DirectWrite on Windows, Pango on Linux, the system's typography on HarmonyOS).
 
 ### Bindings
 

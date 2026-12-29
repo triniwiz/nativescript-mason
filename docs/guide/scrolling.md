@@ -137,7 +137,7 @@ item.scrollIntoView({ block: 'center', behavior: 'smooth' });
 - After a layout the container stays on the item it was snapped to, even when items before it change size.
 - `scrollIntoView` keeps clear of `scroll-padding` and `scroll-margin`, also without snapping. Use them to leave room for a sticky header.
 
-The virtualized list doesn't snap, transforms on items are ignored, and there are no `scrollsnapchange` events. On Linux, a `<scroll>` snaps once a fling ends.
+The virtualized list doesn't snap, transforms on items are ignored, and there are no `scrollsnapchange` events. On Linux and HarmonyOS, a `<scroll>` snaps once a fling ends.
 
 ## Scroll events
 

@@ -249,7 +249,7 @@ Inline elements are not clamped.
 | --- | --- |
 | `manual` (default) | Breaks only at soft hyphens (`&shy;`, U+00AD) in the text. |
 | `none` | Never breaks at soft hyphens. |
-| `auto` | Also hyphenates automatically. Android uses the text's locale; Windows ships English (US) patterns. |
+| `auto` | Also hyphenates automatically. Android uses the text's locale; Windows ships English (US) patterns; Linux and HarmonyOS treat it as `manual`. |
 
 ## Writing direction
 
@@ -274,7 +274,7 @@ Inline elements are not clamped.
 - A scroll container starts at its right end. As on the web `scrollLeft` is `0` there and negative further left.
 - Text fields and their placeholders start at the right. On Linux, GTK orders the letters of a field by the text itself.
 
-It inherits. When no element sets it, a paragraph runs in the direction of its first strong character on iOS, Android and Linux, and `text-align: start` follows the app's own layout direction. `text-overflow: ellipsis` puts the ellipsis after the start of the text also when the text is Latin; Chrome cuts such text on its left.
+It inherits. When no element sets it, a paragraph runs in the direction of its first strong character on iOS, Android, Linux and HarmonyOS, and `text-align: start` follows the app's own layout direction. `text-overflow: ellipsis` puts the ellipsis after the start of the text also when the text is Latin; Chrome cuts such text on its left.
 
 Vertical writing modes are covered in [Block, inline and float](/styling/flow#writing-modes).
 

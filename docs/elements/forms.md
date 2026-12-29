@@ -18,7 +18,7 @@
 
 ## Input types
 
-`type` defaults to `text` and can change at runtime. Every HTML type is accepted on iOS, Android, Windows and Linux:
+`type` defaults to `text` and can change at runtime. Every HTML type is accepted on iOS, Android, Windows, Linux and HarmonyOS:
 
 | Type | Renders as |
 | --- | --- |
@@ -98,7 +98,7 @@ Any other `appearance` value keeps the native control.
 
 ## select
 
-`<select>` opens the platform's menu: a pull-down on iOS, a drop-down on Android, a pop-up button on Mac, a combo box on Windows and a drop-down on Linux.
+`<select>` opens the platform's menu: a pull-down on iOS, a drop-down on Android, a pop-up button on Mac, a combo box on Windows and a drop-down on Linux and HarmonyOS.
 
 ```html
 <select name="size">
