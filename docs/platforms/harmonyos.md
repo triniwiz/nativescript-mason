@@ -11,7 +11,7 @@ ns plugin add @triniwiz/nativescript-masonkit
 ns run harmonyos
 ```
 
-The plugin declares `harmonyos: 0.1.0` as its minimum runtime. Apps run on HarmonyOS 5.0.0 (API 12) and later.
+The plugin declares `harmonyos: 0.1.0-alpha.0` as its minimum runtime. Apps run on HarmonyOS 5.0.0 (API 12) and later.
 
 The package ships `libmasonkit.so` for arm64 (`platforms/harmonyos/lib/arm64`) and its C headers in `platforms/harmonyos/include`. The CLI adds the library to the app and runs the metadata generator over the headers, so the library's functions are callable from JavaScript.
 
