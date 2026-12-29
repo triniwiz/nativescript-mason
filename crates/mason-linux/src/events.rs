@@ -67,7 +67,7 @@ mod imp {
         pub immediate_stopped: Cell<bool>,
     }
 
-    #[glib::object_subclass]
+    #[cfg_attr(not(target_env = "ohos"), glib::object_subclass)]
     impl ObjectSubclass for Event {
         const NAME: &'static str = "MasonEvent";
         type Type = super::Event;
@@ -578,6 +578,28 @@ fn install_group(listener: &Element, group: &str, host: &Element) -> Vec<(String
         vec![install(listener, group, host)]
     };
     controllers.into_iter().map(|c| (group.to_string(), c)).collect()
+}
+
+/// Listens on `host` for `el`, which it draws from now on.
+pub fn listen_on(el: &Element, host: &Element) {
+    let is_there = |c: &gtk::EventController| c.widget().as_ref() == Some(host.upcast_ref());
+    if el.listeners().controllers.iter().all(|(_, c)| is_there(c)) {
+        return;
+    }
+    let old = std::mem::take(&mut el.listeners().controllers);
+    let mut groups: Vec<String> = Vec::new();
+    for (group, controller) in old {
+        if let Some(widget) = controller.widget() {
+            widget.remove_controller(&controller);
+        }
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    for group in groups {
+        let controllers = install_group(el, &group, host);
+        el.listeners().controllers.extend(controllers);
+    }
 }
 
 /// Puts the listeners of the elements a fixed box is written in on it: GTK passes its events on to

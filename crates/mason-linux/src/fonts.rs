@@ -13,8 +13,16 @@ extern "C" {
     fn fm_face_set_add_changed_listener(callback: ChangedFn, user_data: *mut c_void) -> i32;
 }
 
+#[cfg(target_env = "ohos")]
+#[path = "ohos/fonts.rs"]
+mod files;
+#[cfg(target_env = "ohos")]
+pub use files::{add_folder, path, resolve};
+#[cfg(not(target_env = "ohos"))]
+pub use resolve_known as resolve;
+
 /// The family Pango should load for a CSS font-family list.
-pub fn resolve(families: &str, weight: i32, italic: bool) -> String {
+pub fn resolve_known(families: &str, weight: i32, italic: bool) -> String {
     let Ok(list) = CString::new(families) else {
         return "sans-serif".into();
     };
@@ -35,6 +43,8 @@ extern "C" fn changed(_reason: i32, _face: *mut c_void, _user_data: *mut c_void)
     if !PENDING.swap(true, Ordering::AcqRel) {
         gtk::glib::MainContext::default().invoke(|| {
             PENDING.store(false, Ordering::Release);
+            #[cfg(target_env = "ohos")]
+            files::changed();
             crate::ffi::relayout_text();
         });
     }

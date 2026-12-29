@@ -67,6 +67,32 @@ fn an_inline_element_has_a_box_for_each_line() {
 }
 
 #[test]
+fn a_span_in_a_span_keeps_its_own_size() {
+    fn span(parent: &Element, size: f32) -> Element {
+        let el = child(Kind::Text, parent);
+        let style = crate::engine::style_mut(&el.node());
+        style[StyleKeys::FONT_SIZE_STATE as usize] = 1;
+        let at = StyleKeys::FONT_SIZE as usize;
+        style[at..at + 4].copy_from_slice(&size.to_le_bytes());
+        el.style_synced(u128::MAX);
+        el
+    }
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let text = child(Kind::Text, &root);
+        let alone = span(&text, 10.0);
+        let around = span(&text, 40.0);
+        let within = span(&around, 10.0);
+        run(&alone, "word");
+        run(&around, "large");
+        run(&within, "word");
+        let window = show(&root);
+        assert_eq!(rect(&within)[2], rect(&alone)[2]);
+        window.destroy();
+    });
+}
+
+#[test]
 fn items_of_a_subgrid_move_with_the_tracks_of_its_parent() {
     on_gtk(|| {
         let columns = |el: &Element, tracks: &str, span: &str| {

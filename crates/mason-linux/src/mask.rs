@@ -6,6 +6,7 @@ use crate::paint::{self, BoxGeometry};
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib, graphene, gsk};
 use serde_json::Value;
+#[cfg(not(target_env = "ohos"))]
 use std::cell::Cell;
 
 pub enum Shape {
@@ -512,6 +513,36 @@ pub fn texture_surface(texture: &gdk::Texture) -> Option<cairo::ImageSurface> {
     cairo::ImageSurface::create_for_data(data, cairo::Format::ARgb32, w, h, stride as i32).ok()
 }
 
+/// A gradient as the image it is in a box.
+fn sized_gradient(el: &Element, g: &mason_core::css::background::Gradient, rect: &graphene::Rect) -> Image {
+    use crate::background::{point, radii, resolve_stops};
+    use mason_core::css::background::{GradientKind, LinearDirection};
+    let (w, h) = (rect.width(), rect.height());
+    let viewport = el
+        .root()
+        .map_or((w, h), |r| (r.width() as f32, r.height() as f32));
+    let current = crate::text::text_color(el);
+    let (lengths, repeating) = (Default::default(), g.repeating);
+    if g.kind == GradientKind::Linear {
+        let (angle, corner) = match g.direction {
+            LinearDirection::Angle(a) => (a, None),
+            LinearDirection::Corner { x, y } => (0.0, Some((x as f32, y as f32))),
+        };
+        let (start, end) = paint::linear_points(angle, corner, rect);
+        let length = (end.x() - start.x()).hypot(end.y() - start.y());
+        let stops = resolve_stops(g, length, current, viewport);
+        return Image::Linear { angle, corner, stops, lengths, repeating };
+    }
+    let (cx, cy) = point(&g.position.x, &g.position.y, w, h, viewport);
+    let center = (cx / w, cy / h);
+    if g.kind == GradientKind::Conic {
+        return Image::Conic { angle: g.from_deg, center, stops: resolve_stops(g, 0.0, current, viewport) };
+    }
+    let (rx, ry) = radii(g, cx, cy, w, h, viewport);
+    let stops = resolve_stops(g, rx, current, viewport);
+    Image::Radial { center, radius: (rx / w, ry / h), stops, lengths, repeating }
+}
+
 fn draw_image_cairo(el: &Element, cr: &cairo::Context, image: &Image, rect: &graphene::Rect) {
     let (x, y, w, h) = (
         rect.x() as f64,
@@ -526,7 +557,7 @@ fn draw_image_cairo(el: &Element, cr: &cairo::Context, image: &Image, rect: &gra
     cr.rectangle(x, y, w, h);
     cr.clip();
     match image {
-        Image::Gradient(_) => {}
+        Image::Gradient(g) => draw_image_cairo(el, cr, &sized_gradient(el, g, rect), rect),
         Image::Url { src } => {
             // SVG is drawn at the px size the rect lands at on this canvas.
             let m = cr.matrix();
@@ -851,25 +882,28 @@ pub(crate) fn surface_texture(mut surface: cairo::ImageSurface) -> Option<gdk::T
         let data = surface.data().ok()?;
         glib::Bytes::from(&data[..])
     };
-    Some(
-        gdk::MemoryTexture::new(
-            w,
-            h,
-            gdk::MemoryFormat::B8g8r8a8Premultiplied,
-            &bytes,
-            stride,
-        )
-        .upcast(),
-    )
+    let texture = gdk::MemoryTexture::new(
+        w,
+        h,
+        gdk::MemoryFormat::B8g8r8a8Premultiplied,
+        &bytes,
+        stride,
+    );
+    #[cfg(not(target_env = "ohos"))]
+    let texture = texture.upcast();
+    Some(texture)
 }
 
+#[cfg(not(target_env = "ohos"))]
 type PushMask = unsafe extern "C" fn(*mut gtk::ffi::GtkSnapshot, i32);
 
+#[cfg(not(target_env = "ohos"))]
 thread_local! {
     static PUSH_MASK: Cell<Option<Option<PushMask>>> = const { Cell::new(None) };
 }
 
 /// GTK 4.10's gtk_snapshot_push_mask, when the running GTK has it.
+#[cfg(not(target_env = "ohos"))]
 fn push_mask_fn() -> Option<PushMask> {
     PUSH_MASK.with(|c| {
         if let Some(found) = c.get() {
@@ -882,6 +916,21 @@ fn push_mask_fn() -> Option<PushMask> {
         c.set(Some(found));
         found
     })
+}
+
+#[cfg(not(target_env = "ohos"))]
+fn push_mask(s: &gtk::Snapshot) -> bool {
+    let push = push_mask_fn();
+    if let Some(push) = push {
+        unsafe { push(s.as_ptr(), 0) };
+    }
+    push.is_some()
+}
+
+#[cfg(target_env = "ohos")]
+fn push_mask(s: &gtk::Snapshot) -> bool {
+    s.push_mask();
+    true
 }
 
 /// Whether painting needs a mask (a clip that GSK can't express as a rounded rect, mask layers or
@@ -929,18 +978,32 @@ pub fn masked(
         contents(s);
         return;
     };
-    if let Some(push) = push_mask_fn() {
-        let Some(texture) = surface_texture(mask) else {
-            return;
-        };
-        unsafe { push(s.as_ptr(), 0) };
-        s.append_texture(&texture, &area);
+    let mut mask = Some(mask);
+    if push_mask(s) {
+        if let Some(texture) = mask.take().and_then(surface_texture) {
+            s.append_texture(&texture, &area);
+        }
         s.pop();
         contents(s);
         s.pop();
         return;
     }
-    // GTK < 4.10: render the contents and composite in software
+    #[cfg(not(target_env = "ohos"))]
+    if let Some(mask) = mask {
+        masked_in_software(el, s, &mask, &area, scale, contents);
+    }
+}
+
+/// Before GTK 4.10: renders the contents and composites them here.
+#[cfg(not(target_env = "ohos"))]
+fn masked_in_software(
+    el: &Element,
+    s: &gtk::Snapshot,
+    mask: &cairo::ImageSurface,
+    area: &graphene::Rect,
+    scale: f64,
+    contents: impl FnOnce(&gtk::Snapshot),
+) {
     let recorded = gtk::Snapshot::new();
     contents(&recorded);
     let Some(node) = recorded.to_node() else {
@@ -970,7 +1033,7 @@ pub fn masked(
             return;
         };
         cr.set_operator(cairo::Operator::DestIn);
-        cr.set_source_surface(&mask, 0.0, 0.0).ok();
+        cr.set_source_surface(mask, 0.0, 0.0).ok();
         cr.paint().ok();
     }
     if let Some(texture) = surface_texture(content) {

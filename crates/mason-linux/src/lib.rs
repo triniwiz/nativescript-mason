@@ -8,6 +8,7 @@ mod background;
 mod content;
 #[cfg(test)]
 mod content_tests;
+mod controls;
 mod css;
 #[cfg(test)]
 mod css_ffi_tests;
@@ -33,12 +34,22 @@ mod hover;
 #[cfg(test)]
 mod hover_tests;
 mod image;
+#[cfg_attr(target_env = "ohos", path = "ohos/input.rs")]
 mod input;
 #[cfg(test)]
 mod item_tests;
 #[cfg(test)]
 mod input_tests;
+#[cfg(test)]
+mod marker_tests;
 mod mask;
+#[cfg_attr(target_env = "ohos", path = "ohos/menu.rs")]
+mod menu;
+#[cfg(target_env = "ohos")]
+mod ohos {
+    pub mod dialogs;
+    mod ffi;
+}
 mod order;
 mod paint;
 mod pointer;
@@ -56,8 +67,12 @@ mod stacking;
 #[cfg(test)]
 mod stacking_tests;
 mod svg;
+#[cfg_attr(target_env = "ohos", path = "ohos/svg_text.rs")]
+mod svg_text;
 mod text;
 mod textnode;
 mod viewport;
 #[cfg(test)]
 mod viewport_tests;
+#[cfg(not(target_env = "ohos"))]
+mod waves;

@@ -16,7 +16,7 @@ mod imp {
         pub container: glib::WeakRef<Element>,
     }
 
-    #[glib::object_subclass]
+    #[cfg_attr(not(target_env = "ohos"), glib::object_subclass)]
     impl ObjectSubclass for TextNode {
         const NAME: &'static str = "MasonTextNode";
         type Type = super::TextNode;

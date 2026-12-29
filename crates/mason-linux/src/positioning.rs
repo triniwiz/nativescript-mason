@@ -44,7 +44,7 @@ mod imp {
         pub widget: glib::WeakRef<gtk::Widget>,
     }
 
-    #[glib::object_subclass]
+    #[cfg_attr(not(target_env = "ohos"), glib::object_subclass)]
     impl ObjectSubclass for StandIn {
         const NAME: &'static str = "MasonStandIn";
         type Type = super::StandIn;

@@ -9,6 +9,10 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 fn held(widget: &gtk::Widget) -> Vec<gtk::Widget> {
+    #[cfg(target_env = "ohos")]
+    if widget.is::<gtk::Window>() {
+        return gtk::Window::list_toplevels();
+    }
     std::iter::successors(widget.first_child(), |w| w.next_sibling()).collect()
 }
 
