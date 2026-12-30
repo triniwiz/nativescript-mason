@@ -10,7 +10,7 @@ MasonKit runs on iOS, Android, Windows, Linux and HarmonyOS. The Rust layout eng
 | Android | `@nativescript/android` 8.0+ | API 21 | `platforms/android/masonkit-release.aar` (arm, arm64, x86, x86_64) |
 | Windows | `@nativescript/windows` 9.1+ | Windows 10/11 with the Windows App SDK (WinUI 3) | `platforms/windows/{x64,arm64}/NativeScript.Mason.{dll,winmd}` |
 | Linux | `@nativescript/linux` 0.1.0-alpha.0+ | GTK 4.6 | `platforms/linux/lib/x64/libmasonkit.so` and `platforms/linux/include/mason_linux.h` |
-| HarmonyOS | `@nativescript/harmonyos` 0.1.0-alpha.0+ | HarmonyOS 5.0.0 (API 12) | `platforms/harmonyos/lib/arm64/libmasonkit.so` and `platforms/harmonyos/include` |
+| HarmonyOS | `@nativescript/harmonyos` 0.1.0-alpha.0+ | HarmonyOS 5.0.0 (API 12) | `platforms/harmonyos/lib/<arch>/libmasonkit.so` and `platforms/harmonyos/include` |
 
 The runtime minimums come from the `nativescript.platforms` field of the package's `package.json`. The OS minimums come from the native projects: `MinimumOSVersion` in the xcframework and `minSdk` in the AAR's Gradle build.
 
