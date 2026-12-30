@@ -63,7 +63,7 @@ import { originXProperty, originYProperty } from '@nativescript/core/ui/core/vie
 import { animateTransforms } from './css-keyframes';
 import { declaresTransition, flushTransitions, transitionsLoaded, transitionsUnloaded } from './css-transitions';
 import { controlLoaded, controlUnloaded, defineAttribute, defineControl, fireEvent, flag, formPart_, isControl, wireControl } from './forms';
-import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout } from './foreign-layout';
+import { adoptForeignLayout, invalidateOnLayoutRequest, releaseForeignLayout, withRootSafeArea } from './foreign-layout';
 import { cssDiagnosticsEnabled, reportUnknownProperties } from './diagnostics';
 import { Style as MasonStyle, Style, nodeHelper, cssLengthToDip, flushStyleSyncs, queueContentFlush, resolveCssMathIn } from './style';
 import {
@@ -1878,6 +1878,7 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
   /** Lay out the non-Mason views in this root's subtree from the frames Mason set. */
   _masonLayoutForeignDescendants(): void {
     if (!__APPLE__) return;
+    const safeArea = (this as any).getSafeAreaInsets();
     const visit = (view: any) => {
       view.eachChildView((child: any) => {
         if (child[isMasonView_]) {
@@ -1894,8 +1895,10 @@ export class ViewBase extends CustomLayoutView implements AddChildFromBuilder {
           const b = child._getCurrentLayoutBounds();
           const w = Utils.layout.makeMeasureSpec(b.right - b.left, Utils.layout.EXACTLY);
           const h = Utils.layout.makeMeasureSpec(b.bottom - b.top, Utils.layout.EXACTLY);
-          NSView.measureChild(view, child, w, h);
-          child.layout(b.left, b.top, b.right, b.bottom);
+          withRootSafeArea(child, safeArea, () => {
+            NSView.measureChild(view, child, w, h);
+            child.layout(b.left, b.top, b.right, b.bottom);
+          });
         }
         return true;
       });

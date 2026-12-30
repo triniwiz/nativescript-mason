@@ -99,6 +99,7 @@ public class MasonTextArea: MasonTextInput, MasonEventTarget, MasonElement, Maso
 
 		isOpaque = false
 		backgroundColor = .clear
+		contentMode = .redraw
 
 		// Fixed rows by default, with internal scrolling only after content overflows.
 		singleLineBehavior = false

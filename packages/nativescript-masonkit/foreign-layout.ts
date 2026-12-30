@@ -175,6 +175,33 @@ function sourceChannel(property: LayoutProperty, source: ValueSource): string | 
   return undefined;
 }
 
+interface Insets {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export function withRootSafeArea(view: any, root: Insets, layout: () => void): void {
+  const own = Object.getOwnPropertyDescriptor(view, 'getSafeAreaInsets');
+  const original = view.getSafeAreaInsets;
+  view.getSafeAreaInsets = function (this: any): Insets {
+    const insets: Insets = original.call(this);
+    return {
+      left: Math.min(insets.left, root.left),
+      top: Math.min(insets.top, root.top),
+      right: Math.min(insets.right, root.right),
+      bottom: Math.min(insets.bottom, root.bottom),
+    };
+  };
+  try {
+    layout();
+  } finally {
+    if (own) Object.defineProperty(view, 'getSafeAreaInsets', own);
+    else delete view.getSafeAreaInsets;
+  }
+}
+
 export function invalidateOnLayoutRequest(view: any, mason: any): void {
   const hook = view[foreignInvalidate_];
   if (hook) {
