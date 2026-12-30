@@ -160,6 +160,11 @@ fn a_root_scroller_is_as_tall_as_its_window() {
         adjustment.set_value(400.0);
         spin();
         assert_eq!((top(&first), top(&fixed)), (-400.0, page - 20.0));
+        scrolled.set_valign(gtk::Align::Start);
+        scrolled.set_size_request(-1, 200);
+        spin();
+        spin();
+        assert_eq!((scrolled.height(), top(&fixed)), (200, 180.0));
         window.destroy();
     });
 }

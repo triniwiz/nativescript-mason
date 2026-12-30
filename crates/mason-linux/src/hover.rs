@@ -50,9 +50,12 @@ pub fn set_title(el: &Element, text: &str) {
     let text = Some(text).filter(|t| !t.is_empty());
     state(el).title.replace(text.map(str::to_string));
     USED.with(|u| u.set(true));
-    el.set_tooltip_text(text);
-    if state(el).follows.get() {
-        el.set_has_tooltip(true);
+    #[cfg(not(target_env = "ohos"))]
+    {
+        el.set_tooltip_text(text);
+        if state(el).follows.get() {
+            el.set_has_tooltip(true);
+        }
     }
     crate::aria::title_changed(el);
     follow_host(el);
@@ -69,7 +72,12 @@ fn control(el: &Element) -> Option<gtk::Widget> {
     el.input_state().as_ref().and_then(|s| s.control.borrow().clone())
 }
 
+/// ArkUI's fields have a cursor of their own.
+#[cfg(target_env = "ohos")]
+fn cursor_of_fields(_widget: &gtk::Widget, _name: Option<&str>) {}
+
 /// A text field has a cursor of its own, set again whenever its state changes.
+#[cfg(not(target_env = "ohos"))]
 fn cursor_of_fields(widget: &gtk::Widget, name: Option<&str>) {
     if widget.is::<gtk::Text>() || widget.is::<gtk::TextView>() {
         let first = widget.cursor().and_then(|c| c.name()).is_none_or(|n| n == "text");
@@ -120,6 +128,12 @@ fn follow(host: &Element) {
     motion.connect_enter(show);
     motion.connect_motion(show);
     host.add_controller(motion);
+    #[cfg(not(target_env = "ohos"))]
+    show_titles(host);
+}
+
+#[cfg(not(target_env = "ohos"))]
+fn show_titles(host: &Element) {
     host.set_has_tooltip(true);
     host.connect_query_tooltip(|host, x, y, keyboard, tooltip| {
         if keyboard {

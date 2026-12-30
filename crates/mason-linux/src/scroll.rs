@@ -20,6 +20,8 @@ const SMOOTH_SECONDS: f64 = 0.3;
 /// Exponential friction, per second.
 const FRICTION: f64 = 4.0;
 const MIN_FLING: f64 = 50.0;
+/// How far a finger goes before the drag belongs to a scroller.
+const DRAG_SLOP: f64 = 4.0;
 
 pub struct ScrollState {
     x: Cell<f64>,
@@ -34,6 +36,10 @@ pub struct ScrollState {
     ticking: Cell<bool>,
     drag_origin: Cell<(f64, f64)>,
     drag_speed: Cell<DragSpeed>,
+    /// The axes a drag from where it began may scroll.
+    drag_axes: Cell<(bool, bool)>,
+    /// Whether the drag scrolls this element, once it has gone far enough.
+    drags: Cell<Option<bool>>,
     /// A touchpad gesture is under way; a wheel never is.
     gesture: Cell<bool>,
     controllers: Vec<gtk::EventController>,
@@ -46,17 +52,14 @@ struct DragSpeed {
     velocity: (f64, f64),
 }
 
-/// Axes the element scrolls: (horizontal, vertical). A `<scroll>` content element scrolls through
-/// its GtkScrolledWindow instead.
+/// Axes the element scrolls itself: a `<scroll>`'s content leaves the vertical one to its GtkScrolledWindow.
 fn axes(el: &Element) -> (bool, bool) {
-    if el.parent().is_some_and(|p| p.is::<gtk::Viewport>()) {
-        return (false, false);
-    }
+    let in_window = el.parent().is_some_and(|p| p.is::<gtk::Viewport>());
     let s = el.style();
     let scrolls = |v: u8| v == SCROLL || v == AUTO;
     (
         scrolls(s.u8(StyleKeys::OVERFLOW_X)),
-        scrolls(s.u8(StyleKeys::OVERFLOW_Y)),
+        !in_window && scrolls(s.u8(StyleKeys::OVERFLOW_Y)),
     )
 }
 
@@ -117,6 +120,8 @@ pub fn sync(el: &Element) {
         ticking: Cell::new(false),
         drag_origin: Cell::new((0.0, 0.0)),
         drag_speed: Cell::default(),
+        drag_axes: Cell::new((true, true)),
+        drags: Cell::new(None),
         gesture: Cell::new(false),
         controllers,
     });
@@ -246,9 +251,10 @@ pub fn range(el: &Element) -> ((f64, f64), (f64, f64), Option<(f32, f32)>) {
     if let Some(w) = window_of(el) {
         let (h, v) = (w.hadjustment(), w.vadjustment());
         let max = |a: &gtk::Adjustment| (a.upper() - a.page_size()).max(0.0);
+        let (x, max_x) = if active(el) { (offset(el).0 as f64, max_offset(el).0) } else { (h.value(), max(&h)) };
         return (
-            (h.value(), v.value()),
-            (max(&h), max(&v)),
+            (x, v.value()),
+            (max_x, max(&v)),
             Some((h.page_size() as f32, v.page_size() as f32)),
         );
     }
@@ -259,7 +265,9 @@ pub fn range(el: &Element) -> ((f64, f64), (f64, f64), Option<(f32, f32)>) {
 fn move_to(el: &Element, x: f64, y: f64) {
     match window_of(el) {
         Some(w) => {
-            w.hadjustment().set_value(x);
+            if !scroll_to(el, x, y) {
+                w.hadjustment().set_value(x);
+            }
             w.vadjustment().set_value(y);
         }
         None => {
@@ -315,6 +323,10 @@ pub fn web_scroll_to(el: &Element, x: f64, y: f64, smooth: bool, relative: bool)
 
 /// A gesture or a fling is moving the element.
 fn held(el: &Element) -> bool {
+    #[cfg(target_env = "ohos")]
+    if window_of(el).is_some_and(|w| w.is_held()) {
+        return true;
+    }
     el.scroll_state()
         .as_ref()
         .is_some_and(|s| s.gesture.get() || s.velocity.get() != (0.0, 0.0))
@@ -389,7 +401,7 @@ pub fn snap_after_layout(el: &Element) {
     if (x as f64 - at.0).abs() < 0.01 && (y as f64 - at.1).abs() < 0.01 {
         return;
     }
-    if let Some(s) = el.scroll_state().as_ref() {
+    if let Some(s) = el.scroll_state().as_ref().filter(|_| window_of(el).is_none()) {
         s.x.set(x as f64);
         s.y.set(y as f64);
         return;
@@ -521,7 +533,7 @@ pub fn into_view(el: &Element, block: i32, inline: i32, smooth: bool) {
     while let Some(w) = cur {
         if let Some(scroller) = w
             .downcast_ref::<Element>()
-            .filter(|e| active(e))
+            .filter(|e| active(e) && window_of(e).is_none())
         {
             if let Some(b) = bounds_in(scroller.upcast_ref()) {
                 let (ox, oy) = offset(scroller);
@@ -566,10 +578,11 @@ pub fn into_view(el: &Element, block: i32, inline: i32, smooth: bool) {
                         b.height() as f64,
                         block,
                     );
+                    let aside = content.map_or(0.0, |c| offset(c).0 as f64);
                     let x = target(
-                        h.value(),
+                        h.value() + aside,
                         h.page_size() - pl - pr,
-                        b.x() as f64 - pl,
+                        b.x() as f64 + aside - pl,
                         b.width() as f64,
                         inline,
                     );
@@ -693,18 +706,30 @@ fn wheel(el: &Element) -> gtk::EventController {
     c.upcast()
 }
 
+/// The axes `touch-action` lets a touch at a point of `widget` scroll `scroller` along.
+pub fn touch_axes(widget: &gtk::Widget, scroller: &Element, x: f64, y: f64) -> (bool, bool) {
+    let Some(touched) = events::element_at(widget, x, y) else { return (true, true) };
+    let chain = events::chain(&touched);
+    let last = chain.iter().position(|el| el == scroller).unwrap_or(chain.len() - 1);
+    let fixed = chain[..=last].iter().fold(0, |axes, el| axes | el.fixed_axes());
+    (fixed & 1 == 0, fixed & 2 == 0)
+}
+
 fn touch_drag(el: &Element) -> gtk::EventController {
     let drag = gtk::GestureDrag::new();
     drag.set_touch_only(true);
     let weak = el.downgrade();
-    drag.connect_drag_begin(move |_, _, _| {
+    drag.connect_drag_begin(move |_, start_x, start_y| {
         if let Some(el) = weak.upgrade() {
+            let axes = touch_axes(el.upcast_ref(), &el, start_x, start_y);
             stop_kinetic(&el);
             stop_motion(&el);
             let (x, y) = offset(&el);
             if let Some(s) = el.scroll_state().as_ref() {
                 s.gesture.set(true);
                 s.drag_speed.set(DragSpeed::default());
+                s.drag_axes.set(axes);
+                s.drags.set(None);
                 s.drag_origin.set((x as f64, y as f64));
             }
         }
@@ -712,24 +737,37 @@ fn touch_drag(el: &Element) -> gtk::EventController {
     let weak = el.downgrade();
     drag.connect_drag_update(move |g, dx, dy| {
         if let Some(el) = weak.upgrade() {
-            let origin = el
-                .scroll_state()
-                .as_ref()
-                .map_or((0.0, 0.0), |s| s.drag_origin.get());
-            if let Some(s) = el.scroll_state().as_ref() {
+            let Some((origin, drags, axes)) = el.scroll_state().as_ref().map(|s| {
                 s.drag_speed.set(s.drag_speed.get().moved(dx, dy, glib::monotonic_time()));
-            }
-            if scroll_to(&el, origin.0 - dx, origin.1 - dy) {
-                g.set_state(gtk::EventSequenceState::Claimed);
+                (s.drag_origin.get(), s.drags.get(), s.drag_axes.get())
+            }) else {
+                return;
+            };
+            let x = if axes.0 { origin.0 - dx } else { f64::NAN };
+            let y = if axes.1 { origin.1 - dy } else { f64::NAN };
+            match drags {
+                Some(true) => {
+                    scroll_to(&el, x, y);
+                }
+                None if dx.hypot(dy) >= DRAG_SLOP => {
+                    let moved = if dx.abs() > dy.abs() { scroll_to(&el, x, f64::NAN) } else { scroll_to(&el, f64::NAN, y) };
+                    if let Some(s) = el.scroll_state().as_ref() {
+                        s.drags.set(Some(moved));
+                    }
+                    if moved {
+                        g.set_state(gtk::EventSequenceState::Claimed);
+                    }
+                }
+                _ => {}
             }
         }
     });
     let weak = el.downgrade();
     drag.connect_drag_end(move |_, _, _| {
         let Some(el) = weak.upgrade() else { return };
-        let speed = el.scroll_state().as_ref().map(|s| {
+        let speed = el.scroll_state().as_ref().and_then(|s| {
             s.gesture.set(false);
-            s.drag_speed.get()
+            (s.drags.get() == Some(true)).then(|| s.drag_speed.get())
         });
         let still = |s: &DragSpeed| glib::monotonic_time() - s.time > 50_000;
         let (vx, vy) = speed.filter(|s| !still(s)).map_or((0.0, 0.0), |s| s.velocity);
@@ -808,6 +846,9 @@ pub fn snapshot_indicators(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     let (mx, my) = max_offset(el);
     let (cw, ch) = client_size(el);
     let [bt, br, bb, bl] = g.border;
+    let window = window_of(el);
+    let my = if window.is_some() { 0.0 } else { my };
+    let bottom = window.map_or(g.h, |w| (w.vadjustment().value() + w.vadjustment().page_size()) as f32);
     let color = gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.45);
     let thickness = 4.0f32;
     let bar = |rect: graphene::Rect| {
@@ -837,7 +878,7 @@ pub fn snapshot_indicators(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         let pos = bl + ((cw as f32 - len) * (x / mx as f32)).max(0.0);
         bar(graphene::Rect::new(
             pos,
-            g.h - bb - thickness - 2.0,
+            bottom - bb - thickness - 2.0,
             len,
             thickness,
         ));

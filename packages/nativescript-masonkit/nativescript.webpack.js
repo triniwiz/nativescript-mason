@@ -63,14 +63,15 @@ module.exports = (webpack) => {
     { order: 10 },
   );
 
-  // MasonKit branches on __WINDOWS__, which older @nativescript/webpack releases don't define.
+  // MasonKit branches on these; @nativescript/webpack releases before a platform don't define its constant.
   webpack.chainWebpack((config) => {
     if (!config.plugins.has('DefinePlugin')) {
       return;
     }
     config.plugin('DefinePlugin').tap((args) => {
-      if (args[0] && !('__WINDOWS__' in args[0])) {
-        args[0] = { ...args[0], __WINDOWS__: webpack.Utils.platform.getPlatformName() === 'windows' };
+      if (args[0]) {
+        const platform = webpack.Utils.platform.getPlatformName();
+        args[0] = { __WINDOWS__: platform === 'windows', __LINUX__: platform === 'linux', __HARMONYOS__: platform === 'harmonyos', ...args[0] };
       }
       return args;
     });

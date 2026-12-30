@@ -48,10 +48,12 @@ describe('nativescript.webpack.js', () => {
     expect(bundleAfterConfig(already)).toEqual(already);
   });
 
-  it('defines __WINDOWS__ when the webpack release does not', () => {
-    expect(runConfig([APP_ENTRY], { __ANDROID__: true }).defines).toEqual({ __ANDROID__: true, __WINDOWS__: false });
-    expect(runConfig([APP_ENTRY], {}, 'windows').defines).toEqual({ __WINDOWS__: true });
-    expect(runConfig([APP_ENTRY], { __WINDOWS__: 'kept' }).defines).toEqual({ __WINDOWS__: 'kept' });
+  it('defines the platforms the webpack release does not', () => {
+    const none = { __WINDOWS__: false, __LINUX__: false, __HARMONYOS__: false };
+    expect(runConfig([APP_ENTRY], { __ANDROID__: true }).defines).toEqual({ ...none, __ANDROID__: true });
+    expect(runConfig([APP_ENTRY], {}, 'windows').defines).toEqual({ ...none, __WINDOWS__: true });
+    expect(runConfig([APP_ENTRY], {}, 'harmonyos').defines).toEqual({ ...none, __HARMONYOS__: true });
+    expect(runConfig([APP_ENTRY], { __WINDOWS__: 'kept' }).defines).toEqual({ ...none, __WINDOWS__: 'kept' });
     expect(runConfig([APP_ENTRY], null).entries).toEqual(['@triniwiz/nativescript-masonkit', APP_ENTRY]);
   });
 });

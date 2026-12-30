@@ -2,7 +2,7 @@
 
 Every CSS property MasonKit elements understand, in alphabetical order. Shorthands share a row with their longhands. "Inherited" means a value set on a Mason element reaches its Mason descendants, as in CSS; inheritance does not cross into or out of plain NativeScript views (see [Mixing with NativeScript views](/guide/mixing-views)).
 
-Values are summarized; follow the link in the last column for details and examples. Unless a note says otherwise, a property works on iOS, Android, Windows and Linux.
+Values are summarized; follow the link in the last column for details and examples. Unless a note says otherwise, a property works on iOS, Android, Windows, Linux and HarmonyOS.
 
 Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`, `em`, `rem`, `%`, `vw`, `vh`, `vmin`, `vmax` and `calc()`/`min()`/`max()`/`clamp()`, unless noted. See [Units](/styling/units).
 
@@ -106,8 +106,8 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `text-indent` | length, percentage | yes | | [Typography](/styling/typography#text-indent) |
 | `text-justify` | `auto`, `none`, `inter-word`, `inter-character`, `distribute` | yes | Windows honours `none` only | [Typography](/styling/typography#text-justify) |
 | `text-orientation` | `mixed`, `upright`, `sideways` | yes | | [Flow](/styling/flow#text-orientation) |
-| `text-combine-upright` | `none`, `all`, `digits` (2-4) | yes | Vertical text; not on Linux | [Flow](/styling/flow#text-combine-upright) |
-| `text-spacing-trim` | `normal`, `space-all`, `space-first`, `trim-start`, `trim-both`, `trim-all`, `auto` | yes | Line-start and line-end trims on iOS and Android; not on Linux | [Typography](/styling/typography#text-spacing-trim) |
+| `text-combine-upright` | `none`, `all`, `digits` (2-4) | yes | Vertical text; not on Linux and HarmonyOS | [Flow](/styling/flow#text-combine-upright) |
+| `text-spacing-trim` | `normal`, `space-all`, `space-first`, `trim-start`, `trim-both`, `trim-all`, `auto` | yes | Line-start and line-end trims on iOS and Android; not on Linux and HarmonyOS | [Typography](/styling/typography#text-spacing-trim) |
 | `text-overflow` | `clip`, `ellipsis` | no | | [Typography](/styling/typography#text-overflow) |
 | `text-shadow` | `<x> <y> [blur] [color]`, comma separated | yes | | [Typography](/styling/typography#text-shadow) |
 | `text-transform` | `none`, `capitalize`, `uppercase`, `lowercase` | yes | | [Typography](/styling/typography#text-transform) |

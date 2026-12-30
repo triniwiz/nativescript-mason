@@ -5,7 +5,11 @@ use crate::engine::{self, mason};
 use crate::paint::{fit_rect, BoxGeometry};
 use gtk::glib::translate::*;
 use gtk::prelude::*;
-use gtk::{gdk, gdk_pixbuf, glib, graphene};
+#[cfg(not(target_env = "ohos"))]
+use gtk::gdk_pixbuf;
+#[cfg(target_env = "ohos")]
+use gtk::declared_size;
+use gtk::{gdk, glib, graphene};
 use mason_core::style::StyleKeys;
 use mason_core::svg::SvgDocument;
 use std::cell::{Cell, RefCell};
@@ -73,6 +77,7 @@ fn fits(w: i32, h: i32) -> bool {
 
 /// The size an encoded image declares, read without decoding its pixels; None when gdk-pixbuf
 /// doesn't know the format.
+#[cfg(not(target_env = "ohos"))]
 fn declared_size(bytes: &[u8]) -> Option<(i32, i32)> {
     let loader = gdk_pixbuf::PixbufLoader::new();
     let size = Rc::new(Cell::new(None));

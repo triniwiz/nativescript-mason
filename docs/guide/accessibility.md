@@ -9,7 +9,7 @@ Screen readers get their picture of the app from the elements you use, as in a b
 | `<button>`, `<summary>` | A button; a summary also says whether its details are open |
 | `<a href>` | A link |
 | `<h1>` to `<h6>` | A heading |
-| `<ul>`, `<ol>`, `<li>` | A list and its items, on Windows and Linux |
+| `<ul>`, `<ol>`, `<li>` | A list and its items, on Windows, Linux and HarmonyOS |
 | `<input>`, `<textarea>` | The matching control |
 | `<img alt>` | An image named by its `alt`. An empty `alt` marks it as decoration, which is skipped |
 | `<nav>`, `<main>`, `<aside>`, `<header>`, `<footer>` | Landmarks, on Windows and Linux |
@@ -31,7 +31,7 @@ tab.ariaSelected = 'true';
 
 A role changes what an element is announced as, not what it does. A `<div role="button">` still needs `tabindex="0"` and its own key handling, see [Keyboard and focus](/guide/events#keyboard-and-focus).
 
-Setting an attribute to `null` removes it. On Windows and Linux, [`innerHTML`](/guide/inner-html) reads `role`, `aria-*` and `alt` as well.
+Setting an attribute to `null` removes it. On Windows, Linux and HarmonyOS, [`innerHTML`](/guide/inner-html) reads `role`, `aria-*` and `alt` as well.
 
 ### On Windows and Linux
 
@@ -43,6 +43,10 @@ Attributes go to the system's accessibility API (UI Automation or AT-SPI):
 - Structure: `aria-level`, `aria-posinset`, `aria-setsize`, `aria-orientation`, `aria-modal`
 
 On Linux, screen readers aren't told a heading's level, and a slider's value is part of its description.
+
+### On HarmonyOS
+
+`role` and these attributes go to ArkUI: `aria-label`, `aria-description` (or `title`), `aria-checked`, `aria-pressed`, `aria-selected`, `aria-disabled`, `aria-hidden` and the `aria-value*` attributes. Changes in an `aria-live` region are read out.
 
 ### On iOS and Android
 
@@ -73,7 +77,7 @@ On Android, text follows the text size the user picked in the system settings. O
 
 ## Announcing changes
 
-On Windows and Linux, a change to the text inside a live region is read out without moving focus:
+On Windows, Linux and HarmonyOS, a change to the text inside a live region is read out without moving focus:
 
 ```html
 <p role="status">{message}</p>

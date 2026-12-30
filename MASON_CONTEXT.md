@@ -1527,6 +1527,25 @@ A plain `<scroll>` now auto-scrolls vertically when content overflows (the auto-
 
 ---
 
+## HarmonyOS
+
+`crates/mason-linux` also builds for `aarch64-unknown-linux-ohos`. There `gtk` is `crates/mason-arkui`,
+the parts of gtk4, gdk, gsk, pango and cairo the crate uses, over ArkUI nodes and OH_Drawing. A widget
+pointer is its `ArkUI_NodeHandle`. `ohos/` holds what differs: inputs, dialogs, aria, fonts, SVG text.
+
+- Core lays out in device pixels there; `element.rs` converts with `core_px()`.
+- Functions newer than API 12 are looked up at run time (`platform::symbol`, `symbol_in`), so the
+  library still loads on older systems.
+- The build script adds emulated TLS to the target: without it each Rust thread local takes a
+  pthread key, and a process has 128.
+- ArkUI drops the focus of an empty container, so painted elements focus a zero-size text (`key_node`).
+- A placeholder's baseline offset counts from its bottom in ArkUI and from its top in Skia; `pango.rs`
+  measures which one it has.
+- Nested scrollers: `ScrolledWindow::pan` claims a drag, and the gesture interrupter lets only the
+  claimer pan. Its node is known from API 18 on.
+
+---
+
 ## font-manager Integration
 
 Mason consumes font-manager as a **published** dependency, not local source:

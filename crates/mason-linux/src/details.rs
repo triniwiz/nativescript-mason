@@ -1,8 +1,9 @@
 //! `<details>` / `<summary>`: a closed details lays out only its summary.
 
-use crate::element::{Element, ROLE_DETAILS, ROLE_SUMMARY};
+use crate::element::{Element, Kind, ROLE_DETAILS, ROLE_SUMMARY};
 use crate::events::{self, EventInit};
 use gtk::prelude::*;
+use mason_core::style::{StateKeys, StyleKeys};
 
 pub(crate) const HIDDEN_KEY: &str = "mason-details-hidden";
 
@@ -19,6 +20,29 @@ fn summary_of(details: &Element) -> Option<gtk::Widget> {
         child = c.next_sibling();
     }
     None
+}
+
+pub fn first_text(summary: &Element) -> Option<Element> {
+    std::iter::successors(summary.first_child(), |c| c.next_sibling())
+        .filter_map(|c| c.downcast::<Element>().ok())
+        .find(|c| c.kind().is_text())
+}
+
+/// The disclosure triangle drawn before `text`, which a summary's first text has.
+pub fn marker(text: &Element) -> Option<&'static str> {
+    let summary = Element::mason_parent(text.upcast_ref()).filter(|p| p.role() == ROLE_SUMMARY)?;
+    let style = summary.style();
+    if style.u8(StyleKeys::LIST_STYLE_TYPE_STATE) != 0 && style.u8(StyleKeys::LIST_STYLE_TYPE) == 0 {
+        return None;
+    }
+    first_text(&summary).filter(|first| first == text)?;
+    Some(if details_of(&summary).is_some_and(|d| d.open()) { "▾" } else { "▸" })
+}
+
+fn refresh_marker(summary: &Element) {
+    if let Some(text) = first_text(summary) {
+        crate::text::request_rebuild(&text);
+    }
 }
 
 fn hide_closed_content(details: &Element) {
@@ -73,13 +97,13 @@ pub fn role_changed(el: &Element) {
     crate::aria::apply_role(el);
     hide_closed_content(el);
     expanded_changed(el);
+    refresh_marker(el);
 }
 
 pub fn open_changed(el: &Element) {
     hide_closed_content(el);
-    // the summary marker follows
-    if let Some(summary) = summary_of(el) {
-        summary.queue_draw();
+    if let Some(summary) = summary_of(el).and_then(|s| s.downcast::<Element>().ok()) {
+        refresh_marker(&summary);
     }
     expanded_changed(el);
 }
@@ -127,7 +151,14 @@ pub fn child_added(el: &Element) {
     if el.role() == ROLE_DETAILS {
         hide_closed_content(el);
         expanded_changed(el);
+    } else if el.role() == ROLE_SUMMARY {
+        refresh_marker(el);
     }
 }
 
-pub fn sync_display(_el: &Element) {}
+pub fn style_synced(el: &Element, dirty: u128) {
+    let is_marked = el.role() == ROLE_SUMMARY || el.kind() == Kind::Li;
+    if is_marked && dirty & (StateKeys::LIST_STYLE_TYPE.bits() | StateKeys::LIST_STYLE_POSITION.bits()) != 0 {
+        refresh_marker(el);
+    }
+}

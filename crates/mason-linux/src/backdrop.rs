@@ -15,6 +15,8 @@ thread_local! {
 }
 
 pub fn register(el: &Element, has: bool) {
+    #[cfg(target_env = "ohos")]
+    el.set_follows_draws(has);
     ELEMENTS.with(|list| {
         let mut list = list.borrow_mut();
         list.retain(|w| w.upgrade().is_some_and(|e| &e != el));
@@ -49,6 +51,7 @@ fn root_of(el: &Element) -> Element {
 
 /// What GTK paints under the root, in the root's coordinates: each ancestor's CSS background and
 /// border, then its children before the branch holding the root (GTK's cached nodes).
+#[cfg(not(target_env = "ohos"))]
 #[allow(deprecated)]
 fn behind_root(root: &Element, s: &gtk::Snapshot) {
     let mut chain: Vec<gtk::Widget> = Vec::new();
@@ -91,10 +94,15 @@ pub fn record(root: &Element, g: &BoxGeometry) {
         return;
     }
     let recorded = gtk::Snapshot::new();
+    #[cfg(not(target_env = "ohos"))]
     behind_root(root, &recorded);
     RECORDING.with(|r| r.set(true));
     paint::paint_box(root, &recorded, g);
+    // Elements inside it draw themselves as well.
+    #[cfg(target_env = "ohos")]
+    let node = recorded.to_copy();
     RECORDING.with(|r| r.set(false));
+    #[cfg(not(target_env = "ohos"))]
     let node = recorded.to_node();
     SOURCES.with(|sources| {
         let mut sources = sources.borrow_mut();

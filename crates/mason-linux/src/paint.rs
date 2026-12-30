@@ -620,11 +620,13 @@ fn paint_children(el: &Element, s: &gtk::Snapshot, clip: Option<&(gsk::RoundedRe
 
 /// The GL renderer of GTK before 4.18 turns groups in a rotated element twice, unless that element
 /// is drawn into a texture of its own first, as one that is clipped is.
+#[cfg(not(target_env = "ohos"))]
 fn turns_groups_twice(el: &Element) -> bool {
     gtk::minor_version() < 18
         && el.native().and_then(|n| n.renderer()).is_some_and(|r| r.type_().name() == "GskGLRenderer")
 }
 
+#[cfg(not(target_env = "ohos"))]
 fn snapshot_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
     let turned = c.downcast_ref::<Element>().is_some_and(|c| {
         let css = c.css_ref();
@@ -647,6 +649,12 @@ fn snapshot_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
     }
 }
 
+#[cfg(target_env = "ohos")]
+fn paint_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
+    el.snapshot_child(c, s);
+}
+
+#[cfg(not(target_env = "ohos"))]
 fn paint_child(el: &Element, s: &gtk::Snapshot, c: &gtk::Widget) {
     // GTK caches a widget's node; one that draws a backdrop has to paint fresh every frame
     let Some(child) = c.downcast_ref::<Element>().filter(|c| crate::backdrop::involved(c)) else {

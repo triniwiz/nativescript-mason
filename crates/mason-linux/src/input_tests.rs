@@ -121,6 +121,30 @@ fn a_range_keeps_to_its_limits_and_steps() {
 }
 
 #[test]
+fn a_range_follows_the_writing_mode_and_direction() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        let el = child(Kind::Input, &root);
+        input::set_kind(&el, input::RANGE);
+        let window = show(&root);
+        let scale = control(&el).downcast::<gtk::Scale>().unwrap();
+        let shown = |direction: u8, writing_mode: u8| {
+            let style = crate::engine::style_mut(&el.node());
+            style[StyleKeys::DIRECTION as usize] = direction;
+            style[StyleKeys::WRITING_MODE_STATE as usize] = 1;
+            style[StyleKeys::WRITING_MODE as usize] = writing_mode;
+            el.style_synced(u128::MAX);
+            crate::positioning_tests::spin();
+            (scale.orientation(), scale.is_inverted())
+        };
+        assert_eq!(shown(2, 0), (gtk::Orientation::Horizontal, true));
+        assert_eq!(shown(2, 1), (gtk::Orientation::Vertical, true));
+        assert_eq!(shown(1, 1), (gtk::Orientation::Vertical, false));
+        window.destroy();
+    });
+}
+
+#[test]
 fn a_text_field_reports_change_when_it_is_left() {
     on_gtk(|| {
         let root = Element::new(Kind::View);

@@ -4,10 +4,12 @@ use crate::element::{Element, Kind};
 use crate::engine::{self, mason, StyleView};
 use crate::paint::{rgba, BoxGeometry};
 use crate::textnode::TextNode;
+#[cfg(not(target_env = "ohos"))]
+use crate::waves::append_layout;
 use gtk::glib::translate::*;
 use gtk::prelude::*;
-use gtk::{glib, graphene};
-use mason_core::style::StyleKeys;
+use gtk::{glib, graphene, pango};
+use mason_core::style::{Hyphens, ListStylePosition, StyleKeys};
 use mason_core::{AvailableSpace, Size};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -43,6 +45,8 @@ fn push_margin(b: &mut Built, host: &Element, width: f32) {
 }
 pub(crate) const BASELINE_QUERY: f32 = -4.0;
 const FIRST_BASELINE: f32 = -5.0;
+/// Between a marker and the text it is in, in em.
+const MARKER_GAP: f32 = 0.25;
 /// font-variant-numeric bits and the OpenType features they turn on.
 const NUMERIC_FEATURES: [(u8, &str); 8] = [
     (1, "lnum"),
@@ -67,7 +71,7 @@ const STRETCHES: [(i32, pango::Stretch); 8] = [
 ];
 
 /// Vertical writing: Some(lr) for vertical-lr, Some(false) for vertical-rl.
-fn vertical(el: &Element) -> Option<bool> {
+pub(crate) fn vertical(el: &Element) -> Option<bool> {
     let node = el.try_node()?;
     match mason().resolved_writing_mode(node.id()) {
         mason_core::style::WritingMode::VerticalRl => Some(false),
@@ -254,7 +258,7 @@ fn attach(el: &Element, entry: &Entry) {
             if let Some(s) = text.text_state().as_ref() {
                 s.host.set(Some(el));
             }
-            adopt_boxes(&top_host(el), text);
+            adopt(&top_host(el), text);
         }
         Entry::Box(widget) => {
             Element::release_widget(widget);
@@ -340,7 +344,7 @@ fn detach_text(child: &Element) {
     if let Some(s) = child.text_state().as_ref() {
         s.host.set(None);
     }
-    adopt_boxes(child, child);
+    adopt(child, child);
     request_rebuild(child);
 }
 
@@ -358,7 +362,9 @@ pub fn entries(el: &Element) -> Vec<Entry> {
     el.text_state().as_ref().map(|s| s.entries.clone()).unwrap_or_default()
 }
 
-fn adopt_boxes(host: &Element, text: &Element) {
+/// Puts what `text` holds on the element that draws it now.
+fn adopt(host: &Element, text: &Element) {
+    crate::events::listen_on(text, host);
     for m in entries(text) {
         match m {
             Entry::Box(b) => {
@@ -370,7 +376,7 @@ fn adopt_boxes(host: &Element, text: &Element) {
                     host.mark_children_dirty();
                 }
             }
-            Entry::Text(t) => adopt_boxes(host, &t),
+            Entry::Text(t) => adopt(host, &t),
             Entry::Run(_) => {}
         }
     }
@@ -464,6 +470,7 @@ pub struct TextStyle {
     pub text_overflow: u8,
     pub line_clamp: i32,
     pub indent: f32,
+    pub hyphens: u8,
     pub background: u32,
     pub features: String,
 }
@@ -598,6 +605,7 @@ pub fn resolve_style(el: &Element) -> TextStyle {
         } else {
             0.0
         },
+        hyphens: first(HYPHENS_STATE).map_or(Hyphens::Manual as u8, |s| s.u8(HYPHENS)),
         background: own.u32(BACKGROUND_COLOR),
         features: with_numeric_features(features, first(FONT_VARIANT_NUMERIC_STATE).map_or(0, |s| s.u8(FONT_VARIANT_NUMERIC))),
     }
@@ -663,10 +671,14 @@ pub(crate) fn font_desc(style: &TextStyle) -> pango::FontDescription {
 }
 
 /// Pango draws solid and double underlines; a wavy one is marked with Pango's error underline and
-/// drawn by `append_layout`. Dotted and dashed draw solid.
+/// drawn by `append_layout`. Dotted and dashed draw solid there.
 fn underline_of(style: u8) -> pango::Underline {
     match style {
         1 => pango::Underline::Double,
+        #[cfg(target_env = "ohos")]
+        2 => pango::Underline::Dotted,
+        #[cfg(target_env = "ohos")]
+        3 => pango::Underline::Dashed,
         4 => pango::Underline::Error,
         _ => pango::Underline::Single,
     }
@@ -861,6 +873,7 @@ struct Built {
     attrs: pango::AttrList,
     boxes: Vec<BoxAt>,
     ranges: Vec<(u32, u32, Element)>,
+    spans: Vec<(u32, u32, TextStyle)>,
 }
 
 fn box_size(widget: &gtk::Widget, avail: f32) -> ((f32, f32), f32) {
@@ -901,6 +914,7 @@ fn build(host: &Element, avail: f32) -> Built {
         attrs: pango::AttrList::new(),
         boxes: Vec::new(),
         ranges: Vec::new(),
+        spans: Vec::new(),
     };
     let mut prev_space = true;
     fn walk(
@@ -938,7 +952,11 @@ fn build(host: &Element, avail: f32) -> Built {
                         b.text.push('\n');
                         *prev_space = true;
                     } else {
-                        push_text(&mut b.text, &r.data(), style.white_space, prev_space);
+                        let mut data = r.data();
+                        if style.hyphens == Hyphens::None as u8 {
+                            data = data.replace('\u{ad}', "").into();
+                        }
+                        push_text(&mut b.text, &data, style.white_space, prev_space);
                     }
                 }
                 Entry::Text(t) => {
@@ -979,7 +997,7 @@ fn build(host: &Element, avail: f32) -> Built {
         }
         let end = b.text.len() as u32;
         if nested {
-            span_attrs(&b.attrs, &b.text, style, start, end, true);
+            b.spans.push((start, end, style.clone()));
             b.ranges.push((start, end, el.clone()));
         }
     }
@@ -993,13 +1011,16 @@ fn build(host: &Element, avail: f32) -> Built {
         vertical(host).is_some(),
         false,
     );
+    // The attribute inserted last wins, so inner spans follow the ones around them.
+    for (start, end, style) in b.spans.iter().rev() {
+        span_attrs(&b.attrs, &b.text, style, *start, *end, true);
+    }
     // trailing collapsible space
     if !matches!(host_style.white_space, 1 | 2 | 5) {
         while b.text.ends_with(' ') {
             b.text.pop();
         }
     }
-    // nested spans were pushed innermost first; outer ones must not override them
     b.ranges.reverse();
     b
 }
@@ -1016,7 +1037,18 @@ fn plain_layout(el: &Element, direction: u8) -> pango::Layout {
     layout
 }
 
+#[cfg(target_env = "ohos")]
+fn append_layout(s: &gtk::Snapshot, layout: &pango::Layout, color: &gtk::gdk::RGBA) {
+    s.append_layout(layout, color);
+}
+
+#[cfg(target_env = "ohos")]
+fn word_boundaries(layout: &pango::Layout) -> Vec<bool> {
+    layout.word_boundaries()
+}
+
 /// Draws `text` in the element's own font across the box `rect`.
+#[cfg(not(target_env = "ohos"))]
 pub fn snapshot_hint(el: &Element, s: &gtk::Snapshot, rect: &graphene::Rect, text: &str, argb: Option<u32>) {
     let style = resolve_style(el);
     let layout = plain_layout(el, style.direction);
@@ -1062,6 +1094,45 @@ fn configure(layout: &pango::Layout, style: &TextStyle, width: i32) {
     }
 }
 
+/// The marker drawn before the text of a summary, or of a list item that has it inside.
+fn inside_text(el: &Element) -> Option<String> {
+    if let Some(triangle) = crate::details::marker(el) {
+        return Some(triangle.into());
+    }
+    let item = if is_list_item(el) {
+        el.clone()
+    } else {
+        Element::mason_parent(el.upcast_ref()).filter(|p| p.kind() == Kind::Li && crate::details::first_text(p).as_ref() == Some(el))?
+    };
+    list_marker(&item).filter(|_| is_marker_inside(&item))
+}
+
+/// That marker, and the room it takes.
+fn inside_marker(el: &Element, style: &TextStyle) -> Option<(pango::Layout, f32)> {
+    let layout = plain_layout(el, style.direction);
+    layout.set_text(&inside_text(el)?);
+    layout.set_font_description(Some(&font_desc(style)));
+    let room = layout.pixel_size().0 as f32 + style.size * MARKER_GAP;
+    Some((layout, room))
+}
+
+fn host_style(el: &Element) -> TextStyle {
+    let mut style = resolve_style(el);
+    style.indent += inside_marker(el, &style).map_or(0.0, |(_, room)| room);
+    style
+}
+
+fn draw_inside_marker(el: &Element, s: &gtk::Snapshot, layout: &pango::Layout, style: &TextStyle) {
+    let Some((marker, room)) = inside_marker(el, style) else { return };
+    let unit = pango::SCALE as f32;
+    let start = layout.index_to_pos(0).x() as f32 / unit;
+    let x = if style.direction == 2 { start + style.size * MARKER_GAP } else { start - room };
+    s.save();
+    s.translate(&graphene::Point::new(x, (layout.baseline() - marker.baseline()) as f32 / unit));
+    append_layout(s, &marker, &rgba(style.color));
+    s.restore();
+}
+
 /// The paragraph laid out for `width` pango units (-1 unwrapped).
 fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
     let cached = el
@@ -1072,7 +1143,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
         .map(|s| (s.layout.borrow().clone(), s.layout_width.get()));
     if let Some((Some(layout), cached_width)) = cached {
         if cached_width != width {
-            configure(&layout, &resolve_style(el), width);
+            configure(&layout, &host_style(el), width);
             if let Some(s) = el.text_state().as_ref() {
                 s.layout_width.set(width);
             }
@@ -1080,7 +1151,7 @@ fn layout_for(el: &Element, width: i32, avail: f32) -> pango::Layout {
         return layout;
     }
     let built = build(el, avail);
-    let style = resolve_style(el);
+    let style = host_style(el);
     let layout = match vertical(el) {
         Some(_) => {
             // East gravity: CJK stays upright, other scripts turn sideways
@@ -1622,11 +1693,12 @@ pub fn snapshot(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
         lr.as_ref(),
         &rgba(style.color),
     );
+    draw_inside_marker(el, s, bands.as_ref().and_then(|b| b.first()).map_or(&layout, |b| &b.layout), &style);
     if pressed {
         s.pop();
     }
     s.restore();
-    if el.text_state().as_ref().is_some_and(|t| t.is_list_item) {
+    if is_list_item(el) {
         snapshot_marker(el, s, g);
     }
 }
@@ -1709,106 +1781,6 @@ fn draw_paragraph(
         }
         s.restore();
     }
-}
-
-/// A layout with its wavy underlines: Pango has none, so marked runs get a wave drawn under them.
-fn append_layout(s: &gtk::Snapshot, layout: &pango::Layout, color: &gtk::gdk::RGBA) {
-    let waves = wavy_runs(layout);
-    if waves.is_empty() {
-        s.append_layout(layout, color);
-        return;
-    }
-    let plain = layout.copy();
-    if let Some(attrs) = plain.attributes().and_then(|a| a.copy()) {
-        let _ = attrs.filter(|a| is_wavy(a));
-        plain.set_attributes(Some(&attrs));
-    }
-    s.append_layout(&plain, color);
-    for wave in waves {
-        let (r, g, b) = wave.color.map_or(
-            (
-                color.red() as f64,
-                color.green() as f64,
-                color.blue() as f64,
-            ),
-            |c| {
-                (
-                    c.red() as f64 / 65535.0,
-                    c.green() as f64 / 65535.0,
-                    c.blue() as f64 / 65535.0,
-                )
-            },
-        );
-        let (t, amp) = (wave.thickness, wave.thickness * 1.5);
-        let cr = s.append_cairo(&graphene::Rect::new(
-            wave.x,
-            wave.y - amp - t,
-            wave.width,
-            2.0 * (amp + t),
-        ));
-        cr.set_source_rgba(r, g, b, color.alpha() as f64);
-        cr.set_line_width(t as f64);
-        // A sine with a period of 6 thicknesses, at least 4px.
-        let k = std::f32::consts::TAU / (6.0 * t).max(4.0);
-        cr.move_to(wave.x as f64, wave.y as f64);
-        let mut dx = 0.0f32;
-        while dx < wave.width {
-            dx = (dx + 0.5).min(wave.width);
-            cr.line_to((wave.x + dx) as f64, (wave.y - amp * (k * dx).sin()) as f64);
-        }
-        let _ = cr.stroke();
-    }
-}
-
-struct Wave {
-    x: f32,
-    y: f32,
-    width: f32,
-    thickness: f32,
-    color: Option<pango::Color>,
-}
-
-fn is_wavy(attr: &pango::Attribute) -> bool {
-    attr.type_() == pango::AttrType::Underline
-        && attr
-            .downcast_ref::<pango::AttrInt>()
-            .is_some_and(|a| a.value() == pango::Underline::Error.into_glib())
-}
-
-/// Where each run marked wavy draws its underline, in layout pixels.
-fn wavy_runs(layout: &pango::Layout) -> Vec<Wave> {
-    let unit = pango::SCALE as f32;
-    let mut waves = Vec::new();
-    let mut iter = layout.iter();
-    loop {
-        if let Some(run) = iter.run_readonly() {
-            let item = run.item();
-            let analysis = item.analysis();
-            let attrs = analysis.extra_attrs();
-            if attrs.iter().any(is_wavy) {
-                let color = attrs
-                    .iter()
-                    .find(|a| a.type_() == pango::AttrType::UnderlineColor)
-                    .and_then(|a| a.downcast_ref::<pango::AttrColor>().map(|c| c.color()));
-                let metrics = analysis.font().metrics(None);
-                let thickness = (metrics.underline_thickness() as f32 / unit).max(1.0);
-                let (_, logical) = iter.run_extents();
-                // The wave's top on the underline's.
-                waves.push(Wave {
-                    x: logical.x() as f32 / unit,
-                    y: (iter.baseline() - metrics.underline_position()) as f32 / unit
-                        + thickness * 1.5,
-                    width: logical.width() as f32 / unit,
-                    thickness,
-                    color,
-                });
-            }
-        }
-        if !iter.next_run() {
-            break;
-        }
-    }
-    waves
 }
 
 /// Where a byte index lands: its rectangle in the band holding it, and that band's offset.
@@ -1986,6 +1958,7 @@ pub fn index_at(host: &Element, x: f64, y: f64) -> usize {
 }
 
 /// For each character, whether a word starts or ends before it.
+#[cfg(not(target_env = "ohos"))]
 fn word_boundaries(layout: &pango::Layout) -> Vec<bool> {
     use glib::translate::ToGlibPtr;
     const IS_WORD_BOUNDARY: u32 = 1 << 12;
@@ -2059,7 +2032,7 @@ pub fn list_index(el: &Element) -> i32 {
     }
     let is_item = |w: &gtk::Widget| {
         w.downcast_ref::<Element>().is_some_and(|e| {
-            e.kind() == Kind::Li || e.text_state().as_ref().is_some_and(|t| t.is_list_item)
+            e.kind() == Kind::Li || is_list_item(e)
         })
     };
     let me = el.upcast_ref::<gtk::Widget>();
@@ -2067,7 +2040,16 @@ pub fn list_index(el: &Element) -> i32 {
     1 + siblings.iter().take_while(|w| *w != me).filter(|w| is_item(w)).count() as i32
 }
 
-pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
+fn is_list_item(el: &Element) -> bool {
+    el.text_state().as_ref().is_some_and(|t| t.is_list_item)
+}
+
+fn is_marker_inside(item: &Element) -> bool {
+    let style = item.style();
+    style.u8(StyleKeys::LIST_STYLE_POSITION_STATE) != 0 && style.u8(StyleKeys::LIST_STYLE_POSITION) == ListStylePosition::Inside as u8
+}
+
+fn list_marker(el: &Element) -> Option<String> {
     let style = el.style();
     let mut kind = style.u8(StyleKeys::LIST_STYLE_TYPE);
     let parent = Element::mason_parent(el.upcast_ref());
@@ -2075,16 +2057,17 @@ pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
     if style.u8(StyleKeys::LIST_STYLE_TYPE_STATE) == 0 {
         kind = if ordered { 5 } else { 2 };
     }
-    if kind == 0 {
-        return;
+    match kind {
+        0 => None,
+        3 => Some("◦".to_string()),
+        4 => Some("▪".to_string()),
+        _ => Some(mason_core::css::list_marker::text(kind, list_index(el)).unwrap_or_else(|| "•".to_string())),
     }
+}
+
+pub fn snapshot_marker(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry) {
+    let Some(marker) = list_marker(el).filter(|_| !is_marker_inside(el)) else { return };
     let text_style = resolve_style(el);
-    let marker = match kind {
-        3 => "◦".to_string(),
-        4 => "▪".to_string(),
-        _ => mason_core::css::list_marker::text(kind, list_index(el))
-            .unwrap_or_else(|| "•".to_string()),
-    };
     let layout = plain_layout(el, text_style.direction);
     layout.set_text(&marker);
     layout.set_font_description(Some(&font_desc(&text_style)));

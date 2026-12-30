@@ -194,7 +194,7 @@ They follow the DOM's rules:
 - When a scroll container takes over a drag, the pointers inside it get `pointercancel`. Use [`touch-action`](/guide/scrolling#controlling-gestures-with-touch-action) to keep a drag for yourself.
 - `click` still fires after `pointerup` as before.
 
-Mouse hover (with no button down) is reported on Android, macOS, iPad and Mac Catalyst pointers, Windows and Linux.
+Mouse hover (with no button down) is reported on Android, macOS, iPad and Mac Catalyst pointers, Windows, Linux and HarmonyOS.
 
 ### `pointer-events` (CSS)
 

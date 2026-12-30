@@ -5,13 +5,16 @@ use crate::element::{is_chrome, Element};
 use crate::{engine, events};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, glib, graphene};
+use gtk::graphene;
+#[cfg(not(target_env = "ohos"))]
+use gtk::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 
 pub const VIEWPORT: &str = "mason:viewport";
 
 /// GTK lays out four times a frame, and stops drawing when that isn't enough.
+#[cfg(not(target_env = "ohos"))]
 const PER_FRAME: u32 = 2;
 
 #[derive(Default)]
@@ -21,8 +24,12 @@ pub struct ViewportState {
     /// Top and bottom of the visible part, and the element's size.
     last: Cell<[f32; 4]>,
     /// The frame it was last raised in, and how often.
+    #[cfg(not(target_env = "ohos"))]
     frame: Cell<(i64, u32)>,
+    #[cfg(not(target_env = "ohos"))]
     clock: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+    #[cfg(target_env = "ohos")]
+    layouts: RefCell<Option<gtk::Layouts>>,
 }
 
 fn state(el: &Element) -> &ViewportState {
@@ -47,6 +54,7 @@ pub fn request(el: &Element) {
     el.queue_allocate();
 }
 
+#[cfg(not(target_env = "ohos"))]
 fn attach(el: &Element) {
     detach(el);
     let Some(clock) = el.frame_clock() else { return };
@@ -70,10 +78,25 @@ fn attach(el: &Element) {
     state(el).clock.replace(Some((clock, id)));
 }
 
+#[cfg(not(target_env = "ohos"))]
 fn detach(el: &Element) {
     if let Some((clock, id)) = state(el).clock.take() {
         clock.disconnect(id);
     }
+}
+
+#[cfg(target_env = "ohos")]
+fn attach(el: &Element) {
+    let layouts = el.after_layout(|el| {
+        check(el);
+    });
+    state(el).layouts.replace(Some(layouts));
+    el.queue_allocate();
+}
+
+#[cfg(target_env = "ohos")]
+fn detach(el: &Element) {
+    state(el).layouts.take();
 }
 
 fn check(el: &Element) -> bool {

@@ -281,3 +281,23 @@ fn a_turned_and_faded_box_is_painted_where_it_is() {
         window.destroy();
     });
 }
+
+#[test]
+fn a_gradient_mask_shows_the_box_where_it_is_opaque() {
+    on_gtk(|| {
+        let root = page();
+        paint(&root, WHITE);
+        let boxed = tile(&root, "width: 100px; height: 100px");
+        paint(&boxed, RED);
+        let window = show(&root);
+        let mut masked = |image: &str| {
+            boxed.css().mask = crate::mask::parse_mask(&format!(r#"{{"m":["{image}"]}}"#), (300.0, 300.0));
+            boxed.queue_draw();
+            colors(&root, [(50, 50), (95, 50)])
+        };
+        assert_eq!(masked("linear-gradient(90deg, black 70%, transparent 70%)"), [RED, WHITE]);
+        assert_eq!(masked("radial-gradient(circle, black 30px, transparent 30px)"), [RED, WHITE]);
+        assert_eq!(masked("conic-gradient(transparent, transparent)"), [WHITE, WHITE]);
+        window.destroy();
+    });
+}

@@ -77,8 +77,14 @@ pub fn style_changed(el: &Element) {
     changed(el);
 }
 
+#[cfg(not(target_env = "ohos"))]
 fn is_software(el: &Element) -> bool {
     el.native().and_then(|n| n.renderer()).is_some_and(|r| r.type_().name() == "GskCairoRenderer")
+}
+
+#[cfg(target_env = "ohos")]
+fn is_software(_el: &Element) -> bool {
+    false
 }
 
 /// Row-major, for row vectors.
@@ -128,6 +134,7 @@ pub fn is_hidden(child: &gtk::Widget) -> bool {
     USED.with(Cell::get) && element_of(child).is_some_and(|el| el.imp().space.is_hidden.get())
 }
 
+#[cfg(not(target_env = "ohos"))]
 pub fn is_mapped(child: &Element) -> bool {
     child.imp().space.map.get().is_some()
 }
@@ -140,6 +147,7 @@ pub fn depth(child: &gtk::Widget) -> i64 {
 }
 
 /// Picks inside `el`, whose own coordinates `x` and `y` are in.
+#[cfg(not(target_env = "ohos"))]
 pub fn pick_in(el: &Element, x: f64, y: f64) -> Option<gtk::Widget> {
     PICKS_IN.with(|p| p.replace(Some(el.clone())));
     let picked = el.pick(x, y, gtk::PickFlags::DEFAULT);

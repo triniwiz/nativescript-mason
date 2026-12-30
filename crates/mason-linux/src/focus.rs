@@ -20,11 +20,13 @@ use std::rc::Rc;
 pub const UNSET: i32 = i32::MIN;
 
 const WINDOW_KEY: &str = "mason-focus";
+const TAP_SLOP: f64 = 10.0;
 
 thread_local! {
     /// Whether the last input was a key, which is what makes a focus `:focus-visible`.
     static KEYBOARD: Cell<bool> = const { Cell::new(true) };
     static PRESS_PREVENTED: Cell<bool> = const { Cell::new(false) };
+    static TOUCHED: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
 }
 
 #[derive(Default)]
@@ -336,6 +338,9 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
             KEYBOARD.with(|k| k.set(false));
             PRESS_PREVENTED.with(|p| p.set(false));
         }
+        if let Some(window) = w.upgrade().filter(|_| is_tap(event)) {
+            pressed(&window, event);
+        }
         glib::Propagation::Proceed
     });
     window.add_controller(before);
@@ -343,7 +348,7 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
     let after = gtk::EventControllerLegacy::new();
     let w = window.downgrade();
     after.connect_event(move |_, event| {
-        if let (true, Some(window)) = (is_press(event), w.upgrade()) {
+        if let (gdk::EventType::ButtonPress, Some(window)) = (event.event_type(), w.upgrade()) {
             if !PRESS_PREVENTED.with(|p| p.get()) {
                 pressed(&window, event);
                 selection::pressed(&window, event);
@@ -368,6 +373,30 @@ fn install(window: &gtk::Window) -> Rc<WindowFocus> {
 
 fn is_press(event: &gdk::Event) -> bool {
     matches!(event.event_type(), gdk::EventType::ButtonPress | gdk::EventType::TouchBegin)
+}
+
+/// Whether a touch ends where it began. One that scrolls leaves the focus alone.
+fn is_tap(event: &gdk::Event) -> bool {
+    let at = event.position();
+    TOUCHED.with(|t| match event.event_type() {
+        gdk::EventType::TouchBegin => {
+            t.set(at);
+            false
+        }
+        gdk::EventType::TouchUpdate => {
+            let strays = |(x, y): &(f64, f64)| at.is_some_and(|at| (at.0 - x).hypot(at.1 - y) > TAP_SLOP);
+            if t.get().as_ref().is_some_and(strays) {
+                t.set(None);
+            }
+            false
+        }
+        gdk::EventType::TouchCancel => {
+            t.set(None);
+            false
+        }
+        gdk::EventType::TouchEnd => t.take().is_some() && !PRESS_PREVENTED.with(Cell::get),
+        _ => false,
+    })
 }
 
 /// The Mason element holding the window's focus, an input for the control inside it.
@@ -471,6 +500,20 @@ pub(crate) fn key_released(
     }
 }
 
+/// Enter on a keyboard of the screen, which raises no key events.
+#[cfg(target_env = "ohos")]
+pub fn submitted(el: &Element) {
+    const ENTER: u32 = 36;
+    let Some(state) = window_of(el).as_ref().and_then(window_state) else { return };
+    if state.held.borrow().contains(&ENTER) {
+        return;
+    }
+    for kind in ["keydown", "keyup"] {
+        let init = EventInit { key: "Enter".into(), code: "Enter".into(), kind: kind.into(), bubbles: true, cancelable: true, ..Default::default() };
+        events::dispatch(el, init);
+    }
+}
+
 fn disarm(state: &WindowFocus) -> Option<Element> {
     let el = state.armed.upgrade()?;
     state.armed.set(None);
@@ -490,12 +533,20 @@ fn set_pressed(el: &Element, on: bool) {
 
 /// Whether Enter and Space activate a focused element. A `tabindex` alone doesn't make either do so.
 fn activation_keys(el: &Element) -> (bool, bool) {
+    #[cfg(target_env = "ohos")]
+    if is_input(el) {
+        return crate::input::activation_keys(el);
+    }
     let pressable = el.kind() == Kind::Button || el.role() == ROLE_SUMMARY;
     let link = el.text_state().as_ref().is_some_and(|t| t.is_link);
     (pressable || link, pressable)
 }
 
 pub fn activate(el: &Element) {
+    #[cfg(target_env = "ohos")]
+    if is_input(el) {
+        return crate::input::click(el);
+    }
     if el.kind() == Kind::Button {
         events::dispatch_quiet(el, "mason:invoked", "");
     }

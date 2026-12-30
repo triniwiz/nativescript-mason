@@ -1,6 +1,7 @@
 use crate::content::{clear, flush, insert, remove};
 use crate::element::{Element, Kind};
 use crate::engine;
+use crate::events;
 use crate::gtk_test::on_gtk;
 use crate::textnode::TextNode;
 use gtk::glib;
@@ -390,5 +391,26 @@ fn margins_of_inline_text_make_room_in_the_line() {
             assert_eq!(height, plain.1);
             assert!((grown - room).abs() <= 1.0, "{css:?} adds {grown}");
         }
+    });
+}
+
+#[test]
+fn listeners_follow_an_element_into_the_text_that_draws_it() {
+    let count = |el: &Element| el.observe_controllers().n_items();
+    on_gtk(move || {
+        let link = span("link");
+        events::add_listener(&link, "click");
+        let own = count(&link);
+        let host = element(Kind::Text, BLOCK);
+        let bare = count(&host);
+        let bold = element(Kind::Text, INLINE);
+        append(&bold, &link);
+        append(&host, &bold);
+        flush();
+        assert_eq!([count(&host), count(&bold)], [bare + 1, count(&span("other"))]);
+        assert_eq!(count(&link), own - 1);
+        take(&bold, &link);
+        flush();
+        assert_eq!([count(&host), count(&link)], [bare, own]);
     });
 }

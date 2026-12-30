@@ -1,4 +1,4 @@
-// Windows and Linux only (panel-helpers.windows.ts, panel-helpers.linux.ts); shared callers stay behind __WINDOWS__ / __LINUX__.
+// Windows, Linux and HarmonyOS only (panel-helpers.<platform>.ts); shared callers stay behind their constants.
 
 export function masonEngine(): NativeScript.Mason.Mason {
   throw new Error('masonEngine is only available on Windows');

@@ -473,7 +473,7 @@ pub fn pressed(window: &gtk::Window, event: &gdk::Event) {
             }
         }
         3 if events::element_at(window.upcast_ref(), x, y).is_some_and(|el| used(&el) != NONE) => {
-            show_menu(window, x, y);
+            crate::menu::show(window, x, y, !selected_text().is_empty());
         }
         _ => {}
     }
@@ -502,9 +502,12 @@ pub fn observe(window: &gtk::Window, event: &gdk::Event) {
         }
         T::ButtonRelease if dragging => {
             release();
-            let text = selected_text();
-            if !text.is_empty() {
-                window.primary_clipboard().set_text(&text);
+            #[cfg(not(target_env = "ohos"))]
+            {
+                let text = selected_text();
+                if !text.is_empty() {
+                    window.primary_clipboard().set_text(&text);
+                }
             }
         }
         T::TouchBegin => {
@@ -516,7 +519,7 @@ pub fn observe(window: &gtk::Window, event: &gdk::Event) {
             release();
             let Some((x, y)) = point(window, event) else { return };
             if dragging {
-                show_menu(window, x, y);
+                crate::menu::show(window, x, y, !selected_text().is_empty());
             } else if with(|s| (x - s.press.0).abs().max((y - s.press.1).abs()) <= SLOP) {
                 clear();
             }
@@ -582,7 +585,10 @@ pub fn key(window: &gtk::Window, keyval: gdk::Key, mods: gdk::ModifierType) -> b
     if chord != gdk::ModifierType::CONTROL_MASK || !USED.with(|u| u.get()) {
         return false;
     }
+    #[cfg(not(target_env = "ohos"))]
     let field = RootExt::focus(window).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>());
+    #[cfg(target_env = "ohos")]
+    let field = RootExt::focus(window).is_some_and(|f| Element::from_widget(&f).is_none());
     match keyval.to_lower() {
         gdk::Key::c if !field => copy(window),
         gdk::Key::a if !field => select_all(window),
@@ -590,7 +596,7 @@ pub fn key(window: &gtk::Window, keyval: gdk::Key, mods: gdk::ModifierType) -> b
     }
 }
 
-fn copy(window: &gtk::Window) -> bool {
+pub fn copy(window: &gtk::Window) -> bool {
     let text = selected_text();
     if !text.is_empty() {
         window.clipboard().set_text(&text);
@@ -598,39 +604,7 @@ fn copy(window: &gtk::Window) -> bool {
     !text.is_empty()
 }
 
-fn select_all(window: &gtk::Window) -> bool {
+pub fn select_all(window: &gtk::Window) -> bool {
     select_element(window.upcast_ref());
     with(|s| !s.selected.is_empty())
-}
-
-fn show_menu(window: &gtk::Window, x: f64, y: f64) {
-    let menu = gtk::Popover::new();
-    menu.add_css_class("menu");
-    menu.set_has_arrow(false);
-    menu.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    let items = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let add = |label: &str, enabled: bool, run: fn(&gtk::Window) -> bool| {
-        let label = gtk::Label::with_mnemonic(&glib::dgettext(Some("gtk40"), label));
-        label.set_xalign(0.0);
-        let item = gtk::Button::builder().child(&label).has_frame(false).sensitive(enabled).build();
-        let (window, menu) = (window.downgrade(), menu.downgrade());
-        item.connect_clicked(move |_| {
-            if let Some(menu) = menu.upgrade() {
-                menu.popdown();
-            }
-            if let Some(window) = window.upgrade() {
-                run(&window);
-            }
-        });
-        items.append(&item);
-    };
-    add("_Copy", !selected_text().is_empty(), copy);
-    add("Select _All", true, select_all);
-    menu.set_child(Some(&items));
-    menu.set_parent(window);
-    menu.connect_closed(|menu| {
-        let menu = menu.clone();
-        glib::idle_add_local_once(move || menu.unparent());
-    });
-    menu.popup();
 }

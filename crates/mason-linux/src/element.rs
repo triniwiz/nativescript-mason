@@ -82,6 +82,8 @@ mod imp {
         pub layout_pending: Cell<bool>,
         /// CSS `pointer-events`: 1 (`none`) leaves the element itself out of hit testing.
         pub pointer_events: Cell<i32>,
+        /// Axes `touch-action` keeps drags from scrolling: 1 is x, 2 is y.
+        pub fixed_axes: Cell<u8>,
         pub content: RefCell<crate::content::Content>,
         /// The element this one is a child of, and what its grouping last read from this style.
         pub container: glib::WeakRef<super::Element>,
@@ -108,12 +110,13 @@ mod imp {
         pub list_position: Cell<i32>,
     }
 
-    #[glib::object_subclass]
+    #[cfg_attr(not(target_env = "ohos"), glib::object_subclass)]
     impl ObjectSubclass for Element {
         const NAME: &'static str = "MasonElement";
         type Type = super::Element;
         type ParentType = gtk::Widget;
 
+        #[cfg(not(target_env = "ohos"))]
         fn class_init(class: &mut Self::Class) {
             class.set_accessible_role(gtk::AccessibleRole::Generic);
             class.install_action("element.click", None, |el, _, _| crate::focus::activate(el));
@@ -171,7 +174,11 @@ mod imp {
 
         fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
             let obj = self.obj();
-            obj.allocate_children(width as f32, height as f32);
+            #[cfg(target_env = "ohos")]
+            let (w, h) = obj.exact_size();
+            #[cfg(not(target_env = "ohos"))]
+            let (w, h) = (width as f32, height as f32);
+            obj.allocate_children(w, h);
             crate::events::notify_layout(&obj, width, height);
         }
 
@@ -303,6 +310,15 @@ impl Element {
         }
         let cells = engine::mason().table_backdrop(self.node_id()?)?;
         Some(cells.iter().map(|[x, y, w, h]| graphene::Rect::new(*x, *y, *w, *h)).collect())
+    }
+
+    pub fn fixed_axes(&self) -> u8 {
+        self.imp().fixed_axes.get()
+    }
+
+    #[cfg(any(target_env = "ohos", test))]
+    pub fn set_touch_action(&self, flags: i32) {
+        self.imp().fixed_axes.set(!flags as u8 & 3);
     }
 
     pub fn set_pointer_events(&self, value: i32) {
@@ -728,7 +744,7 @@ impl Element {
     pub fn measure_specs(&self, width_spec: i32, height_spec: i32) -> (f32, f32) {
         fn space(spec: i32) -> (AvailableSpace, Option<f32>) {
             let mode = (spec as u32) >> 30;
-            let size = (spec & 0x3fff_ffff) as f32;
+            let size = (spec & 0x3fff_ffff) as f32 / core_px();
             match mode {
                 1 => (AvailableSpace::Definite(size), Some(size)),
                 2 => (AvailableSpace::Definite(size), None),
@@ -741,7 +757,7 @@ impl Element {
             self.compute_root(w, h, exact_w.is_some());
         }
         let (lw, lh) = self.layout_size();
-        (exact_w.unwrap_or(lw), exact_h.unwrap_or(lh))
+        (exact_w.unwrap_or(lw) * core_px(), exact_h.unwrap_or(lh) * core_px())
     }
 
     fn allocate_children(&self, width: f32, height: f32) {
@@ -820,10 +836,10 @@ impl Element {
                 if let Some(cb) = FOREIGN_LAYOUT.with(|f| f.get()) {
                     cb(
                         c.as_ptr(),
-                        l.location.x,
-                        l.location.y,
-                        l.size.width,
-                        l.size.height,
+                        l.location.x * core_px(),
+                        l.location.y * core_px(),
+                        l.size.width * core_px(),
+                        l.size.height * core_px(),
                     );
                 }
             }
@@ -863,7 +879,7 @@ impl Element {
     }
 
     pub fn style_synced(&self, dirty: u128) {
-        crate::details::sync_display(self);
+        crate::details::style_synced(self, dirty);
         if self.kind().is_text() {
             crate::text::style_changed(self, dirty);
         }
@@ -881,9 +897,9 @@ impl Element {
         }
         crate::stacking::style_changed(self);
         if let Some(p) = self.parent() {
-            // text children paint with their host
+            // the parent paints its texts, and the outlines of its children
             if p.downcast_ref::<Element>()
-                .is_some_and(|e| e.kind().is_text())
+                .is_some_and(|e| e.kind().is_text() || dirty & StateKeys::OUTLINE.bits() != 0)
             {
                 p.queue_draw();
             }
@@ -972,6 +988,22 @@ pub fn element_of(widget: &gtk::Widget) -> Option<Element> {
     Element::from_widget(widget).or_else(|| scroll_content(widget))
 }
 
+/// Core's pixels in a CSS pixel.
+fn core_px() -> f32 {
+    #[cfg(target_env = "ohos")]
+    return gtk::platform::density();
+    #[cfg(not(target_env = "ohos"))]
+    1.0
+}
+
+#[cfg(target_env = "ohos")]
+pub fn allocate_widget(child: &gtk::Widget, x: f32, y: f32, w: f32, h: f32, transform: Option<gsk::Transform>) {
+    let at = gsk::Transform::new().translate(&graphene::Point::new(x, y));
+    let at = transform.map_or_else(|| at.clone(), |t| at.transform(Some(&t)));
+    child.allocate_exact(w.max(0.0), h.max(0.0), at);
+}
+
+#[cfg(not(target_env = "ohos"))]
 pub fn allocate_widget(
     child: &gtk::Widget,
     x: f32,
@@ -1028,10 +1060,13 @@ extern "C" fn foreign_measure(
     }
     // NativeScript views measure through core (JS); plain GTK widgets through GTK.
     if let Some(cb) = FOREIGN_MEASURE.with(|c| c.get()) {
-        if cb(widget.as_ptr(), kw, kh, aw, ah) {
+        let px = core_px();
+        // Negative ones stand for min and max content.
+        let known = |v: f32| if v < 0.0 { v } else { v * px };
+        if cb(widget.as_ptr(), known(kw), known(kh), known(aw), known(ah)) {
             let (w, h) = SCRATCH.with(|s| {
                 let s = s.borrow();
-                (s[0], s[1])
+                (s[0] / px, s[1] / px)
             });
             return engine::pack(
                 if kw.is_nan() { w } else { kw },

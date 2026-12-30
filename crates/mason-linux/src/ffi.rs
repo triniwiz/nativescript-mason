@@ -11,7 +11,7 @@ use gtk::prelude::*;
 use gtk::{ffi as gffi, glib};
 use mason_c::{CMason, CMasonNode};
 use mason_core::style::StyleKeys;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, CStr, CString};
 
 type W = *mut gffi::GtkWidget;
@@ -20,7 +20,7 @@ thread_local! {
     static RETURNED: RefCell<CString> = RefCell::new(CString::default());
 }
 
-unsafe fn string(p: *const c_char) -> String {
+pub(crate) unsafe fn string(p: *const c_char) -> String {
     if p.is_null() {
         String::new()
     } else {
@@ -53,6 +53,7 @@ fn mason_ptr() -> *mut CMason {
 }
 
 /// Adopts GTK once the app (core) has initialized it.
+#[cfg(not(target_env = "ohos"))]
 #[no_mangle]
 pub extern "C" fn mason_gtk_init() -> bool {
     if !gtk::is_initialized() && unsafe { gffi::gtk_is_initialized() } != 0 {
@@ -127,17 +128,32 @@ pub unsafe extern "C" fn mason_gtk_element_kind(el: W) -> i32 {
     element(el).map_or(-1, |e| e.kind() as i32)
 }
 
-/// A vertical GtkScrolledWindow around a Mason element.
+#[cfg(target_env = "ohos")]
 #[no_mangle]
-pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
-    mason_gtk_init();
-    let Some(content) = widget(content) else {
-        return std::ptr::null_mut();
-    };
+pub extern "C" fn mason_gtk_init() -> bool {
+    crate::fonts::watch();
+    true
+}
+
+#[cfg(target_env = "ohos")]
+fn new_scroller(content: &gtk::Widget) -> gtk::ScrolledWindow {
+    let scrolled = gtk::ScrolledWindow::new();
+    scrolled.set_child(Some(content));
+    if let Some(el) = content.downcast_ref::<Element>() {
+        let content = el.downgrade();
+        scrolled.set_may_pan(move |window, x, y| {
+            content.upgrade().is_none_or(|el| crate::scroll::touch_axes(window.upcast_ref(), &el, x, y).1)
+        });
+    }
+    scrolled
+}
+
+#[cfg(not(target_env = "ohos"))]
+fn new_scroller(content: &gtk::Widget) -> gtk::ScrolledWindow {
     let scrolled = gtk::ScrolledWindow::new();
     scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scrolled.set_propagate_natural_height(false);
-    scrolled.set_child(Some(&content));
+    scrolled.set_child(Some(content));
     // Mason reports sizes as natural ones (minimum 0), so the viewport must scroll by those.
     // Horizontally it doesn't scroll: a natural width (max-content) wider than the window
     // would be allocated anyway and clipped, instead of the content fitting the window.
@@ -148,9 +164,26 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
         viewport.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
         viewport.set_hscroll_policy(gtk::ScrollablePolicy::Minimum);
     }
+    scrolled
+}
+
+/// A vertical scroller around a Mason element.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
+    mason_gtk_init();
+    let Some(content) = widget(content) else {
+        return std::ptr::null_mut();
+    };
+    let scrolled = new_scroller(&content);
     if let Some(el) = content.downcast_ref::<Element>() {
         crate::scroll::watch_wheel(&scrolled, el);
     }
+    let (weak, page) = (content.downgrade(), Cell::new(0.0));
+    scrolled.vadjustment().connect_changed(move |a| {
+        if let Some(content) = weak.upgrade().filter(|_| page.replace(a.page_size()) != a.page_size()) {
+            content.queue_allocate();
+        }
+    });
     let weak = content.downgrade();
     scrolled.vadjustment().connect_value_changed(move |_| {
         if let Some(content) = weak.upgrade() {
@@ -630,7 +663,7 @@ pub unsafe extern "C" fn mason_gtk_offset_box(el: W, ancestor: W) -> *const c_ch
 pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let Some(el) = element(el) else { return 0.0 };
     el.flush_layout();
-    if crate::scroll::active(&el) {
+    if crate::scroll::active(&el) && crate::scroll::window_of(&el).is_none() {
         let (x, y) = crate::scroll::offset(&el);
         let (cw, ch) = crate::scroll::client_size(&el);
         let (mx, my) = crate::scroll::max_offset(&el);
@@ -650,7 +683,7 @@ pub unsafe extern "C" fn mason_gtk_scroll_metric(el: W, which: i32) -> f64 {
     let (ew, eh) = el.scroll_extent();
     let (bw, bh) = el.layout_size();
     match which {
-        0 => h.map_or(0.0, |a| crate::scroll::web_left(&el, a.value(), false)),
+        0 => crate::scroll::web_left(&el, crate::scroll::range(&el).0 .0, false),
         1 => v.map_or(0.0, |a| a.value()),
         2 => ew as f64,
         3 => eh as f64,
@@ -1479,17 +1512,20 @@ pub unsafe extern "C" fn mason_gtk_css_set_transform_origin(el: W, x: f64, y: f6
     css_changed(&el, true);
 }
 
+#[cfg(not(target_env = "ohos"))]
 #[link(name = "fontconfig")]
 extern "C" {
     fn FcConfigGetCurrent() -> *mut std::ffi::c_void;
     fn FcConfigAppFontAddDir(config: *mut std::ffi::c_void, dir: *const c_char) -> i32;
 }
 
+#[cfg(not(target_env = "ohos"))]
 #[link(name = "pangoft2-1.0")]
 extern "C" {
     fn pango_fc_font_map_config_changed(fontmap: *mut std::ffi::c_void);
 }
 
+#[cfg(not(target_env = "ohos"))]
 #[link(name = "pangocairo-1.0")]
 extern "C" {
     fn pango_cairo_font_map_get_default() -> *mut std::ffi::c_void;
@@ -1497,6 +1533,14 @@ extern "C" {
 
 /// Makes the fonts in `dir` (the app's fonts folder) resolvable by family name.
 #[no_mangle]
+#[cfg(target_env = "ohos")]
+pub unsafe extern "C" fn mason_gtk_register_fonts(dir: *const c_char) -> bool {
+    crate::fonts::add_folder(&string(dir))
+}
+
+/// Makes the fonts in `dir` (the app's fonts folder) resolvable by family name.
+#[no_mangle]
+#[cfg(not(target_env = "ohos"))]
 pub unsafe extern "C" fn mason_gtk_register_fonts(dir: *const c_char) -> bool {
     if dir.is_null() || FcConfigAppFontAddDir(FcConfigGetCurrent(), dir) == 0 {
         return false;

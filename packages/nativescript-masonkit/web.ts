@@ -257,7 +257,7 @@ export class A extends Text {
     this._applyTabIndex();
     this._hasAriaDefaults = true;
     // iOS and Android know a link by its tag.
-    if (__WINDOWS__ || __LINUX__) applyAria(this, 'role');
+    if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) applyAria(this, 'role');
     this._applyCursor();
     // The native side delivers a click only to registered listeners, so this has
     // to hold one of its own. Registering before the native view exists is fine:
@@ -340,7 +340,7 @@ function nativeOf(view: any): any {
  * Where the native view does `<details>` itself (role + open): it hides the closed content, turns
  * the summary's marker, answers accessibility and toggles on a summary tap, reporting "toggle".
  */
-const NATIVE_DETAILS = __WINDOWS__ || __LINUX__ || __APPLE__ || __ANDROID__;
+const NATIVE_DETAILS = __WINDOWS__ || __LINUX__ || __HARMONYOS__ || __APPLE__ || __ANDROID__;
 
 declare const kotlin: any;
 
@@ -350,19 +350,19 @@ const enum DetailsRole {
 }
 
 function setNativeRole(native: any, role: DetailsRole) {
-  if (__WINDOWS__ || __LINUX__) native.Role = role;
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) native.Role = role;
   else if (__APPLE__) native.mason_detailsRole = role;
   else if (__ANDROID__) native.setDetailsRole(role);
 }
 
 function setNativeOpen(native: any, open: boolean) {
-  if (__WINDOWS__ || __LINUX__) native.Open = open;
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) native.Open = open;
   else if (__APPLE__) native.mason_detailsOpen = open;
   else if (__ANDROID__) native.setDetailsOpen(open);
 }
 
 function isNativeOpen(native: any): boolean {
-  if (__WINDOWS__ || __LINUX__) return !!native.Open;
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) return !!native.Open;
   if (__APPLE__) return !!native.mason_detailsOpen;
   if (__ANDROID__) return !!native.getDetailsOpen();
   return false;
@@ -370,7 +370,7 @@ function isNativeOpen(native: any): boolean {
 
 /** Calls `callback` on the native "toggle" event; returns what removes it. */
 function onNativeToggle(native: any, callback: () => void): () => void {
-  if (__WINDOWS__ || __LINUX__) {
+  if (__WINDOWS__ || __LINUX__ || __HARMONYOS__) {
     const listener = masonDelegate('NativeScript.Mason.EventListener', callback);
     const id = masonEngine().AddEventListener(native, 'toggle', listener);
     return () => masonEngine().RemoveEventListener(native, 'toggle', id);

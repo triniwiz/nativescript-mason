@@ -1,5 +1,7 @@
 //! `<input>` / `<textarea>`: a bare GTK control in the content box.
 
+use crate::controls::{self, *};
+pub use crate::controls::{BUTTON, CHECKBOX, HIDDEN_KEY, RADIO, RANGE, RESET, SELECT, SUBMIT};
 use crate::element::{mark_internal, Element};
 use crate::engine::{self, mason};
 use crate::events::{self, EventInit};
@@ -11,22 +13,6 @@ use gtk::prelude::*;
 use mason_core::style::{DisplayMode, StyleKeys};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
-
-pub const TEXT: i32 = 0;
-pub const BUTTON: i32 = 1;
-pub const CHECKBOX: i32 = 2;
-pub const PASSWORD: i32 = 4;
-pub const RADIO: i32 = 6;
-pub const NUMBER: i32 = 7;
-pub const RANGE: i32 = 8;
-pub const COLOR: i32 = 11;
-pub const FILE: i32 = 12;
-pub const SUBMIT: i32 = 13;
-pub const RESET: i32 = 19;
-pub const HIDDEN: i32 = 20;
-pub const SELECT: i32 = 21;
-
-pub(crate) const HIDDEN_KEY: &str = "mason-input-hidden";
 
 pub struct InputState {
     pub kind: Cell<i32>,
@@ -82,44 +68,6 @@ impl Editing {
     fn intent(&self) -> Option<&'static str> {
         let (kind, since) = self.intent.get()?;
         (since.elapsed() < INTENT).then_some(kind)
-    }
-}
-
-/// A line of a `<select>`'s menu.
-#[derive(Clone)]
-struct Choice {
-    label: String,
-    title: bool,
-    grouped: bool,
-    disabled: bool,
-}
-
-/// Lines split by U+001E, each `flags U+001F label`: see `Select._push`.
-fn parse_choices(text: &str) -> Vec<Choice> {
-    text.split('\u{1e}')
-        .filter_map(|line| line.split_once('\u{1f}'))
-        .map(|(flags, label)| Choice {
-            label: label.to_string(),
-            title: flags.contains('g'),
-            grouped: flags.contains('i'),
-            disabled: flags.contains('d'),
-        })
-        .collect()
-}
-
-/// The menu line of option `index`, whose count leaves out group titles.
-fn line_of(choices: &[Choice], index: i32) -> Option<usize> {
-    let index = usize::try_from(index).ok()?;
-    let mut options = choices.iter().enumerate().filter(|(_, c)| !c.title);
-    options.nth(index).map(|(line, _)| line)
-}
-
-fn index_of(choices: &[Choice], line: u32) -> i32 {
-    match choices.get(line as usize) {
-        Some(c) if !c.title => {
-            choices[..line as usize].iter().filter(|c| !c.title).count() as i32
-        }
-        _ => -1,
     }
 }
 
@@ -357,7 +305,7 @@ pub fn init(el: &Element, area: bool) {
         cols: Cell::new(20),
         max_length: Cell::new(-1),
         read_only: Cell::new(false),
-        bounds: Cell::new((0.0, 100.0, 1.0)),
+        bounds: Cell::new(BOUNDS),
         choices: RefCell::new(Vec::new()),
         selected: Cell::new(-1),
         committed: RefCell::new(String::new()),
@@ -900,21 +848,8 @@ fn wire(el: &Element, control: &gtk::Widget, kind: i32, area: bool) {
 
 /// A range value inside the limits and on a step.
 fn snap(el: &Element, value: f64) -> f64 {
-    let (min, max, step) = el
-        .input_state()
-        .as_ref()
-        .map_or((0.0, 100.0, 1.0), |s| s.bounds.get());
-    let max = max.max(min);
-    let value = value.clamp(min, max);
-    if step <= 0.0 {
-        return value;
-    }
-    let mut steps = ((value - min) / step).round();
-    if min + steps * step > max + step * 1e-9 {
-        steps -= 1.0;
-    }
-    // Steps such as 0.1 add up with an error in the last digits.
-    ((min + steps * step) * 1e10).round() / 1e10
+    let bounds = el.input_state().as_ref().map_or(BOUNDS, |s| s.bounds.get());
+    controls::snap(bounds, value)
 }
 
 /// Raises `change` when the text differs from what the last one reported.
@@ -933,13 +868,6 @@ pub fn commit(el: &Element) {
         value
     };
     emit(el, "change", value);
-}
-
-fn is_text(kind: i32) -> bool {
-    !matches!(
-        kind,
-        BUTTON | CHECKBOX | RADIO | RANGE | COLOR | FILE | SUBMIT | RESET | HIDDEN | SELECT
-    )
 }
 
 fn menu_line(choice: &Choice) -> gtk::Label {
@@ -1019,16 +947,8 @@ pub fn set_selected(el: &Element, index: i32) {
 
 /// `min`, `max` and `step` as written; empty or invalid ones take HTML's defaults.
 pub fn set_bounds(el: &Element, min: &str, max: &str, step: &str) {
-    let number = |v: &str| v.trim().parse::<f64>().ok().filter(|v| v.is_finite());
-    let min = number(min).unwrap_or(0.0);
-    let max = number(max).unwrap_or(100.0);
-    let step = match number(step) {
-        Some(step) if step > 0.0 => step,
-        _ if step.trim().eq_ignore_ascii_case("any") => 0.0,
-        _ => 1.0,
-    };
     if let Some(s) = el.input_state().as_ref() {
-        s.bounds.set((min, max, step));
+        s.bounds.set(controls::bounds(min, max, step));
     }
     apply_value(el);
 }
@@ -1164,7 +1084,7 @@ fn apply_value(el: &Element) {
         let (min, max, step) = el
             .input_state()
             .as_ref()
-            .map_or((0.0, 100.0, 1.0), |s| s.bounds.get());
+            .map_or(BOUNDS, |s| s.bounds.get());
         // A value that isn't a number is the midpoint, as on the web.
         let number = value.trim().parse::<f64>().ok().filter(|v| v.is_finite());
         let value = snap(el, number.unwrap_or(min + (max - min) / 2.0));
@@ -1315,15 +1235,21 @@ pub fn allocate(el: &Element, _width: f32, _height: f32) {
         .and_then(|s| s.control.borrow().clone());
     let Some(control) = control else { return };
     let content = el.content_box();
+    let mut fills = el.input_state().as_ref().is_some_and(|s| s.area);
+    if let Some(scale) = control.downcast_ref::<gtk::Scale>() {
+        fills = crate::text::vertical(el).is_some();
+        scale.set_orientation(if fills { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
+        scale.set_direction(gtk::TextDirection::Ltr);
+        scale.set_inverted(resolve_style(el).direction == 2);
+    }
     let (_, nat_h, ..) = control.measure(gtk::Orientation::Vertical, content.width() as i32);
-    let area = el.input_state().as_ref().is_some_and(|s| s.area);
     // single-line controls center in their box
-    let h = if area {
+    let h = if fills {
         content.height()
     } else {
         (nat_h as f32).min(content.height().max(nat_h as f32))
     };
-    let y = if area {
+    let y = if fills {
         content.y()
     } else {
         content.y() + ((content.height() - h) / 2.0).max(0.0)

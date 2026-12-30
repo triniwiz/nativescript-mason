@@ -1,10 +1,8 @@
-// NativeScript.Mason on Linux: the Windows component's API over libmasonkit.so, so the shared
-// Windows paths run unchanged. Elements extend interop.Pointer: core sees the GtkWidget.
+// NativeScript.Mason on Linux and HarmonyOS: the Windows component's API over libmasonkit.so, so the shared
+// Windows paths run unchanged. Elements extend interop.Pointer: core sees the native widget.
 
-import { View as CoreView, Utils } from '@nativescript/core';
-import { viewForWidget } from '@nativescript/core/ui/core/view/gtk-layout';
-import { ensureGtk } from '@nativescript/core/application/window-helper';
-import { isMasonView_ } from './symbols';
+import { Utils } from '@nativescript/core';
+import { bindView, hold, holdView, layOutRoot, layoutView, measureView, prepare, release, unbindView, viewForWidget } from './native-host';
 
 const enum Kind {
   View = 0,
@@ -23,13 +21,13 @@ const PointerBase = interop.Pointer as unknown as new (address: any) => interop.
 const scratch = new Float32Array(interop.bufferFromData(mason_gtk_scratch() as interop.Pointer, 64));
 const STYLE_SIZE = mason_gtk_style_size();
 
-// Each facade owns one GObject reference, dropped when it is collected.
-const released = new FinalizationRegistry<number>((address) => g_object_unref(new interop.Pointer(address) as any));
+// Each facade owns one native reference, dropped when it is collected.
+const released = new FinalizationRegistry<number>((address) => release(new interop.Pointer(address)));
 const elements = new Map<number, WeakRef<Element>>();
 
 function adopt(object: interop.Pointer, owner: object, ref: boolean) {
   const address = object.toNumber();
-  if (ref) g_object_ref(object as any);
+  if (ref) hold(object);
   released.register(owner, address);
   return address;
 }
@@ -61,43 +59,18 @@ const spec = (known: number, available: number) => {
 };
 
 // Plain NativeScript children of Mason elements measure and lay out through core.
-let settlingForeign = false;
-const settle = (work: () => void) => {
-  const nested = settlingForeign;
-  settlingForeign = true;
-  try {
-    work();
-  } finally {
-    settlingForeign = nested;
-  }
-};
-
 const foreignMeasure = (widget: interop.Pointer, kw: number, kh: number, aw: number, ah: number) => {
   const view = viewForWidget(widget) as any;
   if (!view) return false;
-  settle(() => CoreView.measureChild(view.parent, view, spec(kw, aw), spec(kh, ah)));
+  measureView(view, spec(kw, aw), spec(kh, ah));
   scratch[0] = view.getMeasuredWidth();
   scratch[1] = view.getMeasuredHeight();
   return true;
 };
 
-// Mason keeps the size it measured until it's told the view may have another.
-const requestLayout = CoreView.prototype.requestLayout;
-CoreView.prototype.requestLayout = function (this: any) {
-  requestLayout.call(this);
-  const widget = this.nativeViewProtected;
-  if (!settlingForeign && widget && !this[isMasonView_] && this.parent?.[isMasonView_]) mason_gtk_invalidate_foreign(widget);
-};
-
 const foreignLayout = (widget: interop.Pointer, x: number, y: number, w: number, h: number) => {
   const view = viewForWidget(widget) as any;
-  if (!view) return;
-  const width = Math.round(w);
-  const height = Math.round(h);
-  settle(() => {
-    CoreView.measureChild(view.parent, view, Utils.layout.makeMeasureSpec(width, Utils.layout.EXACTLY), Utils.layout.makeMeasureSpec(height, Utils.layout.EXACTLY));
-    view.layout(Math.round(x), Math.round(y), Math.round(x) + width, Math.round(y) + height, false);
-  });
+  if (view) layoutView(view, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 };
 
 // Remote images: the runtime's fetch, bytes back to the texture cache.
@@ -137,14 +110,6 @@ for (let i = 0; i < GRID.length; i++) {
   });
 }
 
-// nativescript-vue mounts the root before Application.run initializes GTK.
-let gtkReady = false;
-function initGtk() {
-  if (gtkReady) return;
-  ensureGtk();
-  gtkReady = true;
-}
-
 export class Element extends PointerBase {
   SetTextShadow(shadows: string, currentColor: number, em: number, rem: number) {
     mason_gtk_text_set_shadow(this, shadows ?? '', currentColor, em, rem);
@@ -154,7 +119,7 @@ export class Element extends PointerBase {
   private _values?: ArrayBuffer;
 
   constructor(kind: number, existing?: interop.Pointer, ref = false) {
-    if (!existing) initGtk();
+    if (!existing) prepare();
     super(existing ?? (mason_gtk_element_new(kind) as interop.Pointer));
     elements.set(adopt(this, this, ref), new WeakRef(this));
   }
@@ -381,7 +346,7 @@ for (const [name, which] of Object.entries(TEXT_FLAGS)) {
 /** A DOM text node's data, drawn by the Text holding it as a run. */
 export class TextNode extends PointerBase {
   constructor() {
-    initGtk();
+    prepare();
     super(mason_gtk_text_node_new() as interop.Pointer);
     adopt(this, this, false);
   }
@@ -691,6 +656,7 @@ export class Mason {
 
   ForeignStyleValues(widget: any): ArrayBuffer | null {
     if (!widget) return null;
+    holdView(widget);
     return interop.bufferFromData(mason_gtk_foreign_style_values(widget) as interop.Pointer, STYLE_SIZE);
   }
 
@@ -703,8 +669,24 @@ export class Mason {
     return { Style: { Values: interop.bufferFromData(mason_gtk_default_style() as interop.Pointer, STYLE_SIZE) } };
   }
 
+  /** HarmonyOS: core's view of a node that Mason lays out. */
+  BindView(view: any) {
+    bindView(view);
+  }
+
+  UnbindView(view: any) {
+    unbindView(view);
+  }
+
+  /** HarmonyOS: gives a root the size core laid it out at, in device pixels. */
+  LayOut(view: any, width: number, height: number) {
+    layOutRoot(view, width, height);
+  }
+
   ReparentChild(parent: Element, child: any, index: number) {
-    if (isElement(parent) && child) mason_gtk_reparent_child(parent, child, index);
+    if (!isElement(parent) || !child) return;
+    if (!isElement(child)) holdView(child);
+    mason_gtk_reparent_child(parent, child, index);
   }
 
   RemoveChild(parent: Element, child: any) {
@@ -712,7 +694,9 @@ export class Mason {
   }
 
   InsertContent(parent: Element, item: any, index: number) {
-    if (isElement(parent) && item) mason_gtk_insert_content(parent, item, index);
+    if (!isElement(parent) || !item) return;
+    if (!isElement(item) && !(item instanceof TextNode)) holdView(item);
+    mason_gtk_insert_content(parent, item, index);
   }
 
   RemoveContent(parent: Element, item: any) {
@@ -960,7 +944,7 @@ export class Css {
   }
 }
 
-/** A vertical GtkScrolledWindow around `content` (`<scroll>`). */
+/** A vertical native scroller around `content` (`<scroll>`). */
 export function createScroller(content: Element): interop.Pointer {
   const scroller = mason_gtk_scroll_new(content) as interop.Pointer;
   adopt(scroller, scroller, false);

@@ -4,3 +4,4 @@
 /// <reference path="./typings/objc!ObjectiveC.d.ts" />
 /// <reference path="./typings/windows.d.ts" />
 /// <reference path="./typings/linux.d.ts" />
+/// <reference path="./typings/harmonyos.d.ts" />

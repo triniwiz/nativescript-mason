@@ -131,3 +131,59 @@ fn a_scrolled_window_rests_on_its_contents_snap_positions() {
         window.destroy();
     });
 }
+
+#[test]
+fn a_scrolled_windows_content_scrolls_sideways_itself() {
+    on_gtk(|| {
+        let content = Element::new(Kind::View);
+        crate::engine::style_mut(&content.node())[StyleKeys::OVERFLOW_X as usize] = 2;
+        let wide = child(Kind::View, &content);
+        css(&wide, property::WIDTH, "750px");
+        css(&wide, property::HEIGHT, "600px");
+        let last = child(Kind::View, &wide);
+        css(&last, property::MARGIN, "0 0 0 600px");
+        css(&last, property::HEIGHT, "50px");
+        let widget: *mut gtk::ffi::GtkWidget = content.upcast_ref::<gtk::Widget>().to_glib_none().0;
+        let scroller: gtk::ScrolledWindow = unsafe {
+            from_glib_none(mason_gtk_scroll_new(widget) as *mut gtk::ffi::GtkScrolledWindow)
+        };
+        scroller.set_halign(gtk::Align::Start);
+        scroller.set_valign(gtk::Align::Start);
+        scroller.set_size_request(300, 200);
+        let window = gtk::Window::new();
+        window.set_child(Some(&scroller));
+        window.present();
+        spin(100);
+        let metric = |which| unsafe { crate::ffi::mason_gtk_scroll_metric(widget, which) };
+        assert_eq!([metric(2), metric(3), metric(4), metric(5)], [750.0, 600.0, 300.0, 200.0]);
+        unsafe { mason_gtk_scroll_to(widget, 120.0, 80.0, false) };
+        assert_eq!([metric(0), metric(1)], [120.0, 80.0]);
+        scroll::into_view(&last, 0, 0, false);
+        assert_eq!([metric(0), metric(1)], [450.0, 0.0]);
+        window.destroy();
+    });
+}
+
+#[test]
+fn touch_action_of_what_is_touched_decides_the_axes() {
+    on_gtk(|| {
+        let root = Element::new(Kind::View);
+        css(&root, property::HEIGHT, "300px");
+        let outer = child(Kind::View, &root);
+        css(&outer, property::HEIGHT, "100px");
+        let slider = child(Kind::View, &outer);
+        css(&slider, property::HEIGHT, "50px");
+        let knob = child(Kind::View, &slider);
+        css(&knob, property::HEIGHT, "20px");
+        let window = show(&root);
+        let axes = |y: f64| scroll::touch_axes(outer.upcast_ref(), &outer, 10.0, y);
+        assert_eq!([axes(10.0), axes(80.0)], [(true, true); 2]);
+        slider.set_touch_action(2);
+        assert_eq!([axes(10.0), axes(40.0), axes(80.0)], [(false, true), (false, true), (true, true)]);
+        knob.set_touch_action(1);
+        assert_eq!(axes(10.0), (false, false));
+        root.set_touch_action(0);
+        assert_eq!(axes(80.0), (true, true));
+        window.destroy();
+    });
+}
