@@ -13,7 +13,7 @@ ns run harmonyos
 
 The plugin declares `harmonyos: 0.1.0-alpha.0` as its minimum runtime. Apps run on HarmonyOS 5.0.0 (API 12) and later.
 
-The package ships `libmasonkit.so` for arm64 (`platforms/harmonyos/lib/arm64`) and its C headers in `platforms/harmonyos/include`. The CLI adds the library to the app and runs the metadata generator over the headers, so the library's functions are callable from JavaScript.
+The package ships `libmasonkit.so` for arm64 and x86_64 (`platforms/harmonyos/lib/<arch>`) and its C headers in `platforms/harmonyos/include`. The CLI adds the library to the app and runs the metadata generator over the headers, so the library's functions are callable from JavaScript.
 
 Fonts in your app's `fonts` folder resolve by file name and by family name. Fonts loaded at run time (`@font-face`, `FontFace`) go through `@nativescript/font-manager`, and text is laid out again when a face loads.
 
@@ -54,4 +54,4 @@ npm run build:harmonyos     # from packages/nativescript-masonkit
 tools/scripts/masonkit-build-harmonyos.sh [--debug]
 ```
 
-Set `OHOS_SDK_NATIVE` when the SDK isn't DevEco Studio's default one. The script builds `crates/mason-linux` for `aarch64-unknown-linux-ohos` and copies `libmasonkit.so` and the headers into `packages/nativescript-masonkit/platforms/harmonyos`.
+Set `OHOS_SDK_NATIVE` when the SDK isn't DevEco Studio's default one. The script builds `crates/mason-linux` for `aarch64-unknown-linux-ohos` and `x86_64-unknown-linux-ohos` (`ARCHES=arm64` or `ARCHES=x64` builds one) and copies `libmasonkit.so` and the headers into `packages/nativescript-masonkit/platforms/harmonyos`.
