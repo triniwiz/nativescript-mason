@@ -806,6 +806,7 @@ public class MasonInput: MasonViewBase,MasonEventTarget, MasonElement, StyleChan
     node = doc.createNode()
     mason = doc
     super.init(frame: .zero)
+    contentMode = .redraw
     setup(mason, type)
     node.view = self
     node.measureFunc = { [weak self] known, available in
