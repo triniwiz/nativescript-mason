@@ -100,6 +100,9 @@ describe('@triniwiz/mason-core zero-legacy-core boundary', () => {
     vm.runInNewContext(code, sandbox, { filename: 'mason-core-bare-bundle.cjs' });
 
     expect(typeof mod.exports.Style).toBe('function');
+    expect(typeof mod.exports.MasonBatchEncoder).toBe('function');
+    expect(mod.exports.MasonBatchOpcode.OP_SET_ARIA).toBe(0x0f);
+    expect(mod.exports.MasonBatchAriaProp.ValueText).toBe(12);
     expect(mod.exports.pureParseColor('#FF000080')?.hex).toBe('#FF000080');
     expect(mod.exports.parseLength('10dppx')).toEqual({ unit: 'dppx', value: 10 });
   });

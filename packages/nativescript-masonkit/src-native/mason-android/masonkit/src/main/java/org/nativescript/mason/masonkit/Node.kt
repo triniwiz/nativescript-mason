@@ -1140,13 +1140,22 @@ open class Node internal constructor(
   internal fun setPseudo(state: PseudoState, enabled: Boolean, autoDirty: Boolean) {
     if (nativePtr == 0L) return
     val buf = stateValue
+    if (buf.capacity() < NodeStateKeys.NODE_STATE_BUFFER_SIZE) return
+    val orig = buf.getShort(NodeStateKeys.PSEUDO_FLAGS_INDEX).toInt() and 0xFFFF
+    val updated = if (enabled) orig or state.mask else orig and state.mask.inv()
+    setPseudoMask(updated, autoDirty)
+  }
+
+  internal fun setPseudoMask(mask: Int, autoDirty: Boolean = true) {
+    if (nativePtr == 0L) return
+    val buf = stateValue
     if (buf.capacity() >= NodeStateKeys.NODE_STATE_BUFFER_SIZE) {
       val orig = buf.getShort(NodeStateKeys.PSEUDO_FLAGS_INDEX).toInt() and 0xFFFF
-      val updated = if (enabled) orig or state.mask else orig and state.mask.inv()
+      val updated = mask and 0xFFFF
       buf.putShort(NodeStateKeys.PSEUDO_FLAGS_INDEX, updated.toShort())
       // Keep a JVM-side cached copy of the pseudo-mask to avoid unsafe
       // direct-buffer reads on hot paths (see pseudoMask getter).
-      pseudoMaskCache = updated and 0xFFFF
+      pseudoMaskCache = updated
       if (orig != updated) {
         style.styleVersion++
         if (style.usesOutline) style.outlineChanged()

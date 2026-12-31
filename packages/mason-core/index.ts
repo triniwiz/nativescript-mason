@@ -1,4 +1,5 @@
 export * from './host';
+export * from './batch-encoder';
 export * from './enums';
 export * from './symbols';
 export * from './units';

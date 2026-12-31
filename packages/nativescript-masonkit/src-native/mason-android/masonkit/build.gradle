@@ -53,9 +53,13 @@ android {
     unitTests.returnDefaultValues = true
   }
 
-  // The weight-per-file test fonts serve both the JVM and the instrumented tests.
+  // Shared test helpers and weight-per-file test fonts serve both JVM and instrumented tests.
   sourceSets {
+    test {
+      java.srcDirs += ['src/sharedTest/java']
+    }
     androidTest {
+      java.srcDirs += ['src/sharedTest/java']
       assets.srcDirs += ['src/test/resources']
     }
   }

@@ -3,6 +3,10 @@ name = "mason-core"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["svg"]
+svg = []
+
 [dependencies]
 taffy = { workspace = true }
 bitflags = "2.9.0"
