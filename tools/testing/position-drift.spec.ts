@@ -92,7 +92,7 @@ describe('the Position enum', () => {
   });
 
   it("maps every value in style.ts's getter and setter", () => {
-    const source = read(`${pkg}/style.ts`);
+    const source = read('packages/mason-core/style.ts');
 
     const getter = /get position\(\) \{([\s\S]*?)\n  \}/.exec(source);
     if (!getter) throw new Error('no position getter in style.ts');

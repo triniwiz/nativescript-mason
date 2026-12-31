@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": ".",
+    "module": "CommonJS",
+    "noEmitHelpers": false,
+    "importHelpers": false,
+    "allowJs": true,
+    "declaration": true,
+    "isolatedModules": true
+  },
+  "exclude": ["dist", "**/*.spec.ts", "**/*.test.ts"],
+  "include": ["**/*.ts", "container-rules.js", "ambient.d.ts"]
+}

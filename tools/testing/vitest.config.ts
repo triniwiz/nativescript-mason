@@ -30,6 +30,14 @@ const masonkitInternalResolver = () => ({
     if (source === '@triniwiz/nativescript-masonkit') {
       return resolve(root, 'packages/nativescript-masonkit/index.android.ts');
     }
+    if (source === '@triniwiz/mason-core') {
+      return resolve(root, 'packages/mason-core/index.ts');
+    }
+    if (source.startsWith('@triniwiz/mason-core/')) {
+      const sub = source.slice('@triniwiz/mason-core/'.length);
+      const base = resolve(root, 'packages/mason-core', sub);
+      return [`${base}.ts`, `${base}.js`, `${base}/index.ts`, base].find(existsSync) ?? null;
+    }
     return null;
   },
 });

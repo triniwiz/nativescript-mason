@@ -1,3 +1,4 @@
+import './core-host';
 import './native.linux';
 export { View } from './view';
 export { Img } from './img';
@@ -25,6 +26,7 @@ export { frameworkRegistry, readChildNodes, readLinkedList, type MasonFrameworkA
 export { hasTextRun } from './text-runs';
 import { registerAppFontsDirectory } from './fonts';
 export { registerAppFontsDirectory };
+export * from './core-exports';
 
 registerAppFontsDirectory();
 
