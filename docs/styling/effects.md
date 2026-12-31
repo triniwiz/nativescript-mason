@@ -139,11 +139,11 @@ It takes the same functions as `filter`, except that `drop-shadow()` has no effe
 
 | Platform | Notes |
 | --- | --- |
-| iOS | Draws a snapshot of the content behind the element through Core Image, again each time that content changes. The snapshot also picks up content painted above the element and misses Metal-backed layers, such as video. `-mason-backdrop` can leave the blur to the system instead. |
+| iOS | Draws a snapshot of the content behind the element through Core Image, again each time that content changes. A blur of more than 5px is drawn from a smaller snapshot. The snapshot also picks up content painted above the element and misses Metal-backed layers, such as video. `-mason-backdrop` can leave the blur to the system instead. |
 | Android | `RenderEffect` on Android 12 (API 31) and later; a downscaled software snapshot on older versions, with the same functions. |
 | Windows | Supported. |
 
-### System blur on iOS
+### System blur on iOS and macOS
 
 A large blur over content that keeps changing, or over a video, is better drawn by the system. `-mason-backdrop` chooses who draws it:
 
@@ -160,7 +160,7 @@ A large blur over content that keeps changing, or over a video, is better drawn 
 | `system` | The system's blur, light or dark with the app. |
 | `system-light`, `system-dark` | The same, always light or always dark. |
 
-The system's blur costs little and blurs video and other Metal-backed layers too. It has no radius: `blur()` picks one of its four thicknesses, each with its own tint, and the other filter functions are ignored. Without a `blur()` the value has no effect. Other platforms ignore the property.
+The system's blur costs little and blurs video and other Metal-backed layers too. It has no radius: on iOS `blur()` picks one of its four thicknesses, each with its own tint, and macOS has a single one. The other filter functions are ignored. Without a `blur()` the value has no effect. Other platforms ignore the property.
 
 ::: tip
 Give the element a translucent `background-color`, as above. Without one, a light blur can be hard to see.

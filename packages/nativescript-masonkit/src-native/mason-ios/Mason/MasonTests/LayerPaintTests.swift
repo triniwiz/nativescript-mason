@@ -485,9 +485,7 @@ final class LayerPaintTests: XCTestCase {
     XCTAssertEqual(color(b, 50 + 25, 50), "blue")
   }
 
-  // MARK: - filter: blur()
 
-  /// A red box over blue in a window, with `configure` applied before the first draw.
   private func blurredBox(_ configure: (MasonStyle) -> Void = { _ in }) -> (window: UIWindow, box: MasonUIView) {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
     window.backgroundColor = .blue
@@ -579,8 +577,125 @@ final class LayerPaintTests: XCTestCase {
     assertSeen("removed") { gradient.removeFromSuperlayer() }
   }
 
+  func testWideBackdropBlurCapturesFewerPixels() throws {
+    XCTAssertEqual(CSSFilters.backdropCaptureScale(blur: 0), CGFloat(NSCMason.scale))
+    XCTAssertEqual(CSSFilters.backdropCaptureScale(blur: 4), 1)
+    XCTAssertEqual(CSSFilters.backdropCaptureScale(blur: 10), 0.5)
+    XCTAssertEqual(CSSFilters.backdropCaptureScale(blur: 100), 0.25)
+
+    let (host, v) = backdropBox()
+    v.frame = CGRect(x: 0, y: 0, width: 101, height: 99)
+    host.backgroundColor = .red
+    v.style.backdropFilter = "blur(20px)"
+    let layer = try XCTUnwrap(v.layer.sublayers?.first { $0.name == CSSFilters.backdropLayerName })
+    let contents = try XCTUnwrap(layer.contents)
+    let image = contents as! CGImage
+    XCTAssertEqual(image.width, 26)
+    XCTAssertEqual(image.height, 25)
+    let pixels = try bitmap(CGSize(width: 101, height: 99)) { ctx in layer.render(in: ctx) }
+    let corner = pixels.rgba(pixels.width - 1, pixels.height / 2)
+    XCTAssertEqual(corner.a, 255, accuracy: 2, "the last column is whole")
+    XCTAssertEqual(corner.r, 255, accuracy: 2)
+  }
+
+  func testBackdropCaptureShowsSmallCopiesOfLargeImagesOnlyWhileDrawing() throws {
+    let (host, v) = backdropBox()
+    let large = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600)).image { ctx in
+      UIColor.green.setFill()
+      ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 600))
+      UIColor.blue.setFill()
+      ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 300))
+    }.cgImage)
+    let picture = CALayer(), cropped = CALayer(), stretched = CALayer()
+    let layers = [picture, cropped, stretched]
+    for layer in layers {
+      layer.frame = host.bounds
+      layer.contents = large
+      host.layer.insertSublayer(layer, below: v.layer)
+    }
+    cropped.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 0.5)
+    stretched.contentsCenter = CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2)
+    func colours(_ layer: CALayer) throws -> [Int] {
+      let size = CGSize(width: 120, height: 120)
+      let b = try bitmap(size) { ctx in layer.render(in: ctx) }
+      return [10, 40, 110].flatMap { y -> [Int] in let p = b.rgba(120, y * 2); return [p.r, p.g, p.b, p.a] }
+    }
+    let before = try layers.map(colours)
+    let restore = CSSFilters.substituteImages(in: host.layer, rect: host.bounds, scale: 0.25)
+    XCTAssertEqual(restore.count, 3)
+    for (layer, expected) in zip(layers, before) {
+      XCTAssertEqual((layer.contents as! CGImage).width, 30)
+      for (now, was) in zip(try colours(layer), expected) { XCTAssertEqual(now, was, accuracy: 4) }
+    }
+    restore.forEach { $0() }
+
+    v.style.backdropFilter = "blur(20px)"
+    for layer in layers { XCTAssertTrue(layer.contents as! CGImage === large) }
+    XCTAssertEqual(cropped.contentsRect.height, 0.5)
+    XCTAssertEqual(stretched.contentsCenter.width, 0.2)
+  }
+
+  private final class DrawnView: UIView {
+    var colour = UIColor.red { didSet { setNeedsDisplay() } }
+    override func draw(_ rect: CGRect) {
+      colour.setFill()
+      UIRectFill(bounds)
+    }
+  }
+
+  func testBackdropCaptureOfDrawnLayers() throws {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let drawn = DrawnView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+    let away = DrawnView(frame: CGRect(x: 0, y: 300, width: 200, height: 100))
+    for v in [drawn, away] {
+      v.layer.contentsScale = 3
+      host.addSubview(v)
+      v.layer.displayIfNeeded()
+    }
+    LayerRedraws.start()
+    func middle() throws -> (r: Int, g: Int, b: Int, a: Int) {
+      let b = try bitmap(CGSize(width: 200, height: 100)) { ctx in drawn.layer.render(in: ctx) }
+      return b.rgba(200, 100)
+    }
+    let contents = try XCTUnwrap(drawn.layer.contents) as AnyObject
+    let restore = CSSFilters.substituteImages(in: host.layer, rect: host.bounds, scale: 0.25)
+    XCTAssertTrue(away.layer.isHidden)
+    XCTAssertFalse(drawn.layer.contents as AnyObject === contents)
+    let small = try middle()
+    XCTAssertEqual(small.r, 255, accuracy: 4)
+    XCTAssertEqual(small.a, 255, accuracy: 4)
+    XCTAssertEqual(small.b, 0, accuracy: 4)
+    restore.forEach { $0() }
+    XCTAssertFalse(away.layer.isHidden)
+    XCTAssertTrue(drawn.layer.contents as AnyObject === contents)
+
+    drawn.colour = .blue
+    drawn.layer.displayIfNeeded()
+    let again = CSSFilters.substituteImages(in: host.layer, rect: host.bounds, scale: 0.25)
+    XCTAssertGreaterThan(try middle().b, 250, "the copy follows a redraw")
+    again.forEach { $0() }
+    XCTAssertGreaterThan(try middle().b, 250)
+  }
+
+  func testBackdropFollowsPseudoStates() {
+    let (_, v) = backdropBox()
+    func filters() -> Int { v.style.mBackdropFilter.filters.count }
+    v.node.setPseudoString(PseudoState.hover.rawValue, "backdrop-filter", "blur(20px)")
+    XCTAssertEqual(filters(), 0)
+    v.node.setPseudo(.hover, true, autoDirty: false)
+    XCTAssertEqual(filters(), 1)
+    v.node.setPseudo(.hover, false, autoDirty: false)
+    XCTAssertEqual(filters(), 0)
+    XCTAssertNil(CSSFilters.BackdropPaint.layer(of: v.layer))
+
+    v.style.backdropFilter = "blur(8px)"
+    v.node.setPseudoString(PseudoState.hover.rawValue, "backdrop-filter", "none")
+    XCTAssertEqual(filters(), 1)
+    v.node.setPseudo(.hover, true, autoDirty: false)
+    XCTAssertEqual(filters(), 0)
+  }
+
   #if canImport(UIKit)
-  // MARK: - -mason-backdrop
 
   func testSystemBackdropStaysBehindAndLeavesTouchesAlone() throws {
     let (host, v) = backdropBox()
@@ -598,6 +713,20 @@ final class LayerPaintTests: XCTestCase {
     v.insertSubview(UIView(), at: 0)
     v.style.updateBackdropFrames(for: v.bounds)
     XCTAssertTrue(v.subviews.first === backdrop)
+  }
+
+  func testSystemBackdropFollowsPseudoStates() {
+    let (_, v) = backdropBox { $0.backdropFilter = "blur(20px)" }
+    func system() -> UIView? { v.subviews.first { $0 is SystemBackdropView } }
+    v.node.setPseudoString(PseudoState.hover.rawValue, "-mason-backdrop", "system")
+    XCTAssertNil(system())
+    v.node.setPseudo(.hover, true, autoDirty: false)
+    let first = system()
+    XCTAssertNotNil(first)
+    v.node.setPseudo(.active, true, autoDirty: false)
+    XCTAssertTrue(system() === first, "a state that doesn't change it leaves it alone")
+    v.node.setPseudo(.hover, false, autoDirty: false)
+    XCTAssertNil(system())
   }
 
   func testBackdropSwitchesBetweenSystemAndCss() {

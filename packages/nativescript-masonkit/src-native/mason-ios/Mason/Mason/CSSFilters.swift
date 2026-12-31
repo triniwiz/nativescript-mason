@@ -200,10 +200,7 @@ public class CSSFilters {
     override func action(forKey event: String) -> CAAction? { NSNull() }
   }
 
-  /// Hides an element that its filter output stands in for. It has nothing in it, so nothing shows,
-  /// and unlike `isHidden` and `opacity` it leaves touches alone.
   final class ReplacedElementMask: CALayer {
-    /// The mask the element had, back in place while the element is captured.
     var original: CALayer?
   }
 
@@ -223,9 +220,7 @@ public class CSSFilters {
     // MARK: - backdrop-filter live-render state
     private weak var backdropView: UIView?
     private var backdropRenderLayer: CALayer?
-    #if canImport(UIKit)
     private var systemBackdrop: SystemBackdropView?
-    #endif
     private var backdropClipPathProvider: (() -> UIBezierPath?)?
     private var backdropPaintObservations: [NSKeyValueObservation] = []
 
@@ -233,7 +228,6 @@ public class CSSFilters {
     /// The painted area in the view's local points, relative to its bounds origin.
     private var outputRegion: CGRect = .zero
     private var placement: OutputPlacement = .over
-    /// The output is shown instead of the element, and follows what changes inside it.
     private var replacesElement = false
     private var snapshot: LayerSnapshot?
     private var appliedAlpha: CGFloat?
@@ -269,10 +263,8 @@ public class CSSFilters {
       backdropPaintObservations.removeAll()
       backdropRenderLayer?.removeFromSuperlayer()
       backdropRenderLayer = nil
-      #if canImport(UIKit)
       systemBackdrop?.removeFromSuperview()
       systemBackdrop = nil
-      #endif
       backdropClipPathProvider = nil
       snapshot = nil
       if let view = backdropView { BackdropPaint.sync(view.backingLayer) }
@@ -345,7 +337,6 @@ public class CSSFilters {
     /// Keeps the output layer over (or under) the view, matching its box, transform and visibility.
     func syncOutputGeometry() {
       guard let view = view else { return }
-      // Layout sets and clears the mask for `overflow`.
       if replacesElement, layer.superlayer != nil, !(view.backingLayer.mask is MasonMaskLayer) { hideElement() }
       guard let host = layer.superlayer, host === outputHost(for: view) else {
         // Detached with the view, or the view moved: put the last output back next to it.
@@ -436,7 +427,7 @@ public class CSSFilters {
         if sublayer === self.layer { continue }
 
         let observation = sublayer.observe(\.contents, options: [.new]) { [weak self] _, _ in
-          guard let self = self, !self.isApplying else { return }
+          guard let self = self, !self.isApplying, !CSSFilters.capturing else { return }
           self.invalidate()
         }
         sublayerContentObservations.append(observation)
@@ -471,11 +462,11 @@ public class CSSFilters {
       }
       if(self.view != view){
         boundsObservation = view.observe(\.bounds) { [weak self] _, _ in
-          guard let self = self, !self.isApplying else { return }
+          guard let self = self, !self.isApplying, !CSSFilters.capturing else { return }
           self.invalidate()
         }
         contentsObservation = view.backingLayer.observe(\.contents) { [weak self] _, _ in
-          guard let self = self, !self.isApplying else { return }
+          guard let self = self, !self.isApplying, !CSSFilters.capturing else { return }
           self.invalidate()
         }
         setupSublayerObservation(for: view)
@@ -513,7 +504,6 @@ public class CSSFilters {
         : CSSFilters.applyElementChain(filters, to: content, scale: scale)
 
       let seeThrough = placement == .over && CSSFilters.needsBackdropCover(filters)
-      // Inside a CSS mask the output is part of the element, so it can only paint over it.
       if seeThrough, masked, let behind = CSSFilters.captureBackdropToCIImage(view: view, scale: scale, alsoHiding: layer) {
         output = output.composited(over: behind.cropped(to: CGRect(x: 0, y: 0, width: box.width * scale, height: box.height * scale)))
       }
@@ -533,7 +523,6 @@ public class CSSFilters {
     }
 
     /// CSS backdrop-filter: a filtered snapshot of what is behind the view, under its content.
-    /// `system` is the system's own blur, for a filter that has one.
     public func applyAsBackdrop(to view: UIView, system: String = "", clipPathProvider: (() -> UIBezierPath?)? = nil) {
       isApplying = true
       defer { isApplying = false }
@@ -546,7 +535,6 @@ public class CSSFilters {
       let active = filters.contains { if case .dropShadow = $0 { return false } else { return true } }
       guard active else { return }
 
-      #if canImport(UIKit)
       let blur = CSSFilters.blurRadius(filters)
       if blur > 0, let appearance = CSSFilters.systemAppearance(system) {
         let backdrop = SystemBackdropView(radius: blur, appearance: appearance)
@@ -558,7 +546,6 @@ public class CSSFilters {
         backdropPaintObservations = BackdropPaint.observe(view.backingLayer)
         return
       }
-      #endif
 
       if device == nil {
         device = MTLCreateSystemDefaultDevice()
@@ -598,19 +585,15 @@ public class CSSFilters {
       }
     }
 
-    /// A blur of 2pt or more hides the detail a 1x snapshot loses.
     private var backdropCaptureScale: CGFloat {
-      let blur = CSSFilters.blurRadius(filters)
-      return blur >= 2 ? 1 : CGFloat(NSCMason.scale)
+      CSSFilters.backdropCaptureScale(blur: CSSFilters.blurRadius(filters))
     }
 
-    /// Whether what this filter draws from may look different than when it last drew.
     var needsRefresh: Bool {
       guard let source = refreshSource else { return false }
       return snapshot == nil || LayerRedraws.contains(in: source) || LayerSnapshot(source) != snapshot
     }
 
-    /// The element for its own filter, and everything in its window for what is behind it.
     private var refreshSource: CALayer? {
       if let view = backdropView {
         return backdropRenderLayer == nil || view.window == nil ? nil : CSSFilters.root(of: view).backingLayer
@@ -627,21 +610,16 @@ public class CSSFilters {
       }
     }
 
-    /// Call once everything has drawn, as one output can be behind another.
     func remember() {
       snapshot = refreshSource.map { LayerSnapshot($0) }
     }
 
-    /// Keeps the system's blur under everything else in the view.
     func keepBackdropBehind() {
-      #if canImport(UIKit)
       guard let backdrop = systemBackdrop, let view = backdropView else { return }
-      if view.subviews.first !== backdrop {
-        view.sendSubviewToBack(backdrop)
-        BackdropPaint.sync(view.backingLayer)
-      }
+      if view.subviews.first !== backdrop { view.sendSubviewToBack(backdrop) }
+      if backdrop.frame != view.bounds { backdrop.frame = view.bounds }
+      BackdropPaint.sync(view.backingLayer)
       backdrop.setNeedsLayout()
-      #endif
     }
 
     private func renderBackdropFrame() {
@@ -745,7 +723,7 @@ public class CSSFilters {
     }
 
     private static func move(_ host: CALayer, _ body: (CALayer) -> Void) {
-      guard !moving, let paint = layer(of: host) else { return }
+      guard !moving, !CSSFilters.capturing, let paint = layer(of: host) else { return }
       CATransaction.begin()
       CATransaction.setDisableActions(true)
       moving = true
@@ -767,8 +745,7 @@ public class CSSFilters {
     }
   }
 
-  /// Re-renders backdrops when what they show changed. Looks after the main run loop did any work, from
-  /// one shared display link (up to 30 fps).
+  /// Re-renders backdrops after the main run loop did any work, from one shared display link (up to 30 fps).
   final class BackdropScheduler: NSObject {
     static let shared = BackdropScheduler()
     private let filters = NSHashTable<CSSFilter>.weakObjects()
@@ -809,6 +786,7 @@ public class CSSFilters {
         observer = nil
       }
       dirty = false
+      CSSFilters.forgetSmallCopies()
     }
 
     private func runLoopDidWork() {
@@ -976,6 +954,10 @@ public class CSSFilters {
     return CGRect(x: r.minX * scale, y: (box.height - r.maxY) * scale, width: r.width * scale, height: r.height * scale).integral
   }
 
+  static func backdropCaptureScale(blur: CGFloat) -> CGFloat {
+    blur >= 2 ? min(1, max(0.25, 5 / blur)) : CGFloat(NSCMason.scale)
+  }
+
   static func blurRadius(_ filters: [Filter]) -> CGFloat {
     filters.reduce(CGFloat(0)) { widest, filter in
       if case .blur(let radius) = filter { return max(widest, radius) }
@@ -983,17 +965,18 @@ public class CSSFilters {
     }
   }
 
-  #if canImport(UIKit)
-  /// The appearance `-mason-backdrop` asks for, or nil for the CSS filter.
-  static func systemAppearance(_ value: String) -> UIUserInterfaceStyle? {
+  enum SystemAppearance {
+    case automatic, light, dark
+  }
+
+  static func systemAppearance(_ value: String) -> SystemAppearance? {
     switch value.trimmingCharacters(in: .whitespaces).lowercased() {
-    case "system": return .unspecified
+    case "system": return .automatic
     case "system-light": return .light
     case "system-dark": return .dark
     default: return nil
     }
   }
-  #endif
 
   /// Whether the chain is only drop shadows, which can be painted under the live element.
   static func isShadowOnly(_ filters: [Filter]) -> Bool {
@@ -1098,6 +1081,112 @@ public class CSSFilters {
     return image
   }
 
+  private struct Contents: Equatable {
+    static let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+    let image: AnyObject
+    let pixels: CGSize
+    var rect = unit
+    var center = unit
+    var gravity = CALayerContentsGravity.resize
+    var scale: CGFloat = 1
+
+    init(image: CGImage) {
+      self.image = image
+      pixels = CGSize(width: image.width, height: image.height)
+    }
+
+    init?(_ layer: CALayer) {
+      guard let contents = layer.contents else { return nil }
+      if CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
+        let image = contents as! CGImage
+        guard !image.isMask else { return nil }
+        pixels = CGSize(width: image.width, height: image.height)
+      } else {
+        pixels = CGSize(width: layer.bounds.width * layer.contentsScale, height: layer.bounds.height * layer.contentsScale)
+      }
+      image = contents as AnyObject
+      rect = layer.contentsRect
+      center = layer.contentsCenter
+      gravity = layer.contentsGravity
+      scale = layer.contentsScale
+    }
+
+    func apply(to layer: CALayer) {
+      layer.contents = image
+      layer.contentsRect = rect
+      layer.contentsCenter = center
+      layer.contentsGravity = gravity
+      layer.contentsScale = scale
+    }
+
+    static func == (a: Contents, b: Contents) -> Bool {
+      a.image === b.image && a.rect == b.rect && a.center == b.center && a.gravity == b.gravity && a.scale == b.scale
+    }
+  }
+
+  private final class SmallCopy {
+    let source: Contents
+    let size: CGSize
+    let copy: Contents
+    init(source: Contents, size: CGSize, copy: Contents) { self.source = source; self.size = size; self.copy = copy }
+  }
+  private static let smallCopies = NSMapTable<CALayer, SmallCopy>.weakToStrongObjects()
+  private static var capturing = false
+
+  static func substituteImages(in root: CALayer, rect: CGRect, scale: CGFloat) -> [() -> Void] {
+    var restore: [() -> Void] = []
+    func visit(_ layer: CALayer) {
+      if layer.isHidden || layer.opacity == 0 { return }
+      let frame = layer.convert(layer.bounds, to: root)
+      if !frame.intersects(rect) {
+        if let old = smallCopies.object(forKey: layer), old.source.image !== layer.contents as AnyObject? {
+          smallCopies.removeObject(forKey: layer)
+        }
+        if layer.sublayers?.isEmpty ?? true, layer.shadowOpacity == 0 {
+          layer.isHidden = true
+          restore.append { layer.isHidden = false }
+          return
+        }
+      } else if let source = Contents(layer), !layer.needsDisplay() {
+        if let copy = smallCopy(source, of: layer, size: frame.size, scale: scale) {
+          copy.apply(to: layer)
+          restore.append { source.apply(to: layer) }
+        }
+      }
+      layer.sublayers?.forEach(visit)
+    }
+    visit(root)
+    return restore
+  }
+
+  private static func smallCopy(_ source: Contents, of layer: CALayer, size: CGSize, scale: CGFloat) -> Contents? {
+    let bounds = layer.bounds
+    let w = Int(ceil(size.width * scale)), h = Int(ceil(size.height * scale))
+    guard w > 0, h > 0, bounds.width > 0, bounds.height > 0,
+          source.gravity == .resize || source.gravity == .resizeAspect || (source.gravity == .resizeAspectFill && layer.masksToBounds),
+          source.pixels.width * source.rect.width >= CGFloat(2 * w),
+          source.pixels.height * source.rect.height >= CGFloat(2 * h) else { return nil }
+    let pixels = CGSize(width: w, height: h)
+    if let cached = smallCopies.object(forKey: layer), cached.source == source, cached.size == pixels { return cached.copy }
+    guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    let stand = CALayer()
+    stand.frame = CGRect(origin: .zero, size: bounds.size)
+    stand.masksToBounds = true
+    source.apply(to: stand)
+    ctx.translateBy(x: 0, y: CGFloat(h))
+    ctx.scaleBy(x: CGFloat(w) / bounds.width, y: -CGFloat(h) / bounds.height)
+    stand.render(in: ctx)
+    guard let image = ctx.makeImage() else { return nil }
+    let copy = Contents(image: image)
+    smallCopies.setObject(SmallCopy(source: source, size: pixels, copy: copy), forKey: layer)
+    return copy
+  }
+
+  static func forgetSmallCopy(of layer: CALayer) { smallCopies.removeObject(forKey: layer) }
+
+  static func forgetSmallCopies() { smallCopies.removeAllObjects() }
+
   private static func root(of view: UIView) -> UIView {
     var root = view
     while let superview = root.superview { root = superview }
@@ -1117,12 +1206,15 @@ public class CSSFilters {
     let frameInRoot = view.convert(view.bounds, to: root)
     guard frameInRoot.width > 0 && frameInRoot.height > 0 else { return nil }
 
+    let size = scale < 1
+      ? CGSize(width: (frameInRoot.width * scale).rounded(.up), height: (frameInRoot.height * scale).rounded(.up))
+      : frameInRoot.size
     let fmt = UIGraphicsImageRendererFormat()
-    fmt.scale = scale
+    fmt.scale = scale < 1 ? 1 : scale
     fmt.opaque = false
     // 8-bit sRGB is all the filter chain reads, at half the memory of the wide-colour default.
     fmt.preferredRange = .standard
-    let renderer = UIGraphicsImageRenderer(size: frameInRoot.size, format: fmt)
+    let renderer = UIGraphicsImageRenderer(size: size, format: fmt)
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -1131,10 +1223,15 @@ public class CSSFilters {
     let extraWasHidden = extra?.isHidden ?? true
     extra?.isHidden = true
     let swapped = substituteGradients(in: root.backingLayer, rect: frameInRoot, scale: scale)
+    capturing = true
+    let images = scale <= 1 ? substituteImages(in: root.backingLayer, rect: frameInRoot, scale: scale) : []
     let image = renderer.image { ctx in
+      ctx.cgContext.scaleBy(x: size.width / frameInRoot.width, y: size.height / frameInRoot.height)
       ctx.cgContext.translateBy(x: -frameInRoot.minX, y: -frameInRoot.minY)
       root.backingLayer.render(in: ctx.cgContext)
     }
+    images.forEach { $0() }
+    capturing = false
     for (layer, colors, contents) in swapped {
       layer.colors = colors
       layer.contents = contents

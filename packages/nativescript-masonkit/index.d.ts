@@ -169,7 +169,6 @@ declare module '@nativescript/core/ui/styling/style' {
     textSpacingTrim: 'normal' | 'space-all' | 'space-first' | 'trim-start' | 'trim-both' | 'trim-all' | 'auto';
     unicodeBidi: 'normal' | 'embed' | 'bidi-override';
     backdropFilter: string;
-    /** `-mason-backdrop`: who draws the blur of `backdrop-filter`. iOS only. */
     masonBackdrop: 'css' | 'system' | 'system-light' | 'system-dark';
     maskImage: string;
     maskSize: string;
@@ -343,7 +342,6 @@ interface Style {
   textSpacingTrim: 'normal' | 'space-all' | 'space-first' | 'trim-start' | 'trim-both' | 'trim-all' | 'auto';
   unicodeBidi: 'normal' | 'embed' | 'bidi-override';
   backdropFilter: string;
-  /** `-mason-backdrop`: who draws the blur of `backdrop-filter`. iOS only. */
   masonBackdrop: 'css' | 'system' | 'system-light' | 'system-dark';
   maskImage: string;
   maskSize: string;
@@ -504,7 +502,6 @@ interface IViewBase {
   textSpacingTrim: 'normal' | 'space-all' | 'space-first' | 'trim-start' | 'trim-both' | 'trim-all' | 'auto';
   unicodeBidi: 'normal' | 'embed' | 'bidi-override';
   backdropFilter: string;
-  /** `-mason-backdrop`: who draws the blur of `backdrop-filter`. iOS only. */
   masonBackdrop: 'css' | 'system' | 'system-light' | 'system-dark';
   maskImage: string;
   maskSize: string;

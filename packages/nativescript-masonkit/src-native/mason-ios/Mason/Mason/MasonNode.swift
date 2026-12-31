@@ -417,6 +417,9 @@ public class MasonNode: NSObject {
     } else if key == "border-image" {
       style.hasPseudoBorderImage = true
       style.borderImageChanged()
+    } else if key == "backdrop-filter" || key == "-mason-backdrop" {
+      style.hasPseudoBackdrop = true
+      style.pseudoBackdropChanged()
     }
   }
 
@@ -430,6 +433,7 @@ public class MasonNode: NSObject {
     pseudoStrings[pseudoState] = dict.isEmpty ? nil : dict
     if key.hasPrefix("mask-") || key == "clip-path" { style.maskChanged() }
     if key == "border-image" { style.borderImageChanged() }
+    if key == "backdrop-filter" || key == "-mason-backdrop" { style.pseudoBackdropChanged() }
   }
   
   // MARK: - Pseudo State Read/Write
@@ -472,6 +476,7 @@ public class MasonNode: NSObject {
     if style.usesOutline && updated != orig { style.outlineChanged() }
     if style.hasPseudoMask && updated != orig { style.maskChanged() }
     if style.hasPseudoBorderImage && updated != orig { style.borderImageChanged() }
+    if style.hasPseudoBackdrop && updated != orig { style.pseudoBackdropChanged() }
   }
 
   var isActive: Bool { hasPseudo(.active) }

@@ -420,6 +420,11 @@ extension NSView {
     guard view.superview === self else { return }
     addSubview(view, positioned: .above, relativeTo: nil)
   }
+
+  func sendSubviewToBack(_ view: NSView) {
+    guard view.superview === self else { return }
+    addSubview(view, positioned: .below, relativeTo: nil)
+  }
 }
 
 public struct UIAccessibilityTraits: OptionSet, Sendable {

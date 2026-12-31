@@ -1,10 +1,3 @@
-//
-//  LayerChanges.swift
-//  Mason
-//
-//  Tells whether anything in a layer tree would draw differently than last time.
-//
-
 #if canImport(UIKit)
 import UIKit
 #else
@@ -12,12 +5,9 @@ import AppKit
 #endif
 import ObjectiveC
 
-/// What a layer tree looks like, without its pixels. Redrawing a layer keeps its contents object,
-/// so `LayerRedraws` covers that.
 struct LayerSnapshot: Equatable {
   private var values = Hasher()
   private(set) var hash = 0
-  /// Kept alive, so that a new object can't get the address of an old one.
   private var objects: [AnyObject] = []
 
   init(_ root: CALayer) {
@@ -83,7 +73,6 @@ struct LayerSnapshot: Equatable {
   }
 }
 
-/// The layers that were asked to redraw. Listens from the first use on, to every layer of the app.
 enum LayerRedraws {
   private static let pending = NSHashTable<CALayer>.weakObjects()
 
@@ -94,7 +83,10 @@ enum LayerRedraws {
     let original = unsafeBitCast(method_getImplementation(method), to: Original.self)
     let block: @convention(block) (CALayer, CGRect) -> Void = { layer, rect in
       original(layer, selector, rect)
-      if Thread.isMainThread { pending.add(layer) }
+      if Thread.isMainThread {
+        pending.add(layer)
+        CSSFilters.forgetSmallCopy(of: layer)
+      }
     }
     method_setImplementation(method, imp_implementationWithBlock(block))
   }()

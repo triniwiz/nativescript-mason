@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { Style } from './style';
 
 vi.hoisted(() => {
-  // The iOS modules look these up while loading.
   (globalThis as any).interop ??= new Proxy({}, { get: () => class {} });
   (globalThis as any).NSObject ??= class {
     static extend() {
@@ -13,11 +12,13 @@ vi.hoisted(() => {
 
 function make(pseudo?: number) {
   const native = { backdrop: '' };
+  const setPseudoString = vi.fn();
   const style: any = Object.create(Style.prototype);
   Object.defineProperty(style, 'nativeView', { value: {} });
   Object.defineProperty(style, 'appleStyle', { value: native });
+  Object.defineProperty(style, 'nativeNode', { value: { setPseudoString } });
   style._pseudo = pseudo;
-  return { style, native };
+  return { style, native, setPseudoString };
 }
 
 describe('-mason-backdrop', () => {
@@ -30,9 +31,10 @@ describe('-mason-backdrop', () => {
     expect(native.backdrop).toBe('');
   });
 
-  it('is left alone by a pseudo-class state', () => {
-    const { style, native } = make(1);
+  it('keeps a pseudo-class value apart', () => {
+    const { style, native, setPseudoString } = make(1);
     style.masonBackdrop = 'system';
     expect(native.backdrop).toBe('');
+    expect(setPseudoString).toHaveBeenCalledWith(1, '-mason-backdrop', 'system');
   });
 });

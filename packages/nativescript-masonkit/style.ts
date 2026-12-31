@@ -7205,15 +7205,15 @@ export class Style {
     return this.backdropFilter;
   }
 
-  /** `-mason-backdrop`: who draws the blur of `backdrop-filter`. iOS only. */
   get masonBackdrop(): string {
     return __APPLE__ && this.nativeView ? (this.appleStyle.backdrop ?? '') : '';
   }
 
   set masonBackdrop(value: string) {
-    if (__APPLE__ && this.nativeView && !this._pseudo) {
-      this.appleStyle.backdrop = this.coerceCssStringValue(value);
-    }
+    if (!__APPLE__ || !this.nativeView) return;
+    value = this.coerceCssStringValue(value);
+    if (this._pseudo) (this.nativeNode as MasonNode).setPseudoString(this._pseudo, '-mason-backdrop', value);
+    else this.appleStyle.backdrop = value;
   }
 
   set '-mason-backdrop'(value: string) {
