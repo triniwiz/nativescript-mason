@@ -59,6 +59,8 @@ function restoreModuleFields() {
 
 function finishPreparation() {
   restoreModuleFields();
+  // ng-packagr's .npmignore leaves out angular/package.json, which the /angular entry point needs.
+  fs.removeSync(path.join('dist', 'packages', packageName, 'angular', '.npmignore'));
   fs.copy(path.join('tools', 'assets', 'publishing'), path.join('dist', 'packages', packageName))
     .then(() => console.log(`${npmPackageName} ready to publish.`))
     .catch((err) => console.error(err));
