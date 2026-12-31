@@ -16,11 +16,16 @@
 #include <winrt/Windows.Graphics.Effects.h>
 #include "Decoration.h"
 #include "CssMask.h"
+#include "EffectHost.h"
+#include "Positioning.h"
+#include "ScrollHost.h"
 
 namespace mason_filter
 {
     namespace mux = winrt::xaml;
+    namespace muxc = winrt::xaml::Controls;
     namespace mucomp = winrt::xaml_composition;
+    namespace nsm = winrt::NativeScript::Mason;
     namespace wf = winrt::Windows::Foundation;
     namespace wge = winrt::Windows::Graphics::Effects;
     namespace abi = ABI::Windows::Graphics::Effects;
@@ -219,7 +224,13 @@ namespace mason_filter
         std::wstring backdrop;
         uint64_t version{ 0 };
         winrt::weak_ref<mux::UIElement> host;
+        winrt::weak_ref<mux::UIElement> layer;
+        winrt::weak_ref<mux::UIElement> source;
+        winrt::weak_ref<mux::UIElement> ordered;
+        mucomp::Visual drawn{ nullptr };
+        wf::Size size{ 0.0f, 0.0f };
         bool hidden{ false };
+        bool clipped{ false };
         bool hooked{ false };
     };
 
@@ -286,13 +297,28 @@ namespace mason_filter
         entry->version = NextVersion();
     }
 
-    // Whether the element's clip-path clips its own visual rather than masking the filter's sprite,
-    // which is drawn in the parent's decoration layer, over all of the parent's children.
-    inline bool ClipsOwnVisual(mux::UIElement const& element)
+    inline mux::UIElement TargetOf(mux::UIElement const& element)
+    {
+        auto scroller = mason_scroll::HostOf(element);
+        return scroller ? scroller.as<mux::UIElement>() : element;
+    }
+
+    inline bool ClipsVisual(mux::UIElement const& element)
     {
         if (!mason_cssmask::ClipOnly(element)) return false;
         auto* entry = Find(element);
         return !entry || entry->filter.empty();
+    }
+
+    // Whether the element's clip-path clips its own visual rather than masking the filter's sprite.
+    inline bool ClipsOwnVisual(mux::UIElement const& element)
+    {
+        return ClipsVisual(element) && !mason_scroll::HostOf(element);
+    }
+
+    inline bool Draws(Entry const& entry, mux::UIElement const& element)
+    {
+        return !entry.filter.empty() || (mason_cssmask::HasMask(element) && !ClipsVisual(element));
     }
 
     inline winrt::hstring TagOf(mux::UIElement const& element)
@@ -300,13 +326,189 @@ namespace mason_filter
         return winrt::hstring{ L"mason-filter-" + std::to_wstring(reinterpret_cast<uintptr_t>(winrt::get_abi(element.as<wf::IUnknown>()))) };
     }
 
+    inline muxc::Panel PanelOf(mux::UIElement const& element)
+    {
+        auto fe = element.try_as<mux::FrameworkElement>();
+        auto parent = fe ? fe.Parent() : nullptr;
+        if (!parent || !(parent.try_as<nsm::View>() || parent.try_as<nsm::Li>() || parent.try_as<nsm::List>())) return nullptr;
+        return parent.as<muxc::Panel>();
+    }
+
+    inline std::unordered_map<void*, uint32_t>& HostCounts()
+    {
+        thread_local auto* counts = new std::unordered_map<void*, uint32_t>();
+        return *counts;
+    }
+
+    inline uint32_t NativeIndex(muxc::Panel const& panel, uint32_t index)
+    {
+        auto& counts = HostCounts();
+        if (counts.empty() || !counts.contains(winrt::get_abi(panel.as<wf::IUnknown>()))) return index;
+        auto children = panel.Children();
+        const uint32_t size = children.Size();
+        uint32_t at = 0;
+        for (uint32_t left = index; at < size; ++at)
+        {
+            if (AsHost(children.GetAt(at))) continue;
+            if (left-- == 0) break;
+        }
+        return at;
+    }
+
+    inline void TakeOut(mux::UIElement const& host)
+    {
+        auto panel = host.as<mux::FrameworkElement>().Parent().try_as<muxc::Panel>();
+        if (!panel) return;
+        uint32_t at = 0;
+        auto children = panel.Children();
+        if (!children.IndexOf(host, at)) return;
+        children.RemoveAt(at);
+        auto& counts = HostCounts();
+        auto count = counts.find(winrt::get_abi(panel.as<wf::IUnknown>()));
+        if (count != counts.end() && --count->second == 0) counts.erase(count);
+    }
+
+    inline void Show(Entry& entry, mux::UIElement const& element, mux::UIElement const& layer)
+    {
+        const auto tag = TagOf(element);
+        if (auto old = entry.layer.get(); old && old != layer) mason_deco::SetLayer(old, tag, nullptr);
+        mason_deco::SetLayer(layer, tag, entry.drawn);
+        entry.layer = winrt::make_weak(layer);
+    }
+
+    inline void DropHost(mux::UIElement const& element)
+    {
+        auto* entry = Find(element);
+        if (!entry) return;
+        auto host = entry->host.get();
+        entry->host = nullptr;
+        if (!host) return;
+        TakeOut(host);
+        if (entry->layer.get() != host) return;
+        mason_deco::SetLayer(host, TagOf(element), nullptr);
+        entry->layer = nullptr;
+        entry->version = NextVersion();
+        element.InvalidateArrange();
+    }
+
+    inline void PlaceHost(mux::UIElement const& element)
+    {
+        auto* entry = Find(element);
+        if (!entry) return;
+        const auto target = TargetOf(element);
+        auto panel = Draws(*entry, element) ? PanelOf(target) : nullptr;
+        if (!panel)
+        {
+            DropHost(element);
+            return;
+        }
+        auto children = panel.Children();
+        uint32_t at = 0;
+        if (!children.IndexOf(target, at)) return;
+        auto host = entry->host.get();
+        if (host && AsHost(host)->m_target.get() != target)
+        {
+            DropHost(element);
+            children.IndexOf(target, at);
+            host = nullptr;
+        }
+        if (host)
+        {
+            uint32_t from = 0;
+            if (children.IndexOf(host, from) && from == at + 1) return;
+            TakeOut(host);
+            children.IndexOf(target, at);
+        }
+        else
+        {
+            host = winrt::make<nsm::implementation::EffectHost>(element, target).as<mux::UIElement>();
+            entry->host = winrt::make_weak(host);
+        }
+        muxc::Canvas::SetZIndex(host, muxc::Canvas::GetZIndex(target));
+        children.InsertAt(at + 1, host);
+        ++HostCounts()[winrt::get_abi(panel.as<wf::IUnknown>())];
+        if (entry->drawn) Show(*entry, element, host);
+    }
+
+    inline void PlaceHostLater(mux::UIElement const& element)
+    {
+        mason_position::Defer(element, [weak = winrt::make_weak(element)]
+        {
+            if (auto element = weak.get()) PlaceHost(element);
+        });
+    }
+
+    inline void SettleHostLater(mux::UIElement const& host)
+    {
+        mason_position::Defer(host, [weak = winrt::make_weak(host)]
+        {
+            auto host = weak.get();
+            if (!host) return;
+            auto element = AsHost(host)->m_element.get();
+            auto* entry = Find(element);
+            if (entry && entry->host.get() == host) PlaceHost(element);
+            else TakeOut(host);
+        });
+    }
+
     inline void Unshow(Entry& entry, mux::UIElement const& element)
     {
-        if (auto host = entry.host.get()) mason_deco::SetLayer(host, TagOf(element), nullptr);
-        entry.host = nullptr;
-        if (!entry.hidden) return;
+        if (auto layer = entry.layer.get()) mason_deco::SetLayer(layer, TagOf(element), nullptr);
+        entry.layer = nullptr;
+        entry.drawn = nullptr;
+        auto source = entry.source.get();
+        auto visual = source && (entry.hidden || entry.clipped) ? mux::Hosting::ElementCompositionPreview::GetElementVisual(source) : nullptr;
+        if (visual && entry.hidden) visual.IsVisible(true);
+        if (visual && entry.clipped) visual.Clip(nullptr);
         entry.hidden = false;
-        if (auto visual = mux::Hosting::ElementCompositionPreview::GetElementVisual(element)) visual.Opacity(1.0f);
+        entry.clipped = false;
+        entry.source = nullptr;
+    }
+
+    inline void Fit(mux::UIElement const& element, float width, float height)
+    {
+        auto* entry = Find(element);
+        if (!entry || entry->size == wf::Size{ width, height }) return;
+        entry->size = { width, height };
+        entry->version = NextVersion();
+        element.InvalidateArrange();
+    }
+
+    inline void HookOrder(Entry& entry, mux::UIElement const& element, mux::UIElement const& target)
+    {
+        if (entry.ordered.get() == target) return;
+        entry.ordered = winrt::make_weak(target);
+        target.RegisterPropertyChangedCallback(muxc::Canvas::ZIndexProperty(), [weak = winrt::make_weak(element)](mux::DependencyObject const& sender, mux::DependencyProperty const&)
+        {
+            auto* e = Find(weak.get());
+            auto host = e ? e->host.get() : nullptr;
+            if (host && AsHost(host)->m_target.get() == sender) muxc::Canvas::SetZIndex(host, muxc::Canvas::GetZIndex(sender.as<mux::UIElement>()));
+        });
+    }
+
+    inline void Hook(Entry& entry, mux::UIElement const& element)
+    {
+        auto fe = element.try_as<mux::FrameworkElement>();
+        if (entry.hooked || !fe) return;
+        entry.hooked = true;
+        fe.Unloaded([](wf::IInspectable const& sender, mux::RoutedEventArgs const&)
+        {
+            auto unloaded = sender.try_as<mux::FrameworkElement>();
+            auto* e = Find(unloaded);
+            if (!e) return;
+            Unshow(*e, unloaded);
+            e->version = NextVersion();
+            unloaded.InvalidateArrange();
+            auto host = e->host.get();
+            if (host && host.as<mux::FrameworkElement>().Parent() != TargetOf(unloaded).as<mux::FrameworkElement>().Parent()) DropHost(unloaded);
+        });
+    }
+
+    inline void Follow(mucomp::Compositor const& comp, mucomp::Visual const& visual, mucomp::Visual const& source, winrt::hstring const& property)
+    {
+        auto follow = comp.CreateExpressionAnimation(L"src." + property);
+        follow.SetReferenceParameter(L"src", source);
+        visual.StartAnimation(property, follow);
     }
 
     template <typename Node>
@@ -314,34 +516,43 @@ namespace mason_filter
     {
         auto* entry = Find(element);
         if (!entry) return;
-        const bool masked = mason_cssmask::HasMask(element) && !ClipsOwnVisual(element);
-        if ((entry->filter.empty() && !masked) || width <= 0.0f || height <= 0.0f)
+        const bool draws = Draws(*entry, element);
+        const auto target = TargetOf(element);
+        const bool scrolls = target != element;
+        if (scrolls)
+        {
+            const auto box = winrt::get_self<nsm::implementation::Node>(node)->LayoutSize();
+            width = box.Width;
+            height = box.Height;
+        }
+        if (entry->source.get() != target) Unshow(*entry, element);
+        if (scrolls && ClipsVisual(element))
         {
             Unshow(*entry, element);
+            if (entry->host.get()) PlaceHostLater(element);
+            auto shape = width > 0.0f && height > 0.0f ? mason_cssmask::ClipPathGeometry(element, node, width, height) : nullptr;
+            auto comp = mason_deco::ThreadCompositor();
+            auto visual = shape && comp ? mux::Hosting::ElementCompositionPreview::GetElementVisual(target) : nullptr;
+            if (!visual) return;
+            Hook(*entry, element);
+            visual.Clip(comp.CreateGeometricClip(comp.CreatePathGeometry(mucomp::CompositionPath(winrt::make<mason_shape::GeometrySource>(shape)))));
+            entry->source = winrt::make_weak(target);
+            entry->clipped = true;
             return;
         }
-        auto parent = mux::Media::VisualTreeHelper::GetParent(element).try_as<mux::UIElement>();
-        auto comp = mason_deco::ThreadCompositor();
-        auto source = mux::Hosting::ElementCompositionPreview::GetElementVisual(element);
-        if (!parent || !comp || !source) return;
-        const auto tag = TagOf(element);
-        if (auto host = entry->host.get(); host && host != parent) mason_deco::SetLayer(host, tag, nullptr);
-        if (!entry->hooked)
+        if (!draws || width <= 0.0f || height <= 0.0f)
         {
-            if (auto fe = element.try_as<mux::FrameworkElement>())
-            {
-                entry->hooked = true;
-                fe.Unloaded([](wf::IInspectable const& sender, mux::RoutedEventArgs const&)
-                {
-                    auto unloaded = sender.try_as<mux::UIElement>();
-                    if (auto* e = Find(unloaded))
-                    {
-                        Unshow(*e, unloaded);
-                        e->version = NextVersion();
-                    }
-                });
-            }
+            Unshow(*entry, element);
+            if (!draws && entry->host.get()) PlaceHostLater(element);
+            return;
         }
+        const bool masked = mason_cssmask::HasMask(element) && !ClipsVisual(element);
+        auto parent = mux::Media::VisualTreeHelper::GetParent(target).try_as<mux::UIElement>();
+        auto comp = mason_deco::ThreadCompositor();
+        auto source = mux::Hosting::ElementCompositionPreview::GetElementVisual(target);
+        if (!parent || !comp || !source) return;
+        Hook(*entry, element);
+        HookOrder(*entry, element, target);
 
         const float pad = entry->filter.empty() ? 0.0f : std::ceil(Bleed(entry->filter));
         const winrt::Windows::Foundation::Numerics::float2 size{ width + 2.0f * pad, height + 2.0f * pad };
@@ -366,13 +577,20 @@ namespace mason_filter
         auto sprite = comp.CreateSpriteVisual();
         sprite.Size(size);
         sprite.Brush(brush);
-        auto follow = comp.CreateExpressionAnimation(L"src.Offset + Vector3(-pad, -pad, 0)");
-        follow.SetReferenceParameter(L"src", source);
-        follow.SetScalarParameter(L"pad", pad);
-        sprite.StartAnimation(L"Offset", follow);
-        mason_deco::SetLayer(parent, tag, sprite);
-        source.Opacity(0.0f);
+        sprite.Offset({ -pad, -pad, 0.0f });
+        auto drawn = comp.CreateContainerVisual();
+        drawn.Children().InsertAtTop(sprite);
+        Follow(comp, drawn, source, L"Offset");
+        Follow(comp, drawn, source, L"TransformMatrix");
+        Follow(comp, drawn, source, L"Opacity");
+        entry->drawn = drawn;
+        auto panel = PanelOf(target);
+        auto host = entry->host.get();
+        const bool placed = panel && host && AsHost(host)->m_target.get() == target && host.as<mux::FrameworkElement>().Parent() == panel;
+        Show(*entry, element, placed ? host : parent);
+        if (panel && !placed) PlaceHostLater(element);
+        source.IsVisible(false);
+        entry->source = winrt::make_weak(target);
         entry->hidden = true;
-        entry->host = winrt::make_weak(parent);
     }
 }

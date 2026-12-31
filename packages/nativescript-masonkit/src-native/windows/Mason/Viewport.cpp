@@ -58,7 +58,7 @@ namespace
         for (auto const& child : element.as<muxc::Panel>().Children())
         {
             const bool visible = child.Visibility() != mux::Visibility::Collapsed;
-            if (visible && !child.try_as<nsm::IMasonElement>() && mason_position::AsLayer(child)) continue;
+            if (visible && !child.try_as<nsm::IMasonElement>() && (mason_position::AsLayer(child) || mason_filter::AsHost(child))) continue;
             if (visible && next == boxes.size()) return false;
             const auto box = visible ? boxes[next++] : std::array<float, 4>{};
             for (float value : box) Append(out, value);

@@ -141,6 +141,7 @@
     <ClInclude Include="RoundedColorBrush.h" />
     <ClInclude Include="FixedLayer.h" />
     <ClInclude Include="FixedSlot.h" />
+    <ClInclude Include="EffectHost.h" />
     <ClInclude Include="Positioning.h" />
     <ClInclude Include="Space.h" />
     <ClInclude Include="Geometry.h" />
@@ -191,6 +192,7 @@
     <ClCompile Include="RoundedColorBrush.cpp" />
     <ClCompile Include="FixedLayer.cpp" />
     <ClCompile Include="FixedSlot.cpp" />
+    <ClCompile Include="EffectHost.cpp" />
     <ClCompile Include="TextAutomationPeer.cpp" />
     <ClCompile Include="ElementAutomationPeer.cpp" />
     <ClCompile Include="Events.cpp" />
@@ -232,6 +234,7 @@
     <Midl Include="RoundedColorBrush.idl" />
     <Midl Include="FixedLayer.idl" />
     <Midl Include="FixedSlot.idl" />
+    <Midl Include="EffectHost.idl" />
     <Midl Include="TextAutomationPeer.idl" />
     <Midl Include="ElementAutomationPeer.idl" />
     <Midl Include="InlineAutomationPeer.idl" />

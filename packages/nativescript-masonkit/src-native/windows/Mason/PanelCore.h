@@ -14,9 +14,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 #include <winrt/NativeScript.Mason.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
+#include "FilterEffects.h"
 #include "Invalidation.h"
 #include "LeafCommon.h"
 #include "Node.h"
@@ -164,6 +166,11 @@ namespace mason_panel
                 layer = child;
                 continue;
             }
+            if (mason_filter::AsHost(child))
+            {
+                child.Measure({ 0.0f, 0.0f });
+                continue;
+            }
             visible.push_back(child);
 
             auto leaf = ForeignLeaf(engine, child);
@@ -266,14 +273,22 @@ namespace mason_panel
         mux::UIElement layer{ nullptr };
         bool layerLast = true;
         uint32_t i = 0;
+        void* previous = nullptr;
         for (auto const& child : children)
         {
+            void* before = std::exchange(previous, winrt::get_abi(child));
             if (layer) layerLast = false;
             if (child.Visibility() == mux::Visibility::Collapsed) continue;
             auto el = child.try_as<nsm::IMasonElement>();
             if (!el && mason_position::AsLayer(child))
             {
                 layer = child;
+                continue;
+            }
+            if (auto* host = el ? nullptr : mason_filter::AsHost(child))
+            {
+                child.Arrange({ 0.0f, 0.0f, 0.0f, 0.0f });
+                if (winrt::get_abi(host->m_target.get()) != before) mason_filter::SettleHostLater(child);
                 continue;
             }
             if (i >= count) continue;
@@ -302,6 +317,7 @@ namespace mason_panel
                 auto extent = impl->ScrollExtent();
                 if (extent != impl->MeasuredExtent) scrollContent.as<mux::UIElement>().InvalidateMeasure();
                 child.Measure({ cl.Width, cl.Height });
+                mason_filter::Fit(scrollContent.as<mux::UIElement>(), cl.Width, cl.Height);
             }
             winrt::Windows::Foundation::Rect rect{ snap(absX, originX, cl.X), snap(absY, originY, cl.Y), cl.Width, cl.Height };
             if (!el && !scrollContent)

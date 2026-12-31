@@ -1311,9 +1311,7 @@ namespace mason_cssmask
     }
 
     // Whether a mask is clip-path alone, which VisualApply clips the element's own visual with.
-    // FilterEffects draws a mask through a sprite in the parent's decoration layer, which paints over
-    // all of the parent's children, so a clip-path drawn that way hid the siblings meant to paint over
-    // it. path() without parsed commands has no geometry, so it is still drawn as a mask.
+    // path() without parsed commands has no geometry, so it is still drawn as a mask.
     inline bool ClipOnly(Spec const& spec)
     {
         return spec.clip && !spec.HasLayers() && !(spec.border && spec.border->image.Drawable())
