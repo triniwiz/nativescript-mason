@@ -2,10 +2,21 @@
 
 use crate::element::{Element, Kind, ROLE_DETAILS, ROLE_SUMMARY};
 use crate::events::{self, EventInit};
+use gtk::glib;
 use gtk::prelude::*;
 use mason_core::style::{StateKeys, StyleKeys};
+use std::cell::Cell;
 
 pub(crate) const HIDDEN_KEY: &str = "mason-details-hidden";
+
+thread_local! {
+    static CLICK_PREVENTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A listener called `preventDefault()` on the current click, so the summary under it won't toggle.
+pub fn click_prevented() {
+    CLICK_PREVENTED.with(|p| p.set(true));
+}
 
 fn summary_of(details: &Element) -> Option<gtk::Widget> {
     let mut child = details.first_child();
@@ -82,14 +93,20 @@ pub fn role_changed(el: &Element) {
     if el.role() == ROLE_SUMMARY && unsafe { el.data::<bool>("mason-summary").is_none() } {
         unsafe { el.set_data("mason-summary", true) };
         let gesture = gtk::GestureClick::new();
+        gesture.connect_pressed(|_, _, _, _| CLICK_PREVENTED.with(|p| p.set(false)));
         let weak = el.downgrade();
         gesture.connect_released(move |_, n, _, _| {
             if n != 1 {
                 return;
             }
-            if let Some(summary) = weak.upgrade() {
-                activate(&summary);
-            }
+            // Listeners of the elements around it hear the click after this.
+            let weak = weak.clone();
+            glib::idle_add_local_full(glib::Priority::HIGH, move || {
+                if let Some(summary) = weak.upgrade().filter(|_| !CLICK_PREVENTED.with(Cell::get)) {
+                    activate(&summary);
+                }
+                glib::ControlFlow::Break
+            });
         });
         el.add_controller(gesture);
     }

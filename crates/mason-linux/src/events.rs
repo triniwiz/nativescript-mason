@@ -245,7 +245,7 @@ pub(crate) fn modifiers(init: &mut EventInit, state: gtk::gdk::ModifierType) {
 
 /// A pointer event at a point of the anchor: dispatched to `listener` when it is the target or
 /// one of its ancestors; returns whether propagation was stopped.
-fn pointer(
+pub(crate) fn pointer(
     anchor: &Element,
     listener: &Element,
     kind: &str,
@@ -273,6 +273,9 @@ fn pointer(
     call(&event, listener);
     if kind == "mousedown" && event.default_prevented() {
         crate::focus::press_prevented();
+    }
+    if matches!(kind, "click" | "tap") && event.default_prevented() {
+        crate::details::click_prevented();
     }
     event.propagation_stopped()
 }
