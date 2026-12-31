@@ -13,6 +13,7 @@ import GameController
 import ImageIO
 @_exported import Mason
 import Metal
+import ObjectiveC
 import QuartzCore
 import Swift
 import UIKit
@@ -61,6 +62,104 @@ public struct Line<T> {
   public func encode(to encoder: any Swift.Encoder) throws
   @objc deinit
 }
+@_hasMissingDesignatedInitializers @objcMembers @objc(MasonFocusEvent) public class MasonFocusEvent : Mason.MasonEvent {
+  @objc public var relatedTarget: Any? {
+    get
+  }
+  @objc deinit
+}
+extension UIKit.UIView {
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setTabIndex(_ index: Swift.Int)
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setTextScale(_ scale: Swift.Float)
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_focus() -> Swift.Bool
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_blur()
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_isFocusVisible() -> Swift.Bool
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setFocusRing(_ on: Swift.Bool)
+}
+extension Mason.MasonUIView {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.Scroll {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.MasonText {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.Button {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.Img {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.MasonInput {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.MasonLi {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.MasonList {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
+    @objc get
+  }
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension Mason.MasonTextInput {
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
+}
+extension UIKit.UIView {
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setCursor(_ name: Swift.String)
+  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setTitle(_ title: Swift.String)
+}
+public typealias MasonViewBase = UIKit.UIView
+public typealias MasonControlBase = UIKit.UIControl
+public typealias MasonGestureRecognizerBase = UIKit.UIGestureRecognizer
 final public class CSSBorderRenderer {
   @objc @_inheritsConvenienceInitializers public class BorderLayer : QuartzCore.CALayer {
     @objc override dynamic public func draw(in ctx: CoreGraphics.CGContext)
@@ -1064,104 +1163,6 @@ public struct MasonNodeView {
 }
 extension Mason.MasonList : UIKit.UICollectionViewDataSource, UIKit.UICollectionViewDelegate, UIKit.UICollectionViewDelegateFlowLayout, UIKit.UICollectionViewDataSourcePrefetching {
 }
-@_hasMissingDesignatedInitializers @objcMembers @objc(MasonFocusEvent) public class MasonFocusEvent : Mason.MasonEvent {
-  @objc public var relatedTarget: Any? {
-    get
-  }
-  @objc deinit
-}
-extension UIKit.UIView {
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setTabIndex(_ index: Swift.Int)
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setTextScale(_ scale: Swift.Float)
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_focus() -> Swift.Bool
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_blur()
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_isFocusVisible() -> Swift.Bool
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setFocusRing(_ on: Swift.Bool)
-}
-extension Mason.MasonUIView {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.Scroll {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.MasonText {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.Button {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.Img {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.MasonInput {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.MasonLi {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.MasonList {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public var canBecomeFirstResponder: Swift.Bool {
-    @objc get
-  }
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func resignFirstResponder() -> Swift.Bool
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension Mason.MasonTextInput {
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesBegan(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesEnded(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-  @_Concurrency.MainActor @preconcurrency @objc override dynamic public func pressesCancelled(_ presses: Swift.Set<UIKit.UIPress>, with event: UIKit.UIPressesEvent?)
-}
-extension UIKit.UIView {
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setCursor(_ name: Swift.String)
-  @objc @_Concurrency.MainActor @preconcurrency dynamic public func mason_setTitle(_ title: Swift.String)
-}
-public typealias MasonViewBase = UIKit.UIView
-public typealias MasonControlBase = UIKit.UIControl
-public typealias MasonGestureRecognizerBase = UIKit.UIGestureRecognizer
 @_hasMissingDesignatedInitializers @objc(TrackSizingFunction) @objcMembers public class TrackSizingFunction : ObjectiveC.NSObject {
   @objc public var isRepeating: Swift.Bool {
     get
@@ -1183,7 +1184,7 @@ public typealias MasonGestureRecognizerBase = UIKit.UIGestureRecognizer
     public func parse(css: Swift.String, currentColor: UIKit.UIColor = .black)
     public func invalidate()
     public func apply(to view: UIKit.UIView)
-    public func applyAsBackdrop(to view: UIKit.UIView, clipPathProvider: (() -> UIKit.UIBezierPath?)? = nil)
+    public func applyAsBackdrop(to view: UIKit.UIView, system: Swift.String = "", clipPathProvider: (() -> UIKit.UIBezierPath?)? = nil)
     @objc deinit
   }
   @objc deinit
@@ -2597,6 +2598,10 @@ public struct StateKeys : Swift.Equatable {
     @objc set
   }
   @objc public var backdropFilter: Swift.String {
+    @objc get
+    @objc set
+  }
+  @objc public var backdrop: Swift.String {
     @objc get
     @objc set
   }
