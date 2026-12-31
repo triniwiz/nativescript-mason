@@ -1,3 +1,4 @@
+import './core-host';
 import { registerAppFontsDirectory } from './fonts';
 
 export { View } from './view';
@@ -24,6 +25,7 @@ export { setAppFolder } from './app-folder';
 export { frameworkRegistry, readChildNodes, readLinkedList, type MasonFrameworkAdapter, type MasonNodeKind } from './framework-registry';
 export { hasTextRun } from './text-runs';
 export { registerAppFontsDirectory } from './fonts';
+export * from './core-exports';
 
 export type BoxShadowRenderMode = 'auto' | 'render-node' | 'software';
 

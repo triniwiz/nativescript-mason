@@ -195,7 +195,7 @@ const REGIONS = [
   { file: 'crates/mason-core/src/style/utils.rs', blocks: ['rust:codes'] },
   { file: `${NATIVE}/mason-android/masonkit/src/main/java/org/nativescript/mason/masonkit/Style.kt`, blocks: ['kotlin:offsets', 'kotlin:state'] },
   { file: `${NATIVE}/mason-ios/Mason/Mason/MasonStyle.swift`, blocks: ['swift:offsets', 'swift:state'] },
-  { file: 'packages/nativescript-masonkit/style.ts', blocks: ['ts:offsets', 'ts:state'] },
+  { file: 'packages/mason-core/style.ts', blocks: ['ts:offsets', 'ts:state'] },
 ];
 
 function cppHeader(s) {
@@ -370,9 +370,9 @@ const styleWriteTs = (s) => propertyTs(s, 'Style write', 'StyleWriteProperty');
 function propertyTs(s, what, name) {
   // TS only names properties.
   const prop = s.enums.find((e) => e.name === 'PROPERTY');
-  const out = [banner(s), '', `/** ${what} property codes for the native setters. */`, `export const enum ${name} {`];
-  for (const v of prop.values) out.push(`  ${pascal(v.name)} = ${v.value},`);
-  out.push('}', '');
+  const out = [banner(s), '', `/** ${what} property codes for the native setters. */`, `export const ${name} = {`];
+  for (const v of prop.values) out.push(`  ${pascal(v.name)}: ${v.value},`);
+  out.push('} as const;', `export type ${name} = (typeof ${name})[keyof typeof ${name}];`, '');
   return out.join('\n');
 }
 
@@ -382,7 +382,7 @@ const RECORD_FILES = [
   [BG, `${KOTLIN_DIR}/BackgroundBuffer.kt`, recKotlin],
   [BG, `${NATIVE}/mason-ios/Mason/Mason/BackgroundBuffer.swift`, recSwift],
   [BG, `${NATIVE}/windows/Mason/BackgroundBuffer.h`, recCpp],
-  [BG, 'packages/nativescript-masonkit/background-property.ts', bgTs],
+  [BG, 'packages/mason-core/background-property.ts', bgTs],
   [CLIP, 'crates/mason-core/src/css/clip_keys.rs', recRust],
   [CLIP, `${KOTLIN_DIR}/ClipPathBuffer.kt`, recKotlin],
   [CLIP, `${NATIVE}/mason-ios/Mason/Mason/ClipPathBuffer.swift`, recSwift],
@@ -405,7 +405,7 @@ const RECORD_FILES = [
   [STYLE_WRITE, `${KOTLIN_DIR}/StyleWrite.kt`, recKotlin],
   [STYLE_WRITE, `${NATIVE}/mason-ios/Mason/Mason/StyleWrite.swift`, recSwift],
   [STYLE_WRITE, `${NATIVE}/windows/Mason/StyleWrite.h`, recCpp],
-  [STYLE_WRITE, 'packages/nativescript-masonkit/style-write-property.ts', styleWriteTs],
+  [STYLE_WRITE, 'packages/mason-core/style-write-property.ts', styleWriteTs],
   [NINE, `${KOTLIN_DIR}/NineSliceBuffer.kt`, recKotlin],
   [NINE, `${NATIVE}/mason-ios/Mason/Mason/NineSliceBuffer.swift`, recSwift],
   [NINE, `${NATIVE}/windows/Mason/NineSliceBuffer.h`, recCpp],
