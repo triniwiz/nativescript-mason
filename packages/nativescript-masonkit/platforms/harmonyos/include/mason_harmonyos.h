@@ -20,6 +20,7 @@ void mason_ohos_release(void *object);
 void mason_ohos_set_view(void *node, bool exists);
 void mason_ohos_set_announcer(mason_ohos_text_fn announcer);
 void mason_ohos_set_file_picker(mason_ohos_file_picker_fn picker);
+void mason_ohos_set_system_backdrop(void *element, bool on);
 void mason_ohos_set_touch_action(void *element, int32_t flags);
 void mason_ohos_input_set_files(void *element, const char *paths);
 

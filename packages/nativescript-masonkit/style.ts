@@ -7206,12 +7206,19 @@ export class Style {
   }
 
   get masonBackdrop(): string {
-    return __APPLE__ && this.nativeView ? (this.appleStyle.backdrop ?? '') : '';
+    if (!this.nativeView) return '';
+    if (__APPLE__) return this.appleStyle.backdrop ?? '';
+    return __HARMONYOS__ ? (this._windowsCss.get('-mason-backdrop') ?? '') : '';
   }
 
   set masonBackdrop(value: string) {
-    if (!__APPLE__ || !this.nativeView) return;
+    if (!(__APPLE__ || __HARMONYOS__) || !this.nativeView) return;
     value = this.coerceCssStringValue(value);
+    if (__HARMONYOS__) {
+      if (!this._pseudo) this._windowsCss.set('-mason-backdrop', value);
+      mason_ohos_set_system_backdrop(this.nativeView, value.trim().startsWith('system'));
+      return;
+    }
     if (this._pseudo) (this.nativeNode as MasonNode).setPseudoString(this._pseudo, '-mason-backdrop', value);
     else this.appleStyle.backdrop = value;
   }

@@ -2,7 +2,7 @@
 
 use crate::graphene::{Matrix, Rect};
 use crate::gsk::RoundedRect;
-use crate::ops::{Layer, Op};
+use crate::ops::{Backdrop, Layer, Op};
 use crate::platform::{self, density, Node};
 use crate::sys::*;
 use crate::widget::{redraw, register_draw, state, Widget, WidgetExt};
@@ -23,6 +23,7 @@ pub struct Picture {
     pub back: Rc<Vec<Op>>,
     pub front: Rc<Vec<Op>>,
     pub children: Vec<Widget>,
+    backdrop: Option<Backdrop>,
     clip: Clip,
     /// Between the node and the children's, while they are clipped.
     clip_node: Option<Node>,
@@ -70,6 +71,7 @@ fn is_drawing(op: &Op) -> bool {
             | Op::ClipPath(_)
             | Op::Layer(_)
             | Op::Child(_)
+            | Op::Backdrop(_)
     )
 }
 
@@ -207,6 +209,10 @@ pub fn split(widget: &Widget, ops: Vec<Op>) -> Picture {
                 }
                 continue;
             }
+            Op::Backdrop(b) => {
+                next.backdrop = Some(*b);
+                continue;
+            }
             Op::Save | Op::Layer(_) => stack.push(vec![op.clone()]),
             Op::Restore => {
                 stack.pop();
@@ -227,6 +233,7 @@ pub fn split(widget: &Widget, ops: Vec<Op>) -> Picture {
     if !fits && next.children.iter().all(Widget::is_paintable) {
         return Picture {
             back: Rc::new(expand(ops, true)),
+            backdrop: next.backdrop,
             ..Picture::default()
         };
     }
@@ -262,6 +269,10 @@ pub fn apply(widget: &Widget, next: Picture) {
     }
     (now.back, now.front) = (next.back, next.front);
     now.children = next.children;
+    if now.backdrop != next.backdrop {
+        now.backdrop = next.backdrop;
+        platform::set_backdrop(node, next.backdrop);
+    }
     sync_clip(widget, &mut now, next.clip);
     sync_children(widget, &mut now);
     drop(now);

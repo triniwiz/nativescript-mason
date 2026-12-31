@@ -198,6 +198,8 @@ pub fn snapshot_element(el: &Element, s: &gtk::Snapshot) {
         return;
     }
     let g = BoxGeometry::of(el);
+    #[cfg(target_env = "ohos")]
+    crate::backdrop::choose(el, &g);
     if el.is_layout_root() {
         crate::backdrop::record(el, &g);
     }

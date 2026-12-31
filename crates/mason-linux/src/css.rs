@@ -121,6 +121,10 @@ pub struct CssState {
     pub text_shadows: Option<Vec<Shadow>>,
     pub filters: Vec<Filter>,
     pub backdrop: Vec<Filter>,
+    #[cfg(target_env = "ohos")]
+    pub system_backdrop: bool,
+    #[cfg(target_env = "ohos")]
+    pub drawn_backdrop: bool,
     /// 2D affine matrix [a, b, c, d, tx, ty].
     pub matrix: Option<[f64; 6]>,
     /// What `matrix` is made of: its percentages are of the box.

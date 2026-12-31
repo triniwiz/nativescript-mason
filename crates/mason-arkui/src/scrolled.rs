@@ -2,7 +2,7 @@
 
 use crate::events::{self, EventSequenceState, GestureDrag, GestureExt};
 use crate::glib::{Cast, Instance, ObjectExt, ObjectType, Private, WeakRef};
-use crate::graphene::Matrix;
+use crate::graphene::{Matrix, Rect};
 use crate::platform::{self, density};
 use crate::snapshot::Snapshot;
 use crate::sys::*;
@@ -136,7 +136,14 @@ impl Virtual for WindowState {
             .upgrade()
             .is_some_and(|w| x >= 0.0 && y >= 0.0 && x < w.width() as f64 && y < w.height() as f64)
     }
-    fn snapshot(&self, _snapshot: &Snapshot) {}
+    fn snapshot(&self, snapshot: &Snapshot) {
+        if let Some(window) = self.owner.upgrade() {
+            let (w, h) = window.exact_size();
+            snapshot.push_clip(&Rect::new(0.0, 0.0, w, h));
+            window.snapshot_child(&self.viewport, snapshot);
+            snapshot.pop();
+        }
+    }
 }
 
 struct ViewportState {

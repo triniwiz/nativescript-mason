@@ -31,7 +31,7 @@ Plain NativeScript views inside a Mason element are measured and laid out throug
 ## Differences from the other platforms
 
 - **Native views inside effects.** `filter`, `mask-*` and a `clip-path` that is a polygon or a path aren't applied to form controls and plain NativeScript views inside the element.
-- **`backdrop-filter`** filters the Mason content behind the element, from its layout root down.
+- **`backdrop-filter`** with only `blur()` uses the system's blur from API 15, which follows everything behind the element, native views included. It needs corners that are round rather than elliptical, and isn't used inside a `filter` or a mask. In those cases, with other filter functions and on older versions, MasonKit filters the Mason content behind the element itself, from its layout root down. [`-mason-backdrop: system`](/styling/effects#system-blur) uses the system's blur next to other functions too, and ignores them.
 - **Text decorations.** `text-decoration-style` applies to underlines; the other lines are drawn solid. Below API 18 a run of text has one decoration line.
 - **Hyphenation.** `hyphens: auto` breaks at soft hyphens only, as `manual` does.
 - **Vertical writing modes.** `text-orientation: upright` keeps CJK upright but turns other scripts sideways, as `mixed` does. `text-combine-upright` and `text-spacing-trim` are ignored.
