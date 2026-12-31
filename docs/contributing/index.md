@@ -11,6 +11,8 @@ crates/
   mason-ios/          Static library for iOS (libmasonnative.a)
   mason-android/      JNI shared library for Android (libmasonnative.so)
   mason-windows/      Static library for the Windows component
+  mason-linux/        Rust library for Linux and HarmonyOS (libmasonkit.so)
+  mason-arkui/        The parts of GTK mason-linux uses, over ArkUI, for HarmonyOS
   mason-playground/   Scratch binary for trying the engine from Rust
 
 packages/nativescript-masonkit/
@@ -20,6 +22,9 @@ packages/nativescript-masonkit/
     android/            masonkit-release.aar
     ios/                Mason.xcframework
     windows/            NativeScript.Mason.{dll,winmd} + MSBuild glue
+    xbox/               The same component for Xbox (x64)
+    linux/              libmasonkit.so (x64, arm64) + C header
+    harmonyos/          libmasonkit.so (arm64, x64) + C headers
   src-native/
     mason-android/    Kotlin library (Gradle) that produces the AAR
     mason-ios/        Swift framework (Xcode) that produces the xcframework
@@ -50,7 +55,7 @@ A few files are worth knowing before you start:
 1. Install dependencies from the repo root with `npm install`. (`npm run setup` does a clean reinstall, deleting `node_modules`, `dist` and `package-lock.json` first.)
 2. Make your change. TypeScript edits go in `packages/nativescript-masonkit`; native edits go in `src-native/` or `crates/`.
 3. Run the fast checks: `npm test`, plus `npm run test:rust` if you touched Rust. See [Testing](/contributing/testing).
-4. If you changed native code, rebuild the AAR or xcframework and copy it into `platforms/`. See [Building from source](/contributing/building).
+4. If you changed native code, rebuild the libraries it goes into and copy them into `platforms/`. A change in `mason-core` goes into all of them. See [Building from source](/contributing/building).
 5. Rebuild the package and run a demo app on a device or simulator.
 6. Open a PR against `main`.
 

@@ -1,5 +1,5 @@
 use crate::content::{flush, insert};
-use crate::element::{Element, Kind};
+use crate::element::{Element, Kind, ROLE_DETAILS, ROLE_SUMMARY};
 use crate::events::{self, Event};
 use crate::focus;
 use crate::gtk_test::on_gtk;
@@ -476,6 +476,42 @@ fn focus_scrolls_an_element_into_view_both_ways() {
         }
         let page = scroller.vadjustment().page_size();
         assert_eq!(at, [4800.0 - page, 2400.0, 0.0]);
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_canceled_click_leaves_the_details_as_they_are() {
+    on_gtk(|| {
+        let mut parts = None;
+        let (window, root) = window(|root| {
+            let details = named(Kind::View, "details", root);
+            details.set_role(ROLE_DETAILS);
+            let summary = named(Kind::View, "summary", &details);
+            summary.set_role(ROLE_SUMMARY);
+            let widget = glib::translate::ToGlibPtr::to_glib_none(summary.upcast_ref::<gtk::Widget>()).0;
+            unsafe { crate::ffi::mason_gtk_css_apply_declarations(widget, c"height:50px".as_ptr(), 10.0, 20.0) };
+            parts = Some((details, summary));
+        });
+        let (details, summary) = parts.unwrap();
+        listen(&root, &["click"]);
+        let click = || {
+            let controllers = summary.observe_controllers();
+            let gestures: Vec<gtk::GestureClick> = (0..controllers.n_items()).filter_map(|i| controllers.item(i)?.downcast().ok()).collect();
+            for signal in ["pressed", "released"] {
+                gestures.iter().for_each(|g| g.emit_by_name::<()>(signal, &[&1i32, &5f64, &5f64]));
+            }
+            // an ancestor hears of it after the summary's own gesture
+            events::pointer(&root, &root, "click", 5.0, 5.0, gdk::ModifierType::empty(), 0);
+            while glib::MainContext::default().iteration(false) {}
+            details.open()
+        };
+        assert!(click());
+        CANCEL.with(|c| c.set("click"));
+        assert!(click());
+        CANCEL.with(|c| c.set(""));
+        assert!(!click());
+        assert_eq!(log().iter().filter(|l| *l == "click root").count(), 3);
         window.destroy();
     });
 }

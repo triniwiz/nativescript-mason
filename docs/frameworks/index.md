@@ -70,7 +70,7 @@ How a tag can be written depends on the framework's registry, not on MasonKit:
 
 ### Platform flags
 
-MasonKit branches on `__ANDROID__`, `__APPLE__` and `__WINDOWS__`. Some `@nativescript/webpack` releases (5.0.38 among them) do not define `__WINDOWS__`; MasonKit's webpack hook adds it when it is missing, so no `webpack.config.js` change is needed. If your bundler does not run NativeScript's plugin hooks, define it yourself (`false` on iOS and Android).
+MasonKit branches on `__ANDROID__`, `__APPLE__`, `__WINDOWS__`, `__LINUX__` and `__HARMONYOS__`. Some `@nativescript/webpack` releases do not define the last three; MasonKit's webpack hook adds those that are missing, so no `webpack.config.js` change is needed. If your bundler does not run NativeScript's plugin hooks, define all three yourself: `true` for the platform you build, `false` for the others.
 
 ### Load order
 

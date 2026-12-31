@@ -16,7 +16,7 @@
 
 ---
 
-Mason brings flexbox, grid, block and inline flow, positioning and browser-like elements (`div`, `p`, `span`, `h1`, `ul`, `img`, `input`, `details`, ...) to NativeScript apps on iOS, Android, Windows, Linux and HarmonyOS. Every element is a native view. Layout runs in `mason-core`, a Rust crate built on [taffy](https://github.com/DioxusLabs/taffy).
+Mason brings flexbox, grid, block and inline flow, positioning and browser-like elements (`div`, `p`, `span`, `h1`, `ul`, `img`, `input`, `details`, ...) to NativeScript apps on iOS, Android, Windows, Xbox, Linux and HarmonyOS. Every element is a native view. Layout runs in `mason-core`, a Rust crate built on [taffy](https://github.com/DioxusLabs/taffy).
 
 ```bash
 ns plugin add @triniwiz/nativescript-masonkit
@@ -31,6 +31,19 @@ ns plugin add @triniwiz/nativescript-masonkit
 
 Setup for plain NativeScript, Angular, Vue 3, Svelte Native, React and Solid is in the [framework guide](https://triniwiz.github.io/nativescript-mason/frameworks/). The package README is [packages/nativescript-masonkit/README.md](packages/nativescript-masonkit/README.md).
 
+## Platforms
+
+| Platform | Minimum | Native side |
+| --- | --- | --- |
+| iOS | iOS 15.6 | Swift |
+| Android | API 21 | Kotlin |
+| [Windows](https://triniwiz.github.io/nativescript-mason/platforms/windows) | Windows 10 with the Windows App SDK | C++/WinRT, WinUI 3 |
+| [Xbox](https://triniwiz.github.io/nativescript-mason/platforms/xbox) (preview) | Xbox One, in Developer Mode | C++/WinRT, system XAML |
+| [Linux](https://triniwiz.github.io/nativescript-mason/platforms/linux) | GTK 4.6 | Rust, GTK 4 |
+| [HarmonyOS](https://triniwiz.github.io/nativescript-mason/platforms/harmonyos) (preview) | HarmonyOS 5.0.0 (API 12) | Rust, ArkUI |
+
+The Xbox and HarmonyOS libraries ship in the package, but the NativeScript releases they need aren't all published yet. What differs between platforms is in the [support matrix](https://triniwiz.github.io/nativescript-mason/platforms/).
+
 ## Repository layout
 
 | Path | What it is |
@@ -39,6 +52,7 @@ Setup for plain NativeScript, Angular, Vue 3, Svelte Native, React and Solid is 
 | `packages/nativescript-masonkit/src-native` | Kotlin (Android), Swift (iOS) and C++ (Windows) sources for the native side |
 | [`crates/mason-core`](crates/mason-core) | Rust layout engine built on taffy |
 | `crates/mason-android`, `mason-ios`, `mason-c`, `mason-windows` | Rust bindings per platform |
+| `crates/mason-linux`, `mason-arkui` | Native side for Linux (GTK 4) and HarmonyOS (ArkUI) |
 | [`apps`](apps) | Demo apps per flavour; `demo-solid` hosts the WebSpec layout suite |
 | [`docs`](docs) | This project's documentation site (VitePress, deployed to GitHub Pages) |
 | [`tools`](tools) | Build scripts, code generators and the Node test harness |

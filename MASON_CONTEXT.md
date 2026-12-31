@@ -1529,7 +1529,7 @@ A plain `<scroll>` now auto-scrolls vertically when content overflows (the auto-
 
 ## HarmonyOS
 
-`crates/mason-linux` also builds for `aarch64-unknown-linux-ohos`. There `gtk` is `crates/mason-arkui`,
+`crates/mason-linux` also builds for `aarch64-unknown-linux-ohos` and `x86_64-unknown-linux-ohos`. There `gtk` is `crates/mason-arkui`,
 the parts of gtk4, gdk, gsk, pango and cairo the crate uses, over ArkUI nodes and OH_Drawing. A widget
 pointer is its `ArkUI_NodeHandle`. `ohos/` holds what differs: inputs, dialogs, aria, fonts, SVG text.
 

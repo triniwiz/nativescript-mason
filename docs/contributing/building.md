@@ -10,6 +10,8 @@ The npm package ships prebuilt native libraries in `packages/nativescript-masonk
 - Android: the Android SDK with an NDK installed, and JDK 17.
 - iOS: Xcode on macOS.
 - Windows: see [Windows](/platforms/windows#building-the-component).
+- Linux: the GTK 4 development files, see [Linux](/platforms/linux#building-the-library).
+- HarmonyOS: the OpenHarmony native SDK and Rust's `rust-src`, see [HarmonyOS](/platforms/harmonyos#building-the-library).
 
 Rust targets:
 
@@ -99,7 +101,19 @@ cd packages/nativescript-masonkit/src-native/windows
 pwsh ./publish.ps1
 ```
 
-This builds the `mason-windows` crate and the C++/WinRT component for x64 and ARM64 and copies the binaries into `platforms/windows/`. Prerequisites and the native test harness are on the [Windows page](/platforms/windows#building-the-component).
+This builds the `mason-windows` crate and the C++/WinRT component for x64 and ARM64 and copies the binaries into `platforms/windows/`. `pwsh ./publish.ps1 -Target xbox` builds it for [Xbox](/platforms/xbox#building-the-component) into `platforms/xbox/`. Prerequisites and the native test harness are on the [Windows page](/platforms/windows#building-the-component).
+
+## Linux and HarmonyOS libraries
+
+Both are built from `crates/mason-linux`, so a change there usually means rebuilding the two:
+
+```bash
+cd packages/nativescript-masonkit
+npm run build:linux       # on Linux, for the machine's own architecture
+npm run build:harmonyos   # on macOS or Linux, arm64 and x86_64
+```
+
+They copy `libmasonkit.so` and the headers into `platforms/linux` and `platforms/harmonyos`. Prerequisites are on the [Linux](/platforms/linux#building-the-library) and [HarmonyOS](/platforms/harmonyos#building-the-library) pages.
 
 ## Manual Rust builds
 

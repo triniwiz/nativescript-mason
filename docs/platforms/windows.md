@@ -44,7 +44,7 @@ Plain XAML children of a Mason `View` are measured through a Mason measure callb
 - **Checkboxes and radios** with `appearance: none` keep the WinUI control underneath (invisible, still focusable and tappable) so the CSS box is what you see.
 - **Accessibility.** Links and clickable inline elements are exposed to UI Automation as children of the text, and `<summary>` exposes the Expand/Collapse pattern.
 
-See the [support matrix](/platforms/) for features that differ across all platforms.
+See the [support matrix](/platforms/) for features that differ across all platforms, and [Xbox](/platforms/xbox) for what differs on consoles.
 
 ## Building the component
 

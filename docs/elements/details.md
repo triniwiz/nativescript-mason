@@ -80,4 +80,6 @@ details.on('toggle', (event: any) => {
 
 Because `open` is a NativeScript property, the change also raises `openChange`.
 
-On iOS and Android the toggle is the default action of the summary's `click` event, so `preventDefault()` in a `click` listener stops it. A tap on a link, button or input inside the summary does not toggle it.
+The toggle is the default action of the summary's `click` event, so `preventDefault()` in a `click` listener stops it. On Windows and Xbox that only stops a toggle from the keyboard, not one from a tap.
+
+On iOS and Android, a tap on a link, button or input inside the summary does not toggle it.

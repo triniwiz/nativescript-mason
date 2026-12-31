@@ -67,4 +67,3 @@ tr.selected { background-color: #e8f0fe; }
 - Borders of `<col>`s aren't drawn. In a table with separate borders neither are those of rows and row groups, as in browsers.
 - Percentage padding in a cell is 0.
 - On iOS a gradient or an image behind a row stops at the row's edge in a cell that spans further.
-- Windows needs a rebuilt engine.

@@ -6,9 +6,9 @@ Screen readers get their picture of the app from the elements you use, as in a b
 
 | Element | Read as |
 | --- | --- |
-| `<button>`, `<summary>` | A button; a summary also says whether its details are open |
+| `<button>`, `<summary>` | A button; a summary also says whether its details are open, except on HarmonyOS |
 | `<a href>` | A link |
-| `<h1>` to `<h6>` | A heading |
+| `<h1>` to `<h6>` | A heading; plain text on HarmonyOS |
 | `<ul>`, `<ol>`, `<li>` | A list and its items, on Windows, Linux and HarmonyOS |
 | `<input>`, `<textarea>` | The matching control |
 | `<img alt>` | An image named by its `alt`. An empty `alt` marks it as decoration, which is skipped |

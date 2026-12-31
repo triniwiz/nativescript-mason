@@ -13,7 +13,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `align-self` | as `align-items` | no | | [Flexbox](/styling/flexbox) |
 | `aspect-ratio` | a number or `<w> / <h>` | no | | [Box model](/styling/box-model) |
 | `backdrop-filter` | filter functions, as `filter` | no | `drop-shadow()` has no effect | [Effects](/styling/effects#backdrop-filter) |
-| `-mason-backdrop` | `css`, `system`, `system-light`, `system-dark` | no | iOS and macOS only | [Effects](/styling/effects#system-blur-on-ios-and-macos) |
+| `-mason-backdrop` | `css`, `system`, `system-light`, `system-dark` | no | iOS, macOS and HarmonyOS (API 15) | [Effects](/styling/effects#system-blur) |
 | `backface-visibility` | `visible`, `hidden` | no | | [Effects](/styling/effects#_3d) |
 | `background`, `background-color`, `background-image`, `background-position` (`-x`, `-y`), `background-size`, `background-repeat` | CSS background syntax, multiple layers; `background-repeat` includes `space` and `round` | no | | [Backgrounds](/styling/backgrounds-borders#backgrounds) |
 | `background-origin`, `background-clip`, `background-attachment`, `background-blend-mode` | box keywords, plus `text` for the clip; `scroll`/`fixed`/`local`; blend modes | no | Blend modes need Android 10 (API 29) | [Backgrounds](/styling/backgrounds-borders#background-shorthand-and-layers) |
@@ -95,7 +95,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `perspective-origin` | keywords, lengths, percentages | no | | [Effects](/styling/effects#_3d) |
 | `place-content`, `place-items`, `place-self` | `<align> [<justify>]` | no | Shorthands | [Grid](/styling/grid) |
 | `pointer-events` | `auto`, `none` | yes | `none` leaves the element out of hit testing while children set back to `auto` still take touches; SVG keywords act as `auto`. On Windows, input on a `none` element that paints a background and has `auto` descendants reaches what's beneath only through Mason events, not native controls | [Events](/guide/events#pointer-events-css) |
-| `cursor` | Any CSS keyword; of a list with images, the keyword at the end | yes | Windows, Linux and Mac Catalyst. Systems without a cursor for a keyword show the nearest one or the arrow. Links with an `href` show a hand |
+| `cursor` | Any CSS keyword; of a list with images, the keyword at the end | yes | Windows, Linux, HarmonyOS and Mac Catalyst. Systems without a cursor for a keyword show the nearest one or the arrow. Links with an `href` show a hand |
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | no | | [Positioning](/styling/positioning) |
 | `scrollbar-width` | a number | no | A width, not the CSS `auto`/`thin`/`none` keywords | [Scrolling](/guide/scrolling) |
 | `scroll-snap-type` | `none`, or `x`/`y`/`block`/`inline`/`both` with `mandatory`/`proximity` | no | | [Scroll snap](/guide/scrolling#scroll-snap) |
@@ -103,9 +103,9 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `scroll-padding`, `scroll-margin` | shorthands, sides and logical sides; lengths, plus percentages for the padding | no | `scrollIntoView` keeps clear of them too | [Scroll snap](/guide/scrolling#scroll-snap) |
 | `table-layout` | `auto`, `fixed` | no | Tables | [Tables](/styling/tables) |
 | `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` | yes | | [Typography](/styling/typography#text-align) |
-| `text-decoration`, `text-decoration-line`, `text-decoration-style`, `text-decoration-color`, `text-decoration-thickness` | full CSS values, including `overline` and `wavy` | no | | [Typography](/styling/typography#text-decoration) |
+| `text-decoration`, `text-decoration-line`, `text-decoration-style`, `text-decoration-color`, `text-decoration-thickness` | full CSS values, including `overline` and `wavy` | no | On HarmonyOS the style applies to underlines only | [Typography](/styling/typography#text-decoration) |
 | `text-indent` | length, percentage | yes | | [Typography](/styling/typography#text-indent) |
-| `text-justify` | `auto`, `none`, `inter-word`, `inter-character`, `distribute` | yes | Windows honours `none` only | [Typography](/styling/typography#text-justify) |
+| `text-justify` | `auto`, `none`, `inter-word`, `inter-character`, `distribute` | yes | Windows honours `none` only; ignored on Linux and HarmonyOS | [Typography](/styling/typography#text-justify) |
 | `text-orientation` | `mixed`, `upright`, `sideways` | yes | | [Flow](/styling/flow#text-orientation) |
 | `text-combine-upright` | `none`, `all`, `digits` (2-4) | yes | Vertical text; not on Linux and HarmonyOS | [Flow](/styling/flow#text-combine-upright) |
 | `text-spacing-trim` | `normal`, `space-all`, `space-first`, `trim-start`, `trim-both`, `trim-all`, `auto` | yes | Line-start and line-end trims on iOS and Android; not on Linux and HarmonyOS | [Typography](/styling/typography#text-spacing-trim) |
