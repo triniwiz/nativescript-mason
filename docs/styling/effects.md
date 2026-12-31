@@ -98,7 +98,8 @@ Functions: `blur()`, `brightness()`, `contrast()`, `drop-shadow()`, `grayscale()
 | --- | --- |
 | iOS | All functions. |
 | Android | All functions. Fastest on Android 12 (API 31) and later, which use `RenderEffect`; earlier versions take a slower offscreen path. |
-| Windows | All functions. |
+| Windows, Linux | All functions. |
+| HarmonyOS | All functions. Form controls and plain NativeScript views inside the element stay unfiltered. |
 
 ## mix-blend-mode
 
@@ -119,6 +120,7 @@ An element mixes with its [stacking context](/styling/positioning#stacking-conte
 | iOS | An element in a line of text mixes with that text only. |
 | Android | Needs Android 10 (API 29); older versions have `screen`, `overlay`, `darken` and `lighten`. |
 | Linux | An element in a line of text mixes with that text only. GTK darkens a translucent element in `hue`, `saturation`, `color` and `luminosity`. |
+| HarmonyOS | An element in a line of text mixes with that text only. |
 | Windows | Not supported yet. |
 
 To mix the background layers of one element with each other, use [`background-blend-mode`](/styling/backgrounds-borders#background-shorthand-and-layers).
@@ -142,6 +144,7 @@ It takes the same functions as `filter`, except that `drop-shadow()` has no effe
 | iOS | Draws a snapshot of the content behind the element through Core Image, again each time that content changes. A blur of more than 5px is drawn from a smaller snapshot. The snapshot also picks up content painted above the element and misses Metal-backed layers, such as video. `-mason-backdrop` can leave the blur to the system instead. |
 | Android | From Android 12 (API 31), filters what is painted behind the element live, on the GPU, including video in a `TextureView`. `SurfaceView` content is not included. Older versions filter a small software snapshot, taken again each time the screen changes, which misses `TextureView` content too. |
 | Windows | Supported. |
+| Linux | Filters the Mason content behind the element, from its layout root down. |
 | HarmonyOS | `blur()` on its own is drawn by the system from API 15 and covers everything behind the element. With other functions, and on older versions, only Mason content is filtered. |
 
 ### System blur
@@ -210,6 +213,7 @@ All mask gradients work on every platform, including `conic-gradient()` and the 
 - **`url(#id)`:** there is no in-document SVG to reference, so a `url(#id)` mask paints nothing on every platform.
 - **Android:** while a `mask-border` image is loading the element is fully masked.
 - **Windows:** masks are drawn with Direct2D.
+- **HarmonyOS:** form controls and plain NativeScript views inside the element aren't masked.
 
 ## clip-path
 

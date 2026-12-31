@@ -1,6 +1,6 @@
 # Introduction
 
-MasonKit (`@triniwiz/nativescript-masonkit`) brings web layout and HTML-shaped elements to NativeScript. You build screens out of `<div>`, `<p>`, `<span>`, `<h1>`, `<ul>`, `<img>` and friends, style them with ordinary CSS (flexbox, grid, block and inline flow, floats, positioning), and every element renders as a real native view on iOS, Android, Windows, Linux and HarmonyOS.
+MasonKit (`@triniwiz/nativescript-masonkit`) brings web layout and HTML-shaped elements to NativeScript. You build screens out of `<div>`, `<p>`, `<span>`, `<h1>`, `<ul>`, `<img>` and friends, style them with ordinary CSS (flexbox, grid, block and inline flow, floats, positioning), and every element renders as a real native view on iOS, Android, Windows, Xbox, Linux and HarmonyOS.
 
 Layout is computed by **Mason**, a layout engine written in Rust on top of [taffy](https://github.com/DioxusLabs/taffy). The same engine runs on every platform, so a stylesheet lays out the same way everywhere.
 
@@ -44,6 +44,9 @@ Layout is computed by **Mason**, a layout engine written in Rust on top of [taff
 | iOS | `Mason.xcframework` (Swift + Rust), added as a Swift package |
 | Android | `masonkit` AAR (Kotlin + Rust via JNI) |
 | Windows | `NativeScript.Mason` WinRT component (C++/WinRT + Rust), for the NativeScript Windows runtime |
+| Xbox | The same component, built for the consoles' system XAML |
+| Linux | `libmasonkit.so` (Rust over GTK 4) |
+| HarmonyOS | `libmasonkit.so` (Rust over ArkUI) |
 
 Feature support can differ between platforms. The [support matrix](/platforms/) lists the details.
 

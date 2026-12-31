@@ -25,7 +25,7 @@ It works without touching production code:
 - **Offsets are read from the source**, not copied, so a test can't drift from `style.ts`.
 - **`@nativescript/core` is stubbed just enough to load.** `ns-core-stub.ts` re-exports core's real classes from their leaf modules, and `platform-suffix-resolver.ts` resolves core's platform-suffixed imports. The `windows` and `windows-sync` projects also prefer MasonKit's own `*.windows.ts` modules, as the Windows build does.
 
-The suite is split into Vitest projects. Most specs run platform-neutral (`__ANDROID__`, `__APPLE__` and `__WINDOWS__` all false). `*.android.spec.ts` and `*.windows.spec.ts` run with their platform flag set against mocked natives, and `style-native-sync.spec.ts` runs once per platform.
+The suite is split into Vitest projects. Most specs run platform-neutral (every platform flag false). `*.android.spec.ts`, `*.windows.spec.ts`, `*.linux.spec.ts` and `*.harmonyos.spec.ts` run with their platform flag set against mocked natives, and `style-native-sync.spec.ts` runs once per platform.
 
 Useful guards to know about:
 

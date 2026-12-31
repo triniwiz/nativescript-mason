@@ -67,7 +67,7 @@ The parser follows HTML rules:
 ::: warning
 On iOS and Android, elements built from `innerHTML` are native views, not NativeScript views. Their `class` and `id` attributes are recorded but do not take part in the CSS cascade, so app stylesheet rules do not match them, and they are not returned by `getViewById`. Use inline `style` for markup you assign this way.
 
-On Windows, `innerHTML` builds regular MasonKit elements, so `class` and `id` work with your stylesheets there.
+On Windows, Linux and HarmonyOS, `innerHTML` builds regular MasonKit elements, so `class` and `id` work with your stylesheets there.
 :::
 
 If you need stylesheet-driven or interactive content, build it with your framework's components instead.

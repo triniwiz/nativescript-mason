@@ -106,12 +106,7 @@ The data URL does not need to be percent encoded: quotes, parentheses and commas
 
 Color stops follow CSS Images: missing positions are spread evenly, the first and last default to 0% and 100%, a stop placed before an earlier one moves up to it, and a stop with two positions (`red 10% 30%`) is two stops of the same color. Positions can be lengths (`red 0 20px`), so `repeating-` gradients repeat every few pixels. A radial gradient takes a shape (`circle` or the default `ellipse`) and a size: `closest-side`, `closest-corner`, `farthest-side`, `farthest-corner` (the default) or explicit radii (`circle 40px`, `ellipse 60px 30%`). An interpolation color space (`in oklab`, `in oklch`, `in srgb-linear`, ...) can follow the direction.
 
-| Gradient | iOS | Android | Windows |
-| --- | --- | --- | --- |
-| `linear-gradient` | yes | yes | yes |
-| `radial-gradient` | yes | yes | yes |
-| `conic-gradient` | yes | yes | yes |
-| `repeating-*-gradient` | yes | yes | yes |
+`linear-gradient()`, `radial-gradient()`, `conic-gradient()` and their `repeating-` forms work on every platform.
 
 ## Borders
 
@@ -236,4 +231,4 @@ if (__ANDROID__) {
 }
 ```
 
-These are mostly useful for comparing the two backends. They are no-ops on iOS and Windows.
+These are mostly useful for comparing the two backends. They are no-ops on the other platforms.

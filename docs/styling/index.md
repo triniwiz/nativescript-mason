@@ -114,7 +114,7 @@ Rules with these pseudo-classes apply to Mason elements while the state holds:
 | `:focus-visible` | while it has focus from the keyboard, and always for a focused text input (not on Android) |
 | `:focus-within` | while it or an element inside it has focus (not on Android) |
 | `:disabled` | while the element is disabled |
-| `:hover` | while a mouse pointer is over the element (wired on Windows; touch screens have no hover) |
+| `:hover` | while a mouse or pen is over the element; touch has no hover |
 | `:checked` | a checked `<input type="checkbox">` or `<input type="radio">`, as on the web |
 
 ```css

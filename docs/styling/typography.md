@@ -65,6 +65,8 @@ How the name is matched:
 | iOS | The runtime registers every file in the `fonts` folder at startup, so the family resolves by the font's own family name. |
 | Android | MasonKit looks in the `fonts` folder for a file whose name matches the family (case and punctuation insensitive), then falls back to the family names stored inside each font file. |
 | Windows | NativeScript core resolves `fonts` folder files and installed system fonts. |
+| Linux | Every file in the `fonts` folder is registered with fontconfig, so the family resolves by the font's own family name. |
+| HarmonyOS | By file name in the `fonts` folder, then by the family name stored in each font file, taking the file closest in weight and style. |
 
 The `@font-face` block is optional for MasonKit: the lookup above is what finds the file. Keeping it does no harm and keeps the stylesheet valid for the web.
 
@@ -101,6 +103,7 @@ When a family has no bold face, iOS synthesizes bold for weights of 600 and abov
 | --- | --- |
 | Android | Applied on Android 12 (API 31) and later, through the font's `wdth` variation axis, so it needs a variable font. |
 | Windows | Applied. |
+| Linux, HarmonyOS | Passed to the system's text engine, so the family needs a condensed or expanded face. |
 | iOS | Applied through the font's width trait, so the family needs a condensed or expanded face. |
 
 ### font-feature-settings
@@ -136,7 +139,7 @@ A bare number assigned from code (`view.style.lineHeight = 24`) has no unit to g
 ```
 
 - `letter-spacing` takes `normal` or a length in any unit; `0.1em` is relative to the element's own font size.
-- `word-spacing` takes `normal`, a length or a percentage. It is applied on iOS, on Android 10 (API 29) and later, and on Windows.
+- `word-spacing` takes `normal`, a length or a percentage. On Android it needs Android 10 (API 29).
 
 ## Alignment
 
@@ -151,7 +154,7 @@ A bare number assigned from code (`view.style.lineHeight = 24`) has no unit to g
 
 ### text-justify
 
-`auto`, `none`, `inter-word`, `inter-character`, `distribute`. Controls how `text-align: justify` spaces a line. Applied on iOS and Android; `inter-character` and `distribute` need Android 15 (API 35) and justify between words below it. Windows honours `none` (no justification) and justifies between words otherwise. Linux justifies between words and ignores `text-justify`.
+`auto`, `none`, `inter-word`, `inter-character`, `distribute`. Controls how `text-align: justify` spaces a line. Applied on iOS and Android; `inter-character` and `distribute` need Android 15 (API 35) and justify between words below it. Windows honours `none` (no justification) and justifies between words otherwise. Linux and HarmonyOS ignore `text-justify`.
 
 ### vertical-align
 
@@ -191,7 +194,7 @@ del { text-decoration-line: line-through; }
 ```
 
 ::: tip
-NativeScript core only understands `none`, `underline` and `line-through` for its own views. MasonKit elements receive the full declaration, so everything above works on them.
+NativeScript core only understands `none`, `underline` and `line-through` for its own views. MasonKit elements receive the full declaration, so everything above works on them. The exceptions are on [HarmonyOS](/platforms/harmonyos#differences-from-the-other-platforms).
 :::
 
 ### text-transform

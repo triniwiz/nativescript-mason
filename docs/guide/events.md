@@ -57,11 +57,11 @@ In the Solid renderer, use the `on:` namespace (`on:click`, `on:input`, `on:scro
 | `click` (alias `tap`) | Any element with a listener, plus buttons and inputs | Yes |
 | `beforeinput`, `input` | `input`, `textarea` | Yes |
 | `change` | `input` (text, checkbox, radio, range, date and others) | Yes |
-| `focus`, `blur` | Text inputs; on Windows, Linux, Mac Catalyst and iOS any [focusable element](#keyboard-and-focus) | No |
-| `focusin`, `focusout` | Focusable elements on Windows, Linux, Mac Catalyst and iOS | Yes |
+| `focus`, `blur` | Text inputs; on Windows, Linux, HarmonyOS, Mac Catalyst and iOS any [focusable element](#keyboard-and-focus) | No |
+| `focusin`, `focusout` | Focusable elements on Windows, Linux, HarmonyOS, Mac Catalyst and iOS | Yes |
 | `cancel` | Pickers dismissed without a choice (Android color input, Windows) | Yes |
 | `scroll`, `scrollend` | Scroll containers | No |
-| `keydown`, `keyup` | The focused element on Windows, Linux, Mac Catalyst, and iOS with a hardware keyboard | Yes |
+| `keydown`, `keyup` | The focused element on Windows, Linux, Mac Catalyst, and iOS and HarmonyOS (API 14) with a hardware keyboard | Yes |
 | `compositionstart`, `compositionupdate`, `compositionend` | `input`, `textarea` | Yes |
 | `toggle` | `details`, see [details and summary](/elements/details) | No |
 | `pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `pointerover`, `pointerout`, `gotpointercapture`, `lostpointercapture` | Any element, see [Pointer events](#pointer-events) | Yes |
@@ -115,7 +115,7 @@ The composition events receive a `CompositionEvent`, whose `data` is the text be
 
 ## Keyboard and focus
 
-On Windows, Linux, Mac Catalyst, and iPhone and iPad with a hardware keyboard, focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
+On Windows, Linux, Mac Catalyst, and iPhone, iPad and HarmonyOS (from API 14) with a hardware keyboard, focus works as it does on the web. Buttons, inputs, `<summary>` and links with an `href` take focus by themselves. `tabindex` (or `tabIndex`) adds any other element:
 
 | `tabindex` | Focus |
 |---|---|
@@ -232,6 +232,7 @@ Text can't be selected until you say so, so labels in an app don't react to a lo
 | | Select | Copy |
 |---|---|---|
 | iOS, Android | Long press a word and drag on, or move the handles | The menu above the selection |
+| HarmonyOS | Long press a word and drag on, or use a mouse as below | The menu that opens, or Ctrl+C; needs API 13 |
 | Windows, Linux, macOS | Drag, double-click a word, triple-click a paragraph, Shift+click to extend | Ctrl+C (Cmd+C on a Mac) or the right-click menu; Ctrl+A selects everything |
 
 Dragging to the edge of a scroll container scrolls it.

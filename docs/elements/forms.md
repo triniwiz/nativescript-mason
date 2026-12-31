@@ -23,13 +23,13 @@
 | Type | Renders as |
 | --- | --- |
 | `text`, `search` | Single-line text field. `search` shows the search key on the keyboard. |
-| `email`, `url`, `tel`, `number` | Text field with the matching keyboard. On Windows, `number` is a number box. |
+| `email`, `url`, `tel`, `number` | Text field with the matching keyboard. On Windows, `number` is a number box (not on Xbox). |
 | `password` | Masked text field. |
-| `time`, `datetime-local`, `month`, `week` | Text field with a date/time keyboard on Android, a plain text field on iOS. On Windows, `time` is a time picker. |
-| `date` | Native date picker. |
+| `time`, `datetime-local`, `month`, `week` | Text field with a date/time keyboard on Android, a plain text field on iOS and Linux. On Windows, `time` is a time picker. On HarmonyOS all but `week` open a picker. |
+| `date` | Native date picker. On Linux, a plain text field. |
 | `checkbox`, `radio` | Native check box and radio button. |
 | `range` | Native slider. |
-| `color` | Colour well that opens the system colour picker. |
+| `color` | Colour well that opens the system colour picker, or a panel with colour sliders on HarmonyOS. |
 | `file` | Button that opens the system file picker. `accept` (default `*/*`) filters types, `multiple` allows several files. |
 | `button`, `submit`, `reset` | Push button; `value` is its label. |
 
@@ -46,7 +46,7 @@ Text-like inputs and buttons are `inline-block` and draw default field or button
 | `name` | The name of the value in the [form's entries](#form). For radios it's also the group: checking one unchecks the others with the same `name` in the form. |
 | `disabled` | Takes no input or focus, and is left out of the form. |
 | `readonly` | The text can be selected and copied but not edited. For text fields, `date` and `<textarea>`. |
-| `min`, `max`, `step` | Limits of `range`, `number` and the date and time types. A `range` slides between them (0 to 100 in steps of 1 by default) and `date` limits its picker; the others only [validate](#validation). |
+| `min`, `max`, `step` | Limits of `range`, `number` and the date and time types. A `range` slides between them (0 to 100 in steps of 1 by default) and `date` limits its picker (not on HarmonyOS); the others only [validate](#validation). |
 | `minlength`, `maxlength` | Length of the text in UTF-16 units, as on the web. `maxlength` also stops typing and cuts what is pasted. |
 | `required`, `pattern` | See [validation](#validation). |
 | `autofocus` | Takes the focus when it's first shown. |

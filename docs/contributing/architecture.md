@@ -12,8 +12,9 @@ This page is a map for contributors. `MASON_CONTEXT.md` at the repo root goes de
  Native view layer
    Android: Kotlin (src-native/mason-android)
    iOS:     Swift  (src-native/mason-ios)
-   Windows: C++/WinRT (src-native/windows)
-        |  JNI / C ABI
+   Windows, Xbox: C++/WinRT (src-native/windows)
+   Linux, HarmonyOS: Rust (crates/mason-linux)
+        |  JNI / C ABI; mason-linux calls mason-core directly
         v
  Rust bindings (crates/mason-android, mason-ios, mason-windows, mason-c)
         |
@@ -37,6 +38,10 @@ For text, Rust only sizes boxes. The platform breaks and draws lines, and report
 | `mason-c` | C ABI (`mason_native.h`) | `mason-ios` and `mason-windows` re-export it |
 | `mason-ios` | `libmasonnative.a` (staticlib) | The Swift framework, built by an Xcode build phase |
 | `mason-windows` | `masonnative.lib` (staticlib) | The C++/WinRT component |
+| `mason-linux` | `libmasonkit.so` (cdylib, C ABI) | The TypeScript plugin on Linux and HarmonyOS, through the runtime's metadata |
+| `mason-arkui` | Rust library | `mason-linux` on HarmonyOS, in place of GTK |
+
+`mason-linux` is the native view layer as well as the binding. On HarmonyOS its `gtk` dependency is `mason-arkui`, which has the same API over ArkUI nodes and the system's drawing and typography. What differs is behind `cfg(target_env = "ohos")` or in `src/ohos/`: inputs, dialogs, menus, accessibility, fonts and SVG text.
 
 C headers are generated with cbindgen (`tools/scripts/build-headers.sh`, and on every iOS build by `pre-build.sh`).
 
@@ -48,7 +53,7 @@ Android's text view is a `ViewGroup` that draws its own text, so inline boxes (i
 
 ### TypeScript plugin
 
-- `view/`, `text/`, `scroll/`, `img/`, `button/`, `input/`, `textarea/`, `br/`, `list/`, `li/`, `text-node/`: the element classes, split into `common.ts` plus `index.{ios,android,windows}.ts`.
+- `view/`, `text/`, `scroll/`, `img/`, `button/`, `input/`, `textarea/`, `br/`, `list/`, `li/`, `text-node/`: the element classes, split into `common.ts` plus `index.{ios,android,windows,linux,harmonyos}.ts`. The HarmonyOS files re-export the Linux ones; `native-host.{linux,harmonyos}.ts` holds what differs.
 - `web.ts`: the HTML-shaped elements (`div`, `section`, `p`, `h1`-`h6`, `span`, `a`, `ul`, `details`, ...). Block containers extend `Scroll`, so any of them can scroll when `overflow` says so; phrasing elements extend `Text`.
 - `style.ts`: the `Style` class that writes the shared style buffer.
 - `properties.ts`: CSS property registration on NativeScript's `Style`, so stylesheets cascade onto Mason elements.
@@ -58,7 +63,7 @@ Android's text view is a `ViewGroup` that draws its own text, so inline boxes (i
 
 ## The style buffer
 
-Every Mason node has a byte buffer holding its style. JavaScript and the native layer see the **same memory**: on Android an `ArrayBuffer` over a direct `ByteBuffer`, on iOS `interop.bufferFromData` over `NSMutableData`, on Windows the runtime's view of a WinRT `IBuffer`. A new node starts on a shared default buffer and takes its own copy on first write.
+Every Mason node has a byte buffer holding its style. JavaScript and the native layer see the **same memory**: on Android an `ArrayBuffer` over a direct `ByteBuffer`, on iOS `interop.bufferFromData` over `NSMutableData`, on Windows the runtime's view of a WinRT `IBuffer`, on Linux and HarmonyOS `interop.bufferFromData` over the Rust memory. A new node starts on a shared default buffer and takes its own copy on first write.
 
 The byte offsets (`StyleKeys`) and the bits of the 128-bit dirty mask (`StateKeys`) are generated for every language from one file, `tools/scripts/style-keys/style-keys.schema`. `npm run gen:style-keys` rewrites the marked blocks in:
 

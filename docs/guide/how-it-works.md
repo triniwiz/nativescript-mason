@@ -7,10 +7,10 @@ You do not need any of this to use MasonKit, but a rough picture of the moving p
 | Layer | What it does |
 | --- | --- |
 | **TypeScript** (`@triniwiz/nativescript-masonkit`) | Element classes (`Div`, `P`, `View`, `Img`, ...) and the CSS properties MasonKit registers with NativeScript's styling system. |
-| **Native views** (Swift on iOS, Kotlin on Android, C++/WinRT on Windows) | One native view per element. Draws backgrounds, borders, shadows and text, handles touch, scrolling and accessibility. |
+| **Native views** (Swift on iOS, Kotlin on Android, C++/WinRT on Windows, Rust over GTK 4 on Linux and over ArkUI on HarmonyOS) | One native view per element. Draws backgrounds, borders, shadows and text, handles touch, scrolling and accessibility. |
 | **Mason core** (Rust, built on [taffy](https://github.com/DioxusLabs/taffy)) | Holds the layout tree and computes every box's size and position: flexbox, grid, block and inline flow, floats, positioning. |
 
-The same Rust core runs on all four platforms, which is why one stylesheet lays out the same way on each of them.
+The same Rust core runs on every platform, which is why one stylesheet lays out the same way on each of them.
 
 ## From CSS to pixels
 
@@ -34,7 +34,7 @@ A plain NativeScript view inside a MasonKit element (for example a `Label` or a 
 
 ## Elements are native views
 
-Every element you create is a real native view: a `UIView` subclass on iOS, an Android `View` or `ViewGroup`, a XAML element on Windows. There is no web view and no HTML engine involved.
+Every element you create is a real native view: a `UIView` subclass on iOS, an Android `View` or `ViewGroup`, a XAML element on Windows, a GTK widget on Linux, an ArkUI node on HarmonyOS. There is no web view and no HTML engine involved.
 
 ### Text
 

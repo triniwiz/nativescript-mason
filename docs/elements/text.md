@@ -9,7 +9,7 @@ Text in MasonKit flows like text on the web. A block's inline children, meaning 
 </p>
 ```
 
-This works the same on iOS, Android and Windows.
+This works the same on every platform.
 
 ## Where inline flow applies
 

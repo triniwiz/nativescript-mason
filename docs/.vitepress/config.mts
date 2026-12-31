@@ -85,6 +85,7 @@ export default defineConfig({
         items: [
           { text: 'Support matrix', link: '/platforms/' },
           { text: 'Windows', link: '/platforms/windows' },
+          { text: 'Xbox', link: '/platforms/xbox' },
           { text: 'Linux', link: '/platforms/linux' },
           { text: 'HarmonyOS', link: '/platforms/harmonyos' },
           { text: 'Using Mason natively', link: '/platforms/native' },
