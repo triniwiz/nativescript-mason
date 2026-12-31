@@ -3,7 +3,7 @@
 //! platform's own setters (backgrounds, masks, shadows, filters, transforms, fonts, grid).
 
 use super::background::{parse_with, BLEND_MODES};
-use super::box_values::{encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
+use super::box_values::{self, encode, encode_calc, lp_codes_calc, value, value_calc, BoxBasis, CalcValue, EncodedCalc, Value, LPA_AUTO};
 use crate::style::utils::{CALC_TYPE, DISPLAY_MODE_CONTENTS, STACKING_ISOLATE, STACKING_Z_INDEX};
 use super::color::{parse_color, CssColor};
 use super::length::{len_from_dimension, Len, LenUnit};
@@ -216,35 +216,92 @@ pub(super) fn apply_property(name: &str, css: &str, basis: &BoxBasis, current_ar
     matches!(apply_one(name, css, basis, current_argb, None, buf), Some(bits) if bits != 0)
 }
 
-pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Applied {
+/// Apply pre-parsed `(property, value)` pairs without splitting on `;`.
+pub fn apply_entries<'a>(
+    entries: impl IntoIterator<Item = (&'a str, &'a str)>,
+    basis: &BoxBasis,
+    current_argb: u32,
+    buf: &mut [u8],
+) -> Applied {
     let mut applied = Applied::default();
-    let declarations = split(block);
-    // `currentColor` anywhere in the block is the block's own color when it sets one.
-    let mut current = current_argb;
-    if let Some((_, value)) = declarations.iter().rev().find(|(name, _)| name == "color") {
-        if let Some(CssColor::Argb(argb)) = parse_with(value, parse_color) {
-            current = argb;
-        }
-    }
+    let declarations: Vec<(&'a str, &'a str)> = entries.into_iter().collect();
+    // `currentColor` anywhere in the block is the block's last valid `color` when it sets one.
+    let current = declarations
+        .iter()
+        .rev()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("color"))
+        .find_map(|(_, value)| match parse_with(value.trim(), parse_color) {
+            Some(CssColor::Argb(argb)) => Some(argb),
+            Some(CssColor::CurrentColor) => Some(current_argb),
+            None => None,
+        })
+        .unwrap_or(current_argb);
     // The block's own absolute font size, which a percentage line-height is of.
     let own_size = declarations
         .iter()
         .rev()
-        .filter(|(name, _)| name == "font-size")
-        .find_map(|(_, value)| font_size(value, basis))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("font-size"))
+        .find_map(|(_, value)| font_size(value.trim(), basis))
         .and_then(|(size, percent)| (!percent).then_some(size));
-    for (name, value) in declarations {
-        match apply_one(&name, &value, basis, current, own_size, buf) {
+    let mut has_deferred_background = false;
+    let mut border_style_hidden = [false; 4];
+    for (raw_name, raw_value) in declarations {
+        let lower: std::borrow::Cow<'_, str> = if raw_name.bytes().any(|b| b.is_ascii_uppercase()) {
+            std::borrow::Cow::Owned(raw_name.to_ascii_lowercase())
+        } else {
+            std::borrow::Cow::Borrowed(raw_name)
+        };
+        let name = lower.as_ref();
+        let value = raw_value.trim();
+        match apply_one(name, value, basis, current, own_size, buf) {
             Some(bits) => {
-                if let Some((order, len, mask)) = physical_slots(&name) {
+                if let Some((order, len, mask)) = physical_slots(name) {
                     stamp_physical(buf, order, len, mask);
                 }
                 applied.state |= bits;
+                if bits != 0 {
+                    if name == "background-color" && has_deferred_background {
+                        applied.rest.push((name.to_string(), value.to_string()));
+                    } else if bits & StateKeys::BORDER_STYLE.bits() != 0 {
+                        // Track sides whose border-style was explicitly set to `none`/`hidden` (<= 1).
+                        for (idx, (_, _, style_key, _)) in box_values::BORDER_KEYS.iter().enumerate() {
+                            if name == "border"
+                                || name == "border-style"
+                                || border_side_index(name) == Some(idx)
+                            {
+                                border_style_hidden[idx] = buf[*style_key as usize] <= 1;
+                            }
+                        }
+                    }
+                }
             }
-            None => applied.rest.push((name, value)),
+            None => {
+                if name == "background" {
+                    has_deferred_background = true;
+                }
+                applied.rest.push((name.to_string(), value.to_string()));
+            }
+        }
+    }
+    for (idx, hidden) in border_style_hidden.into_iter().enumerate() {
+        if hidden {
+            let (ty_key, val_key, _, _) = box_values::BORDER_KEYS[idx];
+            put_i8(buf, ty_key, 0);
+            put_f32(buf, val_key, 0.0);
+            applied.state |= StateKeys::BORDER.bits();
         }
     }
     applied
+}
+
+pub fn apply_block(block: &str, basis: &BoxBasis, current_argb: u32, buf: &mut [u8]) -> Applied {
+    let declarations = split(block);
+    apply_entries(
+        declarations.iter().map(|(name, value)| (name.as_str(), value.as_str())),
+        basis,
+        current_argb,
+        buf,
+    )
 }
 
 /// The logical group and physical slots a declaration writes, so it wins over older logical values.
@@ -295,7 +352,7 @@ fn style_write_of(name: &str) -> Option<(u8, StateKeys)> {
         "border-radius" => (property::BORDER_RADIUS, StateKeys::BORDER_RADIUS),
         "corner-shape" => (property::CORNER_SHAPE, StateKeys::BORDER_RADIUS),
         "border-color" => (property::BORDER_COLOR, StateKeys::BORDER_COLOR),
-        "border-style" => (property::BORDER_STYLE, StateKeys::BORDER_STYLE),
+        "border-style" => (property::BORDER_STYLE, StateKeys::BORDER_STYLE | StateKeys::BORDER),
         "border-width" => (property::BORDER_WIDTH, StateKeys::BORDER),
         "text-decoration" => (property::TEXT_DECORATION, decoration),
         "text-decoration-line" => (property::TEXT_DECORATION_LINE, StateKeys::DECORATION_LINE),
@@ -529,6 +586,10 @@ fn apply_one(
             put_i8(buf, K::TABLE_PART, part);
             done(StateKeys::DISPLAY | StateKeys::DISPLAY_MODE)
         }
+        "visibility" => {
+            put_u8(buf, K::VISIBILITY, or_ignore!(keyword(v, &[("visible", 0u8), ("hidden", 1), ("collapse", 2)])));
+            done(StateKeys::VISIBILITY)
+        }
         "position" => {
             put_i8(buf, K::POSITION, or_ignore!(keyword(v, &POSITION)));
             done(StateKeys::POSITION)
@@ -754,6 +815,45 @@ fn apply_one(
                 CssColor::CurrentColor => put_i8(buf, K::FONT_COLOR_STATE, 0),
             }
             done(StateKeys::FONT_COLOR)
+        }
+        "background-color" => {
+            let argb = match or_ignore!(parse_with(v, parse_color)) {
+                CssColor::Argb(argb) => argb,
+                CssColor::CurrentColor => current_argb,
+            };
+            put_u32(buf, K::BACKGROUND_COLOR, argb);
+            put_u8(buf, K::BACKGROUND_COLOR_STATE, 1);
+            put_i8(buf, K::BACKGROUND_COLOR_TYPE, 0);
+            done(StateKeys::BACKGROUND_COLOR)
+        }
+        "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => {
+            let side = or_ignore!(border_side_index(name));
+            let w = or_ignore!(parse_with(v, |i| box_values::width_of(i, basis)));
+            let (ty_key, val_key, _, _) = box_values::BORDER_KEYS[side];
+            put_i8(buf, ty_key, 0);
+            put_f32(buf, val_key, w);
+            done(StateKeys::BORDER)
+        }
+        "border-top-style" | "border-right-style" | "border-bottom-style" | "border-left-style" => {
+            let side = or_ignore!(border_side_index(name));
+            let st = or_ignore!(parse_with(v, box_values::style_of));
+            let (ty_key, val_key, style_key, _) = box_values::BORDER_KEYS[side];
+            put_u8(buf, style_key, st);
+            if st <= 1 {
+                put_i8(buf, ty_key, 0);
+                put_f32(buf, val_key, 0.0);
+            }
+            done(StateKeys::BORDER_STYLE | StateKeys::BORDER)
+        }
+        "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" => {
+            let side = or_ignore!(border_side_index(name));
+            let argb = match or_ignore!(parse_with(v, parse_color)) {
+                CssColor::Argb(argb) => argb,
+                CssColor::CurrentColor => current_argb,
+            };
+            let (_, _, _, color_key) = box_values::BORDER_KEYS[side];
+            put_u32(buf, color_key, argb);
+            done(StateKeys::BORDER_COLOR)
         }
         "font-size" => {
             let (size, percent) = or_ignore!(font_size(v, basis));
@@ -1046,8 +1146,38 @@ fn flex(css: &str, basis: &BoxBasis) -> Option<(f32, f32, EncodedCalc)> {
     }
 }
 
+/// Index into `box_values::BORDER_KEYS` (`[left, right, top, bottom]`).
+fn border_side_index(name: &str) -> Option<usize> {
+    let rest = name.strip_prefix("border-")?;
+    if rest.starts_with("left-") {
+        Some(0)
+    } else if rest.starts_with("right-") {
+        Some(1)
+    } else if rest.starts_with("top-") {
+        Some(2)
+    } else if rest.starts_with("bottom-") {
+        Some(3)
+    } else {
+        None
+    }
+}
+
 /// The font size in CSS px, or a percentage of the parent's (`em` too), as the TS setter stores it.
 fn font_size(css: &str, basis: &BoxBasis) -> Option<(f32, bool)> {
+    const KEYWORDS: [(&str, (f32, bool)); 9] = [
+        ("xx-small", (9.0, false)),
+        ("x-small", (10.0, false)),
+        ("small", (13.0, false)),
+        ("medium", (16.0, false)),
+        ("large", (18.0, false)),
+        ("x-large", (24.0, false)),
+        ("xx-large", (32.0, false)),
+        ("smaller", (83.3, true)),
+        ("larger", (120.0, true)),
+    ];
+    if let Some(kw) = keyword(css.trim(), &KEYWORDS) {
+        return Some(kw);
+    }
     let len = parse_with(css, |i| {
         let location = i.current_source_location();
         match *i.next()? {
@@ -1348,6 +1478,29 @@ mod tests {
     }
 
     #[test]
+    fn background_color_visibility_and_per_side_border_longhands() {
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let a = apply_block(
+            "background-color: #13141a; visibility: collapse; border-top-width: 1px; border-top-style: solid; border-top-color: #7c74ff;",
+            &BASIS,
+            0xff00_0000,
+            &mut buf,
+        );
+        assert!(a.rest.is_empty(), "expected all declarations handled in-buffer, got rest={:?}", a.rest);
+        assert_eq!(u32::from_le_bytes(buf[K::BACKGROUND_COLOR as usize..][..4].try_into().unwrap()), 0xff13_141a);
+        assert_eq!(buf[K::BACKGROUND_COLOR_STATE as usize], 1);
+        assert_eq!(buf[K::VISIBILITY as usize], 2);
+        assert_eq!(f32_at(&buf, K::BORDER_TOP_VALUE), 2.0);
+        assert_eq!(buf[K::BORDER_TOP_STYLE as usize], 4);
+        assert_eq!(u32::from_le_bytes(buf[K::BORDER_TOP_COLOR as usize..][..4].try_into().unwrap()), 0xff7c_74ff);
+        assert!(a.state & StateKeys::BACKGROUND_COLOR.bits() != 0);
+        assert!(a.state & StateKeys::VISIBILITY.bits() != 0);
+        assert!(a.state & StateKeys::BORDER.bits() != 0);
+        assert!(a.state & StateKeys::BORDER_STYLE.bits() != 0);
+        assert!(a.state & StateKeys::BORDER_COLOR.bits() != 0);
+    }
+
+    #[test]
     fn position_keywords_and_lengths() {
         for (css, want) in [
             ("center", ((1, 50.0), (1, 50.0), 0.0)),
@@ -1395,5 +1548,66 @@ mod tests {
             let a = apply_block(&format!("font-variant-numeric: {css}"), &BASIS, 0, &mut buf);
             assert_eq!((buf == before, a.state), (true, 0), "{css}");
         }
+    }
+
+    #[test]
+    fn regression_current_color_bg_order_border_calc_and_font_keywords() {
+        // 1. Invalid trailing color must not break currentColor.
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block(
+            "color: #ff0000; color: not-a-color; background-color: currentColor; border-top-color: currentColor",
+            &BASIS,
+            0xff00_0000,
+            &mut buf,
+        );
+        let u32_at = |b: &[u8], k: K| u32::from_le_bytes(b[k as usize..k as usize + 4].try_into().unwrap());
+        assert_eq!(u32_at(&buf, K::FONT_COLOR), 0xffff_0000);
+        assert_eq!(u32_at(&buf, K::BACKGROUND_COLOR), 0xffff_0000);
+        assert_eq!(u32_at(&buf, K::BORDER_TOP_COLOR), 0xffff_0000);
+
+        // 2. background shorthand followed by background-color keeps declaration order in rest.
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let a = apply_block("background: #ff0000; background-color: #0000ff", &BASIS, 0xff00_0000, &mut buf);
+        assert_eq!(u32_at(&buf, K::BACKGROUND_COLOR), 0xff00_00ff);
+        assert_eq!(
+            a.rest,
+            vec![
+                ("background".to_string(), "#ff0000".to_string()),
+                ("background-color".to_string(), "#0000ff".to_string()),
+            ]
+        );
+
+        // 3. border-top-width with calc() and border-top: none zero width.
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("border-top-width: calc(2px + 3px); border-top-style: solid", &BASIS, 0, &mut buf);
+        assert_eq!(f32_at(&buf, K::BORDER_TOP_VALUE), 10.0); // BASIS.scale = 2.0
+        apply_block("border-top: none", &BASIS, 0, &mut buf);
+        assert_eq!(f32_at(&buf, K::BORDER_TOP_VALUE), 0.0);
+        assert_eq!(buf[K::BORDER_TOP_STYLE as usize], 0);
+
+        // 4. font-size keywords write CSS px or percentage.
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        apply_block("font-size: xx-large", &BASIS, 0, &mut buf);
+        assert_eq!((f32_at(&buf, K::FONT_SIZE), buf[K::FONT_SIZE_TYPE as usize], buf[K::FONT_SIZE_STATE as usize]), (32.0, 0, 1));
+        apply_block("font-size: larger", &BASIS, 0, &mut buf);
+        assert_eq!((f32_at(&buf, K::FONT_SIZE), buf[K::FONT_SIZE_TYPE as usize]), (120.0, 1));
+
+        // 5. apply_entries does not split on `;` or swallow subsequent declarations on unclosed `(` or `"`.
+        let mut buf = vec![0u8; STYLE_BUFFER_SIZE];
+        let a = apply_entries(
+            [
+                ("a-prop", "("),
+                ("b-prop", "\""),
+                ("c-prop", "x; background-color: #00ff00"),
+                ("background-color", "#ff0000"),
+                ("padding-top", "10px"),
+            ],
+            &BASIS,
+            0xff00_0000,
+            &mut buf,
+        );
+        assert_eq!(u32_at(&buf, K::BACKGROUND_COLOR), 0xffff_0000);
+        assert_eq!(f32_at(&buf, K::PADDING_TOP_VALUE), 20.0);
+        assert_eq!(a.rest.len(), 3);
     }
 }

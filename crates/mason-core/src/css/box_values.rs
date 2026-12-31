@@ -515,8 +515,18 @@ pub(super) fn width_of<'i>(i: &mut Parser<'i, '_>, basis: &BoxBasis) -> PResult<
     }) {
         return Ok(w * basis.scale);
     }
-    match value(i, false)? {
-        Value::Len(l) if l.unit != LenUnit::Percent && l.value >= 0.0 => Ok(encode(Value::Len(l), basis).1),
+    match value_calc(i, false)? {
+        CalcValue::Plain(Value::Len(l)) if l.unit != LenUnit::Percent && l.value >= 0.0 => {
+            Ok(encode(Value::Len(l), basis).1)
+        }
+        CalcValue::Math(expr) => {
+            let (ty, val, _) = encode_calc(CalcValue::Math(expr), basis);
+            if ty == LPA_LENGTH && val.is_finite() {
+                Ok(val.max(0.0))
+            } else {
+                Err(location.new_custom_error(()))
+            }
+        }
         _ => Err(location.new_custom_error(())),
     }
 }
@@ -594,7 +604,7 @@ const MARGIN_CALC_KEYS: [K; 4] =
 const INSET_CALC_KEYS: [K; 4] =
     [K::INSET_LEFT_CALC_LENGTH, K::INSET_RIGHT_CALC_LENGTH, K::INSET_TOP_CALC_LENGTH, K::INSET_BOTTOM_CALC_LENGTH];
 /// Per side, left, right, top, bottom: width type, width value, style, color.
-const BORDER_KEYS: [(K, K, K, K); 4] = [
+pub(super) const BORDER_KEYS: [(K, K, K, K); 4] = [
     (K::BORDER_LEFT_TYPE, K::BORDER_LEFT_VALUE, K::BORDER_LEFT_STYLE, K::BORDER_LEFT_COLOR),
     (K::BORDER_RIGHT_TYPE, K::BORDER_RIGHT_VALUE, K::BORDER_RIGHT_STYLE, K::BORDER_RIGHT_COLOR),
     (K::BORDER_TOP_TYPE, K::BORDER_TOP_VALUE, K::BORDER_TOP_STYLE, K::BORDER_TOP_COLOR),
@@ -656,7 +666,9 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
                     Some(None) => current_argb,
                     Some(Some(c)) => c.argb(),
                 };
-                (p.width.unwrap_or(MEDIUM * basis.scale), p.style.unwrap_or(SOLID), argb)
+                let style = p.style.unwrap_or(SOLID);
+                let width = if style <= 1 { 0.0 } else { p.width.unwrap_or(MEDIUM * basis.scale) };
+                (width, style, argb)
             };
             let sides = match prop {
                 property::BORDER => 0..4,
@@ -707,8 +719,12 @@ pub fn apply(prop: u8, css: &str, basis: &BoxBasis, current_argb: u32, buf: &mut
         }
         property::BORDER_STYLE => {
             let Some(st) = parse_with(css.trim(), |i| list(i, style_of)) else { return false };
-            for ((_, _, key, _), v) in BORDER_KEYS.iter().zip(sides_lrtb(st)) {
+            for ((t, val_key, key, _), v) in BORDER_KEYS.iter().zip(sides_lrtb(st)) {
                 put_u8(buf, *key, v);
+                if v <= 1 {
+                    put_i8(buf, *t, 0);
+                    put_f32(buf, *val_key, 0.0);
+                }
             }
         }
         property::BORDER_WIDTH => {
