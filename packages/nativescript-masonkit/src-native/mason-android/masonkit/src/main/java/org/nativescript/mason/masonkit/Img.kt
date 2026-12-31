@@ -14,9 +14,6 @@ import android.util.AttributeSet
 import android.widget.ImageView
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withMatrix
-import com.bumptech.glide.Glide
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
 import org.nativescript.mason.masonkit.enums.ObjectFit
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -105,7 +102,7 @@ class Img @JvmOverloads constructor(
     }
   }
 
-  private var currentTarget: CustomTarget<Bitmap>? = null
+  private var currentImageRequest: MasonImageLoader.RequestHandle? = null
 
   /** Bumped per [src] so a slow SVG fetch can't overwrite a newer source. */
   private var svgGeneration = 0
@@ -146,54 +143,58 @@ class Img @JvmOverloads constructor(
   var src: String = ""
     set(value) {
       field = value
-      currentTarget?.let {
-        Glide.with(this).clear(it)
-        currentTarget = null
+      currentImageRequest?.let {
+        it.cancel()
+        currentImageRequest = null
       }
-      svgGeneration++
+      val generation = ++svgGeneration
       if (drawable is SvgDrawable) setImageDrawable(null)
       if (loadSvg(value)) return
-      val target = object : CustomTarget<Bitmap>(
-        when (node.computeCache.width) {
-          Float.MIN_VALUE, -2f, -1f -> SIZE_ORIGINAL
-          else -> node.computeCache.width.toInt()
-        },
-        when (node.computeCache.height) {
-          Float.MIN_VALUE, -2f, -1f -> SIZE_ORIGINAL
-          else -> node.computeCache.height.toInt()
-        }
-      ) {
-        override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-          setImageBitmap(resource)
-          markDirtyAndRecompute()
-          onStateChange?.let {
-            it(LoadingState.Loaded)
-          }
-        }
-
-        override fun onLoadFailed(errorDrawable: Drawable?) {
-          super.onLoadFailed(errorDrawable)
-          markDirtyAndRecompute()
-          onStateChange?.let {
-            it(LoadingState.Error)
-          }
-        }
-
-        override fun onLoadCleared(placeholder: Drawable?) {
-          setImageDrawable(placeholder)
-          markDirtyAndRecompute()
-        }
-
+      val reqWidth = when (node.computeCache.width) {
+        Float.MIN_VALUE, -2f, -1f -> MasonImageLoader.SIZE_ORIGINAL
+        else -> node.computeCache.width.toInt()
       }
-      currentTarget = target
+      val reqHeight = when (node.computeCache.height) {
+        Float.MIN_VALUE, -2f, -1f -> MasonImageLoader.SIZE_ORIGINAL
+        else -> node.computeCache.height.toInt()
+      }
       onStateChange?.let {
         it(LoadingState.Loading)
       }
-      Glide.with(this)
-        .asBitmap()
-        .load(imageSource(context, value))
-        .into(target)
+      val handle = MasonImageLoader.current.loadBitmap(
+        context = context,
+        view = this,
+        source = value,
+        width = reqWidth,
+        height = reqHeight,
+        callback = object : MasonImageLoader.Callback {
+          override fun onResourceReady(bitmap: Bitmap) {
+            if (generation != svgGeneration) return
+            setImageBitmap(bitmap)
+            markDirtyAndRecompute()
+            onStateChange?.let {
+              it(LoadingState.Loaded)
+            }
+          }
 
+          override fun onLoadFailed(errorDrawable: Drawable?) {
+            if (generation != svgGeneration) return
+            markDirtyAndRecompute()
+            onStateChange?.let {
+              it(LoadingState.Error)
+            }
+          }
+
+          override fun onLoadCleared(placeholder: Drawable?) {
+            if (generation != svgGeneration) return
+            setImageDrawable(placeholder)
+            markDirtyAndRecompute()
+          }
+        }
+      )
+      if (generation == svgGeneration) {
+        currentImageRequest = handle
+      }
     }
 
   val srcF = android.graphics.RectF()

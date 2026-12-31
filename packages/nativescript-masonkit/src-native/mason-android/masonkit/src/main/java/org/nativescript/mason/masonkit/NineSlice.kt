@@ -10,9 +10,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
-import com.bumptech.glide.Glide
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ceil
@@ -486,21 +483,24 @@ internal class NineSliceSource(token: String) {
     }
     if (requested) return null
     requested = true
-    Glide.with(context).asBitmap().load(imageSource(context, u)).into(object : CustomTarget<Bitmap>() {
-      override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-        raster = resource
-        generation++
-        view?.invalidate()
-      }
+    MasonImageLoader.current.loadBitmap(
+      context = context,
+      view = view,
+      source = u,
+      callback = object : MasonImageLoader.Callback {
+        override fun onResourceReady(bitmap: Bitmap) {
+          raster = bitmap
+          generation++
+          view?.invalidate()
+        }
 
-      override fun onLoadFailed(errorDrawable: Drawable?) {
-        failed = true
-        generation++
-        view?.invalidate()
+        override fun onLoadFailed(errorDrawable: Drawable?) {
+          failed = true
+          generation++
+          view?.invalidate()
+        }
       }
-
-      override fun onLoadCleared(placeholder: Drawable?) {}
-    })
+    )
     return null
   }
 

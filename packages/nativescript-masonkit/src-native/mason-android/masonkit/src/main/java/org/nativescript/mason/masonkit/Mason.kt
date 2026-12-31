@@ -750,6 +750,14 @@ class Mason {
     @JvmStatic
     val shared = Mason()
 
+    /** Pluggable image loader used by `Img`, CSS `background-image`, and 9-slice border/mask images. */
+    @JvmStatic
+    var imageLoader: MasonImageLoader
+      get() = MasonImageLoader.current
+      set(value) {
+        MasonImageLoader.current = value
+      }
+
     @JvmStatic
     @CriticalNative
     private external fun nativeInit(): Long
