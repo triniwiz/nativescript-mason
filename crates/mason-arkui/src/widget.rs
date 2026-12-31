@@ -202,6 +202,7 @@ pub struct WidgetState {
     resize_asked: Cell<bool>,
     is_turned: Cell<bool>,
     needs_draw: Cell<bool>,
+    draws_when_placed: Cell<bool>,
     /// Drawn by a widget around it, as part of that one's picture.
     pub(crate) is_flattened: Cell<bool>,
     pub(crate) flat: RefCell<Option<std::rc::Rc<Vec<Op>>>>,
@@ -230,6 +231,7 @@ thread_local! {
     static SNAPSHOTTING: RefCell<Option<Widget>> = const { RefCell::new(None) };
     static IS_FLUSHING: Cell<bool> = const { Cell::new(false) };
     static LAID_OUT: Cell<bool> = const { Cell::new(false) };
+    static HAS_MOVED: Cell<bool> = const { Cell::new(false) };
     static RESIZED: Cell<Option<extern "C" fn(*mut crate::ffi::GtkWidget)>> = const { Cell::new(None) };
 }
 
@@ -262,6 +264,7 @@ impl WidgetState {
             resize_asked: Cell::new(false),
             is_turned: Cell::new(false),
             needs_draw: Cell::new(false),
+            draws_when_placed: Cell::new(false),
             is_flattened: Cell::new(false),
             flat: RefCell::new(None),
             follows_inside: Cell::new(false),
@@ -471,7 +474,10 @@ impl Widget {
                 v.size_allocate(width.round() as i32, height.round() as i32);
             }
         }
-        if is_resized {
+        if is_moved || is_resized {
+            HAS_MOVED.with(|m| m.set(true));
+        }
+        if s.draws_when_placed.replace(false) || is_resized {
             self.queue_draw();
         }
         if (is_resized || is_moved) && s.place.get() != NodePlace::Elsewhere {
@@ -657,6 +663,9 @@ pub fn flush() {
         if TO_ALLOCATE.with(|q| q.borrow().is_empty()) {
             break;
         }
+    }
+    if HAS_MOVED.with(|m| m.replace(false)) {
+        queue_followers();
     }
     let mut drawn = false;
     loop {
@@ -947,6 +956,9 @@ pub trait WidgetExt: IsA<Widget> {
             }
         }
     }
+    fn queue_draw_when_placed(&self) {
+        state(self).draws_when_placed.set(true);
+    }
     fn queue_draw(&self) {
         let mut at: Widget = self.upcast_ref::<Widget>().clone();
         let mut is_drawn = false;
@@ -965,6 +977,9 @@ pub trait WidgetExt: IsA<Widget> {
             }
         }
         wake(Wake::Draw, 0.0);
+    }
+    fn is_flattened(&self) -> bool {
+        state(self).is_flattened.get()
     }
     fn set_follows_draws(&self, on: bool) {
         let me: &Widget = self.upcast_ref();

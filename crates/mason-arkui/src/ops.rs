@@ -277,6 +277,12 @@ impl Layer {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Backdrop {
+    pub sigma: f32,
+    pub corners: [f32; 4],
+}
+
 #[derive(Clone)]
 pub(crate) enum Op {
     Save,
@@ -296,6 +302,7 @@ pub(crate) enum Op {
     Draw(Rc<dyn Fn(&Canvas)>),
     /// Drawn by its own node.
     Child(crate::widget::Widget),
+    Backdrop(Backdrop),
 }
 
 pub(crate) struct Canvas {
@@ -378,7 +385,7 @@ pub(crate) fn draw(ops: &[Op], canvas: &Canvas) {
                 Op::Texture(t, r) => t.draw(canvas, r),
                 Op::List(ops) => draw(ops, canvas),
                 Op::Draw(f) => f(canvas),
-                Op::Child(_) => {}
+                Op::Child(_) | Op::Backdrop(_) => {}
             }
         }
     }

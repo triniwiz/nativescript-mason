@@ -1,5 +1,6 @@
 //! ArkUI nodes, and the callbacks that let the app run what is queued here.
 
+use crate::ops::Backdrop;
 use crate::sys::*;
 use std::cell::{Cell, OnceCell};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -159,6 +160,33 @@ pub fn set_u32(node: Node, attribute: ArkUI_NodeAttributeType, values: &[u32]) -
 
 pub fn set_string(node: Node, attribute: ArkUI_NodeAttributeType, value: &str) -> bool {
     set_values(node, attribute, &[], Some(value), ptr::null_mut())
+}
+
+pub fn blurs_backdrops() -> bool {
+    thread_local! {
+        static BLURS: OnceCell<bool> = const { OnceCell::new() };
+    }
+    BLURS.with(|blurs| {
+        *blurs.get_or_init(|| {
+            let node = create(ARKUI_NODE_CUSTOM);
+            let is_set = set_f32(node, NODE_BACKDROP_BLUR, &[1.0]);
+            unsafe { node!(disposeNode(node)) };
+            is_set
+        })
+    })
+}
+
+pub(crate) fn set_backdrop(node: Node, backdrop: Option<Backdrop>) {
+    let Some(Backdrop { sigma, corners }) = backdrop else {
+        reset(node, NODE_BACKDROP_BLUR);
+        reset(node, NODE_BORDER_RADIUS);
+        return;
+    };
+    let d = density();
+    let [tl, tr, br, bl] = corners.map(|c| c * d);
+    set_f32(node, NODE_BORDER_RADIUS, &[tl, tr, bl, br]);
+    let radius = ((sigma * d - 0.5) * 3f32.sqrt()).max(0.0);
+    set_f32(node, NODE_BACKDROP_BLUR, &[radius]);
 }
 
 pub fn reset(node: Node, attribute: ArkUI_NodeAttributeType) {

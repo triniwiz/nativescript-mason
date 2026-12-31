@@ -76,6 +76,15 @@ pub extern "C" fn mason_ohos_set_file_picker(
     crate::input::set_file_picker(picker);
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn mason_ohos_set_system_backdrop(el: W, on: bool) {
+    use gtk::prelude::*;
+    if let Some(el) = Element::from_ptr(el) {
+        el.css().system_backdrop = on;
+        el.queue_draw();
+    }
+}
+
 /// `flags` are those of `parseTouchAction`.
 #[no_mangle]
 pub unsafe extern "C" fn mason_ohos_set_touch_action(el: W, flags: i32) {

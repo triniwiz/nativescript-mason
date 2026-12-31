@@ -2,7 +2,7 @@ use crate::cairo;
 use crate::gdk::{Texture, RGBA};
 use crate::graphene::{Matrix, Point, Rect, Vec4};
 use crate::gsk::{BlendMode, ColorStop, RenderNode, RoundedRect, Shadow};
-use crate::ops::{self, Layer, Op, Paint, Path};
+use crate::ops::{self, Backdrop, Layer, Op, Paint, Path};
 use crate::pango::Layout;
 use crate::picture;
 use crate::sys::*;
@@ -66,6 +66,10 @@ impl Snapshot {
     /// With widgets as they are now, which go on drawing themselves too.
     pub fn to_copy(self) -> Option<RenderNode> {
         node_of(picture::expand(self.into_ops(), false))
+    }
+
+    pub fn append_backdrop(&self, sigma: f32, corners: [f32; 4]) {
+        self.add(Op::Backdrop(Backdrop { sigma, corners }));
     }
 
     pub fn save(&self) {

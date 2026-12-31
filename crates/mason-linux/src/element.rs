@@ -889,9 +889,10 @@ impl Element {
         }
         if dirty & LAYOUT_KEYS != 0 {
             self.invalidate_layout();
-        } else {
-            self.queue_draw();
+            #[cfg(target_env = "ohos")]
+            self.queue_draw_when_placed();
         }
+        self.queue_draw();
         if dirty & (StateKeys::SPACE_3D.bits() | StateKeys::TRANSFORM_ORIGIN.bits()) != 0 {
             crate::space::style_changed(self);
         }

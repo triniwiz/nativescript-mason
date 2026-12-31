@@ -16,7 +16,7 @@ thread_local! {
 
 pub fn register(el: &Element, has: bool) {
     #[cfg(target_env = "ohos")]
-    el.set_follows_draws(has);
+    el.set_follows_draws(has && el.css_ref().drawn_backdrop);
     ELEMENTS.with(|list| {
         let mut list = list.borrow_mut();
         list.retain(|w| w.upgrade().is_some_and(|e| &e != el));
@@ -32,7 +32,7 @@ pub fn involved(el: &Element) -> bool {
         list.borrow()
             .iter()
             .filter_map(|w| w.upgrade())
-            .any(|e| &e == el || e.is_ancestor(el))
+            .any(|e| (&e == el || e.is_ancestor(el)) && is_drawn(&e))
     })
 }
 
@@ -113,8 +113,63 @@ pub fn record(root: &Element, g: &BoxGeometry) {
     });
 }
 
+#[cfg(not(target_env = "ohos"))]
+fn is_drawn(_el: &Element) -> bool {
+    true
+}
+
+#[cfg(target_env = "ohos")]
+fn is_drawn(el: &Element) -> bool {
+    el.css_ref().drawn_backdrop
+}
+
+#[cfg(target_env = "ohos")]
+fn system_blur(el: &Element, g: &BoxGeometry) -> Option<(f32, [f32; 4])> {
+    let css = el.css_ref();
+    let mut variance = 0.0;
+    for filter in &css.backdrop {
+        match filter {
+            Filter::Blur(sigma) => variance += sigma * sigma,
+            _ if css.system_backdrop => {}
+            _ => return None,
+        }
+    }
+    let is_plain = variance > 0.0
+        && css.filters.is_empty()
+        && g.radii.iter().all(|r| (r.0 - r.1).abs() < 0.01)
+        && !el.is_flattened()
+        && el.parent().and_downcast::<gtk::Viewport>().is_none();
+    drop(css);
+    (is_plain
+        && matches!(crate::mask::plan(el, g), crate::mask::Plan::None)
+        && gtk::platform::blurs_backdrops())
+    .then(|| (variance.sqrt(), g.radii.map(|r| r.0)))
+}
+
+#[cfg(target_env = "ohos")]
+pub fn choose(el: &Element, g: &BoxGeometry) {
+    if el.css_ref().backdrop.is_empty() || RECORDING.with(|r| r.get()) {
+        return;
+    }
+    let is_drawn = system_blur(el, g).is_none();
+    if el.css_ref().drawn_backdrop == is_drawn {
+        return;
+    }
+    el.css().drawn_backdrop = is_drawn;
+    el.set_follows_draws(is_drawn);
+    if is_drawn {
+        root_of(el).queue_draw();
+        el.queue_draw();
+    }
+}
+
 pub fn paint(el: &Element, s: &gtk::Snapshot, g: &BoxGeometry, filters: &[Filter]) {
     if RECORDING.with(|r| r.get()) {
+        return;
+    }
+    #[cfg(target_env = "ohos")]
+    if let Some((sigma, corners)) = system_blur(el, g) {
+        s.append_backdrop(sigma, corners);
         return;
     }
     let root = root_of(el);

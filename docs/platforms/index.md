@@ -32,14 +32,14 @@ Almost everything in these docs behaves the same on every platform. The differen
 | Floats in vertical text | Yes | Yes | Yes | No | No |
 | `mask-*`, `clip-path`, `mask-border-*`, `border-image` | Yes | Yes | Yes (see notes) | Yes (see [Linux](/platforms/linux)) | Yes (see [HarmonyOS](/platforms/harmonyos)) |
 | SVG `url()` backgrounds and `Img` | Built-in static SVG reader | Built-in static SVG reader | Built-in static SVG reader, drawn with Direct2D | Built-in static SVG reader, drawn with Cairo | Built-in static SVG reader |
-| `backdrop-filter` | Yes (snapshot of the content behind) | Yes (live on the GPU from API 31, snapshot below) | Yes | Mason content only | Mason content only |
+| `backdrop-filter` | Yes (snapshot of the content behind) | Yes (live on the GPU from API 31, snapshot below) | Yes | Mason content only | Yes (blur by the system from API 15, else Mason content only) |
 | `box-shadow` backend switch (`setBoxShadowRenderMode`) | No-op | Yes | No-op (always Composition) | No-op | No-op |
 | `<details>` / `<summary>` | Native | Native | Native | Native | Native |
 | `<input>` types | All types in `InputType` are mapped | All types mapped | All types mapped | All types mapped (GTK controls) | All types mapped (ArkUI controls and pickers) |
 
 Notes:
 
-- **`backdrop-filter` on iOS** renders a snapshot of what is behind the element through Core Image, again each time that content changes. The snapshot also includes content painted above the element, skips Metal-backed layers, and does not refresh for animations that run only on the render server. [`-mason-backdrop: system`](/styling/effects#system-blur-on-ios-and-macos) uses the system's blur instead.
+- **`backdrop-filter` on iOS** renders a snapshot of what is behind the element through Core Image, again each time that content changes. The snapshot also includes content painted above the element, skips Metal-backed layers, and does not refresh for animations that run only on the render server. [`-mason-backdrop: system`](/styling/effects#system-blur) uses the system's blur instead.
 - **`backdrop-filter` on Android** filters what is behind the element live, on the GPU, from Android 12 (API 31). Video in a `TextureView` is included; `SurfaceView` content is not. Older versions filter a small software snapshot, taken again each time the screen changes, which misses both.
 - **Mask hit testing.** As in browsers, `clip-path` limits where an element can be tapped and masks do not.
 - **`url(#id)` masks and clip paths.** There is no in-document SVG to reference, so they are `none` on every platform.

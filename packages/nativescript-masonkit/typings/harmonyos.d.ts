@@ -26,6 +26,7 @@ declare function mason_ohos_release(object: interop.Pointer): void;
 
 declare function mason_ohos_set_view(node: interop.Pointer, exists: boolean): void;
 
+declare function mason_ohos_set_system_backdrop(element: interop.Pointer, on: boolean): void;
 declare function mason_ohos_set_touch_action(element: interop.Pointer, flags: number): void;
 
 declare function mason_ohos_set_announcer(announcer: interop.FunctionReference<any>): void;
