@@ -4500,27 +4500,34 @@ public class MasonStyle: NSObject {
   }
 
   @objc public var backdropFilter: String = "" {
-    didSet {
-      if backdropFilter.isEmpty {
-        if let current = mBackdropFilterStorage, !current.filters.isEmpty {
-          current.reset()
-          node.view?.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName })?.removeFromSuperlayer()
-          if let view = node.view { CSSFilters.BackdropPaint.sync(view.backingLayer) }
-        }
-        return
+    didSet { backdropChanged() }
+  }
+
+  /// `-mason-backdrop`: `system`, `system-light` and `system-dark` leave the blur to the system.
+  @objc public var backdrop: String = "" {
+    didSet { if backdrop != oldValue, !backdropFilter.isEmpty { backdropChanged() } }
+  }
+
+  private func backdropChanged() {
+    if backdropFilter.isEmpty {
+      if let current = mBackdropFilterStorage, !current.filters.isEmpty {
+        current.reset()
+        node.view?.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName })?.removeFromSuperlayer()
+        if let view = node.view { CSSFilters.BackdropPaint.sync(view.backingLayer) }
       }
+      return
+    }
 
-      mBackdropFilter.parse(css: backdropFilter, currentColor: UIColor.colorFromARGB(resolvedColor))
+    mBackdropFilter.parse(css: backdropFilter, currentColor: UIColor.colorFromARGB(resolvedColor))
 
-      if !mBackdropFilter.filters.isEmpty {
-        if let view = node.view {
-          // Border-radius clip is independent of `overflow` (like the
-          // element's own background) — re-queried each render frame.
-          mBackdropFilter.applyAsBackdrop(to: view, clipPathProvider: { [weak self, weak view] in
-            guard let self = self, let view = view, self.mBorderRender.hasRadii() else { return nil }
-            return self.mBorderRender.getClipPath(rect: view.bounds, radius: self.mBorderRender.radius)
-          })
-        }
+    if !mBackdropFilter.filters.isEmpty {
+      if let view = node.view {
+        // Border-radius clip is independent of `overflow` (like the
+        // element's own background) — re-queried each render frame.
+        mBackdropFilter.applyAsBackdrop(to: view, system: backdrop, clipPathProvider: { [weak self, weak view] in
+          guard let self = self, let view = view, self.mBorderRender.hasRadii() else { return nil }
+          return self.mBorderRender.getClipPath(rect: view.bounds, radius: self.mBorderRender.radius)
+        })
       }
     }
   }
@@ -4529,6 +4536,7 @@ public class MasonStyle: NSObject {
   /// view has a size.
   func updateBackdropFrames(for bounds: CGRect) {
     guard let backdrop = mBackdropFilterStorage, !backdrop.filters.isEmpty, let view = node.view else { return }
+    backdrop.keepBackdropBehind()
     if let backdropLayer = view.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName }) {
       // The box's own paint, moved just above the backdrop, stays where the view's layer paints.
       let host = view.backingLayer

@@ -200,6 +200,13 @@ public class CSSFilters {
     override func action(forKey event: String) -> CAAction? { NSNull() }
   }
 
+  /// Hides an element that its filter output stands in for. It has nothing in it, so nothing shows,
+  /// and unlike `isHidden` and `opacity` it leaves touches alone.
+  final class ReplacedElementMask: CALayer {
+    /// The mask the element had, back in place while the element is captured.
+    var original: CALayer?
+  }
+
   /// Where an element filter's output goes relative to the element.
   enum OutputPlacement: Equatable {
     /// Only the chain's drop shadows, under the element.
@@ -216,6 +223,9 @@ public class CSSFilters {
     // MARK: - backdrop-filter live-render state
     private weak var backdropView: UIView?
     private var backdropRenderLayer: CALayer?
+    #if canImport(UIKit)
+    private var systemBackdrop: SystemBackdropView?
+    #endif
     private var backdropClipPathProvider: (() -> UIBezierPath?)?
     private var backdropPaintObservations: [NSKeyValueObservation] = []
 
@@ -223,8 +233,9 @@ public class CSSFilters {
     /// The painted area in the view's local points, relative to its bounds origin.
     private var outputRegion: CGRect = .zero
     private var placement: OutputPlacement = .over
-    /// Refreshed with the backdrop scheduler: the output covers the element with what is behind it.
-    private var coversBackdrop = false
+    /// The output is shown instead of the element, and follows what changes inside it.
+    private var replacesElement = false
+    private var snapshot: LayerSnapshot?
     private var appliedAlpha: CGFloat?
     private var alphaBefore: CGFloat = 1
 
@@ -258,7 +269,12 @@ public class CSSFilters {
       backdropPaintObservations.removeAll()
       backdropRenderLayer?.removeFromSuperlayer()
       backdropRenderLayer = nil
+      #if canImport(UIKit)
+      systemBackdrop?.removeFromSuperview()
+      systemBackdrop = nil
+      #endif
       backdropClipPathProvider = nil
+      snapshot = nil
       if let view = backdropView { BackdropPaint.sync(view.backingLayer) }
       backdropView = nil
     }
@@ -275,10 +291,37 @@ public class CSSFilters {
     func detachOutput() {
       layer.removeFromSuperlayer()
       layer.contents = nil
-      if coversBackdrop {
-        coversBackdrop = false
-        BackdropScheduler.shared.remove(self)
+      setReplacesElement(false)
+      BackdropScheduler.shared.remove(self)
+    }
+
+    private func setReplacesElement(_ replaces: Bool) {
+      if replaces {
+        hideElement()
+      } else if let view = view {
+        showElement(view)
       }
+      guard replaces != replacesElement else { return }
+      replacesElement = replaces
+      snapshot = nil
+    }
+
+    private func hideElement() {
+      guard let view = view, !(view.backingLayer.mask is ReplacedElementMask) else { return }
+      let hide = ReplacedElementMask()
+      hide.original = view.backingLayer.mask
+      setMask(view, hide)
+    }
+
+    private func showElement(_ view: UIView) {
+      if let hide = view.backingLayer.mask as? ReplacedElementMask { setMask(view, hide.original) }
+    }
+
+    private func setMask(_ view: UIView, _ mask: CALayer?) {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      view.backingLayer.mask = mask
+      CATransaction.commit()
     }
 
     private func setViewAlpha(_ view: UIView, _ alpha: CGFloat) {
@@ -302,6 +345,8 @@ public class CSSFilters {
     /// Keeps the output layer over (or under) the view, matching its box, transform and visibility.
     func syncOutputGeometry() {
       guard let view = view else { return }
+      // Layout sets and clears the mask for `overflow`.
+      if replacesElement, layer.superlayer != nil, !(view.backingLayer.mask is MasonMaskLayer) { hideElement() }
       guard let host = layer.superlayer, host === outputHost(for: view) else {
         // Detached with the view, or the view moved: put the last output back next to it.
         if layer.contents != nil, !filters.isEmpty, view.superview != nil { installOutput(on: view) }
@@ -460,18 +505,17 @@ public class CSSFilters {
       outputRegion = CGRect(x: regionPx.minX / scale, y: box.height - regionPx.maxY / scale,
                             width: regionPx.width / scale, height: regionPx.height / scale)
 
+      showElement(view)
+      defer { if replacesElement, !masked { hideElement() } }
       guard let content = CSSFilters.captureViewToCIImage(view: view, scale: scale, excludeLayer: layer) else { return }
       var output = placement == .under
         ? CSSFilters.applyShadowsOnly(filters, to: content, scale: scale)
         : CSSFilters.applyElementChain(filters, to: content, scale: scale)
 
-      let cover = placement == .over && CSSFilters.needsBackdropCover(filters) && CATransform3DIsIdentity(view.backingLayer.transform)
-      if cover, let behind = CSSFilters.captureBackdropToCIImage(view: view, scale: scale, alsoHiding: layer) {
+      let seeThrough = placement == .over && CSSFilters.needsBackdropCover(filters)
+      // Inside a CSS mask the output is part of the element, so it can only paint over it.
+      if seeThrough, masked, let behind = CSSFilters.captureBackdropToCIImage(view: view, scale: scale, alsoHiding: layer) {
         output = output.composited(over: behind.cropped(to: CGRect(x: 0, y: 0, width: box.width * scale, height: box.height * scale)))
-      }
-      if cover != coversBackdrop {
-        coversBackdrop = cover
-        if cover { BackdropScheduler.shared.add(self) } else { BackdropScheduler.shared.remove(self) }
       }
 
       guard let image = context.createCGImage(output, from: regionPx, format: .BGRA8, colorSpace: CSSFilters.sRGB) else { return }
@@ -480,20 +524,41 @@ public class CSSFilters {
       installOutput(on: view)
       layer.contents = image
       CATransaction.commit()
+      setReplacesElement(seeThrough && !masked && layer.superlayer !== view.backingLayer)
+      if replacesElement || (seeThrough && masked) {
+        BackdropScheduler.shared.add(self)
+      } else {
+        BackdropScheduler.shared.remove(self)
+      }
     }
 
     /// CSS backdrop-filter: a filtered snapshot of what is behind the view, under its content.
-    public func applyAsBackdrop(to view: UIView, clipPathProvider: (() -> UIBezierPath?)? = nil) {
+    /// `system` is the system's own blur, for a filter that has one.
+    public func applyAsBackdrop(to view: UIView, system: String = "", clipPathProvider: (() -> UIBezierPath?)? = nil) {
       isApplying = true
       defer { isApplying = false }
 
-      view.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName })?.removeFromSuperlayer()
       tearDownBackdropRendering()
+      view.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName })?.removeFromSuperlayer()
       // The box's background and contents go above the backdrop, or back once it is gone.
       defer { BackdropPaint.sync(view.backingLayer) }
 
       let active = filters.contains { if case .dropShadow = $0 { return false } else { return true } }
       guard active else { return }
+
+      #if canImport(UIKit)
+      let blur = CSSFilters.blurRadius(filters)
+      if blur > 0, let appearance = CSSFilters.systemAppearance(system) {
+        let backdrop = SystemBackdropView(radius: blur, appearance: appearance)
+        backdrop.clipPath = clipPathProvider
+        backdrop.frame = view.bounds
+        view.insertSubview(backdrop, at: 0)
+        systemBackdrop = backdrop
+        backdropView = view
+        backdropPaintObservations = BackdropPaint.observe(view.backingLayer)
+        return
+      }
+      #endif
 
       if device == nil {
         device = MTLCreateSystemDefaultDevice()
@@ -535,19 +600,48 @@ public class CSSFilters {
 
     /// A blur of 2pt or more hides the detail a 1x snapshot loses.
     private var backdropCaptureScale: CGFloat {
-      let blur = filters.reduce(CGFloat(0)) { acc, f in
-        if case .blur(let r) = f { return max(acc, r) }
-        return acc
-      }
+      let blur = CSSFilters.blurRadius(filters)
       return blur >= 2 ? 1 : CGFloat(NSCMason.scale)
     }
 
-    func renderBackdropIfVisible() {
+    /// Whether what this filter draws from may look different than when it last drew.
+    var needsRefresh: Bool {
+      guard let source = refreshSource else { return false }
+      return snapshot == nil || LayerRedraws.contains(in: source) || LayerSnapshot(source) != snapshot
+    }
+
+    /// The element for its own filter, and everything in its window for what is behind it.
+    private var refreshSource: CALayer? {
       if let view = backdropView {
-        if view.window != nil { renderBackdropFrame() }
-        return
+        return backdropRenderLayer == nil || view.window == nil ? nil : CSSFilters.root(of: view).backingLayer
       }
-      if coversBackdrop, !isApplying, let view = view, view.window != nil { apply(to: view) }
+      guard let view = view, view.window != nil else { return nil }
+      return replacesElement ? view.backingLayer : CSSFilters.root(of: view).backingLayer
+    }
+
+    func refresh() {
+      if backdropView != nil {
+        renderBackdropFrame()
+      } else if !isApplying, let view = view {
+        apply(to: view)
+      }
+    }
+
+    /// Call once everything has drawn, as one output can be behind another.
+    func remember() {
+      snapshot = refreshSource.map { LayerSnapshot($0) }
+    }
+
+    /// Keeps the system's blur under everything else in the view.
+    func keepBackdropBehind() {
+      #if canImport(UIKit)
+      guard let backdrop = systemBackdrop, let view = backdropView else { return }
+      if view.subviews.first !== backdrop {
+        view.sendSubviewToBack(backdrop)
+        BackdropPaint.sync(view.backingLayer)
+      }
+      backdrop.setNeedsLayout()
+      #endif
     }
 
     private func renderBackdropFrame() {
@@ -673,7 +767,8 @@ public class CSSFilters {
     }
   }
 
-  /// Re-renders backdrops after the main run loop did any work, from one shared display link (up to 30 fps).
+  /// Re-renders backdrops when what they show changed. Looks after the main run loop did any work, from
+  /// one shared display link (up to 30 fps).
   final class BackdropScheduler: NSObject {
     static let shared = BackdropScheduler()
     private let filters = NSHashTable<CSSFilter>.weakObjects()
@@ -684,6 +779,7 @@ public class CSSFilters {
     private var ownPass = false
 
     func add(_ filter: CSSFilter) {
+      LayerRedraws.start()
       filters.add(filter)
       if observer == nil {
         let obs = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
@@ -735,7 +831,12 @@ public class CSSFilters {
         stop()
         return
       }
-      for filter in live { filter.renderBackdropIfVisible() }
+      let changed = live.filter { $0.needsRefresh }
+      LayerRedraws.clear()
+      guard !changed.isEmpty else { return }
+      changed.forEach { $0.refresh() }
+      live.forEach { $0.remember() }
+      LayerRedraws.clear()
       ownPass = true
     }
   }
@@ -875,6 +976,25 @@ public class CSSFilters {
     return CGRect(x: r.minX * scale, y: (box.height - r.maxY) * scale, width: r.width * scale, height: r.height * scale).integral
   }
 
+  static func blurRadius(_ filters: [Filter]) -> CGFloat {
+    filters.reduce(CGFloat(0)) { widest, filter in
+      if case .blur(let radius) = filter { return max(widest, radius) }
+      return widest
+    }
+  }
+
+  #if canImport(UIKit)
+  /// The appearance `-mason-backdrop` asks for, or nil for the CSS filter.
+  static func systemAppearance(_ value: String) -> UIUserInterfaceStyle? {
+    switch value.trimmingCharacters(in: .whitespaces).lowercased() {
+    case "system": return .unspecified
+    case "system-light": return .light
+    case "system-dark": return .dark
+    default: return nil
+    }
+  }
+  #endif
+
   /// Whether the chain is only drop shadows, which can be painted under the live element.
   static func isShadowOnly(_ filters: [Filter]) -> Bool {
     !filters.isEmpty && filters.allSatisfy { if case .dropShadow = $0 { return true } else { return false } }
@@ -978,12 +1098,17 @@ public class CSSFilters {
     return image
   }
 
+  private static func root(of view: UIView) -> UIView {
+    var root = view
+    while let superview = root.superview { root = superview }
+    return root
+  }
+
   /// The window's layers behind `view` over its region, rendered with `view` hidden.
   private static func captureBackdropToCIImage(view: UIView, scale: CGFloat, alsoHiding extra: CALayer? = nil) -> CIImage? {
     guard view.bounds.width > 0 && view.bounds.height > 0 else { return nil }
 
-    var root: UIView = view
-    while let superview = root.superview { root = superview }
+    let root = root(of: view)
     guard root !== view else { return nil }
     // render(in:) lays out what still needs it, and layout shows the view again (applyToView
     // reasserts isHidden), so the box would land in its own backdrop: lay out before hiding it.

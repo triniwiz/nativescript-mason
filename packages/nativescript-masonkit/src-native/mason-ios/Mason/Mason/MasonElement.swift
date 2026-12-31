@@ -1209,6 +1209,7 @@ class MasonElementHelpers: NSObject {
 
   private static func hitTestChild(_ child: UIView, _ view: UIView, _ point: CGPoint) -> UIView? {
 #if canImport(UIKit)
+    if child is SystemBackdropView { return nil }
     if CATransform3DIsIdentity(child.layer.transform) {
       let frame = child.frame
       if !frame.contains(point) && child.subviews.isEmpty { return nil }

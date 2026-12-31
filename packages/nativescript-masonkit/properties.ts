@@ -2460,6 +2460,17 @@ export const backdropFilterProperty = new CssProperty<Style, string>({
   },
 });
 
+export const masonBackdropProperty = new CssProperty<Style, string>({
+  name: 'masonBackdrop',
+  cssName: '-mason-backdrop',
+  valueChanged(target, oldValue, newValue) {
+    const view = getViewStyle(target.viewRef);
+    if (view) {
+      view.masonBackdrop = newValue as never;
+    }
+  },
+});
+
 // CSS masking. Android and iOS parse and draw these natively, the way they do backgrounds; the
 // `mask` shorthand is split into them here, like `background`.
 export const maskImageProperty = new CssProperty<Style, string>({
@@ -2905,6 +2916,7 @@ lineClampProperty.register(Style);
 webkitLineClampProperty.register(Style);
 transformOriginProperty.register(Style);
 backdropFilterProperty.register(Style);
+masonBackdropProperty.register(Style);
 maskImageProperty.register(Style);
 maskProperty.register(Style);
 
