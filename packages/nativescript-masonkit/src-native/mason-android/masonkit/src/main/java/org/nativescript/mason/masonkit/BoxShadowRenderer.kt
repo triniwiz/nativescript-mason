@@ -22,6 +22,8 @@ import android.renderscript.ScriptIntrinsicBlur
 import android.util.LruCache
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.withSave
+import androidx.core.graphics.withTranslation
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.ceil
 
@@ -104,10 +106,22 @@ class BoxShadowRenderer(private val style: Style) {
   private var cachedInsetListHash = 0
 
   @RequiresApi(Build.VERSION_CODES.S)
-  private var outsetShadowNodes: List<RenderNode>? = null
+  private var outsetShadowNodes: List<ShadowLayer>? = null
 
   @RequiresApi(Build.VERSION_CODES.S)
   private var insetShadowNodes: List<RenderNode>? = null
+
+  private class ShadowLayer(val node: RenderNode, val x: Float, val y: Float, val scale: Float) {
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun draw(canvas: Canvas) {
+      canvas.withTranslation(x, y) {
+        if (scale != 1f) scale(1f / scale, 1f / scale)
+        drawRenderNode(node)
+      }
+    }
+  }
+
+  private data class LayerKey(val shadow: SharedBoxShadowCache.Key, val inset: Boolean, val window: Int)
 
   private data class ShadowBitmapEntry(
     val bitmap: Bitmap,
@@ -124,6 +138,8 @@ class BoxShadowRenderer(private val style: Style) {
 
     /** Upper bound on cached RenderEffects; distinct (sigma, color) pairs. */
     private const val MAX_CACHED_EFFECTS = 64
+
+    private const val MAX_TRACKED_LAYERS = 256
 
     /** CSS blur is a diameter; RenderEffect/RenderScript blur takes a sigma. */
     private const val BLUR_SIGMA_SCALE = 0.5f
@@ -308,14 +324,44 @@ class BoxShadowRenderer(private val style: Style) {
         )
       )
 
+    private val layers = HashMap<LayerKey, WeakReference<RenderNode>>()
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private inline fun sharedLayer(key: LayerKey, create: () -> RenderNode): RenderNode {
+      layers[key]?.get()?.let { if (it.hasDisplayList()) return it }
+      if (layers.size >= MAX_TRACKED_LAYERS) layers.values.removeAll { it.get() == null }
+      return create().also { layers[key] = WeakReference(it) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun composited(content: RenderNode, width: Int, height: Int): RenderNode {
+      val layer = RenderNode("boxShadowLayer")
+      layer.setPosition(0, 0, width, height)
+      layer.setUseCompositingLayer(true, null)
+      layer.beginRecording(width, height).drawRenderNode(content)
+      layer.endRecording()
+      return layer
+    }
+
+    private fun shadowSigma(blurRadius: Float): Float = blurRadius * BLUR_SIGMA_SCALE * 0.57735f + 0.5f
+
+    internal fun layerScale(blurRadius: Float): Float {
+      val sigma = shadowSigma(blurRadius)
+      return when {
+        sigma < 4f -> 1f
+        sigma < 8f -> 0.5f
+        else -> 0.25f
+      }
+    }
+
     /**
      * Tint + blur effect for a shadow. RenderEffects are immutable and safe
      * to share across RenderNodes, so they are cached process-wide keyed by
      * (sigma, color) — this is what keeps resize-driven node rebuilds cheap.
      */
     @RequiresApi(Build.VERSION_CODES.S)
-    internal fun shadowEffect(blurRadius: Float, color: Int): RenderEffect {
-      val radius = blurRadius * BLUR_SIGMA_SCALE
+    internal fun shadowEffect(blurRadius: Float, color: Int, scale: Float = 1f): RenderEffect {
+      val radius = if (scale == 1f) blurRadius * BLUR_SIGMA_SCALE else skiaBlurRadius(shadowSigma(blurRadius) * scale)
       val key = 31L * java.lang.Float.floatToIntBits(radius) + color
       var effect = effectCache.get(key)
       if (effect == null) {
@@ -371,6 +417,29 @@ class BoxShadowRenderer(private val style: Style) {
     return if (borderRenderer.hasCornerShape()) bits + borderRenderer.cornerShapeHash() else bits
   }
 
+  private fun layerKey(
+    view: android.view.View,
+    width: Float,
+    height: Float,
+    radii: FloatArray?,
+    borderRenderer: BorderRenderer,
+    shadow: Shadow.BoxShadow,
+    offsetX: Float,
+    offsetY: Float,
+    scale: Float,
+  ) = SharedBoxShadowCache.Key(
+    SharedBoxShadowCache.floatBits(width),
+    SharedBoxShadowCache.floatBits(height),
+    shapeBits(radii, borderRenderer),
+    SharedBoxShadowCache.floatBits(shadow.blurRadius),
+    SharedBoxShadowCache.floatBits(shadow.spreadRadius),
+    shadow.color,
+    SharedBoxShadowCache.floatBits(offsetX),
+    SharedBoxShadowCache.floatBits(offsetY),
+    view.resources.displayMetrics.densityDpi,
+    SharedBoxShadowCache.floatBits(scale),
+  )
+
   private fun radiiHash(borderRenderer: BorderRenderer): Int {
     if (!borderRenderer.hasRadii()) return 0
     val radii = borderRenderer.getRadii()
@@ -406,7 +475,7 @@ class BoxShadowRenderer(private val style: Style) {
     if (outsetShadows.isEmpty()) return
 
     if (useRenderNode(canvas)) {
-      drawOutsetShadowsV31(canvas, width, height, borderRenderer, outsetShadows)
+      drawOutsetShadowsV31(view, canvas, width, height, borderRenderer, outsetShadows)
     } else {
       drawOutsetShadowsLegacy(view, canvas, width, height, borderRenderer, outsetShadows)
     }
@@ -414,6 +483,7 @@ class BoxShadowRenderer(private val style: Style) {
 
   @RequiresApi(Build.VERSION_CODES.S)
   private fun drawOutsetShadowsV31(
+    view: android.view.View,
     canvas: Canvas,
     width: Float,
     height: Float,
@@ -426,6 +496,7 @@ class BoxShadowRenderer(private val style: Style) {
       val radii = if (borderRenderer.hasRadii()) borderRenderer.getRadii() else null
       val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
       val rect = RectF()
+      val window = System.identityHashCode(view.rootView)
 
       // The first CSS shadow is topmost. Store nodes in paint order.
       outsetShadowNodes = shadows.withIndex().reversed().map { (index, shadow) ->
@@ -433,33 +504,40 @@ class BoxShadowRenderer(private val style: Style) {
         val shapeWidth = (width + spread * 2).toInt().coerceAtLeast(1)
         val shapeHeight = (height + spread * 2).toInt().coerceAtLeast(1)
         val blurPad = ceil(shadow.blurRadius * 3f).toInt()
-        val node = RenderNode("boxShadowOutset$index")
-        node.setPosition(0, 0, shapeWidth + blurPad * 2, shapeHeight + blurPad * 2)
-        node.translationX = shadow.offsetX - spread - blurPad
-        node.translationY = shadow.offsetY - spread - blurPad
-
-        node.setRenderEffect(shadowEffect(shadow.blurRadius, shadow.color))
-
+        val scale = layerScale(shadow.blurRadius)
         val adjustedRadii = radii?.let {
-          for (i in it.indices) tmpRadii[i] = (it[i] + spread).coerceAtLeast(0f)
+          for (i in it.indices) tmpRadii[i] = (it[i] + spread).coerceAtLeast(0f) * scale
           tmpRadii
         }
-        val recording = node.beginRecording()
-        rect.set(
-          blurPad.toFloat(),
-          blurPad.toFloat(),
-          (blurPad + shapeWidth).toFloat(),
-          (blurPad + shapeHeight).toFloat(),
+        val layerWidth = ceil((shapeWidth + blurPad * 2) * scale).toInt()
+        val layerHeight = ceil((shapeHeight + blurPad * 2) * scale).toInt()
+        val key = LayerKey(
+          layerKey(view, width, height, adjustedRadii, borderRenderer, shadow, 0f, 0f, scale), false, window
         )
-        if (adjustedRadii == null) {
-          recording.drawRect(rect, paint)
-        } else {
-          tmpPath.reset()
-          borderRenderer.addShapePath(tmpPath, rect, adjustedRadii)
-          recording.drawPath(tmpPath, paint)
+        val layer = sharedLayer(key) {
+          val solid = shadow.blurRadius <= 0f
+          val node = RenderNode("boxShadowOutset$index")
+          node.setPosition(0, 0, layerWidth, layerHeight)
+          paint.color = if (solid) shadow.color else Color.WHITE
+          if (!solid) node.setRenderEffect(shadowEffect(shadow.blurRadius, shadow.color, scale))
+          val recording = node.beginRecording()
+          rect.set(
+            blurPad * scale,
+            blurPad * scale,
+            (blurPad + shapeWidth) * scale,
+            (blurPad + shapeHeight) * scale,
+          )
+          if (adjustedRadii == null) {
+            recording.drawRect(rect, paint)
+          } else {
+            tmpPath.reset()
+            borderRenderer.addShapePath(tmpPath, rect, adjustedRadii)
+            recording.drawPath(tmpPath, paint)
+          }
+          node.endRecording()
+          if (solid) node else composited(node, layerWidth, layerHeight)
         }
-        node.endRecording()
-        node
+        ShadowLayer(layer, shadow.offsetX - spread - blurPad, shadow.offsetY - spread - blurPad, scale)
       }
       outsetKey.store(width, height, shadowsHash, radiiHash)
     }
@@ -467,7 +545,7 @@ class BoxShadowRenderer(private val style: Style) {
     canvas.withSave {
       val interior = borderRenderer.getOuterClipPath(width, height)
       if (interior.isEmpty) clipOutRect(0f, 0f, width, height) else clipOutPath(interior)
-      outsetShadowNodes?.forEach(::drawRenderNode)
+      outsetShadowNodes?.forEach { it.draw(this) }
     }
   }
 
@@ -684,57 +762,63 @@ class BoxShadowRenderer(private val style: Style) {
       val shapeRect = RectF()
       val nodeRadii = FloatArray(8)
       val nodePath = Path()
+      val window = System.identityHashCode(view.rootView)
 
       insetShadowNodes = shadows.withIndex().reversed().map { (index, shadow) ->
-        val spread = shadow.spreadRadius
-        val blurPad = ceil(shadow.blurRadius * 3f).toInt().coerceAtLeast(16)
-
-        // Create outer frame bitmap (the shadow-casting shape)
-        val frameW = width.toInt() + blurPad * 2
-        val frameH = height.toInt() + blurPad * 2
-
-        val shapeNode = RenderNode("insetShadow$index")
-        shapeNode.setPosition(0, 0, frameW, frameH)
-        val shapeCanvas = shapeNode.beginRecording()
-
-        // Fill the entire frame
-        shapeCanvas.drawRect(0f, 0f, frameW.toFloat(), frameH.toFloat(), shapePaint)
-
-        // Cut out the inner area (where no shadow should appear)
-        val innerRadii = if (radii != null) {
-          for (i in 0 until 8) nodeRadii[i] = (radii[i] - spread).coerceAtLeast(0f)
-          nodeRadii
-        } else null
-
-        shapeRect.set(
-          blurPad + spread,
-          blurPad + spread,
-          blurPad + width - spread,
-          blurPad + height - spread
+        val key = LayerKey(
+          layerKey(view, width, height, radii, borderRenderer, shadow, shadow.offsetX, shadow.offsetY, 1f), true, window
         )
+        sharedLayer(key) {
+          val spread = shadow.spreadRadius
+          val blurPad = ceil(shadow.blurRadius * 3f).toInt().coerceAtLeast(16)
 
-        shapePaint.xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        if (innerRadii != null) {
-          nodePath.reset()
-          borderRenderer.addShapePath(nodePath, shapeRect, innerRadii)
-          shapeCanvas.drawPath(nodePath, shapePaint)
-        } else {
-          shapeCanvas.drawRect(shapeRect, shapePaint)
+          // Create outer frame bitmap (the shadow-casting shape)
+          val frameW = width.toInt() + blurPad * 2
+          val frameH = height.toInt() + blurPad * 2
+
+          val shapeNode = RenderNode("insetShadow$index")
+          shapeNode.setPosition(0, 0, frameW, frameH)
+          val shapeCanvas = shapeNode.beginRecording()
+
+          // Fill the entire frame
+          shapeCanvas.drawRect(0f, 0f, frameW.toFloat(), frameH.toFloat(), shapePaint)
+
+          // Cut out the inner area (where no shadow should appear)
+          val innerRadii = if (radii != null) {
+            for (i in 0 until 8) nodeRadii[i] = (radii[i] - spread).coerceAtLeast(0f)
+            nodeRadii
+          } else null
+
+          shapeRect.set(
+            blurPad + spread,
+            blurPad + spread,
+            blurPad + width - spread,
+            blurPad + height - spread
+          )
+
+          shapePaint.xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+          if (innerRadii != null) {
+            nodePath.reset()
+            borderRenderer.addShapePath(nodePath, shapeRect, innerRadii)
+            shapeCanvas.drawPath(nodePath, shapePaint)
+          } else {
+            shapeCanvas.drawRect(shapeRect, shapePaint)
+          }
+          shapePaint.xfermode = null
+          shapeNode.endRecording()
+
+          val shadowNode = RenderNode("insetShadowFinal$index")
+          shadowNode.setRenderEffect(shadowEffect(shadow.blurRadius, shadow.color))
+          shadowNode.setPosition(0, 0, frameW, frameH)
+          shadowNode.translationX = -blurPad + shadow.offsetX
+          shadowNode.translationY = -blurPad + shadow.offsetY
+
+          val shadowNodeCanvas = shadowNode.beginRecording()
+          shadowNodeCanvas.drawRenderNode(shapeNode)
+          shadowNode.endRecording()
+
+          composited(shadowNode, ceil(width).toInt(), ceil(height).toInt())
         }
-        shapePaint.xfermode = null
-        shapeNode.endRecording()
-
-        val shadowNode = RenderNode("insetShadowFinal$index")
-        shadowNode.setRenderEffect(shadowEffect(shadow.blurRadius, shadow.color))
-        shadowNode.setPosition(0, 0, frameW, frameH)
-        shadowNode.translationX = -blurPad + shadow.offsetX
-        shadowNode.translationY = -blurPad + shadow.offsetY
-
-        val shadowNodeCanvas = shadowNode.beginRecording()
-        shadowNodeCanvas.drawRenderNode(shapeNode)
-        shadowNode.endRecording()
-
-        shadowNode
       }
       insetKey.store(width, height, shadowsHash, radiiHash)
     }

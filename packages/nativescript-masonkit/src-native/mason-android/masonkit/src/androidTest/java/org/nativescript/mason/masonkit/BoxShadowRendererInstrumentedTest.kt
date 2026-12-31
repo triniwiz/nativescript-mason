@@ -11,6 +11,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +66,40 @@ class BoxShadowRendererInstrumentedTest {
 
       assertEquals(2, widths.size)
       assertTrue("Expected the narrower first CSS shadow to draw on top, got $widths", widths[0] > widths[1])
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun equalShadowsShareOneLayer() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val parent = View(context, Mason.shared)
+    fun nodes(shadow: String): List<RenderNode> {
+      val view = View(context, Mason.shared).apply { style.boxShadow = shadow }
+      parent.addView(view)
+      val drawn = mutableListOf<RenderNode>()
+      val canvas = object : Canvas(Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)) {
+        override fun isHardwareAccelerated(): Boolean = true
+
+        override fun drawRenderNode(node: RenderNode) {
+          drawn.add(node)
+        }
+      }
+      val border = view.style.mBorderRenderer
+      border.updateCache(120f, 80f)
+      view.style.mBoxShadowRenderer.drawOutsetShadows(view, canvas, 120f, 80f, border)
+      view.style.mBoxShadowRenderer.drawInsetShadows(view, canvas, 120f, 80f, border)
+      return drawn
+    }
+
+    val first = nodes("0 4px 12px black, inset 0 0 6px red")
+    val second = nodes("0 4px 12px black, inset 0 0 6px red")
+    val other = nodes("0 4px 12px blue, inset 0 0 7px red")
+    assertEquals(2, first.size)
+    for (i in 0..1) {
+      assertSame(first[i], second[i])
+      assertNotSame(first[i], other[i])
+      assertTrue(first[i].useCompositingLayer)
     }
   }
 

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.withSave
@@ -137,11 +138,17 @@ internal object Outline {
 internal inline fun ViewGroup.drawChildAndOutline(style: Style, canvas: Canvas, child: View, draw: () -> Boolean): Boolean {
   if (MasonSpace.of(child)?.hidden == true) return false
   if (BackdropHelper.active?.misses(canvas, child) == true) return false
+  val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropRecorder.active else null
+  if (recorder != null) {
+    if (recorder.handles(canvas, child)) return false
+    BackdropRecorder.active = null
+  }
   val placed = MasonSpace.begin(canvas, child)
   val group = if (MasonStacking.usesGroups) MasonStacking.beginGroup(canvas, child) else -1
   val more = drawWithOutline(style, canvas, child, draw)
   if (group != -1) MasonStacking.endGroup(canvas, child, group)
   if (placed != -1) canvas.restoreToCount(placed)
+  if (recorder != null) BackdropRecorder.active = recorder
   return more
 }
 

@@ -242,7 +242,8 @@ class ViewUtils {
       if (!filterSource && style.node.paintOrder != 0L) {
         canvas.withTranslation(boxDx, boxDy) { drawOutsetShadow(view, this) }
       }
-      if (!filterSource && backdrop == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val captured = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (backdrop != null || BackdropRecorder.active != null)
+      if (!filterSource && !captured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         resolveFilter(style)
         val filter = style.mFilter
         if (filter != null && filter.hasDropShadow && !filter.canApplyFast()) {
@@ -339,8 +340,7 @@ class ViewUtils {
       beforeChildren?.invoke(canvas)
 
       resolveFilter(style)
-      val capturedUnfiltered = backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-      val activeFilter = if (filterSource || capturedUnfiltered && style.mFilter?.canApplyFast() != true) null else style.mFilter
+      val activeFilter = if (filterSource || captured && style.mFilter?.canApplyFast() != true) null else style.mFilter
       val useFastFilter = activeFilter?.canApplyFast() == true
 
       // Block 2: Content with inner border-radius clip + overflow clip.

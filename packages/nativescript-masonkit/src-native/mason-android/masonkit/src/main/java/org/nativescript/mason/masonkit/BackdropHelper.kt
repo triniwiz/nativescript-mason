@@ -13,17 +13,15 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
+import androidx.core.graphics.withSave
 import java.nio.IntBuffer
 import java.util.WeakHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * CSS `backdrop-filter`: when something changes, the root is drawn up to the target into a downscaled
- * bitmap, blurred and colour-matrixed, then drawn under the target's own content. A software
- * bitmap rather than RenderNode + RenderEffect, which crashed RenderThread on Android 16.
- */
 internal class BackdropHelper(private val target: View) {
 
   private var blurRadiusPx = 0f
@@ -45,6 +43,13 @@ internal class BackdropHelper(private val target: View) {
 
   private var group: BackdropGroup? = null
   private var enabled = false
+
+  private var recorder: BackdropRecorder? = null
+  private var recorderFailed = false
+
+  @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+  private val drawsOnGpu: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && gpuAllowed && !recorderFailed && target.isHardwareAccelerated
 
   private val targetLocation = IntArray(2)
   private val rootLocation = IntArray(2)
@@ -84,6 +89,11 @@ internal class BackdropHelper(private val target: View) {
     enabled = false
     target.removeOnAttachStateChangeListener(attachListener)
     leave()
+    releaseBitmaps()
+    recorder = null
+  }
+
+  private fun releaseBitmaps() {
     blurredBitmap?.recycle()
     blurredBitmap = null
     captureBitmap?.recycle()
@@ -102,6 +112,7 @@ internal class BackdropHelper(private val target: View) {
     group?.remove(this)
     group = null
     below.clear()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) recorder?.discard()
   }
 
   /**
@@ -151,49 +162,53 @@ internal class BackdropHelper(private val target: View) {
 
   fun readClip(canvas: Canvas): Boolean = !reached && canvas.getClipBounds(clip)
 
-  fun misses(child: View): Boolean = MasonSpace.of(child) == null &&
-    isOutside(child, clip.left - child.left, clip.top - child.top, clip.right - child.left, clip.bottom - child.top)
-
-  private fun isOutside(view: View, left: Int, top: Int, right: Int, bottom: Int): Boolean {
-    if (view.translationX != 0f || view.translationY != 0f || view.scaleX != 1f || view.scaleY != 1f ||
-      view.rotation != 0f || view.rotationX != 0f || view.rotationY != 0f
-    ) return false
-    val element = view as? Element
-    val style = element?.style
-    var width = view.width
-    var height = view.height
-    var reach = 0
-    if (style != null) {
-      if (style.usesOutline || style.mBorderImage != null || style.transformShear != 0f) return false
-      reach = style.outsetShadowReach().toInt()
-      if (view is TextView) {
-        width = max(width, element.node.overflowWidth)
-        height = max(height, element.node.overflowHeight)
-        reach = max(reach, height)
-      }
-    }
-    if (right > -reach && left < width + reach && bottom > -reach && top < height + reach) return false
-    if (view !is ViewGroup || (style == null && view.clipChildren)) return true
-    val x = view.scrollX
-    val y = view.scrollY
-    for (i in 0 until view.childCount) {
-      val child = view.getChildAt(i)
-      if (!isOutside(child, left + x - child.left, top + y - child.top, right + x - child.left, bottom + y - child.top)) return false
-    }
-    return true
-  }
+  fun misses(child: View): Boolean = MasonSpace.of(child) == null && BackdropBounds.isOutside(child, clip)
 
   private fun readPixels() {
     captureBitmap?.copyPixelsToBuffer(IntBuffer.wrap(pixels))
   }
 
-  fun capture(root: View): Boolean {
+  fun update(root: View): Boolean {
+    val visible = target.width > 0 && target.height > 0 && root.width > 0 && root.height > 0 && target.isShown
+    if (visible) {
+      target.getLocationInWindow(targetLocation)
+      root.getLocationInWindow(rootLocation)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (visible && drawsOnGpu && record(root)) return false
+      recorder?.discard()
+    }
+    return visible && !drawsOnGpu && capture(root)
+  }
+
+  @RequiresApi(Build.VERSION_CODES.S)
+  private fun record(root: View): Boolean {
+    val recorder = recorder ?: BackdropRecorder(target).also {
+      recorder = it
+      filterChanged = true
+    }
+    val scale = downscaleFor(blurRadiusPx * 2f)
+    if (filterChanged) recorder.setFilter(blurRadiusPx / scale, colorFilter)
+    val hadContent = recorder.hasContent
+    val recorded = try {
+      recorder.record(
+        root, targetLocation[0] - rootLocation[0], targetLocation[1] - rootLocation[1],
+        max(1, target.width / scale), max(1, target.height / scale)
+      )
+    } catch (_: Throwable) {
+      recorderFailed = true
+      false
+    }
+    if (!recorded) return false
+    if (!hadContent || filterChanged) target.invalidate()
+    filterChanged = false
+    releaseBitmaps()
+    return true
+  }
+
+  private fun capture(root: View): Boolean {
     val w = target.width
     val h = target.height
-    if (w <= 0 || h <= 0 || root.width <= 0 || root.height <= 0 || !target.isShown) return false
-
-    target.getLocationInWindow(targetLocation)
-    root.getLocationInWindow(rootLocation)
     val left = targetLocation[0] - rootLocation[0]
     val top = targetLocation[1] - rootLocation[1]
 
@@ -222,6 +237,7 @@ internal class BackdropHelper(private val target: View) {
     settled = false
     below.clear()
     captureCanvas = canvas
+    val outer = active
     active = this
     val recorded = try {
       root.draw(canvas)
@@ -229,7 +245,7 @@ internal class BackdropHelper(private val target: View) {
     } catch (_: Throwable) {
       false
     } finally {
-      active = null
+      active = outer
       captureCanvas = null
     }
     capturedAt = ++captures
@@ -260,10 +276,12 @@ internal class BackdropHelper(private val target: View) {
     blurredBitmap = out
     contentWidth = w
     contentHeight = h
-    filterChanged = false
     old?.recycle()
 
-    target.invalidate()
+    if (!drawsOnGpu) {
+      filterChanged = false
+      target.invalidate()
+    }
     return true
   }
 
@@ -273,6 +291,16 @@ internal class BackdropHelper(private val target: View) {
    * before the element's own background/content.
    */
   fun draw(canvas: Canvas, clipPath: Path?) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && drawsOnGpu) {
+      if (canvas.isHardwareAccelerated) {
+        canvas.withSave {
+          if (clipPath != null && !clipPath.isEmpty) clipPath(clipPath)
+          recorder?.draw(this, target.width.toFloat(), target.height.toFloat())
+        }
+        return
+      }
+      captureForSoftwareDraw()
+    }
     val bmp = blurredBitmap ?: return
     if (bmp.isRecycled) return
 
@@ -286,18 +314,39 @@ internal class BackdropHelper(private val target: View) {
     dstRect.set(0f, 0f, contentWidth.toFloat(), contentHeight.toFloat())
     canvas.drawBitmap(bmp, srcRect, dstRect, drawPaint)
     canvas.restoreToCount(save)
+    if (drawsOnGpu) releaseBitmaps()
+  }
+
+  private fun captureForSoftwareDraw() {
+    val root = group?.root ?: return
+    if (target.width <= 0 || target.height <= 0 || !target.isShown || ordersByElevation(root)) return
+    target.getLocationInWindow(targetLocation)
+    root.getLocationInWindow(rootLocation)
+    capture(root)
+  }
+
+  private fun ordersByElevation(root: View): Boolean {
+    var view: View = target
+    while (view !== root) {
+      val parent = view.parent as? ViewGroup ?: return true
+      for (i in 0 until parent.childCount) if (parent.getChildAt(i).z != 0f) return true
+      view = parent
+    }
+    return false
   }
 
   companion object {
     var active: BackdropHelper? = null
       private set
 
+    internal var gpuAllowed = true
+
     private var captures = 0L
     private val stackBlur = StackBlur()
   }
 }
 
-internal class BackdropGroup private constructor(private val root: View) : ViewTreeObserver.OnPreDrawListener {
+internal class BackdropGroup private constructor(val root: View) : ViewTreeObserver.OnPreDrawListener {
   private val helpers = ArrayList<BackdropHelper>()
   private var observer: ViewTreeObserver? = null
   private var drawnInSoftware = false
@@ -322,7 +371,7 @@ internal class BackdropGroup private constructor(private val root: View) : ViewT
     var pending = helpers.filter { dirty || it.needsCapture() }
     var passes = 0
     while (pending.isNotEmpty() && passes++ < MAX_PASSES) {
-      val changed = pending.filter { it.capture(root) }
+      val changed = pending.filter { it.update(root) }
       pending = helpers.filter { helper -> changed.any { it.isBehind(helper) } }
     }
     return true

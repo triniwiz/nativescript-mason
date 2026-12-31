@@ -9,11 +9,13 @@ import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.nativescript.mason.masonkit.enums.Overflow
@@ -22,6 +24,16 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class BackdropInstrumentedTest {
   private val instr = InstrumentationRegistry.getInstrumentation()
+
+  @Before
+  fun drawInSoftware() {
+    BackdropHelper.gpuAllowed = false
+  }
+
+  @After
+  fun allowGpu() {
+    BackdropHelper.gpuAllowed = true
+  }
 
   class Probe(context: Context, color: Int) : android.view.View(context) {
     var software = 0
