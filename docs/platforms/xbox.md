@@ -3,7 +3,13 @@
 MasonKit runs on Xbox Series X|S and Xbox One consoles in Developer Mode through the NativeScript Xbox runtime (`@nativescript/xbox`). It uses the [Windows](/platforms/windows) component, built for the system XAML that consoles have (`Windows.UI.Xaml`) instead of WinUI 3. What these docs say about Windows applies to Xbox too, except for the differences below.
 
 ::: warning Preview
-The Xbox runtime is in alpha. The NativeScript CLI and core versions that support the platform aren't released yet, and the steps below need them.
+The Xbox runtime is in alpha, and the platform isn't in a stable NativeScript release yet. To try it, install the dev version of the CLI:
+
+```bash
+npm i -g nativescript@dev
+```
+
+The app also needs a `@nativescript/core` with Xbox support, which is in [NativeScript/NativeScript#11730](https://github.com/NativeScript/NativeScript/pull/11730).
 :::
 
 ## Setup

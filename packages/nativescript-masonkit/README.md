@@ -25,7 +25,7 @@ ns plugin add @triniwiz/nativescript-masonkit
 | [Linux](https://triniwiz.github.io/nativescript-mason/platforms/linux) | GTK 4.6 | Rust, GTK 4 |
 | [HarmonyOS](https://triniwiz.github.io/nativescript-mason/platforms/harmonyos) (preview) | HarmonyOS 5.0.0 (API 12) | Rust, ArkUI |
 
-The Xbox and HarmonyOS libraries ship in the package, but the NativeScript releases they need aren't all published yet. What differs between platforms is in the [support matrix](https://triniwiz.github.io/nativescript-mason/platforms/).
+Xbox and HarmonyOS aren't in a stable NativeScript release yet. To try them, start with the dev CLI (`npm i -g nativescript@dev`) and the setup on their pages. What differs between platforms is in the [support matrix](https://triniwiz.github.io/nativescript-mason/platforms/).
 
 ## Usage
 

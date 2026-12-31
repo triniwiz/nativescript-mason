@@ -14,7 +14,7 @@ That is all a plain NativeScript app needs. The native libraries for iOS, Androi
 | NativeScript iOS runtime | 8.0 |
 | NativeScript Android runtime | 8.0 |
 | NativeScript Windows runtime | 9.1 |
-| NativeScript Xbox runtime | 0.1.0, [in alpha](/platforms/xbox#setup) |
+| NativeScript Xbox runtime | 0.1.0-alpha.0, [in alpha](/platforms/xbox#setup) |
 | NativeScript Linux runtime | 0.1.0-alpha.0 |
 | NativeScript HarmonyOS runtime | 0.1.0-alpha.0, [not on npm yet](/platforms/harmonyos#setup) |
 | iOS deployment target | 15.6 |
