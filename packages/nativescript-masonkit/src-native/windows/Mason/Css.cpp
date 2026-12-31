@@ -642,6 +642,7 @@ namespace winrt::NativeScript::Mason::implementation
                 if (oldPanel.Children().IndexOf(child, oldIdx))
                 {
                     oldPanel.Children().RemoveAt(oldIdx);
+                    mason_filter::DropHost(child);
                     oldPanel.InvalidateMeasure();
                 }
             }
@@ -651,6 +652,7 @@ namespace winrt::NativeScript::Mason::implementation
         {
             index = winrt::get_self<implementation::Text>(text)->ItemChildIndex(index);
         }
+        if (index >= 0) index = static_cast<int32_t>(mason_filter::NativeIndex(parent, static_cast<uint32_t>(index)));
         const uint32_t size = target.Size();
         if (index >= 0 && static_cast<uint32_t>(index) < size)
         {
@@ -660,6 +662,7 @@ namespace winrt::NativeScript::Mason::implementation
         {
             target.Append(child);
         }
+        mason_filter::PlaceHost(child);
 
         // Force the Mason panel to re-run measure/arrange. A custom Panel doesn't always re-layout
         // promptly on a reactive (off-layout-pass) Children mutation, so newly added children would
@@ -674,6 +677,7 @@ namespace winrt::NativeScript::Mason::implementation
         if (!parent || !child) return;
         mason_position::Release(child);
         mason_scroll::Release(child);
+        mason_filter::DropHost(child);
         auto target = parent.Children();
         uint32_t idx = 0;
         // IndexOf uses COM identity; the projected JS '===' does not, so JS-side removal silently

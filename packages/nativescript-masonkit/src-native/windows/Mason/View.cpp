@@ -181,6 +181,7 @@ namespace winrt::NativeScript::Mason::implementation
         const bool closed = m_role == kDetails && !m_open;
         for (auto const& child : Children())
         {
+            if (mason_filter::AsHost(child)) continue;
             mason_leaf::SetHidden(child, mason_leaf::HiddenByDetails, closed && child != summary, resync);
         }
     }

@@ -1,0 +1,8 @@
+#include "XamlNamespace.h"
+namespace NativeScript.Mason
+{
+    [default_interface]
+    runtimeclass EffectHost : XAML_NAMESPACE.FrameworkElement
+    {
+    }
+}

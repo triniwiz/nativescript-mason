@@ -232,7 +232,7 @@ namespace
         std::vector<std::pair<void*, mux::UIElement>> current;
         for (auto const& child : children)
         {
-            if ((text && text->IsOwnChild(child)) || mason_position::AsLayer(child)) continue;
+            if ((text && text->IsOwnChild(child)) || mason_position::AsLayer(child) || mason_filter::AsHost(child)) continue;
             current.emplace_back(KeyOf(child), child);
         }
 
