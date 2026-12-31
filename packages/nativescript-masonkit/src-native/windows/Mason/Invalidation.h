@@ -162,17 +162,17 @@ namespace mason_leaf
         return element;
     }
 
-    // `display: none` takes the element out of layout, but its XAML content (text above all)
-    // would still draw past its empty box, so it's collapsed too.
+    // `display: none` (and `visibility: collapse`) takes the element out of layout, but its XAML
+    // content (text above all) would still draw past its empty box, so it's collapsed too.
     inline void SyncDisplay(winrt::xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node)
     {
         if (!element || !node) return;
         uint32_t size = 0;
         const uint8_t* data = winrt::get_self<winrt::NativeScript::Mason::implementation::Node>(node)->StyleData(size);
-        if (!data || size < 4) return;
-        int32_t display = 0;
-        std::memcpy(&display, data, 4); // DISPLAY: 0 is none
-        SetHidden(LayoutChildOf(element), HiddenByDisplay, display == 0);
+        if (!data || size <= mason_style_keys::kDisplay) return;
+        const uint8_t display = data[mason_style_keys::kDisplay]; // DISPLAY: 0 is none (1-byte field)
+        const uint8_t vis = size > mason_style_keys::kVisibility ? data[mason_style_keys::kVisibility] : 0;
+        SetHidden(LayoutChildOf(element), HiddenByDisplay, display == 0 || vis == 2);
     }
 
     inline void StyleSynced(winrt::xaml::UIElement const& element, winrt::NativeScript::Mason::Node const& node, StyleDirty const& dirty)
