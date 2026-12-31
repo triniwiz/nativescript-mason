@@ -136,6 +136,7 @@ internal object Outline {
 
 internal inline fun ViewGroup.drawChildAndOutline(style: Style, canvas: Canvas, child: View, draw: () -> Boolean): Boolean {
   if (MasonSpace.of(child)?.hidden == true) return false
+  if (BackdropHelper.active?.misses(canvas, child) == true) return false
   val placed = MasonSpace.begin(canvas, child)
   val group = if (MasonStacking.usesGroups) MasonStacking.beginGroup(canvas, child) else -1
   val more = drawWithOutline(style, canvas, child, draw)

@@ -1150,6 +1150,7 @@ open class Node internal constructor(
       if (orig != updated) {
         style.styleVersion++
         if (style.usesOutline) style.outlineChanged()
+        if (style.hasPseudoBackdrop) style.pseudoBackdropChanged()
       }
       if (autoDirty) {
         dirty()
@@ -1180,6 +1181,9 @@ open class Node internal constructor(
         hasPseudo = true
         changed()
       }
+    } else if (key == "backdrop-filter") {
+      style.hasPseudoBackdrop = true
+      style.pseudoBackdropChanged()
     }
   }
 
@@ -1192,6 +1196,7 @@ open class Node internal constructor(
       dict.remove(key)
       if (dict.isEmpty()) pseudoStrings?.remove(flags)
     }
+    if (key == "backdrop-filter") style.pseudoBackdropChanged()
   }
 
   fun getPseudoBuffer(flags: Int): ByteBuffer {

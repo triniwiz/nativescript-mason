@@ -1555,17 +1555,19 @@ class Style internal constructor(@Transient internal var node: Node) {
    * pseudo's filter string according to PSEUDO_CSS_ORDER, or the base `filter` if none set.
    */
   internal val resolvedFilterString: String
-    get() {
-      for (i in PSEUDO_CSS_ORDER.indices.reversed()) {
-        val state = PSEUDO_CSS_ORDER[i]
-        if (node.hasPseudo(state)) {
-          node.getPseudoString(state.mask, "filter")?.let { s ->
-            if (s.isNotEmpty()) return s
-          }
+    get() = resolvePseudoString("filter", filter)
+
+  private fun resolvePseudoString(key: String, base: String): String {
+    for (i in PSEUDO_CSS_ORDER.indices.reversed()) {
+      val state = PSEUDO_CSS_ORDER[i]
+      if (node.hasPseudo(state)) {
+        node.getPseudoString(state.mask, key)?.let { s ->
+          if (s.isNotEmpty()) return s
         }
       }
-      return filter
     }
+    return base
+  }
 
   internal var mBackground: Background? = null
 
@@ -2974,6 +2976,11 @@ class Style internal constructor(@Transient internal var node: Node) {
   /** Fast check used in draw paths to avoid `.filter { !it.inset }` allocations. */
   fun hasOutsetBoxShadow(): Boolean = mHasOutsetBoxShadow
 
+  internal fun outsetShadowReach(): Float = boxShadows.maxOfOrNull {
+    if (it.inset) 0f
+    else it.blurRadius * 3f + it.spreadRadius.coerceAtLeast(0f) + maxOf(abs(it.offsetX), abs(it.offsetY)) + 1f
+  } ?: 0f
+
   private var mBoxShadowRaw: String = ""
   private var mBoxShadowRendererOrNull: BoxShadowRenderer? = null
   internal val mBoxShadowRenderer: BoxShadowRenderer
@@ -3309,13 +3316,26 @@ class Style internal constructor(@Transient internal var node: Node) {
   var backdropFilter: String = ""
     set(value) {
       field = value
-      mBackdropFilter = if (value.isNotEmpty() && value != "none") {
-        CSSFilters.parse(value, resolvedColor)
-      } else {
-        null
-      }
-      applyBackdropFilter()
+      updateBackdropFilter()
     }
+
+  internal var hasPseudoBackdrop = false
+  private var appliedBackdrop = ""
+
+  internal fun pseudoBackdropChanged() {
+    if (resolvePseudoString("backdrop-filter", backdropFilter) != appliedBackdrop) updateBackdropFilter()
+  }
+
+  private fun updateBackdropFilter() {
+    val value = resolvePseudoString("backdrop-filter", backdropFilter)
+    appliedBackdrop = value
+    mBackdropFilter = if (value.isNotEmpty() && value != "none") {
+      CSSFilters.parse(value, resolvedColor)
+    } else {
+      null
+    }
+    applyBackdropFilter()
+  }
 
   private fun applyBackdropFilter() {
     val view = node.view as? android.view.View ?: return

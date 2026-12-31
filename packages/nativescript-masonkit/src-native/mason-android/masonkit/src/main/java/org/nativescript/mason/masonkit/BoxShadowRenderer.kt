@@ -87,6 +87,8 @@ class BoxShadowRenderer(private val style: Style) {
 
   private val outsetKey = CacheKey()
   private val insetKey = CacheKey()
+  private val outsetBitmapKey = CacheKey()
+  private val insetBitmapKey = CacheKey()
 
   // Cached shadow bitmaps for older APIs
   private var cachedOutsetShadows: List<ShadowBitmapEntry>? = null
@@ -359,6 +361,8 @@ class BoxShadowRenderer(private val style: Style) {
     }
     outsetKey.reset()
     insetKey.reset()
+    outsetBitmapKey.reset()
+    insetBitmapKey.reset()
   }
 
   // Raster cache key bits for the shadow shape: its radii plus any corner-shape.
@@ -419,7 +423,6 @@ class BoxShadowRenderer(private val style: Style) {
     val radiiHash = radiiHash(borderRenderer)
     val shadowsHash = style.boxShadowsHash()
     if (outsetShadowNodes == null || !outsetKey.matches(width, height, shadowsHash, radiiHash)) {
-      cachedOutsetShadows = null
       val radii = if (borderRenderer.hasRadii()) borderRenderer.getRadii() else null
       val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
       val rect = RectF()
@@ -480,8 +483,7 @@ class BoxShadowRenderer(private val style: Style) {
 
     val radiiHash = radiiHash(borderRenderer)
     val shadowsHash = style.boxShadowsHash()
-    if (cachedOutsetShadows == null || !outsetKey.matches(width, height, shadowsHash, radiiHash)) {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) outsetShadowNodes = null
+    if (cachedOutsetShadows == null || !outsetBitmapKey.matches(width, height, shadowsHash, radiiHash)) {
       val context = view.context
       val pool = CSSFilters.getPool(context)
       val entries = mutableListOf<ShadowBitmapEntry>()
@@ -571,7 +573,7 @@ class BoxShadowRenderer(private val style: Style) {
       }
 
       cachedOutsetShadows = entries
-      outsetKey.store(width, height, shadowsHash, radiiHash)
+      outsetBitmapKey.store(width, height, shadowsHash, radiiHash)
     }
 
     // Entries are already in paint order, with the first CSS shadow on top.
@@ -669,7 +671,6 @@ class BoxShadowRenderer(private val style: Style) {
     val radiiHash = radiiHash(borderRenderer)
     val shadowsHash = style.boxShadowsHash()
     if (insetShadowNodes == null || !insetKey.matches(width, height, shadowsHash, radiiHash)) {
-      cachedInsetShadows = null
       // For inset shadows, we draw the inverse - a frame that casts shadow
       // inward. The frame is recorded once and cached; the offset is baked
       // into node translation so drawing is a plain pass.
@@ -754,8 +755,7 @@ class BoxShadowRenderer(private val style: Style) {
 
     val radiiHash = radiiHash(borderRenderer)
     val shadowsHash = style.boxShadowsHash()
-    if (cachedInsetShadows == null || !insetKey.matches(width, height, shadowsHash, radiiHash)) {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) insetShadowNodes = null
+    if (cachedInsetShadows == null || !insetBitmapKey.matches(width, height, shadowsHash, radiiHash)) {
       val pool = CSSFilters.getPool(context)
       val entries = mutableListOf<ShadowBitmapEntry>()
       val hasRadii = borderRenderer.hasRadii()
@@ -857,7 +857,7 @@ class BoxShadowRenderer(private val style: Style) {
       }
 
       cachedInsetShadows = entries
-      insetKey.store(width, height, shadowsHash, radiiHash)
+      insetBitmapKey.store(width, height, shadowsHash, radiiHash)
     }
 
     cachedInsetShadows?.forEach { entry ->

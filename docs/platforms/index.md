@@ -32,7 +32,7 @@ Almost everything in these docs behaves the same on every platform. The differen
 | Floats in vertical text | Yes | Yes | Yes | No | No |
 | `mask-*`, `clip-path`, `mask-border-*`, `border-image` | Yes | Yes | Yes (see notes) | Yes (see [Linux](/platforms/linux)) | Yes (see [HarmonyOS](/platforms/harmonyos)) |
 | SVG `url()` backgrounds and `Img` | Built-in static SVG reader | Built-in static SVG reader | Built-in static SVG reader, drawn with Direct2D | Built-in static SVG reader, drawn with Cairo | Built-in static SVG reader |
-| `backdrop-filter` | Yes (snapshot of the content behind) | Yes (`RenderEffect` on API 31+, software snapshot below) | Yes | Mason content only | Mason content only |
+| `backdrop-filter` | Yes (snapshot of the content behind) | Yes (snapshot of the content behind) | Yes | Mason content only | Mason content only |
 | `box-shadow` backend switch (`setBoxShadowRenderMode`) | No-op | Yes | No-op (always Composition) | No-op | No-op |
 | `<details>` / `<summary>` | Native | Native | Native | Native | Native |
 | `<input>` types | All types in `InputType` are mapped | All types mapped | All types mapped | All types mapped (GTK controls) | All types mapped (ArkUI controls and pickers) |
@@ -40,7 +40,7 @@ Almost everything in these docs behaves the same on every platform. The differen
 Notes:
 
 - **`backdrop-filter` on iOS** renders a snapshot of what is behind the element through Core Image, again each time that content changes. The snapshot also includes content painted above the element, skips Metal-backed layers, and does not refresh for animations that run only on the render server. [`-mason-backdrop: system`](/styling/effects#system-blur-on-ios-and-macos) uses the system's blur instead.
-- **`backdrop-filter` on Android** below API 31 (Android 12) draws from a downscaled software snapshot, with the same filter functions.
+- **`backdrop-filter` on Android** draws what is behind the element into a small software snapshot and filters that, again each time the screen changes. Video and other `SurfaceView` or `TextureView` content is missing from it. From Android 12 (API 31), an element behind that has a `filter` of its own shows without it.
 - **Mask hit testing.** As in browsers, `clip-path` limits where an element can be tapped and masks do not.
 - **`url(#id)` masks and clip paths.** There is no in-document SVG to reference, so they are `none` on every platform.
 - **SVG.** Shapes, paths, groups, transforms, fills, strokes, opacity, gradients, patterns, masks, markers, text, `<use>`, `<symbol>`, `<clipPath>`, `<style>` sheets with simple selectors and raster data-URL `<image>` work on every platform. Filters and `<textPath>` are not supported anywhere.
