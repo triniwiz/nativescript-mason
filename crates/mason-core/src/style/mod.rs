@@ -1652,6 +1652,36 @@ impl Style {
         unsafe { std::slice::from_raw_parts_mut(self.raw, STYLE_BUFFER_SIZE) }
     }
 
+    /// Snapshot the style buffer with the internal COW `REF_COUNT` slot zeroed.
+    #[inline]
+    pub fn snapshot_without_refcount(&self) -> [u8; STYLE_BUFFER_SIZE] {
+        let mut snap = [0u8; STYLE_BUFFER_SIZE];
+        snap.copy_from_slice(self.data());
+        let rc = StyleKeys::REF_COUNT as usize;
+        snap[rc..rc + 4].fill(0);
+        snap
+    }
+
+    /// Returns true if this style's buffer equals `snap` on every byte outside `REF_COUNT`.
+    #[inline]
+    pub fn matches_snapshot_without_refcount(&self, snap: &[u8; STYLE_BUFFER_SIZE]) -> bool {
+        let cur = self.data();
+        let rc = StyleKeys::REF_COUNT as usize;
+        cur[..rc] == snap[..rc] && cur[rc + 4..] == snap[rc + 4..]
+    }
+
+    /// Restore all style bytes from `snap` while preserving the internal COW `REF_COUNT` slot.
+    #[inline]
+    pub fn reset_from_snapshot(&mut self, snap: &[u8; STYLE_BUFFER_SIZE]) {
+        self.prepare_mut();
+        let rc = StyleKeys::REF_COUNT as usize;
+        let mut saved_rc = [0u8; 4];
+        saved_rc.copy_from_slice(&self.data()[rc..rc + 4]);
+        let dst = self.data_mut();
+        dst.copy_from_slice(snap);
+        dst[rc..rc + 4].copy_from_slice(&saved_rc);
+    }
+
     pub fn min_content(&self) -> Size<f32> {
         Size {
             width: get_style_data_f32(self.data(), StyleKeys::MIN_CONTENT_WIDTH),
