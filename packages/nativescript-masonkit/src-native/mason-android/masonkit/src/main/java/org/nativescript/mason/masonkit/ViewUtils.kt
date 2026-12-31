@@ -187,9 +187,12 @@ class ViewUtils {
     }
 
     private fun drawChildOutsetShadows(parent: ViewGroup, canvas: Canvas) {
+      val backdrop = BackdropHelper.active
+      if (backdrop?.readClip(canvas) == false) return
       for (i in 0 until parent.childCount) {
         val child = parent.getChildAt(i)
         if (MasonStacking.orderOf(child) != 0L) continue
+        if (backdrop?.misses(child) == true) continue
         canvas.withTranslation(child.left.toFloat(), child.top.toFloat()) { drawOutsetShadow(child, this) }
       }
     }
@@ -210,10 +213,9 @@ class ViewUtils {
       ignoreBorder: Boolean = false,
       beforeChildren: ((Canvas) -> Unit)? = null,
     ) {
-      // Skip draw during backdrop capture — this view is the "hole" the blurred result fills.
-      if (style.mBackdropHelper?.isCapturing == true) {
-        return
-      }
+      val backdrop = BackdropHelper.active
+      if (backdrop?.hides(style.mBackdropHelper) == true) return
+      if (backdrop == null && !canvas.isHardwareAccelerated) BackdropGroup.softwareDraw()
 
       val suppressOps = view.getTag(R.id.tag_suppress_ops) as? Boolean ?: false
       if (suppressOps || style.isContents || (!style.isValueInitialized && style.mFilter == null && style.boxShadows.isEmpty() &&
@@ -240,7 +242,8 @@ class ViewUtils {
       if (!filterSource && style.node.paintOrder != 0L) {
         canvas.withTranslation(boxDx, boxDy) { drawOutsetShadow(view, this) }
       }
-      if (!filterSource && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val captured = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (backdrop != null || BackdropRecorder.active != null)
+      if (!filterSource && !captured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         resolveFilter(style)
         val filter = style.mFilter
         if (filter != null && filter.hasDropShadow && !filter.canApplyFast()) {
@@ -337,7 +340,7 @@ class ViewUtils {
       beforeChildren?.invoke(canvas)
 
       resolveFilter(style)
-      val activeFilter = if (filterSource) null else style.mFilter
+      val activeFilter = if (filterSource || captured && style.mFilter?.canApplyFast() != true) null else style.mFilter
       val useFastFilter = activeFilter?.canApplyFast() == true
 
       // Block 2: Content with inner border-radius clip + overflow clip.

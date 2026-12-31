@@ -140,7 +140,7 @@ It takes the same functions as `filter`, except that `drop-shadow()` has no effe
 | Platform | Notes |
 | --- | --- |
 | iOS | Draws a snapshot of the content behind the element through Core Image, again each time that content changes. A blur of more than 5px is drawn from a smaller snapshot. The snapshot also picks up content painted above the element and misses Metal-backed layers, such as video. `-mason-backdrop` can leave the blur to the system instead. |
-| Android | `RenderEffect` on Android 12 (API 31) and later; a downscaled software snapshot on older versions, with the same functions. |
+| Android | From Android 12 (API 31), filters what is painted behind the element live, on the GPU, including video in a `TextureView`. `SurfaceView` content is not included. Older versions filter a small software snapshot, taken again each time the screen changes, which misses `TextureView` content too. |
 | Windows | Supported. |
 
 ### System blur on iOS and macOS
