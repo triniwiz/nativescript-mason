@@ -254,6 +254,8 @@ namespace
 
     // Every hooked element on the way up sees the same tap; the first one dispatches it.
     thread_local muxi::TappedRoutedEventArgs t_routing{ nullptr };
+    // The last tap whose click had preventDefault() called on it.
+    thread_local muxi::TappedRoutedEventArgs t_prevented{ nullptr };
 
     void OnTapped(IInspectable const&, muxi::TappedRoutedEventArgs const& e)
     {
@@ -281,6 +283,15 @@ namespace
         }
         auto event = Fire(origin, L"click", true, {});
         if (event->propagationStopped) e.Handled(true);
+        if (event->defaultPrevented)
+        {
+            t_prevented = e;
+            // Low priority: a summary checks it from the queue first.
+            if (auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread())
+            {
+                queue.TryEnqueue(winrt::xaml_dispatching::DispatcherQueuePriority::Low, [] { t_prevented = nullptr; });
+            }
+        }
     }
     // MARK: Pointer events
     // Raised from XAML's pointer routed events. A press on an element with pointer listeners hooks
@@ -890,6 +901,8 @@ namespace mason_events
         element.AddHandler(mux::UIElement::TappedEvent(), winrt::box_value(muxi::TappedEventHandler(&OnTapped)), true);
         SyncHitBrush(element);
     }
+
+    bool IsPrevented(muxi::TappedRoutedEventArgs const& e) { return t_prevented && t_prevented == e; }
 
     void HookPointers(mux::UIElement const& element)
     {
