@@ -26,9 +26,6 @@ import android.graphics.SweepGradient
 import android.graphics.drawable.Drawable
 import android.util.Base64
 import android.view.View
-import com.bumptech.glide.Glide
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
 import java.nio.charset.StandardCharsets
 import kotlin.math.hypot
 
@@ -418,12 +415,9 @@ data class Gradient(
   val usesCurrentColor: Boolean get() = stops.any { it.currentColor }
 }
 
-/** Glide model for a CSS image URL: `~/` is the app folder and an absolute path is a file. */
-internal fun imageSource(context: Context, url: String): Any = when {
-  url.startsWith("~/") -> java.io.File(Mason.shared.appFolder?.let { java.io.File(it) } ?: java.io.File(context.filesDir, "app"), url.substring(2))
-  url.startsWith("/") -> java.io.File(url)
-  else -> url
-}
+/** Image loader model for a CSS image URL: `~/` is the app folder and an absolute path is a file. */
+internal fun imageSource(context: Context, url: String): Any =
+  MasonImageLoader.resolveSource(context, url)
 
 /** [currentColor] is the element's resolved CSS `color`, for SVG `currentColor` paints. */
 fun drawBackground(
@@ -452,15 +446,18 @@ fun drawBackground(
     }
 
     // Load bitmap asynchronously
-    Glide.with(context).asBitmap().load(imageSource(context, imageUrl)).into(object : CustomTarget<Bitmap>() {
-      override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-        layer.bitmap = resource
-        layer.bitmapIsDevicePx = false
-        view?.invalidate()
+    MasonImageLoader.current.loadBitmap(
+      context = context,
+      view = view,
+      source = imageUrl,
+      callback = object : MasonImageLoader.Callback {
+        override fun onResourceReady(bitmap: Bitmap) {
+          layer.bitmap = bitmap
+          layer.bitmapIsDevicePx = false
+          view?.invalidate()
+        }
       }
-
-      override fun onLoadCleared(placeholder: Drawable?) {}
-    })
+    )
   }
 }
 
