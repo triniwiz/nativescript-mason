@@ -59,6 +59,14 @@ namespace mason_leaf
     namespace st = mason_state_keys;
     inline constexpr StyleDirty kLayoutKeys = StateFlags({ { st::kDisplay, st::kMaxContentHeight }, { st::kFloat, st::kClear }, { st::kListStylePosition, st::kInvalidateText }, { st::kTextAlign, st::kTextJustify }, { st::kFontSize, st::kTextOverflow }, { st::kWhiteSpace, st::kVerticalAlign }, { st::kFontFamily, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch }, { st::kTextIndent, st::kLineClamp }, { st::kTextOrientation, st::kTextOrientation }, { st::kVisibility, st::kOrder }, { st::kScrollSnap, st::kSpace3d } });
     inline constexpr StyleDirty kTextKeys = StateFlags({ { st::kDirection, st::kDirection }, { st::kInvalidateText, st::kTextJustify }, { st::kFontSize, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch }, { st::kTextIndent, st::kLineClamp }, { st::kTextOrientation, st::kTextOrientation } });
+    // Visual-only text state keys (color, decoration, text-shadow, caret-color): repaint/atlas refresh only, never root InvalidateMeasure().
+    inline constexpr StyleDirty kVisualTextKeys = StateFlags({ { st::kFontColor, st::kDecorationColor }, { st::kDecorationStyle, st::kDecorationStyle }, { st::kDecorationThickness, st::kTextShadows }, { st::kCaretColor, st::kCaretColor } });
+    inline constexpr StyleDirty kTextLayoutKeys = {
+        kTextKeys[0] & ~kVisualTextKeys[0],
+        kTextKeys[1] & ~kVisualTextKeys[1],
+        kTextKeys[2] & ~kVisualTextKeys[2],
+        kTextKeys[3] & ~kVisualTextKeys[3],
+    };
     inline constexpr StyleDirty kControlKeys = StateFlags({ { st::kInvalidateText, st::kFontVariantNumeric }, { st::kWritingMode, st::kHyphens }, { st::kWordSpacing, st::kFontStretch } });
 
     inline constexpr StyleDirty kOutlineKeys = StateFlags({ { st::kOutline, st::kOutline } });

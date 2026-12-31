@@ -1111,10 +1111,16 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
       nv.pointTo(treeIdx)
 
       // Must be set together: Node.computedWidth/Height read them back as a pair.
+      val sameTreeSlot = node.layoutTreeRef === tree && node.layoutTreeIndex == treeIdx
       node.layoutTreeRef = tree
       node.layoutTreeIndex = treeIdx
       if (node.type != NodeType.Element) continue
       if (node.view is Br.FakeView) continue
+
+      val childCnt = tree.childCount[treeIdx]
+      val prevChildCount = node.lastAppliedChildCount
+      var pruneChildren = false
+      var skippedGone = false
 
       (node.view as? View)?.let { view ->
         if (view == this) {
@@ -1144,7 +1150,10 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
           }
           // Skip positioning — the root is sized by its parent.
         } else {
-          if (view.isGone) return@let
+          if (view.isGone) {
+            skippedGone = true
+            return@let
+          }
           if (node.detailsHidden || node.layoutParent?.detailsRole == Details.DETAILS) Details.syncVisibility(node, view)
 
           val nodeStyle = node.style
@@ -1206,6 +1215,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
 
           val contentWidth = nv.contentWidth.toInt()
           val contentHeight = nv.contentHeight.toInt()
+          val sameContentSize = node.overflowWidth == contentWidth && node.overflowHeight == contentHeight
 
           node.overflowWidth = contentWidth
           node.overflowHeight = contentHeight
@@ -1218,7 +1228,12 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
           val layoutWidth = width
           val layoutHeight = height
 
-          when (node.style.position) {
+          val position = node.style.position
+          if (node.isSpecialLayoutNode) {
+            node.markSpecialLayoutAncestors()
+          }
+
+          when (position) {
             Position.Fixed -> {
               val (fx2, fy2) = MasonPositioning.applyFixed(node, view, x, y)
               x = fx2; y = fy2
@@ -1279,6 +1294,27 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
           val skipMeasureAndLayout = view !is Li && !view.isLayoutRequested &&
             view.measuredWidth == layoutWidth && view.measuredHeight == layoutHeight &&
             view.left == x && view.top == y && view.right == right && view.bottom == bottom
+
+          val isPlainContainer = view.javaClass === org.nativescript.mason.masonkit.View::class.java
+          if (childCnt > 0 && canPruneCleanSubtree(
+              SubtreePruneContext(
+                isRoot = false,
+                isPlainContainer = isPlainContainer,
+                subtreeDirty = node.subtreeLayoutDirty,
+                sameTreeSlot = sameTreeSlot,
+                skipMeasureAndLayout = skipMeasureAndLayout,
+                sameContentSize = sameContentSize,
+                sameChildCount = prevChildCount == childCnt,
+                hasOffset = frame.offsetX != 0f || frame.offsetY != 0f,
+                hasSpecialDescendant = node.hasSpecialLayoutDescendant,
+                isSpecialNode = node.isLifted || node.holdsOutOfFlow || node.detailsRole != 0 ||
+                  node.detailsHidden || node.isSpecialLayoutNode,
+                hasAdjacentFloat = node.layoutParent?.hasFloatedChildBesides(node) == true
+              )
+            )
+          ) {
+            pruneChildren = true
+          }
 
           val textHost = (view.parent as? TextView)?.takeIf { it.node.isTextHost }
           if (textHost != null) {
@@ -1347,7 +1383,7 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
           } else {
             if (!skipMeasureAndLayout) {
               // A plain box's onMeasure only echoes the exact spec back.
-              if (view.javaClass === org.nativescript.mason.masonkit.View::class.java &&
+              if (isPlainContainer &&
                 view.isLaidOut && !view.isLayoutRequested && view.parent is Element
               ) {
                 (view as org.nativescript.mason.masonkit.View).setMeasuredSize(layoutWidth, layoutHeight)
@@ -1368,10 +1404,16 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
         }
       }
 
+      if (!skippedGone) {
+        node.lastAppliedChildCount = childCnt
+        node.subtreeLayoutDirty = false
+      }
+
+      if (pruneChildren) continue
+
       // Push children in reverse order for correct left-to-right processing.
       // Use the filtered native children list so indices align with the
       // layout.children provided by Rust (which omits nodes without native views).
-      val childCnt = tree.childCount[treeIdx]
       if (childCnt > 0) {
         val rawChildren = node.children
         var needsFilter = false
@@ -1414,6 +1456,43 @@ internal fun Element.applyLayoutFlat(rootNode: Node, tree: MasonLayoutTree) {
   MasonSpace.settle()
 }
 
-// Dimension types 1 (points) and 2 (percent) are definite; 0 is auto, the rest are keywords.
-private fun isDefiniteSizeType(type: Byte): Boolean =
-  type == 1.toByte() || type == 2.toByte() || type == StyleKeys.CALC_TYPE
+// Dimension types 1 (points), 2 (percent), and 10 (calc) are definite; 0 is auto, the rest are keywords.
+internal fun isDefiniteSizeType(type: Byte): Boolean =
+  type == Dimension.Kind.Points.value || type == Dimension.Kind.Percent.value || type == StyleKeys.CALC_TYPE
+
+// Only fixed Points dimensions guarantee text edits cannot depend on or alter ancestor sizing.
+@JvmOverloads
+internal fun isFixedSizeTextBox(
+  widthType: Byte,
+  heightType: Byte,
+  hasParentTextHost: Boolean,
+  hasInlineBoxChildren: Boolean = false
+): Boolean =
+  !hasParentTextHost &&
+    !hasInlineBoxChildren &&
+    widthType == Dimension.Kind.Points.value &&
+    heightType == Dimension.Kind.Points.value
+
+internal data class SubtreePruneContext(
+  val isRoot: Boolean = false,
+  val isPlainContainer: Boolean = true,
+  val subtreeDirty: Boolean = false,
+  val sameTreeSlot: Boolean = true,
+  val skipMeasureAndLayout: Boolean = true,
+  val sameContentSize: Boolean = true,
+  val sameChildCount: Boolean = true,
+  val hasOffset: Boolean = false,
+  val hasSpecialDescendant: Boolean = false,
+  val isSpecialNode: Boolean = false,
+  val hasAdjacentFloat: Boolean = false
+) {
+  fun canPrune(): Boolean =
+    !isRoot && isPlainContainer && !subtreeDirty && sameTreeSlot &&
+      skipMeasureAndLayout && sameContentSize && sameChildCount &&
+      !hasOffset && !hasSpecialDescendant && !isSpecialNode && !hasAdjacentFloat
+}
+
+internal fun isSpecialLayoutPosition(position: Position): Boolean =
+  position == Position.Absolute || position == Position.Fixed || position == Position.Sticky
+
+internal fun canPruneCleanSubtree(ctx: SubtreePruneContext): Boolean = ctx.canPrune()

@@ -29,7 +29,11 @@ enum MasonError: Error {
 public class MasonTextNode: MasonNode, MasonCharacterData {
    
   // Weak: the container owns this node through its children.
-  internal weak var container: TextContainer?
+  internal weak var container: TextContainer? {
+    didSet {
+      container?.node.propagateTextDescendantUp()
+    }
+  }
   
   public var data: String {
     didSet {

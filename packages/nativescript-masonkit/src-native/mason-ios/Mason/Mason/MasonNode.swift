@@ -117,6 +117,24 @@ public class MasonNode: NSObject {
   // the author children are exactly `children`, so no walk is needed.
   private var hasAnonymousChild = false
 
+  // Set once this node is itself a text/field/br node or any such descendant is
+  // linked under it (sticky). Lets `invalidateDescendantTextViews` skip entire
+  // non-text subtrees in O(1).
+  internal var hasTextDescendant = false
+
+  internal var isTextOrFieldNode: Bool {
+    type == .text || MasonViewKind.isTextContainer(view) || MasonViewKind.isField(view)
+  }
+
+  internal func propagateTextDescendantUp() {
+    var current: MasonNode? = self
+    while let n = current {
+      if n.hasTextDescendant { return }
+      n.hasTextDescendant = true
+      current = n.layoutParent
+    }
+  }
+
   /// Out-of-flow boxes don't break a line. The ones met inside a run are laid out right after it:
   /// on the run container, where each sat among the run's children.
   private var runGaps: [Int] = []
@@ -182,10 +200,10 @@ public class MasonNode: NSObject {
   }
 
   static func invalidateDescendantTextViews(_ node: MasonNode, _ state: StateKeys) {
-    // Early exit if node has no initialized text values
-    // if (!node.style.isTextValueInitialized) {
-    //  return
-    // }
+    // Sticky O(1) subtree skip when neither this node nor any descendant renders text.
+    guard node.hasTextDescendant || node.isTextOrFieldNode else {
+      return
+    }
     
     // Inherited values can change without bumping this node's styleVersion.
     node.invalidateDefaultAttributes()
@@ -199,7 +217,7 @@ public class MasonNode: NSObject {
     }
 
     // Iterate children (only layout children, not author children)
-    for child in node.children {
+    for child in node.children where child.hasTextDescendant {
       invalidateDescendantTextViews(child, state)
     }
   }
@@ -232,8 +250,11 @@ public class MasonNode: NSObject {
   // still unparented keeps its stale, uninherited attributes (font-size,
   // line-height, color, ...) forever unless something calls this explicitly.
   static func invalidateDescendantDefaultAttributes(_ node: MasonNode) {
+    guard node.hasTextDescendant || node.isTextOrFieldNode else {
+      return
+    }
     node.invalidateDefaultAttributes()
-    for child in node.children {
+    for child in node.children where child.hasTextDescendant {
       invalidateDescendantDefaultAttributes(child)
     }
   }
@@ -364,7 +385,10 @@ public class MasonNode: NSObject {
   public typealias MeasureFunc = (CGSize?, CGSize) -> CGSize
   
   internal weak var view: UIView? = nil {
-    didSet { syncRetainedView() }
+    didSet {
+      syncRetainedView()
+      if isTextOrFieldNode { propagateTextDescendantUp() }
+    }
   }
 
   // `view` above is weak and only the view hierarchy keeps it alive. A text container draws its
@@ -634,6 +658,7 @@ public class MasonNode: NSObject {
   internal weak var layoutParent: MasonNode? = nil {
     didSet {
       if isAnonymous { layoutParent?.hasAnonymousChild = true }
+      if hasTextDescendant || isTextOrFieldNode { layoutParent?.propagateTextDescendantUp() }
       MasonStyle.resolveEpoch &+= 1
       syncRetainedView()
     }
@@ -721,6 +746,7 @@ public class MasonNode: NSObject {
     mason = doc
     nativePtr = nil
     type = .text
+    hasTextDescendant = true
     super.init()
     MasonNode.liveCount += 1
   }
@@ -730,6 +756,7 @@ public class MasonNode: NSObject {
     mason = doc
     nativePtr = mason_node_new_line_break_node(mason.nativePtr)
     type = .element
+    hasTextDescendant = true
     super.init()
     MasonNode.liveCount += 1
     mason_node_set_apple_node(mason.nativePtr, nativePtr, Unmanaged.passUnretained(self).toOpaque())
@@ -749,6 +776,7 @@ public class MasonNode: NSObject {
     mason = doc
     nativePtr = mason_node_new_button_node(mason.nativePtr)
     type = .element
+    hasTextDescendant = true
     super.init()
     MasonNode.liveCount += 1
     mason_node_set_apple_node(mason.nativePtr, nativePtr, Unmanaged.passUnretained(self).toOpaque())
@@ -770,6 +798,7 @@ public class MasonNode: NSObject {
     mason = doc
     nativePtr = mason_node_new_text_node(mason.nativePtr, isAnonymous)
     type = .element
+    hasTextDescendant = true
     super.init()
     MasonNode.liveCount += 1
     self.isAnonymous = isAnonymous

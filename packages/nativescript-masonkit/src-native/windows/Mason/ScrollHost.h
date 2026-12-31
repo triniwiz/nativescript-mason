@@ -72,11 +72,15 @@ namespace mason_scroll
             if (Scrolls(y) && x == kVisible) x = kAuto;
         }
         auto mode = [](int8_t v) { return Scrolls(v) ? muxc::ScrollMode::Enabled : muxc::ScrollMode::Disabled; };
-        auto bar = [](int8_t v) { return v == kScroll ? muxc::ScrollBarVisibility::Visible : v == kAuto ? muxc::ScrollBarVisibility::Auto : muxc::ScrollBarVisibility::Disabled; };
+        auto bar = [](int8_t v, muxc::ScrollBarVisibility current)
+        {
+            if (Scrolls(v) && current == muxc::ScrollBarVisibility::Hidden) return muxc::ScrollBarVisibility::Hidden;
+            return v == kScroll ? muxc::ScrollBarVisibility::Visible : v == kAuto ? muxc::ScrollBarVisibility::Auto : muxc::ScrollBarVisibility::Disabled;
+        };
         if (sv.HorizontalScrollMode() != mode(x)) sv.HorizontalScrollMode(mode(x));
-        if (sv.HorizontalScrollBarVisibility() != bar(x)) sv.HorizontalScrollBarVisibility(bar(x));
+        if (const auto hb = bar(x, sv.HorizontalScrollBarVisibility()); sv.HorizontalScrollBarVisibility() != hb) sv.HorizontalScrollBarVisibility(hb);
         if (sv.VerticalScrollMode() != mode(y)) sv.VerticalScrollMode(mode(y));
-        if (sv.VerticalScrollBarVisibility() != bar(y)) sv.VerticalScrollBarVisibility(bar(y));
+        if (const auto vb = bar(y, sv.VerticalScrollBarVisibility()); sv.VerticalScrollBarVisibility() != vb) sv.VerticalScrollBarVisibility(vb);
     }
 
     inline void HookEvents(muxc::ScrollViewer const& sv);

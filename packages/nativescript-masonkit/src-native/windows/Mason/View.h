@@ -38,6 +38,7 @@ namespace winrt::NativeScript::Mason::implementation
         int32_t m_role{ 0 };
         bool m_open{ false };
         bool m_tapHooked{ false };
+        bool m_laidOut{ false };
 
         void HideClosedContent(bool resync);
         void RefreshSummary();

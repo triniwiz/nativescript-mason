@@ -282,7 +282,7 @@ class TextEngine(val container: TextContainer) {
         NativeHelpers.nativeNodeRemoveChildren(node.mason.nativePtr, node.nativePtr)
       }
 
-      invalidateInlineSegments()
+      invalidateInlineSegments(allowFixedBoxFastPath = !hadNativeChildren)
     }
 
   val innerHTML: String
@@ -461,7 +461,7 @@ class TextEngine(val container: TextContainer) {
       flushedOnce = true
       updateStyleOnTextNodes()
       if (layoutPending) {
-        invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet)
+        invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet, allowFixedBoxFastPath = false)
       } else {
         redrawAfterVisualChange(quiet)
       }
@@ -474,7 +474,7 @@ class TextEngine(val container: TextContainer) {
         lastTextVisualSignature = textVisualSignature()
         updateStyleOnTextNodes()
         if (sig != null) {
-          invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet)
+          invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet, allowFixedBoxFastPath = false)
         }
         return
       }
@@ -3104,16 +3104,37 @@ class TextEngine(val container: TextContainer) {
     return items
   }
 
-  internal fun invalidateInlineSegments(
-    markDirty: Boolean = true,
-    requestLayout: Boolean = true,
-    redraw: Boolean = true
-  ) {
+  /**
+   * True when this text container has explicit fixed `Points` width and height, has no inline-box
+   * children, and is not flattened inside a parent `TextContainer`.
+   */
+  internal fun hasFixedBoxSize(): Boolean {
+    if (!style.isValueInitialized) return false
+    val values = style.values
+    return isFixedSizeTextBox(
+      widthType = values.get(StyleKeys.WIDTH_TYPE),
+      heightType = values.get(StyleKeys.HEIGHT_TYPE),
+      hasParentTextHost = node.layoutParent?.textHost != null,
+      hasInlineBoxChildren = hasInlineBoxChildren()
+    )
+  }
+
+  private fun hasInlineBoxChildren(n: Node = node): Boolean {
+    for (child in n.children) {
+      if (child is TextNode) continue
+      val childText = child.view as? TextContainer
+      if (childText == null || !shouldFlattenTextContainer(childText)) return true
+      if (hasInlineBoxChildren(child)) return true
+    }
+    return false
+  }
+
+  private fun resetTextCaches() {
     Node.bumpTextInvalidationEpoch()
     segmentsInvalidateVersion += 1
-    staleMeasures[this] = true
     clearPreparedText()
     cachedAttributedString = null
+    (container as? TextView)?.clearCachedStaticLayouts()
     minMeasuredTextWidth = 0f
     minMeasuredTextHeight = 0f
     measuredTextWidth = 0f
@@ -3122,14 +3143,49 @@ class TextEngine(val container: TextContainer) {
     maxMeasuredTextHeight = 0f
     node.cachedWidth = 0f
     node.cachedHeight = 0f
-    if (markDirty) {
-      node.dirty()
+  }
+
+  /**
+   * Paint-only invalidation for fixed-size text boxes: clears prepared text, spans, and cached
+   * StaticLayouts so the next draw renders the updated text cleanly without dirtying ancestors
+   * or triggering a full root relayout.
+   */
+  internal fun invalidateFixedBoxText(redraw: Boolean = true) {
+    resetTextCaches()
+    if (redraw) {
+      (node.view as? View)?.invalidate()
     }
+  }
+
+  internal fun invalidateInlineSegments(
+    markDirty: Boolean = true,
+    requestLayout: Boolean = true,
+    redraw: Boolean = true,
+    allowFixedBoxFastPath: Boolean = true
+  ) {
+    if (allowFixedBoxFastPath && hasFixedBoxSize()) {
+      invalidateFixedBoxText(redraw = redraw)
+      return
+    }
+    resetTextCaches()
+
     // A flattened child's changes must rebuild its container. Use the layout
     // parent, since an inline run's anonymous container holds its elements.
     val parent = node.layoutParent
-
     val parentText = parent?.textHost
+    if (allowFixedBoxFastPath && parentText != null &&
+      parentText.engine.hasFixedBoxSize() &&
+      parentText.engine.shouldFlattenTextContainer(container)
+    ) {
+      parentText.engine.invalidateFixedBoxText(redraw = redraw)
+      return
+    }
+
+    staleMeasures[this] = true
+    if (markDirty) {
+      node.dirty()
+    }
+
     if (parentText != null) {
       parentText.engine.invalidateInlineSegments(requestLayout = requestLayout, redraw = requestLayout)
     } else {
@@ -3383,23 +3439,49 @@ class TextEngine(val container: TextContainer) {
       if (PreparedText.enabled && child.isFloated) recheckChildTexts(parent)
     }
 
-    private fun staleEngines(root: Node): List<TextEngine> =
-      staleMeasures.keys.filter { (it.node.getRootNode() ?: it.node) === root }
+    private fun drainStaleForRoot(forRoot: Node, out: ArrayList<TextEngine>) {
+      val iter = staleMeasures.keys.iterator()
+      while (iter.hasNext()) {
+        val engine = iter.next()
+        if ((engine.node.getRootNode() ?: engine.node) === forRoot) {
+          iter.remove()
+          out.add(engine)
+        }
+      }
+    }
 
     @JvmStatic
     internal fun warmMeasures(forRoot: Node) {
       flushPendingTextStyles(forRoot)
       Style.flushPendingMetrics(forRoot)
       if (staleMeasures.isEmpty()) return
-      // A flush can invalidate a text, so every stale text is flushed before any is prepared.
-      for (engine in staleEngines(forRoot)) engine.flushTextStyleIfNeeded(quiet = true)
-      val stale = staleEngines(forRoot)
-      staleMeasures.keys.removeAll(stale.toSet())
-      val batch = stale.filter { it.container is TextView && !it.prepareIfQualified() && it.warmable() }
-      if (batch.isEmpty()) return
+      // Single pass over staleMeasures: collect and remove entries belonging to this root.
+      val stale = ArrayList<TextEngine>()
+      drainStaleForRoot(forRoot, stale)
+      if (stale.isEmpty()) return
+      // Off-main-thread builds can still carry a pending style flush; only re-drain if one ran.
+      var anyFlushed = false
+      for (i in 0 until stale.size) {
+        val engine = stale[i]
+        if (engine.textStyleFlushPending) {
+          engine.flushTextStyleIfNeeded(quiet = true)
+          anyFlushed = true
+        }
+      }
+      if (anyFlushed && staleMeasures.isNotEmpty()) {
+        drainStaleForRoot(forRoot, stale)
+      }
+      var batch: ArrayList<TextEngine>? = null
+      for (i in 0 until stale.size) {
+        val engine = stale[i]
+        if (engine.container is TextView && !engine.prepareIfQualified() && engine.warmable()) {
+          (batch ?: ArrayList<TextEngine>().also { batch = it }).add(engine)
+        }
+      }
+      val toWarm = batch ?: return
       warming = true
       try {
-        for (engine in batch) {
+        for (engine in toWarm) {
           val paint = (engine.container as TextView).paint
           if (!engine.widthFromParent()) {
             engine.measure(paint, KNOWN_NONE, KNOWN_NONE, -1f, -2f)

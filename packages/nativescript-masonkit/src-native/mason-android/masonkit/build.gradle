@@ -105,8 +105,9 @@ cargo {
   extraCargoBuildArguments = ['-p', 'mason-android']
   if (rustProfile == "release") {
     // Layout and parsing stay at full speed; the bindings around them are built for size.
+    // Single quotes are valid TOML literal strings and survive Windows ProcessBuilder argument quoting.
     extraCargoBuildArguments += [
-      '--config', 'profile.release.opt-level="s"',
+      '--config', "profile.release.opt-level='s'",
       '--config', 'profile.release.package.mason-core.opt-level=3'
     ]
   }
