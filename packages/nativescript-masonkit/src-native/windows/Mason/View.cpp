@@ -38,15 +38,20 @@ namespace winrt::NativeScript::Mason::implementation
         m_nodeKind = nodeKind;
         m_node = CreateNodeForKind(m_engine, nodeKind);
 
-        auto node = m_node;
-        Loaded([node](winrt::Windows::Foundation::IInspectable const& sender, winrt::xaml::RoutedEventArgs const&)
+        Loaded([weak = get_weak()](winrt::Windows::Foundation::IInspectable const&, winrt::xaml::RoutedEventArgs const&)
         {
-            if (node) node.MarkDirty();
-            if (auto el = sender.try_as<winrt::xaml::UIElement>())
-            {
-                el.InvalidateMeasure();
-                el.InvalidateArrange();
-            }
+            auto self = weak.get();
+            if (!self || !self->m_node) return;
+            if (self->m_laidOut && !self->m_node.IsDirty()) return;
+            if (mason_panel::HasMasonAncestor(self->get_strong().as<winrt::xaml::UIElement>())) return;
+            self->m_node.MarkDirty();
+            self->InvalidateMeasure();
+            self->InvalidateArrange();
+        });
+
+        Unloaded([weak = get_weak()](winrt::Windows::Foundation::IInspectable const&, winrt::xaml::RoutedEventArgs const&)
+        {
+            if (auto self = weak.get()) self->m_laidOut = false;
         });
     }
 
@@ -77,6 +82,7 @@ namespace winrt::NativeScript::Mason::implementation
     Size View::ArrangeOverride(Size const& finalSize)
     {
         if (!m_node) return finalSize;
+        m_laidOut = true;
         auto result = mason_panel::Arrange(get_strong().as<winrt::xaml::UIElement>(), m_node, Children(), finalSize);
         mason_visual::Apply(get_strong().as<winrt::xaml::UIElement>(), m_node, finalSize.Width, finalSize.Height, m_visual);
         mason_cssmask::RepaintTextClips(get_strong().as<winrt::xaml::UIElement>(), false);

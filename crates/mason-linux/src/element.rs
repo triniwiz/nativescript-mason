@@ -880,7 +880,8 @@ impl Element {
 
     pub fn style_synced(&self, dirty: u128) {
         crate::details::style_synced(self, dirty);
-        if self.kind().is_text() {
+        let is_text = self.kind().is_text();
+        if is_text {
             crate::text::style_changed(self, dirty);
         }
         crate::content::style_synced(self, dirty);
@@ -888,7 +889,10 @@ impl Element {
             input.style_changed(self);
         }
         if dirty & LAYOUT_KEYS != 0 {
-            self.invalidate_layout();
+            // `text::style_changed` already invalidated the text's layout host above.
+            if !is_text {
+                self.invalidate_layout();
+            }
             #[cfg(target_env = "ohos")]
             self.queue_draw_when_placed();
         }

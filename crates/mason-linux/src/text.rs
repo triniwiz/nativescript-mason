@@ -185,7 +185,35 @@ pub fn request_rebuild(el: &Element) {
     host.queue_draw();
 }
 
-pub fn style_changed(el: &Element, _dirty: u128) {
+/// Text style keys that change appearance (paint/attributes) without affecting layout metrics.
+const VISUAL_ONLY_TEXT_KEYS: u128 = mason_core::style::StateKeys::FONT_COLOR.bits()
+    | mason_core::style::StateKeys::TEXT_SHADOWS.bits()
+    | mason_core::style::StateKeys::DECORATION_LINE.bits()
+    | mason_core::style::StateKeys::DECORATION_COLOR.bits()
+    | mason_core::style::StateKeys::DECORATION_STYLE.bits()
+    | mason_core::style::StateKeys::DECORATION_THICKNESS.bits()
+    | mason_core::style::StateKeys::BACKGROUND_COLOR.bits();
+
+/// Visual-only text keys baked into Pango's `AttrList` (requiring attr refresh on next paint).
+const VISUAL_ATTR_TEXT_KEYS: u128 =
+    VISUAL_ONLY_TEXT_KEYS & !mason_core::style::StateKeys::TEXT_SHADOWS.bits();
+
+pub fn style_changed(el: &Element, dirty: u128) {
+    if dirty == 0 {
+        return;
+    }
+    if dirty & crate::element::LAYOUT_KEYS == 0 {
+        if dirty & VISUAL_ONLY_TEXT_KEYS != 0 {
+            let host = top_host(el);
+            if dirty & VISUAL_ATTR_TEXT_KEYS != 0 {
+                if let Some(state) = host.text_state().as_ref() {
+                    state.dirty.set(true);
+                }
+            }
+            host.queue_draw();
+        }
+        return;
+    }
     request_rebuild(el);
 }
 

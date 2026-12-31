@@ -37,7 +37,7 @@ open class TextNode(mason: Mason) : Node(mason, 0, NodeType.Text), CharacterData
       if (field == value) return
       field = value
       verbatim = null
-      // Invalidate the container when text changes
+      // Invalidate the container when text changes; fixed-size boxes only repaint.
       container?.engine?.invalidateInlineSegments()
     }
 

@@ -132,6 +132,36 @@ open class Node internal constructor(
   // every child on every text-style write.
   internal var hasTextDescendant = false
 
+  // True when this node or any descendant needs applyLayoutFlat traversal.
+  // Propagated upward on dirty/attach/detach and cleared as applyLayoutFlat visits nodes.
+  internal var subtreeLayoutDirty = true
+
+  // Sticky hint that a descendant uses special layout hooks (Li, Fixed, Sticky) and must not be pruned.
+  internal var hasSpecialLayoutDescendant = false
+
+  // Native child count observed on the last applyLayoutFlat visit.
+  internal var lastAppliedChildCount = -1
+
+  internal fun markSubtreeDirty() {
+    var cur: Node? = this
+    while (cur != null && !cur.subtreeLayoutDirty) {
+      cur.subtreeLayoutDirty = true
+      cur = cur.layoutParent ?: cur.parent
+    }
+  }
+
+  internal val isSpecialLayoutNode: Boolean
+    get() = view is Li || (this !is TextNode && view !is Br.FakeView &&
+      style.isValueInitialized && isSpecialLayoutPosition(style.position))
+
+  internal fun markSpecialLayoutAncestors() {
+    var cur: Node? = layoutParent ?: parent
+    while (cur != null && !cur.hasSpecialLayoutDescendant) {
+      cur.hasSpecialLayoutDescendant = true
+      cur = cur.layoutParent ?: cur.parent
+    }
+  }
+
   internal var everParentOfCheckedText = false
 
   internal var lastTextAttachParent: Node? = null
@@ -282,7 +312,10 @@ open class Node internal constructor(
   open var parent: Node?
     internal set(value) {
       dirtyMarkedEpoch = -1
+      val oldParent = layoutParent
       layoutParent = value
+      oldParent?.markSubtreeDirty()
+      markSubtreeDirty()
       if (value == null) {
         detachTextEpoch = textInvalidationEpoch
       }
@@ -291,8 +324,14 @@ open class Node internal constructor(
       // the tree, so hooking it here — rather than each call site — is the one
       // place that reliably keeps `hasTextDescendant` in sync no matter how a
       // text-bearing node got attached.
-      if (value != null && (view is TextContainer || view is TextInputOwner || hasTextDescendant)) {
-        markHasTextDescendant(value)
+      if (value != null) {
+        value.markSubtreeDirty()
+        if (view is TextContainer || view is TextInputOwner || hasTextDescendant) {
+          markHasTextDescendant(value)
+        }
+        if (hasSpecialLayoutDescendant || isSpecialLayoutNode) {
+          markSpecialLayoutAncestors()
+        }
       }
     }
     get() {
@@ -1140,17 +1179,27 @@ open class Node internal constructor(
   internal fun setPseudo(state: PseudoState, enabled: Boolean, autoDirty: Boolean) {
     if (nativePtr == 0L) return
     val buf = stateValue
+    if (buf.capacity() < NodeStateKeys.NODE_STATE_BUFFER_SIZE) return
+    val orig = buf.getShort(NodeStateKeys.PSEUDO_FLAGS_INDEX).toInt() and 0xFFFF
+    val updated = if (enabled) orig or state.mask else orig and state.mask.inv()
+    setPseudoMask(updated, autoDirty)
+  }
+
+  internal fun setPseudoMask(mask: Int, autoDirty: Boolean = true) {
+    if (nativePtr == 0L) return
+    val buf = stateValue
     if (buf.capacity() >= NodeStateKeys.NODE_STATE_BUFFER_SIZE) {
       val orig = buf.getShort(NodeStateKeys.PSEUDO_FLAGS_INDEX).toInt() and 0xFFFF
-      val updated = if (enabled) orig or state.mask else orig and state.mask.inv()
+      val updated = mask and 0xFFFF
       buf.putShort(NodeStateKeys.PSEUDO_FLAGS_INDEX, updated.toShort())
       // Keep a JVM-side cached copy of the pseudo-mask to avoid unsafe
       // direct-buffer reads on hot paths (see pseudoMask getter).
-      pseudoMaskCache = updated and 0xFFFF
+      pseudoMaskCache = updated
       if (orig != updated) {
         style.styleVersion++
         if (style.usesOutline) style.outlineChanged()
         if (style.hasPseudoBackdrop) style.pseudoBackdropChanged()
+        markSubtreeDirty()
       }
       if (autoDirty) {
         dirty()
@@ -2127,6 +2176,7 @@ open class Node internal constructor(
 
   @JvmOverloads
   fun dirty(force: Boolean = false) {
+    markSubtreeDirty()
     // During compute Rust holds the lock — skip JNI to avoid deadlock
     if (mason.inCompute) {
       computeCacheDirty = true

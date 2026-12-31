@@ -845,7 +845,7 @@ namespace mason_events
         auto* entry = Find(element);
         if ((entry && (entry->hooked || entry->pointerHooked || entry->hovered)) || element.try_as<nsm::Text>())
         {
-            panel.Background(mux::Media::SolidColorBrush(winrt::Windows::UI::Color{ 0, 0, 0, 0 }));
+            panel.Background(mason_visual::SharedSolid(0));
         }
     }
 
