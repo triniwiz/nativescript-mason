@@ -464,6 +464,7 @@ describe('every CSS name mason claims is actually registered', () => {
     'background-size',
     'background-repeat',
     'backdrop-filter',
+    '-mason-backdrop',
     'mask',
     'mask-image',
     'mask-position',

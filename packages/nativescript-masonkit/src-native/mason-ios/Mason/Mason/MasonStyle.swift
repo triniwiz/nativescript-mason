@@ -4500,27 +4500,43 @@ public class MasonStyle: NSObject {
   }
 
   @objc public var backdropFilter: String = "" {
-    didSet {
-      if backdropFilter.isEmpty {
-        if let current = mBackdropFilterStorage, !current.filters.isEmpty {
-          current.reset()
-          node.view?.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName })?.removeFromSuperlayer()
-          if let view = node.view { CSSFilters.BackdropPaint.sync(view.backingLayer) }
-        }
-        return
+    didSet { backdropChanged() }
+  }
+
+  internal var hasPseudoBackdrop = false
+  private var appliedBackdrop = ("", "")
+
+  @objc public var backdrop: String = "" {
+    didSet { if backdrop != oldValue { pseudoBackdropChanged() } }
+  }
+
+  internal func pseudoBackdropChanged() {
+    if (resolvedBackdropFilterString, resolvedBackdropString) != appliedBackdrop { backdropChanged() }
+  }
+
+  private func backdropChanged() {
+    let css = resolvedBackdropFilterString
+    let system = resolvedBackdropString
+    appliedBackdrop = (css, system)
+    if css.isEmpty {
+      if let current = mBackdropFilterStorage, !current.filters.isEmpty {
+        current.reset()
+        node.view?.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName })?.removeFromSuperlayer()
+        if let view = node.view { CSSFilters.BackdropPaint.sync(view.backingLayer) }
       }
+      return
+    }
 
-      mBackdropFilter.parse(css: backdropFilter, currentColor: UIColor.colorFromARGB(resolvedColor))
+    mBackdropFilter.parse(css: css, currentColor: UIColor.colorFromARGB(resolvedColor))
 
-      if !mBackdropFilter.filters.isEmpty {
-        if let view = node.view {
-          // Border-radius clip is independent of `overflow` (like the
-          // element's own background) — re-queried each render frame.
-          mBackdropFilter.applyAsBackdrop(to: view, clipPathProvider: { [weak self, weak view] in
-            guard let self = self, let view = view, self.mBorderRender.hasRadii() else { return nil }
-            return self.mBorderRender.getClipPath(rect: view.bounds, radius: self.mBorderRender.radius)
-          })
-        }
+    if !mBackdropFilter.filters.isEmpty {
+      if let view = node.view {
+        // Border-radius clip is independent of `overflow` (like the
+        // element's own background) — re-queried each render frame.
+        mBackdropFilter.applyAsBackdrop(to: view, system: system, clipPathProvider: { [weak self, weak view] in
+          guard let self = self, let view = view, self.mBorderRender.hasRadii() else { return nil }
+          return self.mBorderRender.getClipPath(rect: view.bounds, radius: self.mBorderRender.radius)
+        })
       }
     }
   }
@@ -4529,6 +4545,7 @@ public class MasonStyle: NSObject {
   /// view has a size.
   func updateBackdropFrames(for bounds: CGRect) {
     guard let backdrop = mBackdropFilterStorage, !backdrop.filters.isEmpty, let view = node.view else { return }
+    backdrop.keepBackdropBehind()
     if let backdropLayer = view.backingLayer.sublayers?.first(where: { $0.name == CSSFilters.backdropLayerName }) {
       // The box's own paint, moved just above the backdrop, stays where the view's layer paints.
       let host = view.backingLayer
@@ -5479,14 +5496,19 @@ extension MasonStyle {
   }
 
   internal var resolvedBackdropFilterString: String {
-    for state in PSEUDO_CSS_ORDER.reversed() {
-      if node.hasPseudo(state) {
-        if let s = node.getPseudoString(state.rawValue, "backdrop-filter"), !s.isEmpty {
-          return s
-        }
-      }
+    resolvedBackdropValue("backdrop-filter", backdropFilter)
+  }
+
+  private var resolvedBackdropString: String {
+    resolvedBackdropValue("-mason-backdrop", backdrop)
+  }
+
+  private func resolvedBackdropValue(_ name: String, _ base: String) -> String {
+    guard hasPseudoBackdrop else { return base }
+    for state in PSEUDO_CSS_ORDER.reversed() where node.hasPseudo(state) {
+      if let s = node.getPseudoString(state.rawValue, name), !s.isEmpty { return s }
     }
-    return backdropFilter
+    return base
   }
 
 

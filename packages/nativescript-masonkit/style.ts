@@ -7205,6 +7205,25 @@ export class Style {
     return this.backdropFilter;
   }
 
+  get masonBackdrop(): string {
+    return __APPLE__ && this.nativeView ? (this.appleStyle.backdrop ?? '') : '';
+  }
+
+  set masonBackdrop(value: string) {
+    if (!__APPLE__ || !this.nativeView) return;
+    value = this.coerceCssStringValue(value);
+    if (this._pseudo) (this.nativeNode as MasonNode).setPseudoString(this._pseudo, '-mason-backdrop', value);
+    else this.appleStyle.backdrop = value;
+  }
+
+  set '-mason-backdrop'(value: string) {
+    this.masonBackdrop = value;
+  }
+
+  get '-mason-backdrop'() {
+    return this.masonBackdrop;
+  }
+
   get maskImage(): string {
     if (!this.nativeView) return '';
     if (__ANDROID__) {

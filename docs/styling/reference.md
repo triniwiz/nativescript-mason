@@ -13,6 +13,7 @@ Lengths accept a bare number (CSS px), `px`, `dip`, `dppx` (device pixel), `pt`,
 | `align-self` | as `align-items` | no | | [Flexbox](/styling/flexbox) |
 | `aspect-ratio` | a number or `<w> / <h>` | no | | [Box model](/styling/box-model) |
 | `backdrop-filter` | filter functions, as `filter` | no | `drop-shadow()` has no effect | [Effects](/styling/effects#backdrop-filter) |
+| `-mason-backdrop` | `css`, `system`, `system-light`, `system-dark` | no | iOS and macOS only | [Effects](/styling/effects#system-blur-on-ios-and-macos) |
 | `backface-visibility` | `visible`, `hidden` | no | | [Effects](/styling/effects#_3d) |
 | `background`, `background-color`, `background-image`, `background-position` (`-x`, `-y`), `background-size`, `background-repeat` | CSS background syntax, multiple layers; `background-repeat` includes `space` and `round` | no | | [Backgrounds](/styling/backgrounds-borders#backgrounds) |
 | `background-origin`, `background-clip`, `background-attachment`, `background-blend-mode` | box keywords, plus `text` for the clip; `scroll`/`fixed`/`local`; blend modes | no | Blend modes need Android 10 (API 29) | [Backgrounds](/styling/backgrounds-borders#background-shorthand-and-layers) |

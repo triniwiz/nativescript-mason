@@ -39,7 +39,7 @@ Almost everything in these docs behaves the same on every platform. The differen
 
 Notes:
 
-- **`backdrop-filter` on iOS** renders a snapshot of what is behind the element through Core Image, refreshed while the screen changes and idle otherwise. The snapshot also includes content painted above the element, skips Metal-backed layers, and does not refresh for animations that run only on the render server.
+- **`backdrop-filter` on iOS** renders a snapshot of what is behind the element through Core Image, again each time that content changes. The snapshot also includes content painted above the element, skips Metal-backed layers, and does not refresh for animations that run only on the render server. [`-mason-backdrop: system`](/styling/effects#system-blur-on-ios-and-macos) uses the system's blur instead.
 - **`backdrop-filter` on Android** below API 31 (Android 12) draws from a downscaled software snapshot, with the same filter functions.
 - **Mask hit testing.** As in browsers, `clip-path` limits where an element can be tapped and masks do not.
 - **`url(#id)` masks and clip paths.** There is no in-document SVG to reference, so they are `none` on every platform.

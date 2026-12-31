@@ -2140,6 +2140,8 @@ declare class MasonStyle extends NSObject {
 
 	alignSelf: MasonAlignSelf;
 
+	backdrop: string;
+
 	backdropFilter: string;
 
 	maskImage: string;

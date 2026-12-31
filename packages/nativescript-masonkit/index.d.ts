@@ -169,6 +169,7 @@ declare module '@nativescript/core/ui/styling/style' {
     textSpacingTrim: 'normal' | 'space-all' | 'space-first' | 'trim-start' | 'trim-both' | 'trim-all' | 'auto';
     unicodeBidi: 'normal' | 'embed' | 'bidi-override';
     backdropFilter: string;
+    masonBackdrop: 'css' | 'system' | 'system-light' | 'system-dark';
     maskImage: string;
     maskSize: string;
     maskPosition: string;
@@ -341,6 +342,7 @@ interface Style {
   textSpacingTrim: 'normal' | 'space-all' | 'space-first' | 'trim-start' | 'trim-both' | 'trim-all' | 'auto';
   unicodeBidi: 'normal' | 'embed' | 'bidi-override';
   backdropFilter: string;
+  masonBackdrop: 'css' | 'system' | 'system-light' | 'system-dark';
   maskImage: string;
   maskSize: string;
   maskPosition: string;
@@ -500,6 +502,7 @@ interface IViewBase {
   textSpacingTrim: 'normal' | 'space-all' | 'space-first' | 'trim-start' | 'trim-both' | 'trim-all' | 'auto';
   unicodeBidi: 'normal' | 'embed' | 'bidi-override';
   backdropFilter: string;
+  masonBackdrop: 'css' | 'system' | 'system-light' | 'system-dark';
   maskImage: string;
   maskSize: string;
   maskPosition: string;
