@@ -3,7 +3,13 @@
 MasonKit supports HarmonyOS and OpenHarmony through the NativeScript HarmonyOS runtime (`@nativescript/harmonyos`). The same TypeScript API, elements and CSS work there; the native side is a Rust library over ArkUI's native nodes and the system's drawing and typography APIs.
 
 ::: warning Preview
-MasonKit ships its HarmonyOS library, but the HarmonyOS runtime and the NativeScript CLI and core versions that support the platform aren't on npm yet. The steps below need them.
+The platform isn't in a stable NativeScript release yet. To try it, install the dev version of the CLI:
+
+```bash
+npm i -g nativescript@dev
+```
+
+The app also needs a `@nativescript/core` with HarmonyOS support, which is in [NativeScript/NativeScript#11839](https://github.com/NativeScript/NativeScript/pull/11839), and the `@nativescript/harmonyos` runtime, which isn't on npm yet.
 :::
 
 ## Setup

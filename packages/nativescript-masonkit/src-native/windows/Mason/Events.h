@@ -14,6 +14,8 @@ namespace mason_events
     winrt::xaml::UIElement ContentOf(winrt::Windows::Foundation::IInspectable const& source);
 
     void HookTaps(winrt::xaml::UIElement const& element);
+    // Whether a listener called preventDefault() on this tap's click. Known once the tap has finished routing.
+    bool IsPrevented(winrt::xaml::Input::TappedRoutedEventArgs const& e);
     void HookPointers(winrt::xaml::UIElement const& element);
     // Gives an element the brush a panel needs to be hit.
     void TakeHits(winrt::xaml::UIElement const& element);

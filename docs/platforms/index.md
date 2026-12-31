@@ -9,7 +9,7 @@ MasonKit runs on iOS, Android, Windows, Xbox, Linux and HarmonyOS. The Rust layo
 | iOS | `@nativescript/ios` 8.0+ | iOS 15.6 | `platforms/ios/Mason/Mason.xcframework.zip`, a Swift package (iOS, visionOS and Mac Catalyst slices) |
 | Android | `@nativescript/android` 8.0+ | API 21 | `platforms/android/masonkit-release.aar` (arm, arm64, x86, x86_64) |
 | Windows | `@nativescript/windows` 9.1+ | Windows 10/11 with the Windows App SDK (WinUI 3) | `platforms/windows/{x64,arm64}/NativeScript.Mason.{dll,winmd}` |
-| Xbox | `@nativescript/xbox` 0.1.0 ([in alpha](/platforms/xbox#setup)) | Xbox One or Series X\|S in Developer Mode | `platforms/xbox/x64/NativeScript.Mason.{dll,winmd}` |
+| Xbox | `@nativescript/xbox` 0.1.0-alpha.0+ ([in alpha](/platforms/xbox#setup)) | Xbox One or Series X\|S in Developer Mode | `platforms/xbox/x64/NativeScript.Mason.{dll,winmd}` |
 | Linux | `@nativescript/linux` 0.1.0-alpha.0+ | GTK 4.6 | `platforms/linux/lib/{x64,arm64}/libmasonkit.so` and `platforms/linux/include/mason_linux.h` |
 | HarmonyOS | `@nativescript/harmonyos` 0.1.0-alpha.0+ ([not on npm yet](/platforms/harmonyos#setup)) | HarmonyOS 5.0.0 (API 12) | `platforms/harmonyos/lib/{arm64,x64}/libmasonkit.so` and `platforms/harmonyos/include` |
 

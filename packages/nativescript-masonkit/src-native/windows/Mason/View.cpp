@@ -116,9 +116,16 @@ namespace winrt::NativeScript::Mason::implementation
         if (m_role == kSummary && !m_tapHooked)
         {
             m_tapHooked = true;
-            Tapped([weak = get_weak()](auto&&, auto&&)
+            Tapped([weak = get_weak()](auto&&, winrt::xaml::Input::TappedRoutedEventArgs const& e)
             {
-                if (auto self = weak.get()) self->Activate();
+                // The click may be sent from an ancestor, after this handler.
+                auto toggle = [weak, e]
+                {
+                    if (mason_events::IsPrevented(e)) return;
+                    if (auto self = weak.get()) self->Activate();
+                };
+                auto queue = winrt::xaml_dispatching::DispatcherQueue::GetForCurrentThread();
+                if (!queue || !queue.TryEnqueue(toggle)) toggle();
             });
         }
         mason_focus::Sync(get_strong().as<winrt::xaml::UIElement>());
