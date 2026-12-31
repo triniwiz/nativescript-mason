@@ -1673,6 +1673,7 @@ SWIFT_CLASS_NAMED("MasonStyle")
 @property (nonatomic, copy) NSString * _Nonnull gridTemplateColumns;
 @property (nonatomic, copy) NSString * _Nonnull borderImage;
 @property (nonatomic, copy) NSString * _Nonnull backdropFilter;
+@property (nonatomic, copy) NSString * _Nonnull backdrop;
 @property (nonatomic, copy) NSString * _Nonnull maskImage;
 @property (nonatomic, copy) NSString * _Nonnull maskSize;
 @property (nonatomic, copy) NSString * _Nonnull maskPosition;
@@ -4197,6 +4198,7 @@ SWIFT_CLASS_NAMED("MasonStyle")
 @property (nonatomic, copy) NSString * _Nonnull gridTemplateColumns;
 @property (nonatomic, copy) NSString * _Nonnull borderImage;
 @property (nonatomic, copy) NSString * _Nonnull backdropFilter;
+@property (nonatomic, copy) NSString * _Nonnull backdrop;
 @property (nonatomic, copy) NSString * _Nonnull maskImage;
 @property (nonatomic, copy) NSString * _Nonnull maskSize;
 @property (nonatomic, copy) NSString * _Nonnull maskPosition;
