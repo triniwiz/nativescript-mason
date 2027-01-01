@@ -255,6 +255,7 @@ class TextEngine(val container: TextContainer) {
       node.clearItems()
       val only = node.children.singleOrNull() as? TextNode
       if (only != null && only.javaClass == TextNode::class.java && only.container === container) {
+        only.attributes.sync(node.style)
         if (only.data == value) invalidateInlineSegments() else only.data = value
         return
       }
@@ -2291,9 +2292,11 @@ class TextEngine(val container: TextContainer) {
 
   private fun redrawAfterVisualChange(quiet: Boolean) {
     if (preparedRun != null) {
-      if (preparableChild() == null) {
+      val child = preparableChild()
+      if (child == null) {
         invalidateInlineSegments(requestLayout = !quiet, redraw = !quiet)
       } else {
+        prepared?.runStyle = TextNode.runStyleSpan(child.node.attributes)
         cachedAttributedString = null
         if (!quiet) (node.view as? View)?.invalidate()
       }
