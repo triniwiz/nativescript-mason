@@ -6,8 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
 
 class StyleBackgroundAndTextRefreshTest {
 
@@ -83,5 +85,23 @@ class StyleBackgroundAndTextRefreshTest {
     assertEquals(expectedArgb, buf.getInt(StyleKeys.BACKGROUND_COLOR))
     assertEquals(StyleState.SET, buf.get(StyleKeys.BACKGROUND_COLOR_STATE))
     assertEquals(1.toByte(), buf.get(StyleKeys.BACKGROUND_COLOR_TYPE))
+  }
+
+  @Test
+  fun appFontsResolvesCommaSeparatedFontFamilyStacks() {
+    val tmpDir = Files.createTempDirectory("mason-app-fonts-test").toFile()
+    val prevDir = AppFonts.fontsDirectory
+    try {
+      val laFile = File(tmpDir, "la-solid-900.ttf").apply { writeBytes(ByteArray(16)) }
+      val openSansFile = File(tmpDir, "OpenSans-Regular.ttf").apply { writeBytes(ByteArray(16)) }
+      AppFonts.fontsDirectory = tmpDir.absolutePath
+
+      assertEquals(laFile.absolutePath, AppFonts.resolve("'la-solid-900', 'Line Awesome Free'"))
+      assertEquals(openSansFile.absolutePath, AppFonts.resolve("'Missing Font', 'OpenSans-Regular', sans-serif"))
+      assertNull(AppFonts.resolve("sans-serif, serif"))
+    } finally {
+      AppFonts.fontsDirectory = prevDir
+      tmpDir.deleteRecursively()
+    }
   }
 }

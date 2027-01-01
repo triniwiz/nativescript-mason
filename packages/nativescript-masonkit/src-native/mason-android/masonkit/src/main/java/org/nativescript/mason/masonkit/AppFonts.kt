@@ -71,6 +71,13 @@ object AppFonts {
    */
   @JvmStatic
   fun resolve(family: String, weight: Int, italic: Boolean, context: Context?): String? {
+    if (family.contains(',')) {
+      for (part in family.split(',')) {
+        val hit = resolve(part, weight, italic, context)
+        if (hit != null) return hit
+      }
+      return null
+    }
     val key = normalize(family)
     if (key.isEmpty() || key in GENERIC_FAMILIES) return null
 

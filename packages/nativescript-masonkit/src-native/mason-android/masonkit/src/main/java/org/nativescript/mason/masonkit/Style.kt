@@ -1272,7 +1272,14 @@ class Style internal constructor(@Transient internal var node: Node) {
       isDirty = isDirty or low
       isDirtyHigh = isDirtyHigh or high
     }
-    // JS-driven font-face changes bypass the Kotlin setters that normally invalidate
+    syncBufferStateSideEffects(low, high)
+    if (!inBatch) {
+      updateNativeStyle()
+    }
+  }
+
+  private fun syncBufferStateSideEffects(low: Long, high: Long) {
+    // Buffer-level font-face changes bypass Kotlin setters that normally invalidate
     // the cache, so without this resolvedFontFace returns a stale FontFace/Typeface.
     if (StateKeys.hasFlag(low, high, StateKeys.FONT_WEIGHT) ||
       StateKeys.hasFlag(low, high, StateKeys.FONT_STYLE) ||
@@ -1283,8 +1290,8 @@ class Style internal constructor(@Transient internal var node: Node) {
     if (StateKeys.hasFlag(low, high, StateKeys.DISPLAY)) {
       (node.view as? Input)?.enforceHiddenDisplay()
     }
-    // Likewise for `display`: the setter hides the view, but a JS write only reaches the buffer,
-    // and a view that was laid out before going `display: none` keeps drawing at its old frame.
+    // Likewise for `display`: the setter hides the view, but buffer writes (JS or applyDeclarations)
+    // bypass it, and a view laid out before going `display: none` keeps drawing unclipped children.
     if (StateKeys.hasFlag(low, high, StateKeys.DISPLAY) || StateKeys.hasFlag(low, high, StateKeys.VISIBILITY)) {
       (node.view as? View)?.let { view ->
         val visibility = if (display == Display.None || node.detailsHidden || hidesView) View.INVISIBLE else View.VISIBLE
@@ -1292,9 +1299,6 @@ class Style internal constructor(@Transient internal var node: Node) {
         if (view.visibility != visibility && view.visibility != View.GONE) view.visibility = visibility
       }
       MasonPositioning.displayChanged(node)
-    }
-    if (!inBatch) {
-      updateNativeStyle()
     }
   }
 
@@ -3192,6 +3196,7 @@ class Style internal constructor(@Transient internal var node: Node) {
     )
     if (state[0] != 0L || state[1] != 0L) {
       setOrAppendState(StateKeys(state[0], state[1]))
+      syncBufferStateSideEffects(state[0], state[1])
       invalidateBorderRenderer()
       if (state[1] and StateKeys.OUTLINE.high != 0L) outlineChanged()
     }
