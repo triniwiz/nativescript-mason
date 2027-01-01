@@ -68,7 +68,14 @@ internal class BatchEventBinder(initialCapacity: Int) {
           val list = ArrayList<Pair<String, UUID>>(desc.types.size)
           for (type in desc.types) {
             val id = element.addEventListener(type) { ev ->
-              listenerProvider()?.onEvent(nodeId, type, desc.payload(obj, ev))
+              val listener = listenerProvider()
+              if (listener != null) {
+                // JS BatchEventListener dispatches and bubbles up the JS parent chain honoring
+                // JS stopPropagation(). Stop native Mason bubbling here so ancestor nodes with
+                // the same event bit don't fire a second native callback that bypasses JS.
+                ev.stopPropagation()
+                listener.onEvent(nodeId, type, desc.payload(obj, ev))
+              }
             }
             list.add(type to id)
           }
