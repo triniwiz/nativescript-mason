@@ -36,6 +36,7 @@ pub use crate::style::Style;
 pub use node::NodeRef;
 pub use node::{DETAILS_ROLE_DETAILS, DETAILS_ROLE_NONE, DETAILS_ROLE_SUMMARY};
 
+pub mod batch;
 pub mod css;
 pub mod runs;
 mod scroll_snap;
@@ -45,6 +46,7 @@ mod table;
 pub use sticky::StickyScroll;
 mod space;
 pub use space::Placed;
+#[cfg(feature = "svg")]
 pub mod svg;
 pub mod style;
 mod tree;

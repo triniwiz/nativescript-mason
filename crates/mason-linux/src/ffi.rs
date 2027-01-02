@@ -167,14 +167,8 @@ fn new_scroller(content: &gtk::Widget) -> gtk::ScrolledWindow {
     scrolled
 }
 
-/// A vertical scroller around a Mason element.
-#[no_mangle]
-pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
-    mason_gtk_init();
-    let Some(content) = widget(content) else {
-        return std::ptr::null_mut();
-    };
-    let scrolled = new_scroller(&content);
+pub(crate) fn create_scroll_window(content: &gtk::Widget) -> gtk::ScrolledWindow {
+    let scrolled = new_scroller(content);
     if let Some(el) = content.downcast_ref::<Element>() {
         crate::scroll::watch_wheel(&scrolled, el);
     }
@@ -196,7 +190,17 @@ pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
             }
         }
     });
-    scrolled.upcast::<gtk::Widget>().into_glib_ptr()
+    scrolled
+}
+
+/// A vertical scroller around a Mason element.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_scroll_new(content: W) -> W {
+    mason_gtk_init();
+    let Some(content) = widget(content) else {
+        return std::ptr::null_mut();
+    };
+    create_scroll_window(&content).upcast::<gtk::Widget>().into_glib_ptr()
 }
 
 #[no_mangle]
@@ -967,12 +971,19 @@ pub unsafe extern "C" fn mason_gtk_text_flag(el: W, which: i32) -> bool {
 }
 
 /// `box-shadow` (or with `text`, `text-shadow`) as written, resolved for drawing.
-unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, current_color: u32, em: f32, rem: f32) -> Vec<css::Shadow> {
+pub(crate) fn resolve_shadows_str(
+    el: &Element,
+    value: &str,
+    text: bool,
+    current_color: u32,
+    em: f32,
+    rem: f32,
+) -> Vec<css::Shadow> {
     use mason_core::css::filter::LengthBasis;
     use mason_core::css::shadow::{parse_shadows, resolve_shadows};
     let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
     let basis = LengthBasis { em, rem, viewport };
-    parse_shadows(&string(value), text)
+    parse_shadows(value, text)
         .map(|s| resolve_shadows(&s, &basis, current_color))
         .unwrap_or_default()
         .into_iter()
@@ -981,13 +992,17 @@ unsafe fn resolved_shadows(el: &Element, value: *const c_char, text: bool, curre
         .collect()
 }
 
+pub(crate) fn apply_text_shadow(el: &Element, value: &str, current_color: u32, em: f32, rem: f32) {
+    let shadows = resolve_shadows_str(el, value, true, current_color, em, rem);
+    let own = !shadows.is_empty() || value.trim() == "none";
+    el.css().text_shadows = own.then_some(shadows);
+    crate::text::text_shadow_changed(el);
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_text_set_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     if let Some(el) = element(el) {
-        let shadows = resolved_shadows(&el, value, true, current_color, em, rem);
-        let own = !shadows.is_empty() || string(value).trim() == "none";
-        el.css().text_shadows = own.then_some(shadows);
-        crate::text::text_shadow_changed(&el);
+        apply_text_shadow(&el, &string(value), current_color, em, rem);
     }
 }
 
@@ -1352,16 +1367,15 @@ pub unsafe extern "C" fn mason_gtk_css_apply_declarations(w: W, block: *const c_
     ret(format!("{},{},{},{}\u{1d}{}", s as u32, (s >> 32) as u32, (s >> 64) as u32, (s >> 96) as u32, join(&applied.rest)))
 }
 
-/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
-#[no_mangle]
-pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {
-    use mason_core::css::background::BgProperty;
-    use mason_core::css::buffer_keys::{color_flag, header};
-    let Some(el) = element(el) else { return -1.0 };
-    let Some(id) = el.node_id() else { return -1.0 };
-    let Some(prop) = BgProperty::from_u8(property as u8) else { return -1.0 };
+pub(crate) fn apply_background_prop(
+    el: &Element,
+    prop: mason_core::css::background::BgProperty,
+    value: &str,
+) -> Option<(u32, u32)> {
+    use mason_core::css::buffer_keys::header;
+    let id = el.node_id()?;
     let engine = crate::engine::mason();
-    let Some(buffer) = engine.set_background(id, prop, &string(value)) else { return -1.0 };
+    let buffer = engine.set_background(id, prop, value)?;
     let mut bg = None;
     engine.with_style(id, |style| bg = style.background().cloned());
     let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
@@ -1370,15 +1384,81 @@ pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, valu
         c.brush = None;
         c.layers = crate::background::layers(&bg.unwrap_or_default(), viewport);
     }
-    css_changed(&el, false);
-    let u32_at = |at: usize| u32::from_le_bytes(buffer[at..at + 4].try_into().unwrap());
-    let flags = u32_at(header::COLOR_FLAGS);
+    css_changed(el, false);
+    let read_u32 = |at: usize| -> u32 {
+        buffer
+            .get(at..at + 4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    Some((read_u32(header::COLOR_FLAGS), read_u32(header::COLOR)))
+}
+
+pub(crate) fn apply_box_shadow(el: &Element, value: &str, current_color: u32, em: f32, rem: f32) {
+    el.css().shadows = resolve_shadows_str(el, value, false, current_color, em, rem);
+    css_changed(el, false);
+}
+
+pub(crate) fn apply_filter(
+    el: &Element,
+    value: &str,
+    backdrop: bool,
+    current_color: u32,
+    em: f32,
+    rem: f32,
+) {
+    use mason_core::css::filter::{filter_steps, parse_filter, FilterStep, LengthBasis};
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    let filters: Vec<css::Filter> = parse_filter(value)
+        .map(|fns| filter_steps(&fns, &basis, current_color))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| match s {
+            FilterStep::Matrix(m) => css::Filter::Matrix(m),
+            FilterStep::Blur(sigma) => css::Filter::Blur(sigma),
+            FilterStep::Shadow { dx, dy, sigma, argb } => css::Filter::DropShadow { dx, dy, sigma, argb },
+        })
+        .collect();
+    if backdrop {
+        crate::backdrop::register(el, !filters.is_empty());
+        el.css().backdrop = filters;
+    } else {
+        el.css().filters = filters;
+    }
+    css_changed(el, false);
+}
+
+pub(crate) fn apply_transform(el: &Element, value: &str, width: f64, height: f64, em: f32, rem: f32) {
+    use mason_core::css::filter::LengthBasis;
+    use mason_core::css::transform::{affine, parse_transform};
+    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
+    let basis = LengthBasis { em, rem, viewport };
+    let functions = parse_transform(value).unwrap_or_default();
+    {
+        let mut css = el.css();
+        css.matrix = (!functions.is_empty())
+            .then(|| affine(&functions, &basis, (width as f32, height as f32)).map(f64::from));
+        css.functions = functions;
+        css.basis = Some(basis);
+    }
+    crate::space::set_transform(el, value, basis);
+    css_changed(el, true);
+}
+
+/// -1 when invalid, else the shorthand colour: `1 << 32 | argb`, `2 << 32` for currentColor, 0 for none.
+#[no_mangle]
+pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, value: *const c_char) -> f64 {
+    use mason_core::css::background::BgProperty;
+    use mason_core::css::buffer_keys::color_flag;
+    let Some(el) = element(el) else { return -1.0 };
+    let Some(prop) = BgProperty::from_u8(property as u8) else { return -1.0 };
+    let Some((flags, color)) = apply_background_prop(&el, prop, &string(value)) else { return -1.0 };
     let packed: i64 = if flags & color_flag::SET as u32 == 0 {
         0
     } else if flags & color_flag::CURRENT_COLOR as u32 != 0 {
         2 << 32
     } else {
-        (1 << 32) | u32_at(header::COLOR) as i64
+        (1 << 32) | color as i64
     };
     packed as f64
 }
@@ -1386,8 +1466,7 @@ pub unsafe extern "C" fn mason_gtk_css_set_background(el: W, property: u32, valu
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_box_shadow(el: W, value: *const c_char, current_color: u32, em: f32, rem: f32) {
     let Some(el) = element(el) else { return };
-    el.css().shadows = resolved_shadows(&el, value, false, current_color, em, rem);
-    css_changed(&el, false);
+    apply_box_shadow(&el, &string(value), current_color, em, rem);
 }
 
 /// The filter as written; lengths resolve against `em` and `rem`, drop-shadows default to `current_color`.
@@ -1400,27 +1479,8 @@ pub unsafe extern "C" fn mason_gtk_css_set_filter(
     em: f32,
     rem: f32,
 ) {
-    use mason_core::css::filter::{filter_steps, parse_filter, FilterStep, LengthBasis};
     let Some(el) = element(el) else { return };
-    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
-    let basis = LengthBasis { em, rem, viewport };
-    let filters: Vec<css::Filter> = parse_filter(&string(value))
-        .map(|fns| filter_steps(&fns, &basis, current_color))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| match s {
-            FilterStep::Matrix(m) => css::Filter::Matrix(m),
-            FilterStep::Blur(sigma) => css::Filter::Blur(sigma),
-            FilterStep::Shadow { dx, dy, sigma, argb } => css::Filter::DropShadow { dx, dy, sigma, argb },
-        })
-        .collect();
-    if backdrop {
-        crate::backdrop::register(&el, !filters.is_empty());
-        el.css().backdrop = filters;
-    } else {
-        el.css().filters = filters;
-    }
-    css_changed(&el, false);
+    apply_filter(&el, &string(value), backdrop, current_color, em, rem);
 }
 
 #[no_mangle]
@@ -1479,21 +1539,8 @@ pub unsafe extern "C" fn mason_gtk_css_apply_transform(
 /// A CSS transform as written, for a `width` x `height` box; lengths resolve against `em` and `rem`.
 #[no_mangle]
 pub unsafe extern "C" fn mason_gtk_css_set_transform(el: W, value: *const c_char, width: f64, height: f64, em: f32, rem: f32) {
-    use mason_core::css::filter::LengthBasis;
-    use mason_core::css::transform::{affine, parse_transform};
     let Some(el) = element(el) else { return };
-    let viewport = el.root().map_or((0.0, 0.0), |r| (r.width() as f32, r.height() as f32));
-    let basis = LengthBasis { em, rem, viewport };
-    let functions = parse_transform(&string(value)).unwrap_or_default();
-    {
-        let mut css = el.css();
-        css.matrix = (!functions.is_empty())
-            .then(|| affine(&functions, &basis, (width as f32, height as f32)).map(f64::from));
-        css.functions = functions;
-        css.basis = Some(basis);
-    }
-    crate::space::set_transform(&el, &string(value), basis);
-    css_changed(&el, true);
+    apply_transform(&el, &string(value), width, height, em, rem);
 }
 
 #[no_mangle]
@@ -1576,4 +1623,103 @@ pub fn relayout_text() {
     for window in gtk::Window::list_toplevels() {
         walk(&window);
     }
+}
+
+// ---------------------------------------------------------------------------
+// MASON_BATCH_PROTOCOL v1 C FFI exports
+// ---------------------------------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn mason_linux_batch_version() -> u32 {
+    mason_core::batch::MASON_BATCH_VERSION as u32
+}
+
+#[no_mangle]
+pub extern "C" fn mason_linux_batch_new() -> *mut crate::batch::BatchContext {
+    if !mason_gtk_init() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(crate::batch::BatchContext::new()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_linux_batch_destroy(ctx: *mut crate::batch::BatchContext) {
+    if !ctx.is_null() {
+        drop(Box::from_raw(ctx));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_linux_batch_exec(
+    ctx: *mut crate::batch::BatchContext,
+    cmd_ptr: *const u8,
+    cmd_len: usize,
+    str_ptr: *const u8,
+    str_len: usize,
+) -> i32 {
+    if ctx.is_null()
+        || cmd_len > isize::MAX as usize
+        || str_len > isize::MAX as usize
+        || (cmd_len > 0 && cmd_ptr.is_null())
+        || (str_len > 0 && str_ptr.is_null())
+        || !mason_gtk_init()
+    {
+        return -1;
+    }
+    let cmds = if cmd_len == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(cmd_ptr, cmd_len)
+    };
+    let strings = if str_len == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(str_ptr, str_len)
+    };
+    (*ctx).exec(cmds, strings)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_linux_batch_widget(
+    ctx: *mut crate::batch::BatchContext,
+    node_id: u32,
+) -> W {
+    if ctx.is_null() {
+        return std::ptr::null_mut();
+    }
+    (*ctx)
+        .widget(node_id)
+        .map_or(std::ptr::null_mut(), |w| w.as_ptr())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_linux_batch_register_foreign(
+    ctx: *mut crate::batch::BatchContext,
+    node_id: u32,
+    w: W,
+) -> bool {
+    if ctx.is_null() {
+        return false;
+    }
+    let Some(w) = widget(w) else {
+        return false;
+    };
+    (*ctx).register_foreign(node_id, w);
+    true
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mason_linux_batch_get_rect(
+    ctx: *mut crate::batch::BatchContext,
+    node_id: u32,
+    out_xywh4: *mut f32,
+) -> bool {
+    if ctx.is_null() || out_xywh4.is_null() {
+        return false;
+    }
+    let Some(rect) = (*ctx).get_rect(node_id) else {
+        return false;
+    };
+    std::ptr::copy_nonoverlapping(rect.as_ptr(), out_xywh4, 4);
+    true
 }

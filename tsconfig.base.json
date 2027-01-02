@@ -21,6 +21,8 @@
     ],
     "paths": {
       "@demo/shared": ["tools/demo/index.ts"],
+      "@triniwiz/mason-core": ["packages/mason-core/index.ts"],
+      "@triniwiz/mason-core/*": ["packages/mason-core/*"],
       "@triniwiz/nativescript-masonkit": ["packages/nativescript-masonkit/index.d.ts"],
       "@triniwiz/nativescript-masonkit/angular": ["packages/nativescript-masonkit/angular/index.ts"],
       "@triniwiz/nativescript-masonkit/vue": ["packages/nativescript-masonkit/vue/index.ts"],

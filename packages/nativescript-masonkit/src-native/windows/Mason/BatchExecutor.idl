@@ -1,0 +1,16 @@
+#include "XamlNamespace.h"
+
+namespace NativeScript.Mason
+{
+    [default_interface]
+    runtimeclass BatchExecutor
+    {
+        BatchExecutor();
+
+        Int32 Exec(Windows.Storage.Streams.IBuffer cmdBuffer, Int32 byteLength, String stringBlob);
+        XAML_NAMESPACE.UIElement GetElement(UInt32 nodeId);
+        Int32 SetForeignElement(UInt32 nodeId, XAML_NAMESPACE.UIElement element);
+
+        static UInt32 ProtocolVersion{ get; };
+    }
+}

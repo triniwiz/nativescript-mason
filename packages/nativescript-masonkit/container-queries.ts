@@ -1,192 +1,24 @@
+import './core-host';
 import { Application } from '@nativescript/core';
 import { fromAstNode } from '@nativescript/core/ui/styling/css-selector';
 import { CssState, StyleScope } from '@nativescript/core/ui/styling/style-scope';
-import { CONTAINER, CQ, flattenContainerRules } from './container-rules';
+import {
+  CONTAINER,
+  CQ,
+  containerAnswersTo,
+  flattenContainerRules,
+  parseContainerQuery,
+  resolveContainerUnits,
+  type ContainerFeature,
+  type ContainerQuery,
+  type ContainerSize,
+} from '@triniwiz/mason-core/container-query-engine';
 import { offsetBox } from './geometry';
 import { onContainersChanged } from './properties';
-import { resolveContainerLength, isVerticalMode } from './style';
-import { cssUnits } from './units';
+import { isVerticalMode } from './style';
 import { isMasonView_ } from './symbols';
 
-interface Size {
-  width: number;
-  height: number;
-  inline: number;
-  block: number;
-}
-
-type Feature = 'width' | 'height' | 'inline-size' | 'block-size' | 'aspect-ratio' | 'orientation';
-
-/** Undefined when it can't be answered, which no `not` turns into a match. */
-type Test = (size: Size, container: any) => boolean | undefined;
-
-interface Query {
-  name: string | null;
-  features: Set<Feature>;
-  test: Test;
-}
-
-const FEATURE = /^(width|height|inline-size|block-size|aspect-ratio|orientation)$/;
-/** `<ratio>`: numbers from 0 up. */
-const RATIO = /^((?:\d*\.)?\d+)\s*(?:\/\s*((?:\d*\.)?\d+))?$/;
-const COMPARISON = /(<=|>=|<|>|=)/;
-const COMPARE: Record<string, (a: number, b: number) => boolean> = {
-  '<': (a, b) => a < b,
-  '>': (a, b) => a > b,
-  '<=': (a, b) => a <= b,
-  '>=': (a, b) => a >= b,
-  '=': (a, b) => a === b,
-};
-const FLIPPED: Record<string, string> = { '<': '>', '>': '<', '<=': '>=', '>=': '<=', '=': '=' };
-
-function measure(feature: Feature, size: Size): number {
-  if (feature === 'width') return size.width;
-  if (feature === 'height') return size.height;
-  if (feature === 'inline-size') return size.inline;
-  if (feature === 'block-size') return size.block;
-  return size.width / size.height;
-}
-
-function valueOf(feature: Feature, text: string, container: any): number | undefined {
-  if (feature !== 'aspect-ratio') return resolveContainerLength(text, container._styleHelper?.emBasis?.());
-  const ratio = RATIO.exec(text);
-  if (!ratio) return undefined;
-  const den = Number(ratio[2] ?? 1);
-  // Anything over 0, 0 / 0 too, is wider than every container.
-  return den === 0 ? Infinity : Number(ratio[1]) / den;
-}
-
-function comparison(feature: Feature, op: string, text: string): Test {
-  return (size, container) => {
-    const value = valueOf(feature, text, container);
-    return value === undefined ? undefined : COMPARE[op](measure(feature, size), value);
-  };
-}
-
-const and =
-  (tests: Test[]): Test =>
-  (size, container) => {
-    let result: boolean | undefined = true;
-    for (const test of tests) {
-      const next = test(size, container);
-      if (next === false) return false;
-      if (next === undefined) result = undefined;
-    }
-    return result;
-  };
-
-const or =
-  (tests: Test[]): Test =>
-  (size, container) => {
-    let result: boolean | undefined = false;
-    for (const test of tests) {
-      const next = test(size, container);
-      if (next) return true;
-      if (next === undefined) result = undefined;
-    }
-    return result;
-  };
-
-function featureTest(text: string, features: Set<Feature>): Test | null {
-  const use = (name: string, allowDiscrete = false): Feature | null => {
-    const feature = name.trim().toLowerCase();
-    if (!FEATURE.test(feature) || (!allowDiscrete && feature === 'orientation')) return null;
-    features.add(feature as Feature);
-    return feature as Feature;
-  };
-  const colon = text.indexOf(':');
-  if (colon > 0) {
-    const value = text.slice(colon + 1).trim();
-    const [, limit, name] = /^\s*(min-|max-)?(.*)$/i.exec(text.slice(0, colon));
-    if (name.trim().toLowerCase() === 'orientation') {
-      const target = value.toLowerCase();
-      if (limit || (target !== 'landscape' && target !== 'portrait')) return null;
-      features.add('orientation');
-      return (size) => (size.width > size.height ? 'landscape' : 'portrait') === target;
-    }
-    const feature = use(name);
-    if (!feature) return null;
-    return comparison(feature, limit?.toLowerCase() === 'min-' ? '>=' : limit ? '<=' : '=', value);
-  }
-  const parts = text.split(COMPARISON).map((part) => part.trim());
-  if (parts.length === 1) {
-    const feature = use(parts[0], true);
-    if (!feature) return null;
-    return feature === 'orientation' ? () => true : (size) => measure(feature, size) !== 0;
-  }
-  if (parts.length === 3) {
-    const [left, op, right] = parts;
-    const feature = use(left);
-    if (feature) return comparison(feature, op, right);
-    const second = use(right);
-    return second && comparison(second, FLIPPED[op], left);
-  }
-  if (parts.length === 5) {
-    const [left, op1, name, op2, right] = parts;
-    if ((op1[0] !== '<' && op1[0] !== '>') || op1[0] !== op2[0]) return null;
-    const feature = use(name);
-    return feature && and([comparison(feature, FLIPPED[op1], left), comparison(feature, op2, right)]);
-  }
-  return null;
-}
-
-function closing(text: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === '(') depth++;
-    else if (text[i] === ')' && --depth === 0) return i;
-  }
-  return -1;
-}
-
-const unknown: Test = () => undefined;
-const NESTED = /^\s*(\(|not\b|(?!calc|min|max|clamp)[\w-]+\()/i;
-
-function conditionTest(text: string, features: Set<Feature>): Test | null {
-  let rest = text.trim();
-  const negated = /^not(?=[\s(])/i.test(rest);
-  if (negated) rest = rest.slice(3).trim();
-  const tests: Test[] = [];
-  let joiner: string | null = null;
-  while (rest) {
-    const open = rest.indexOf('(');
-    const close = open < 0 ? -1 : closing(rest, open);
-    if (close < 0) return null;
-    const inside = rest.slice(open + 1, close);
-    // style() and scroll-state()
-    const test = open > 0 ? unknown : NESTED.test(inside) ? conditionTest(inside, features) : (featureTest(inside, features) ?? unknown);
-    if (!test) return null;
-    tests.push(test);
-    rest = rest.slice(close + 1).trim();
-    if (!rest) break;
-    const next = /^(and|or)(?=[\s(])/i.exec(rest)?.[1].toLowerCase();
-    if (!next || negated || (joiner && joiner !== next)) return null;
-    joiner = next;
-    rest = rest.slice(next.length).trim();
-    if (!rest) return null;
-  }
-  if (!tests.length) return null;
-  if (negated) {
-    return (size, container) => {
-      const result = tests[0](size, container);
-      return result === undefined ? undefined : !result;
-    };
-  }
-  return joiner === 'or' ? or(tests) : and(tests);
-}
-
-const RESERVED_NAME = /^(?:none|and|or)$/i;
-
-/** Null for one that never matches. */
-export function parseContainerQuery(text: string): Query | null {
-  const [, name] = /^\s*(?!not(?:[\s(]|$))([\w-]+)(?![\w-]*\()/i.exec(text) ?? [];
-  if (name && RESERVED_NAME.test(name)) return null;
-  const features = new Set<Feature>();
-  const condition = name ? text.slice(text.indexOf(name) + name.length).trim() : text;
-  if (name && !condition) return { name, features, test: () => true };
-  const test = conditionTest(condition, features);
-  return test && { name: name ?? null, features, test };
-}
+export { parseContainerQuery };
 
 interface Declaration {
   property: string;
@@ -195,7 +27,7 @@ interface Declaration {
 
 /** What a ruleset asks of containers. */
 interface RuleInfo {
-  queries: (Query | null)[];
+  queries: (ContainerQuery | null)[];
   /** The declarations with `cq*` units, by index. */
   units: Map<number, { property: string; value: string }> | null;
   resolved: Map<string, unknown>;
@@ -225,7 +57,7 @@ function infoOf(ruleset: any): RuleInfo | null {
 
 /** An element queried by others. */
 class Container {
-  size: Size | null = null;
+  size: ContainerSize | null = null;
   private vertical?: boolean;
   readonly users = new Set<any>();
   private readonly changed = () => measureSoon(this);
@@ -299,22 +131,9 @@ onContainersChanged(() => {
   schedule();
 });
 
-const NEEDS_BLOCK = new Set<Feature>(['block-size', 'aspect-ratio', 'orientation']);
-
-function answersTo(view: any, name: string | null, features: Set<Feature>): boolean {
-  const { containerType = 'normal', containerName = 'none' } = view.style ?? {};
-  const rawName = String(containerName).trim();
-  if (name && (rawName.toLowerCase() === 'none' || !rawName.split(/\s+/).includes(name))) return false;
-  if (!features.size || containerType === 'size') return true;
-  if (containerType !== 'inline-size') return false;
-  const block: Feature = isVerticalMode(view._styleHelper?.writingMode) ? 'width' : 'height';
-  for (const feature of features) if (feature === block || NEEDS_BLOCK.has(feature)) return false;
-  return true;
-}
-
-function containerFor(view: any, name: string | null, features: Set<Feature>, uses: Uses): Container | null {
+function containerFor(view: any, name: string | null, features: Set<ContainerFeature>, uses: Uses): Container | null {
   for (let at = view.parent; at; at = at.parent) {
-    if (!at[isMasonView_] || !answersTo(at, name, features)) continue;
+    if (!at[isMasonView_] || !containerAnswersTo(at, name, features)) continue;
     const container: Container = (at[container_] ??= new Container(at));
     uses.containers.add(container);
     return container;
@@ -322,43 +141,26 @@ function containerFor(view: any, name: string | null, features: Set<Feature>, us
   return null;
 }
 
-function holds(query: Query | null, view: any, uses: Uses): boolean {
+function holds(query: ContainerQuery | null, view: any, uses: Uses): boolean {
   if (!query) return false;
   const container = containerFor(view, query.name, query.features, uses);
   if (!container) return false;
-  if (!query.features.size) return query.test(null, container.view) === true;
+  if (!query.features.size) return query.test(null as any, container.view) === true;
   return !!container.size && query.test(container.size, container.view) === true;
-}
-
-const WIDTH = new Set<Feature>(['width']);
-const HEIGHT = new Set<Feature>(['height']);
-const INLINE = new Set<Feature>(['inline-size']);
-const BLOCK = new Set<Feature>(['block-size']);
-const CQ_LENGTH = /("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')|(^|[^\w-])([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)cq(w|h|i|b|min|max)(?![\w-])/gi;
-
-/** `value` with its `cq*` lengths in px. Without a container they are of the viewport. */
-function resolveUnits(value: string, view: any, uses: Uses): string {
-  const along = (features: Set<Feature>, side: keyof Size) => {
-    const size = containerFor(view, null, features, uses)?.size;
-    return size ? size[side] : side === 'height' || side === 'block' ? cssUnits.viewportHeight : cssUnits.viewportWidth;
-  };
-  const basis: Record<string, () => number> = {
-    w: () => along(WIDTH, 'width'),
-    h: () => along(HEIGHT, 'height'),
-    i: () => along(INLINE, 'inline'),
-    b: () => along(BLOCK, 'block'),
-    min: () => Math.min(along(INLINE, 'inline'), along(BLOCK, 'block')),
-    max: () => Math.max(along(INLINE, 'inline'), along(BLOCK, 'block')),
-  };
-  // A bare number is what a plain view reads as this unit.
-  const suffix = view[isMasonView_] ? 'px' : '';
-  return value.replace(CQ_LENGTH, (match, text, before, number, unit) => (text ? match : `${before}${Math.round(Number(number) * basis[unit.toLowerCase()]() * 100) / 10000}${suffix}`));
 }
 
 const RESOLVED_LIMIT = 32;
 
 function resolvedSelector(selector: any, info: RuleInfo, view: any, uses: Uses): any {
-  const values = new Map([...info.units].map(([i, { property, value }]) => [i, { property, value: resolveUnits(value, view, uses) }]));
+  const values = new Map(
+    [...info.units!].map(([i, { property, value }]) => [
+      i,
+      {
+        property,
+        value: resolveContainerUnits(value, view, (features) => containerFor(view, null, features, uses)?.size),
+      },
+    ]),
+  );
   const key = [...values.values()].map(({ value }) => value).join(';') + (view[isMasonView_] ? '' : ' plain');
   uses.answers += key;
   let ruleset: any = info.resolved.get(key);

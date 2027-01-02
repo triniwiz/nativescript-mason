@@ -122,8 +122,87 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
     internal fun refreshViewportStyles(mason: Mason) {
       if (viewportStyles.isEmpty()) return
       for ((element, block) in held(viewportStyles.entries)) {
-        val parser = HTMLParser(mason, element.view.context)
-        element.configure { style -> parser.applyDeclarations(block, style) }
+        element.configure { style -> applyDeclarations(block, style) }
+      }
+    }
+
+    /** mason-core applies the buffer properties; the rest go through the style's own setters. */
+    internal fun applyDeclarations(block: String, style: Style) {
+      for ((property, value) in style.applyDeclarations(block)) applyStyleProperty(property, value, style)
+    }
+
+    /** The declarations mason-core leaves for the platform: non-buffer values with their own parsers. */
+    private fun applyStyleProperty(property: String, value: String, style: Style) {
+      when (property) {
+        "background-color" -> style.setBackgroundColor(value)
+        "font-family" -> style.fontFamily = value
+
+        // region Grid
+
+        "grid-template-columns" -> style.gridTemplateColumns = value
+        "grid-template-rows" -> style.gridTemplateRows = value
+        "grid-template-areas" -> style.gridTemplateAreas = value
+        "grid-auto-rows" -> style.gridAutoRows = value
+        "grid-auto-columns" -> style.gridAutoColumns = value
+        "grid-auto-flow" -> when (value) {
+          "row" -> style.gridAutoFlow = GridAutoFlow.Row
+          "column" -> style.gridAutoFlow = GridAutoFlow.Column
+          "row dense", "dense row", "dense" -> style.gridAutoFlow = GridAutoFlow.RowDense
+          "column dense", "dense column" -> style.gridAutoFlow = GridAutoFlow.ColumnDense
+        }
+        "grid-column" -> style.gridColumn = value
+        "grid-row" -> style.gridRow = value
+        "grid-area" -> style.gridArea = value
+        "grid-column-start" -> style.gridColumnStart = value
+        "grid-column-end" -> style.gridColumnEnd = value
+        "grid-row-start" -> style.gridRowStart = value
+        "grid-row-end" -> style.gridRowEnd = value
+
+        // endregion
+
+        // region Visual (pass-through CSS string parsers)
+
+        "box-shadow" -> style.boxShadow = value
+        "text-shadow" -> style.textShadow = value
+        "filter" -> style.filter = value
+        "backdrop-filter" -> style.backdropFilter = value
+        "transform" -> style.transform = value
+        "background" -> style.background = value
+        "background-image" -> style.backgroundImage = value
+        "background-repeat" -> style.backgroundRepeat = value
+        "background-position" -> style.backgroundPosition = value
+        "background-size" -> style.backgroundSize = value
+        "background-clip" -> style.backgroundClip = value
+        "background-origin" -> style.backgroundOrigin = value
+        "background-attachment" -> style.backgroundAttachment = value
+        "background-blend-mode" -> style.backgroundBlendMode = value
+        "background-position-x" -> style.backgroundPositionX = value
+        "background-position-y" -> style.backgroundPositionY = value
+        "mask-image" -> style.maskImage = value
+        "mask-size" -> style.maskSize = value
+        "mask-position" -> style.maskPosition = value
+        "mask-repeat" -> style.maskRepeat = value
+        "mask-origin" -> style.maskOrigin = value
+        "mask-clip" -> style.maskClip = value
+        "mask-mode" -> style.maskMode = value
+        "mask-composite" -> style.maskComposite = value
+        "mask-border-source" -> style.maskBorderSource = value
+        "mask-border-slice" -> style.maskBorderSlice = value
+        "mask-border-width" -> style.maskBorderWidth = value
+        "mask-border-outset" -> style.maskBorderOutset = value
+        "mask-border-repeat" -> style.maskBorderRepeat = value
+        "mask-border-mode" -> style.maskBorderMode = value
+        // No JS here to split the shorthand, so the native splitter does it.
+        "mask-border", "-webkit-mask-box-image" -> splitBorderImageShorthand(value, mask = true)?.let {
+          style.maskBorderSource = it[0]
+          style.maskBorderSlice = it[1]
+          style.maskBorderWidth = it[2]
+          style.maskBorderOutset = it[3]
+          style.maskBorderRepeat = it[4]
+          style.maskBorderMode = it[5]
+        }
+        "clip-path" -> style.clipPath = value
+        "border-image" -> style.borderImage = value
       }
     }
 
@@ -742,86 +821,6 @@ class HTMLParser(private val mason: Mason, internal var context: Context) {
   private fun applyInlineStyle(styleString: String, element: Element) {
     element.configure { style -> applyDeclarations(styleString, style) }
     if (hasViewportUnit(styleString)) viewportStyles[element] = styleString
-  }
-
-  /** mason-core applies the buffer properties; the rest go through the style's own setters. */
-  private fun applyDeclarations(block: String, style: Style) {
-    for ((property, value) in style.applyDeclarations(block)) applyStyleProperty(property, value, style)
-  }
-
-  /** The declarations mason-core leaves for the platform: non-buffer values with their own parsers. */
-  private fun applyStyleProperty(property: String, value: String, style: Style) {
-    when (property) {
-      "background-color" -> style.setBackgroundColor(value)
-      "font-family" -> style.fontFamily = value
-
-      // region Grid
-
-      "grid-template-columns" -> style.gridTemplateColumns = value
-      "grid-template-rows" -> style.gridTemplateRows = value
-      "grid-template-areas" -> style.gridTemplateAreas = value
-      "grid-auto-rows" -> style.gridAutoRows = value
-      "grid-auto-columns" -> style.gridAutoColumns = value
-      "grid-auto-flow" -> when (value) {
-        "row" -> style.gridAutoFlow = GridAutoFlow.Row
-        "column" -> style.gridAutoFlow = GridAutoFlow.Column
-        "row dense", "dense row", "dense" -> style.gridAutoFlow = GridAutoFlow.RowDense
-        "column dense", "dense column" -> style.gridAutoFlow = GridAutoFlow.ColumnDense
-      }
-      "grid-column" -> style.gridColumn = value
-      "grid-row" -> style.gridRow = value
-      "grid-area" -> style.gridArea = value
-      "grid-column-start" -> style.gridColumnStart = value
-      "grid-column-end" -> style.gridColumnEnd = value
-      "grid-row-start" -> style.gridRowStart = value
-      "grid-row-end" -> style.gridRowEnd = value
-
-      // endregion
-
-      // region Visual (pass-through CSS string parsers)
-
-      "box-shadow" -> style.boxShadow = value
-      "text-shadow" -> style.textShadow = value
-      "filter" -> style.filter = value
-      "backdrop-filter" -> style.backdropFilter = value
-      "transform" -> style.transform = value
-      "background" -> style.background = value
-      "background-image" -> style.backgroundImage = value
-      "background-repeat" -> style.backgroundRepeat = value
-      "background-position" -> style.backgroundPosition = value
-      "background-size" -> style.backgroundSize = value
-      "background-clip" -> style.backgroundClip = value
-      "background-origin" -> style.backgroundOrigin = value
-      "background-attachment" -> style.backgroundAttachment = value
-      "background-blend-mode" -> style.backgroundBlendMode = value
-      "background-position-x" -> style.backgroundPositionX = value
-      "background-position-y" -> style.backgroundPositionY = value
-      "mask-image" -> style.maskImage = value
-      "mask-size" -> style.maskSize = value
-      "mask-position" -> style.maskPosition = value
-      "mask-repeat" -> style.maskRepeat = value
-      "mask-origin" -> style.maskOrigin = value
-      "mask-clip" -> style.maskClip = value
-      "mask-mode" -> style.maskMode = value
-      "mask-composite" -> style.maskComposite = value
-      "mask-border-source" -> style.maskBorderSource = value
-      "mask-border-slice" -> style.maskBorderSlice = value
-      "mask-border-width" -> style.maskBorderWidth = value
-      "mask-border-outset" -> style.maskBorderOutset = value
-      "mask-border-repeat" -> style.maskBorderRepeat = value
-      "mask-border-mode" -> style.maskBorderMode = value
-      // No JS here to split the shorthand, so the native splitter does it.
-      "mask-border", "-webkit-mask-box-image" -> splitBorderImageShorthand(value, mask = true)?.let {
-        style.maskBorderSource = it[0]
-        style.maskBorderSlice = it[1]
-        style.maskBorderWidth = it[2]
-        style.maskBorderOutset = it[3]
-        style.maskBorderRepeat = it[4]
-        style.maskBorderMode = it[5]
-      }
-      "clip-path" -> style.clipPath = value
-      "border-image" -> style.borderImage = value
-    }
   }
 
   // endregion

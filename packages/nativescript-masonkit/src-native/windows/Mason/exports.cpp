@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "BatchExecutor.h"
 #include <cstdint>
 
 // cppwinrt's generated module.g.cpp defines the module entry points as WINRT_GetActivationFactory /
@@ -25,4 +26,71 @@ extern "C" __declspec(dllexport) int32_t __stdcall DllGetActivationFactory(void*
 extern "C" HRESULT __stdcall DllCanUnloadNow()
 {
     return WINRT_CanUnloadNow();
+}
+
+// Direct C ABI exports for zero-projection [DllImport] access from C# / .NET DotNetBridge
+// implementing MASON_BATCH_PROTOCOL v1.
+
+extern "C" __declspec(dllexport) void* __cdecl mason_win_batch_create(void) noexcept
+{
+    return mason_batch::CreateContext();
+}
+
+extern "C" __declspec(dllexport) void __cdecl mason_win_batch_destroy(void* ctx) noexcept
+{
+    mason_batch::DestroyContext(ctx);
+}
+
+extern "C" __declspec(dllexport) int32_t __cdecl mason_win_batch_exec(
+    void* ctx,
+    const uint8_t* cmd_ptr,
+    uint32_t cmd_len,
+    const uint8_t* str_ptr,
+    uint32_t str_len) noexcept
+{
+    return mason_batch::ExecContext(ctx, cmd_ptr, cmd_len, str_ptr, str_len);
+}
+
+extern "C" __declspec(dllexport) void* __cdecl mason_win_batch_get_ui_abi(
+    void* ctx,
+    uint32_t node_id) noexcept
+{
+    return mason_batch::GetUiAbi(ctx, node_id);
+}
+
+extern "C" __declspec(dllexport) int32_t __cdecl mason_win_batch_set_foreign_ui_abi(
+    void* ctx,
+    uint32_t node_id,
+    void* ui_inspectable_abi) noexcept
+{
+    return mason_batch::SetForeignUiAbi(ctx, node_id, ui_inspectable_abi);
+}
+
+extern "C" __declspec(dllexport) void __cdecl mason_win_batch_set_event_callback(
+    void* ctx,
+    void(__cdecl* cb)(void* user_ctx, uint32_t node_id, const char* event_type, const char* payload_json),
+    void* user_ctx) noexcept
+{
+    mason_batch::SetEventCallback(ctx, cb, user_ctx);
+}
+
+extern "C" __declspec(dllexport) int32_t __cdecl mason_win_batch_get_rect(
+    void* ctx,
+    uint32_t node_id,
+    float* out_xywh4) noexcept
+{
+    return mason_batch::GetRect(ctx, node_id, out_xywh4);
+}
+
+extern "C" __declspec(dllexport) int32_t __cdecl mason_win_batch_get_scroll_offset(
+    void* ctx,
+    uint32_t node_id,
+    float* out_xy2) noexcept
+{
+    return mason_batch::GetScrollOffset(ctx, node_id, out_xy2);
+}
+
+extern "C" __declspec(dllexport) uint32_t __cdecl mason_win_batch_version(void) noexcept
+{
+    return mason_batch::Version();
 }
