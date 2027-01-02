@@ -153,7 +153,7 @@ internal data class PreparedParagraph(
 internal class PreparedRun(
   private val engine: TextEngine,
   val text: String,
-  val runStyle: Spans.RunStyleSpan?,
+  var runStyle: Spans.RunStyleSpan?,
   val version: Int,
   val inline: Boolean,
   val paragraph: PreparedParagraph,
